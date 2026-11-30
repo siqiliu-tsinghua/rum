@@ -1,1 +1,0 @@
-gMicroWideTraversal = Range[1600];Do[Count[gMicroWideTraversal, _Integer, {1}],{800}];If[SameQ[Count[gMicroWideTraversal, _Integer, {1}],1600],Null,Exit[2]]

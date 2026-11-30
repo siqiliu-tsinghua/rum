@@ -1,3 +1,0 @@
-
-Do[First[LazyMap[Function[x,{x}],LazyRange[1,1]]],{perfIteration561,1,40000}];
-If[SameQ[(First[LazyMap[Function[x,{x}],LazyRange[1,1]]]),List[1]],Null,Exit[2]];

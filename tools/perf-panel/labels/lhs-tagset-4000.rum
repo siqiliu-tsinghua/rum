@@ -1,1 +1,0 @@
-aL = 1; hL = gL; cL := cL;Do[bL /: gL[bL] = 1,{4000}]

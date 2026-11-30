@@ -1,1 +1,0 @@
-aL = 1; hL = gL; cL := cL;Do[fL[aL_] := aL,{2000}]

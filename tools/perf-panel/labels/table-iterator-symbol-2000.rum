@@ -1,3 +1,0 @@
-
-Table[j,{j,2000}];
-If[SameQ[SameQ[Table[j,{j,2000}],Range[2000]],True],Null,Exit[2]];

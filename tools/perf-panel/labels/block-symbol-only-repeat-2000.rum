@@ -1,3 +1,0 @@
-
-Do[Block[{b},Null],{2000}];
-If[SameQ[Do[Block[{b},Null],{2000}],Null],Null,Exit[2]];

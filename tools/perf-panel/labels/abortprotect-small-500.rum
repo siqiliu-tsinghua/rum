@@ -1,1 +1,0 @@
-Do[AbortProtect[1],{500}];If[SameQ[AbortProtect[1],1],Null,Exit[2]]

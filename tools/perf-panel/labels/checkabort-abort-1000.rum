@@ -1,1 +1,0 @@
-Do[CheckAbort[Abort[], 2],{1000}];If[SameQ[CheckAbort[Abort[], 2],2],Null,Exit[2]]

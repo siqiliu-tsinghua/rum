@@ -1,3 +1,0 @@
-gMicroGuardedStringFallbackRules = {"a" :> ("x" /; False), "a" -> "y"};
-Do[StringReplace["abc", gMicroGuardedStringFallbackRules],{s6PerfIteration,1,500}];
-If[SameQ[StringReplace["abc", gMicroGuardedStringFallbackRules],"ybc"],Null,Exit[2]];

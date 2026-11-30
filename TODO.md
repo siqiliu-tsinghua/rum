@@ -10,16 +10,12 @@ brief/gate process with a direct workflow; the directive is `rum-plan-v2.md`
 - [x] Phase 1 process-doc removal, link fixes, and the backup branch
   `archive/g15-cm-2026-11-28` at `d676c334`.
 - [x] Phase 1 `TODO.md` rewrite (this file).
-- [ ] Phase 2.2: revert `crates/` to `e66e8531~1` (4 commits, 221 files,
-  39 orphan files) with `git restore --source=e66e8531~1 --staged
-  --worktree crates/`; the four zero checks must hold. **Blocked on the
-  director mod unload**: its commit guard demands a brief for a `crates/`
-  commit and is still loaded in this session; restart the session after the
-  Phase 1 commit, then revert.
-- [ ] Phase 2.3: strip the CM1–CM3 test layer and the retired scripts
-  (`campaign-gate.py`, `director-gate.py`, `dispatch-brief.sh`, `report.py`,
-  `probe-build.py`, `perf-panel.py`, `tools/perf-panel/`); needs the user's
-  confirmation.
+- [x] Phase 2.2: `crates/` reverted to `e66e8531~1` (`4e161e3a`; 39 D /
+  182 M); the four zero checks hold; workspace 4,323 / 10 / 65, 0 new by name.
+- [x] Phase 2.3: CM1–CM3 stripped (3,034 D + 15 M; `crates/` equals
+  `85fdf7cb~1` except the regenerated `local-contracts.tsv` fingerprints);
+  the six brief/gate scripts and `tools/perf-panel/` removed. Post-strip
+  workspace: **4,261 / 12 / 61**, 0 new by name (12 unique, all baseline).
 - [ ] Phase 3: `v0.3.0` as below.
 - [ ] Phase 4: the user chooses the suspension architecture (see Later).
 
@@ -32,20 +28,19 @@ brief/gate process with a direct workflow; the directive is `rum-plan-v2.md`
 
 ## Known environment-dependent test failures
 
-Baseline measured on the reverted tree (2026-11-29, Debian, 8 cores, 15 GiB,
-`cargo test --workspace -j6 --no-fail-fast -- --test-threads=6`): 4,312
-passed / 21 failed / 65 ignored; `cm_receipts_exact` appears twice in the
-output, so 20 unique tests. These fail on `d676c334` too. They depend on
-uncommitted `.temp/` artifacts, profiler environment variables, or a rustc
-oracle; do not chase them unless the task is about them. Compare by test name,
-not by count.
+Baseline measured on the post-Phase 2.3 tree (2026-11-30, this host,
+`RUST_TEST_THREADS=8`, `-j8`): 4,261 passed / 12 failed / 61 ignored; 12
+unique failing tests, all in the list below. The two
+`oracle::obligations::execution_tests::cm_*` entries left with the CM1–CM3
+strip, so the conservative list is 18 names. They depend on uncommitted
+`.temp/` artifacts, profiler environment variables, or a rustc oracle; do not
+chase them unless the task is about them. Compare by test name, not by count.
 
 - `rum-host` `tests/lp03_phase_rows.rs`: `lp03_adopted_phases_are_exact_in_completed_and_resumed_runs`, `lp658_host_eval_reset`, `lp658_host_resume_reset`
 - `rum-host` `tests/lp04_definition_rows.rs`: `lp04_adopted_definition_rows_are_exact_in_completed_and_resumed_runs`
 - `rum-host` `tests/lp05_assignment_rows.rs`: `lp05_adopted_assignment_rows_are_exact_in_completed_and_resumed_runs`
 - `rum-runtime` lib: `runtime::profiling::logical::control_tests::lp655_root_context_falsifier`, `runtime::profiling::logical::control_tests::lp656_public_root_context_falsifier`
 - `rum-stdlib` lib: `tests::retention_closure::census::tests::production_rejection_census_is_complete`, `tests::retention_closure::compiler_oracle::compiler_oracle_agrees_with_resolution_claims`, `tests::retention_closure::compiler_oracle::corpus::census_constructor_resolutions_are_compiler_observed`, `tests::retention_closure::compiler_oracle::exact::exact_types_and_constructor_claims_match_rustc`, `tests::retention_closure::compiler_oracle::methods::inherent_method_claims_match_rustc`, `tests::retention_closure::local::oracle::local_probe_claims_match_stable_rustc`, `tests::retention_closure::local::production::local_production_acceptance`, `tests::retention_closure::local::promotion_tests::production_inventory_rejects_removed_redirected_stale_and_omitted_evidence`, `tests::retention_closure::local::promotion_tests::production_promotion_cannot_launder_consumers_or_runtime_domain`, `tests::retention_closure::local::reads::oracle::local_option_read_claims_match_stable_rustc`, `tests::retention_closure::production_obligations_are_exact`
-- `rum-stdlib` `tests/suspension_oracle.rs`: `oracle::obligations::execution_tests::cm_p0543_receipts_exact`, `oracle::obligations::execution_tests::cm_receipts_exact` (may exceed 20 minutes; time out as a baseline item)
 
 ## v0.3.0
 
@@ -98,3 +93,9 @@ tag `v0.3.0` after the user approves.
   channel, drop the frames; gives up Layer C), route B (bytecode VM), or
   freeze+refuse (keep the working frames, refuse non-resumable
   `InputRequired` instead of losing the continuation).
+- Refresh `crates/rum-stdlib/src/tests/retention_closure/inventory/
+  promoted.tsv` against the post-strip fingerprint context: the three
+  `retention_closure::local` reds (`local_production_acceptance` and the two
+  promotion tests) are in the baseline but were green at Phase 2.2; the strip
+  changed the context and the promoted certificates still carry CM-era strings.
+  This is an inventory refresh, not a product regression.

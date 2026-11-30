@@ -1,3 +1,0 @@
-
-Do[Null, {40000}];
-If[SameQ[(Do[Null, {4}]),Null],Null,Exit[2]];

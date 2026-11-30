@@ -1,1 +1,0 @@
-Do[Assert[True],{500}];If[SameQ[Assert[True],Assert[True]],Null,Exit[2]]

@@ -1,1 +1,0 @@
-Do[CatchExceptions[ThrowException["Exception", <||>], {Exception["Exception", _] :> 1}],{500}];If[SameQ[CatchExceptions[ThrowException["Exception", <||>], {Exception["Exception", _] :> 1}],1],Null,Exit[2]]

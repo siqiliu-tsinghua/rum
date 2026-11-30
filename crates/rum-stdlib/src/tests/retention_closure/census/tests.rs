@@ -164,8 +164,8 @@ fn baseline(source: &Source) {
         ],
     );
     // The director's gate pairs this frontier with the base's through the
-    // source diff (scripts/director-gate.py). The rows are written before any
-    // assertion, so a moved count still leaves them to pair.
+    // source diff. The rows are written before any assertion, so a moved
+    // count still leaves them to pair.
     if let Some(path) = std::env::var_os("RUM_CENSUS_DUMP") {
         dump_frontier(&options.rejected, path.as_ref());
     }
