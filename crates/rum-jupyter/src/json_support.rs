@@ -1,5 +1,9 @@
 use std::{collections::BTreeMap, str};
 
+/// Keep the Jupyter parser's nesting bound aligned with `rum-stdlib`'s JSON
+/// decoder; a hand-written recursive parser must not descend without one.
+const MAX_JSON_DEPTH: usize = 256;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum JsonValue {
     Null,
@@ -48,7 +52,7 @@ impl<'a> JsonParser<'a> {
             input: input.as_bytes(),
             index: 0,
         };
-        let value = parser.parse_value()?;
+        let value = parser.parse_value(0)?;
         parser.skip_whitespace();
 
         if parser.index != parser.input.len() {
@@ -58,12 +62,18 @@ impl<'a> JsonParser<'a> {
         Ok(value)
     }
 
-    fn parse_value(&mut self) -> Result<JsonValue, String> {
+    fn parse_value(&mut self, depth: usize) -> Result<JsonValue, String> {
         self.skip_whitespace();
 
         match self.peek_byte() {
-            Some(b'{') => self.parse_object(),
-            Some(b'[') => self.parse_array(),
+            Some(b'{') => {
+                self.check_depth(depth)?;
+                self.parse_object(depth + 1)
+            }
+            Some(b'[') => {
+                self.check_depth(depth)?;
+                self.parse_array(depth + 1)
+            }
             Some(b'"') => self.parse_string().map(JsonValue::String),
             Some(b't') => {
                 self.consume_literal("true")?;
@@ -83,7 +93,7 @@ impl<'a> JsonParser<'a> {
         }
     }
 
-    fn parse_object(&mut self) -> Result<JsonValue, String> {
+    fn parse_object(&mut self, depth: usize) -> Result<JsonValue, String> {
         self.expect_byte(b'{')?;
         self.skip_whitespace();
 
@@ -97,7 +107,7 @@ impl<'a> JsonParser<'a> {
             let key = self.parse_string()?;
             self.skip_whitespace();
             self.expect_byte(b':')?;
-            let value = self.parse_value()?;
+            let value = self.parse_value(depth)?;
             values.insert(key, value);
             self.skip_whitespace();
 
@@ -123,7 +133,7 @@ impl<'a> JsonParser<'a> {
         Ok(JsonValue::Object(values))
     }
 
-    fn parse_array(&mut self) -> Result<JsonValue, String> {
+    fn parse_array(&mut self, depth: usize) -> Result<JsonValue, String> {
         self.expect_byte(b'[')?;
         self.skip_whitespace();
 
@@ -134,7 +144,7 @@ impl<'a> JsonParser<'a> {
         }
 
         loop {
-            values.push(self.parse_value()?);
+            values.push(self.parse_value(depth)?);
             self.skip_whitespace();
 
             match self.peek_byte() {
@@ -157,6 +167,15 @@ impl<'a> JsonParser<'a> {
         }
 
         Ok(JsonValue::Array(values))
+    }
+
+    fn check_depth(&self, depth: usize) -> Result<(), String> {
+        if depth >= MAX_JSON_DEPTH {
+            return Err(format!(
+                "JSON nesting depth exceeds the limit of {MAX_JSON_DEPTH}"
+            ));
+        }
+        Ok(())
     }
 
     fn parse_string(&mut self) -> Result<String, String> {
@@ -371,6 +390,24 @@ mod tests {
             object.get("text"),
             Some(&JsonValue::String("你好 🚀".to_string()))
         );
+    }
+
+    #[test]
+    fn parser_rejects_nesting_beyond_the_depth_limit() {
+        let at_limit = format!(
+            "{}{}",
+            "[".repeat(super::MAX_JSON_DEPTH),
+            "]".repeat(super::MAX_JSON_DEPTH)
+        );
+        parse_json(&at_limit).expect("the depth limit itself should parse");
+
+        let too_deep = format!(
+            "{}{}",
+            "[".repeat(super::MAX_JSON_DEPTH + 1),
+            "]".repeat(super::MAX_JSON_DEPTH + 1)
+        );
+        let error = parse_json(&too_deep).expect_err("one level past the limit must be rejected");
+        assert!(error.contains("nesting depth"), "{error}");
     }
 
     #[test]
