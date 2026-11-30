@@ -386,3 +386,26 @@ fn host_session_snapshot_roundtrip_rederives_lazy_list_identically() {
         "List[3, 5, 7]"
     );
 }
+
+#[test]
+fn terminated_request_leaves_context_as_documented_session_state() {
+    let mut session = HostSession::new();
+    let configured_context = session.configuration().current_context.clone();
+
+    let outcome = session.eval_with_timeout(
+        "Begin[\"TimedOut`\"]; While[True, Null]",
+        std::time::Duration::from_millis(200),
+    );
+    assert!(
+        matches!(&outcome, HostEvalOutcome::Success(success) if success.termination.is_some())
+            || matches!(&outcome, HostEvalOutcome::Failure(_)),
+        "expected a terminated request, got {outcome:?}"
+    );
+
+    let inherited = successful_eval(session.eval("$Context"));
+    assert_eq!(inherited.value.text, "\"TimedOut`\"");
+
+    session.reset();
+    let reset = successful_eval(session.eval("$Context"));
+    assert_eq!(reset.value.text, format!("\"{configured_context}\""));
+}

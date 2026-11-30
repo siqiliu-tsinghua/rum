@@ -92,6 +92,13 @@ in-band stack-limit outcome before that boundary is reached.
 - preserves configured limits, contexts, providers, and capability policy;
 - invalidates cancellation handles obtained before the reset.
 
+`$Context` and `$ContextPath` are session state, not request-local. A request
+that changes them — including one terminated by timeout, cancellation,
+failure, or input abandonment — leaves them as the evaluation left them, and
+the next request sees that state. `reset()` restores the configured
+`current_context` and `context_path`. A host that needs request isolation must
+reset or restore before the next request.
+
 `snapshot_to_bytes()` emits a UTF-8 rum source image of user definitions and
 the attributes attached to defined symbols. `restore_from_bytes()` resets the
 target session and evaluates that image. The format is textual, not binary, and

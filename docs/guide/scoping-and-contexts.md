@@ -194,6 +194,10 @@ sealed reference it cannot re-link.
 
 `$ContextPath` is the list of contexts used for resolving unqualified names.
 
+`$Context` and `$ContextPath` are session state, not saved and restored around
+each request. A terminated request leaves them where the evaluation left them;
+`reset()` restores the configured context.
+
 `$Packages` records loaded package contexts.
 
 `$Path` records package and file search paths.
