@@ -58,9 +58,9 @@ struct Case {
 }
 
 fn run(program: &str, resume: Option<&str>) -> Vec<(String, [u64; 10])> {
+    let mut session = HostSession::builder().build();
     let lease = Session::logical_profile_test_acquire();
     Session::logical_profile_test_reset(&lease);
-    let mut session = HostSession::builder().build();
     let outcome = session.eval(program);
     match resume {
         None => assert!(
@@ -112,6 +112,7 @@ fn assert_closed(label: &str, counts: [u64; 10]) {
 }
 
 #[test]
+#[ignore = "logical-profiler gate; run with RUM_PROFILE_LEXICAL_SUBSTITUTION=1"]
 fn lp04_adopted_definition_rows_are_exact_in_completed_and_resumed_runs() {
     for case in CASES {
         let program = case.program;

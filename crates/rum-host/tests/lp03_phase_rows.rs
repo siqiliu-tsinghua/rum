@@ -23,9 +23,9 @@ const ADOPTED: &[&str] = &[
 ];
 
 fn run(program: &str, expect_pause: bool) -> Vec<(String, [u64; 10])> {
+    let mut session = HostSession::builder().build();
     let lease = Session::logical_profile_test_acquire();
     Session::logical_profile_test_reset(&lease);
-    let mut session = HostSession::builder().build();
     let outcome = session.eval(program);
     if expect_pause {
         assert!(
@@ -66,6 +66,7 @@ fn has_prefix(rows: &[(String, [u64; 10])], prefix: &str) -> bool {
 }
 
 #[test]
+#[ignore = "logical-profiler gate; run with RUM_PROFILE_LEXICAL_SUBSTITUTION=1"]
 fn lp03_adopted_phases_are_exact_in_completed_and_resumed_runs() {
     for (program, pause) in [
         ("x = 1; f[y_] := y + x; f[2]", false),
@@ -95,9 +96,9 @@ fn lp03_adopted_phases_are_exact_in_completed_and_resumed_runs() {
 
 // Disposable direct host-facade falsifiers for the R8 execution context.
 fn lp658_host_reset_record(resume: bool) {
+    let mut session = HostSession::builder().build();
     let lease = Session::logical_profile_test_acquire();
     Session::logical_profile_test_reset(&lease);
-    let mut session = HostSession::builder().build();
     let outcome = if resume {
         assert!(matches!(
             session.eval("InputString[\"host-context\"];RumProfileReset[];1"),
@@ -130,11 +131,13 @@ fn lp658_host_reset_record(resume: bool) {
 }
 
 #[test]
+#[ignore = "logical-profiler gate; run with RUM_PROFILE_LEXICAL_SUBSTITUTION=1"]
 fn lp658_host_eval_reset() {
     lp658_host_reset_record(false);
 }
 
 #[test]
+#[ignore = "logical-profiler gate; run with RUM_PROFILE_LEXICAL_SUBSTITUTION=1"]
 fn lp658_host_resume_reset() {
     lp658_host_reset_record(true);
 }

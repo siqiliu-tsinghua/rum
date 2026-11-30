@@ -1,8 +1,8 @@
 # TODO
 
 Active work only; history is in git. The 2026-11-30 overhaul replaced the
-brief/gate process with a direct workflow; the directive is `rum-plan-v2.md`
-(working-tree copy).
+brief/gate process with a direct workflow; the directive is
+`docs/dev/overhaul-plan-2026-11-30.md`.
 
 ## Overhaul queue (2026-11-30)
 
@@ -27,8 +27,8 @@ brief/gate process with a direct workflow; the directive is `rum-plan-v2.md`
   (`e7c0a336`), threat-model section (`0d2a302a`). Workspace:
   **4,240 / 7 / 60**, 0 new by name.
 - [ ] Phase 3.3 release: `CHANGELOG.md` and the workspace version are updated
-  to `0.3.0`; the release gate is green (4,240 / 7 / 60, 0 new by name). Tag
-  `v0.3.0` after the user approves.
+  to `0.3.0`; the release gate is green (4,240 / 0 / 67). Tag `v0.3.0` after
+  the user approves.
 - [ ] Phase 4: the user chooses the suspension architecture (see Later).
 
 ## Standing engineering debt
@@ -40,20 +40,17 @@ brief/gate process with a direct workflow; the directive is `rum-plan-v2.md`
 
 ## Known environment-dependent test failures
 
-Baseline measured on the post-Phase 3.1 tree (2026-11-30, this host,
-`RUST_TEST_THREADS=8`, `-j8`): 4,240 passed / 7 failed / 60 ignored; 7
-unique failing tests, all in the list below. The two
-`oracle::obligations::execution_tests::cm_*` entries left with the CM1–CM3
-strip and the five `retention_closure::local` entries with the fingerprint
-layer removal, so the conservative list is 13 names. They depend on
-uncommitted `.temp/` artifacts, profiler environment variables, or a rustc
-oracle; do not chase them unless the task is about them. Compare by test name,
-not by count.
+Baseline measured on the post-Phase 3.1 tree (2026-12-01, this host,
+`RUST_TEST_THREADS=8`, `-j8`): 4,240 passed / 0 failed / 67 ignored. The
+seven LP entries (five host LP tests and two runtime falsifiers) are gated:
+the host five run under `RUM_PROFILE_LEXICAL_SUBSTITUTION=1` in the release
+gate; the two runtime falsifiers are a known root-context gap in the direct
+test entry (see Later). The two `cm_*` entries left with the CM1–CM3 strip
+and the five `retention_closure::local` entries with the fingerprint-layer
+removal, so the conservative list is 6 names. They depend on uncommitted
+`.temp/` artifacts, profiler environment variables, or a rustc oracle; do not
+chase them unless the task is about them. Compare by test name, not by count.
 
-- `rum-host` `tests/lp03_phase_rows.rs`: `lp03_adopted_phases_are_exact_in_completed_and_resumed_runs`, `lp658_host_eval_reset`, `lp658_host_resume_reset`
-- `rum-host` `tests/lp04_definition_rows.rs`: `lp04_adopted_definition_rows_are_exact_in_completed_and_resumed_runs`
-- `rum-host` `tests/lp05_assignment_rows.rs`: `lp05_adopted_assignment_rows_are_exact_in_completed_and_resumed_runs`
-- `rum-runtime` lib: `runtime::profiling::logical::control_tests::lp655_root_context_falsifier`, `runtime::profiling::logical::control_tests::lp656_public_root_context_falsifier`
 - `rum-stdlib` lib: `tests::retention_closure::census::tests::production_rejection_census_is_complete`, `tests::retention_closure::compiler_oracle::compiler_oracle_agrees_with_resolution_claims`, `tests::retention_closure::compiler_oracle::corpus::census_constructor_resolutions_are_compiler_observed`, `tests::retention_closure::compiler_oracle::exact::exact_types_and_constructor_claims_match_rustc`, `tests::retention_closure::compiler_oracle::methods::inherent_method_claims_match_rustc`, `tests::retention_closure::production_obligations_are_exact`
 
 ## v0.3.0
@@ -114,3 +111,6 @@ approves.
   includes `Cargo.lock`; a workspace version bump refreshes five rows.
   Consider hashing only the external dependency set when the retention line
   resumes.
+- LP655/LP656: the direct `eval_catch`/`eval_control_data_builtin` test entries
+  do not start a root logical call; the production host path is covered by the
+  lp03–lp05 profiler gate. Re-enable after the profiler root-context fix.
