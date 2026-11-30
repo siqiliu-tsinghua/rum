@@ -219,6 +219,13 @@ impl HostSession {
     /// installer-provided builtin handlers, the gensym counter, PRNG state, or
     /// contexts beyond what the source re-establishes.
     ///
+    /// Restoring is evaluation: the bytes are rum source and run in this
+    /// session under its capability policy. Untrusted bytes are therefore
+    /// untrusted code; a sandboxed session refuses the governed part exactly as
+    /// `eval` would, while an unrestricted session runs it with full authority.
+    /// Restore only bytes you trust, or into a session whose policy is the one
+    /// you want to enforce.
+    ///
     /// If snapshot evaluation terminates early, restore returns a [`HostFailure`]
     /// with [`HostFailureCode::Other`] and a message naming the termination reason.
     /// Restore is not transactional: a failure after reset leaves any snapshot

@@ -107,6 +107,12 @@ attribute-only symbols, or arbitrary session internals. Sealed packages are
 restored by re-registration and leaked sealed references are re-linked or
 rejected rather than serialized as forgeable names.
 
+Restoring is therefore evaluation: the bytes are rum source and run under the
+target session's capability policy. Untrusted bytes are untrusted code; a
+sandboxed session refuses the governed part exactly as `eval` would, while an
+unrestricted session runs it with full authority. Restore only bytes you trust,
+or restore into a session whose policy is the one you want to enforce.
+
 `HostSession` is `Send` and intentionally not a concurrently shared mutable
 object. Move one session to one worker thread and use one session per worker for
 parallel evaluation. `HostCancelHandle` is the cross-thread control object.
