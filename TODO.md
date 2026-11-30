@@ -26,9 +26,9 @@ brief/gate process with a direct workflow; the directive is
   (`fb7f7fbf`), `$Context` docs+test (`d24b5acf`), `restore_from_bytes` docs
   (`e7c0a336`), threat-model section (`0d2a302a`). Workspace:
   **4,240 / 7 / 60**, 0 new by name.
-- [ ] Phase 3.3 release: `CHANGELOG.md` and the workspace version are updated
-  to `0.3.0`; the release gate is green (4,240 / 0 / 67). Tag `v0.3.0` after
-  the user approves.
+- [x] Phase 3.3 release: `CHANGELOG.md` and the workspace version are updated
+  to `0.3.0`; the release gate is green (4,240 / 0 / 67). `v0.3.0` is tagged
+  (annotated, at `72b3e5d3`) and pushed.
 - [ ] Phase 4: the user chooses the suspension architecture (see Later).
 
 ## Standing engineering debt
@@ -87,8 +87,8 @@ for input) belong in `CHANGELOG.md`; do not re-list them as open.
 All five audit items are implemented (see the Phase 3.1 queue entry). Release
 steps: `CHANGELOG.md` and `[workspace.package] version = "0.3.0"` are updated;
 `cargo fmt --check` and the workspace suite against the baseline above (no new
-failures by name) are the gate; commit, push, and tag `v0.3.0` after the user
-approves.
+failures by name) are the gate. The annotated `v0.3.0` tag was created on
+`72b3e5d3` and pushed (user approval 2026-12-01).
 
 ## Later (v0.4+)
 
@@ -114,3 +114,8 @@ approves.
 - LP655/LP656: the direct `eval_catch`/`eval_control_data_builtin` test entries
   do not start a root logical call; the production host path is covered by the
   lp03–lp05 profiler gate. Re-enable after the profiler root-context fix.
+- LP/typed-slot meta-layer (~7 MiB: `logical-profile-losses.json`,
+  `logical-profile-*.tsv`, `typed-slot-*.tsv`, `plans.tsv`, and its tests):
+  user ruling 2026-12-01 — keep it until after v0.4.0, because the losses data
+  is the Phase 4 decision evidence; trim the frozen line's apparatus then,
+  keeping the E1 oracle core.
