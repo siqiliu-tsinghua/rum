@@ -8,7 +8,6 @@ mod consumers;
 mod effects;
 mod fixtures;
 mod leaves;
-mod local;
 mod method_tests;
 mod methods;
 mod model;
@@ -171,7 +170,6 @@ fn production_obligations_are_exact() {
     for (name, root) in ["C01", "C02"].into_iter().zip(roots) {
         assert_eq!(recorded[name][7], root);
     }
-    local::verify_promotions(&source);
     println!(
         "PRODUCTION_BODY_ROWS=2 N=78 UNSPLIT=147 UNSETTLED=90 LOCAL_OPTION_BODIES=2 PENDING=315"
     );

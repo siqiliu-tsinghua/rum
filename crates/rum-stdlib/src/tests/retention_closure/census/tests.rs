@@ -415,7 +415,6 @@ fn baseline(source: &Source) {
         wrapper.rejected.iter().any(|row| row.target.as_deref()
             == Some(&format!("{}::check_option_reentry", regions::SESSION)))
     );
-    super::super::local::verify_promotions(source);
     println!(
         "ACCEPTANCE_BASELINE OPTION_FRONTIER=927 RET001=10 RET002=890 RET003=27 PUBLIC_WRAPPER=16 LOCAL_PRODUCTION_BODY_ROWS=2"
     );

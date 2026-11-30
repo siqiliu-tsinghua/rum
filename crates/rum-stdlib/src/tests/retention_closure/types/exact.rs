@@ -270,41 +270,6 @@ pub(in super::super) fn fields(
         .collect()
 }
 
-/// Project one named field without requiring unrelated fields to have types
-/// in our finite vocabulary. This grants a type, never ownership of the base.
-pub(in super::super) fn field(
-    source: &Source,
-    ty: &ExactTy,
-    name: &str,
-) -> Result<ExactTy, String> {
-    if let ExactTy::Tuple(ts) = ty {
-        return name
-            .parse::<usize>()
-            .ok()
-            .and_then(|n| ts.get(n))
-            .cloned()
-            .ok_or("unknown tuple field".into());
-    }
-    let ExactTy::Nominal(id, args) = ty else {
-        return Err("field base must be nominal".into());
-    };
-    let Some([def]) = source.types.get(id).map(Vec::as_slice) else {
-        return Err("ambiguous field owner".into());
-    };
-    if def.conditional || !def.variants.is_empty() {
-        return Err("conditional/enum field owner".into());
-    }
-    let field = def
-        .fields
-        .iter()
-        .find(|f| f.name == name)
-        .ok_or("unknown named field")?;
-    if field.conditional {
-        return Err("conditional field".into());
-    }
-    substitute(source, &def.module, &field.ty(), &substitutions(def, args)?)
-}
-
 pub(in super::super) fn variants(source: &Source, ty: &ExactTy) -> Result<Vec<String>, String> {
     let ExactTy::Nominal(id, _) = ty else {
         return Err("variant base is not a nominal type".into());

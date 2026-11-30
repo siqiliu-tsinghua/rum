@@ -16,6 +16,12 @@ brief/gate process with a direct workflow; the directive is `rum-plan-v2.md`
   `85fdf7cb~1` except the regenerated `local-contracts.tsv` fingerprints);
   the six brief/gate scripts and `tools/perf-panel/` removed. Post-strip
   workspace: **4,261 / 12 / 61**, 0 new by name (12 unique, all baseline).
+- [x] Phase 2.3b (user ruling 2026-11-30, option A): removed the local
+  fingerprint/contract/promotion layer (`retention_closure/local/`, 36 files,
+  and `local-contracts.tsv`, `promoted.tsv`, `local-covered.tsv`); the
+  retention analyzer, census and compiler oracle stay for v0.4+.
+  `typed-slot-stages.tsv` receipts and its census baseline updated. Workspace:
+  **4,237 / 7 / 60**, 0 new by name.
 - [ ] Phase 3: `v0.3.0` as below.
 - [ ] Phase 4: the user chooses the suspension architecture (see Later).
 
@@ -28,19 +34,21 @@ brief/gate process with a direct workflow; the directive is `rum-plan-v2.md`
 
 ## Known environment-dependent test failures
 
-Baseline measured on the post-Phase 2.3 tree (2026-11-30, this host,
-`RUST_TEST_THREADS=8`, `-j8`): 4,261 passed / 12 failed / 61 ignored; 12
+Baseline measured on the post-Phase 2.3b tree (2026-11-30, this host,
+`RUST_TEST_THREADS=8`, `-j8`): 4,237 passed / 7 failed / 60 ignored; 7
 unique failing tests, all in the list below. The two
 `oracle::obligations::execution_tests::cm_*` entries left with the CM1–CM3
-strip, so the conservative list is 18 names. They depend on uncommitted
-`.temp/` artifacts, profiler environment variables, or a rustc oracle; do not
-chase them unless the task is about them. Compare by test name, not by count.
+strip and the five `retention_closure::local` entries with the fingerprint
+layer removal, so the conservative list is 13 names. They depend on
+uncommitted `.temp/` artifacts, profiler environment variables, or a rustc
+oracle; do not chase them unless the task is about them. Compare by test name,
+not by count.
 
 - `rum-host` `tests/lp03_phase_rows.rs`: `lp03_adopted_phases_are_exact_in_completed_and_resumed_runs`, `lp658_host_eval_reset`, `lp658_host_resume_reset`
 - `rum-host` `tests/lp04_definition_rows.rs`: `lp04_adopted_definition_rows_are_exact_in_completed_and_resumed_runs`
 - `rum-host` `tests/lp05_assignment_rows.rs`: `lp05_adopted_assignment_rows_are_exact_in_completed_and_resumed_runs`
 - `rum-runtime` lib: `runtime::profiling::logical::control_tests::lp655_root_context_falsifier`, `runtime::profiling::logical::control_tests::lp656_public_root_context_falsifier`
-- `rum-stdlib` lib: `tests::retention_closure::census::tests::production_rejection_census_is_complete`, `tests::retention_closure::compiler_oracle::compiler_oracle_agrees_with_resolution_claims`, `tests::retention_closure::compiler_oracle::corpus::census_constructor_resolutions_are_compiler_observed`, `tests::retention_closure::compiler_oracle::exact::exact_types_and_constructor_claims_match_rustc`, `tests::retention_closure::compiler_oracle::methods::inherent_method_claims_match_rustc`, `tests::retention_closure::local::oracle::local_probe_claims_match_stable_rustc`, `tests::retention_closure::local::production::local_production_acceptance`, `tests::retention_closure::local::promotion_tests::production_inventory_rejects_removed_redirected_stale_and_omitted_evidence`, `tests::retention_closure::local::promotion_tests::production_promotion_cannot_launder_consumers_or_runtime_domain`, `tests::retention_closure::local::reads::oracle::local_option_read_claims_match_stable_rustc`, `tests::retention_closure::production_obligations_are_exact`
+- `rum-stdlib` lib: `tests::retention_closure::census::tests::production_rejection_census_is_complete`, `tests::retention_closure::compiler_oracle::compiler_oracle_agrees_with_resolution_claims`, `tests::retention_closure::compiler_oracle::corpus::census_constructor_resolutions_are_compiler_observed`, `tests::retention_closure::compiler_oracle::exact::exact_types_and_constructor_claims_match_rustc`, `tests::retention_closure::compiler_oracle::methods::inherent_method_claims_match_rustc`, `tests::retention_closure::production_obligations_are_exact`
 
 ## v0.3.0
 
@@ -82,7 +90,9 @@ tag `v0.3.0` after the user approves.
 
 - G13 S10–S54, F1–F23, R; E2.
 - Retention line: resume at E0, then Q3, Q1/Q2/Q4/Q5; 13 regions / 195
-  declarations.
+  declarations. The fingerprint certification layer was removed on
+  2026-11-30; the analyzer, census and compiler oracle remain, so rebuild the
+  layer from git when the line resumes.
 - Process-level symbol table and the binary snapshot format.
 - Phase 2.4: remove the tests' dependency on untracked `.temp/` artifacts
   (the reproducibility debt behind most baseline reds).
@@ -93,9 +103,3 @@ tag `v0.3.0` after the user approves.
   channel, drop the frames; gives up Layer C), route B (bytecode VM), or
   freeze+refuse (keep the working frames, refuse non-resumable
   `InputRequired` instead of losing the continuation).
-- Refresh `crates/rum-stdlib/src/tests/retention_closure/inventory/
-  promoted.tsv` against the post-strip fingerprint context: the three
-  `retention_closure::local` reds (`local_production_acceptance` and the two
-  promotion tests) are in the baseline but were green at Phase 2.2; the strip
-  changed the context and the promoted certificates still carry CM-era strings.
-  This is an inventory refresh, not a product regression.

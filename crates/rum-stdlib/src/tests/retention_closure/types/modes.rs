@@ -94,11 +94,6 @@ pub(in super::super) fn mode_parameter(
     Ok(mode)
 }
 
-pub(in super::super) fn is_mode(t: &ExactTy) -> bool {
-    // Accounting protocol callers retain their original, narrower admission.
-    MODE_DOMAINS[0].contains(t)
-}
-
 pub(in super::super) fn with_mode(
     source: &Source,
     f: &Function,
@@ -121,12 +116,6 @@ pub(in super::super) fn with_mode(
     f.sig = without_generics(&f.sig);
     f.impl_generics = String::new();
     Ok(f)
-}
-
-/// Check the finite domain from impl headers only. A third, generic or
-/// conditional implementation invalidates enumeration rather than vanishing.
-pub(in super::super) fn domain(source: &Source) -> Result<(), String> {
-    MODE_DOMAINS[0].check(source)
 }
 
 impl ModeDomain {

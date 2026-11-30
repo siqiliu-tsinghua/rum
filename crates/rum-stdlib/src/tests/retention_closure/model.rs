@@ -79,15 +79,6 @@ pub(super) fn attr(text: &str) -> syn::Attribute {
     attrs.into_iter().next().unwrap()
 }
 
-pub(super) fn block(text: &str) -> String {
-    tokens(&ast::<syn::Block>(text))
-}
-pub(super) fn signature(text: &str) -> String {
-    tokens(&ast::<syn::Signature>(text))
-}
-pub(super) fn type_text(text: &str) -> String {
-    tokens(&ast::<syn::Type>(text))
-}
 pub(super) fn attribute_text(text: &str) -> String {
     tokens(&attr(text))
 }
