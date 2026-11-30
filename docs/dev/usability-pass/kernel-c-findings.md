@@ -285,7 +285,7 @@ failure contract. There is no CLI exit-code gap.
 
 | Builtin | Origin | Verdict | Axis | Finding | Proposal | Size |
 |---|---|---|---|---|---|---|
-| `FileNames` | WL | candidate, not auto-gap | convenience | The head is absent (`NameQ["FileNames"] -> False`, and the call stays inert; E8). It was deliberately removed with general FS builtins, but mma-hol `run_all.wls` uses the folk glob discovery idiom and silently skipped most tests when it was absent (`PROGRESS.md:634-650`; `docs/dev/usability-pass.md:325-334`). | Decision candidate: a long-tail, provider-mediated read-only glob head labeled `FileRead`; no broader filesystem family or package-manager scope. If accepted, it needs the mma-hol Strict gate at the director's gate. | M / decision |
+| `FileNames` | WL | candidate, not auto-gap | convenience | The head is absent (`NameQ["FileNames"] -> False`, and the call stays inert; E8). It was deliberately removed with general FS builtins, but mma-hol `run_all.wls` uses the folk glob discovery idiom and silently skipped most tests when it was absent ([PROGRESS.md:634-650](https://github.com/siqiliu-tsinghua/rum/blob/d676c334/PROGRESS.md#L634-L650); `docs/dev/usability-pass.md:325-334`). | Decision candidate: a long-tail, provider-mediated read-only glob head labeled `FileRead`; no broader filesystem family or package-manager scope. If accepted, it needs the mma-hol Strict gate at the director's gate. | M / decision |
 
 ## Capability-label review (whole-unit)
 
@@ -812,7 +812,7 @@ maps it to typed `HostEvalOutcome::InputRequired` and resumes explicitly
 `crates/rum-host/src/session.rs:267-287`, `:338-354`), with public contract tests
 at `crates/rum-host/tests/adapter_contract.rs:41-71` and
 `crates/rum-host/src/tests.rs:645-663`. The earlier user-decided lifecycle
-precedent is recorded in `docs/dev/codex/brief-183-exit-capability.md:1-80`.
+precedent is recorded in [brief 183](https://github.com/siqiliu-tsinghua/rum/blob/d676c334/docs/dev/codex/brief-183-exit-capability.md#L1-L80).
 
 ### E8 — tests, markers/data heads, and absent `FileNames`
 
@@ -838,7 +838,7 @@ exit=0
 `crates/rum-runtime/src/runtime/debug_tools/test_report/create.rs:4-60` and
 `test_report/parsing.rs:69-97`; report failure detail/timing is assembled at
 `test_report/report.rs:180-285`. The absence and acceptance-suite consumer are
-recorded at `PROGRESS.md:634-650` and `docs/dev/usability-pass.md:325-334`.
+recorded at [PROGRESS.md:634-650](https://github.com/siqiliu-tsinghua/rum/blob/d676c334/PROGRESS.md#L634-L650) and `docs/dev/usability-pass.md:325-334`.
 
 ## Stop-loss and open questions
 

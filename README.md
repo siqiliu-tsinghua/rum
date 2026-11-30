@@ -121,7 +121,6 @@ The repository is a Cargo workspace with these crates:
 - [Disclaimer, Trademarks, and Project History](./DISCLAIMER.md)
 - [Architecture](./ARCHITECTURE.md)
 - [TODO / Roadmap](./TODO.md)
-- [Progress Log](./PROGRESS.md)
 - [Testing Strategy](./docs/testing-strategy.md)
 - [Lowering Canonical Forms](./docs/lowering-canonical-forms.md)
 - [Runtime Evaluation Audit](./docs/runtime-evaluation-audit.md)

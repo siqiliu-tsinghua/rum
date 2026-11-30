@@ -75,7 +75,7 @@ CASES = (
 )
 # The 2026-09-21 cold-sixteen-final run took 129.24s, at most 10.13s per check.
 # Ten times that per-check maximum, rounded up to a minute, is 120s.
-# Full output: docs/dev/codex/report-483-bounded-destruction-print-sink.md.
+# Full output: https://github.com/siqiliu-tsinghua/rum/blob/d676c334/docs/dev/codex/report-483-bounded-destruction-print-sink.md.
 CHECK_TIMEOUT_SECONDS = 120
 
 

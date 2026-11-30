@@ -1,7 +1,7 @@
 # Retention closure: why traversal failed, and what replaces it
 
 Status: direction record, 2026-09-23. Supersedes the A3-A6 staging drafted in
-`docs/dev/codex/brief-532-admitted-surface-design.md` as a *completion* plan.
+[brief 532](https://github.com/siqiliu-tsinghua/rum/blob/d676c334/docs/dev/codex/brief-532-admitted-surface-design.md) as a *completion* plan.
 The measurements behind it are in briefs 533-536.
 
 ## The property we are trying to enforce

@@ -40,9 +40,12 @@ invocation.
 
 ## Maintainer workflow
 
-- `dispatch-brief.sh` — dispatch a Codex task brief for execution (the internal
-  director/Codex workflow; see [`CLAUDE.md`](../CLAUDE.md) and
-  [`docs/dev/codex/`](../docs/dev/codex/)).
+The 2026-11-30 overhaul retired the brief/gate workflow; these scripts remain
+only until Phase 2.3 removes them.
+
+- `dispatch-brief.sh` — dispatch a Codex task brief for execution. Retired by
+  the 2026-11-30 overhaul; the historical briefs are at
+  https://github.com/siqiliu-tsinghua/rum/tree/d676c334/docs/dev/codex.
 - `report.py` — the structured worker report (`rum-report/1`): `check`,
   `summary`, `show`, `render`.
 - `director-gate.py` — the director's gate in one command: the scope check,

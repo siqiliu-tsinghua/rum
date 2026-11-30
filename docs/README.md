@@ -47,10 +47,9 @@ guide; if you are looking up a builtin, use the reference.
 ## Internal development record
 
 - **[dev/](./dev/)** — the transparent working history: per-line design docs and
-  contracts, the Codex task briefs under [dev/codex/](./dev/codex/), the
-  usability-pass ledgers, and audit findings. You do **not** need any of it to use
-  or embed `rum`; it is kept public as the project's development record. See
-  [dev/README.md](./dev/README.md).
+  contracts, the usability-pass ledgers, and audit findings. You do **not** need
+  any of it to use or embed `rum`; it is kept public as the project's
+  development record. See [dev/README.md](./dev/README.md).
 
 ## Repository-root documents
 

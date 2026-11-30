@@ -3,7 +3,7 @@
 This document records rum's own candidate contract for matching `Optional`
 arguments under a `Flat` + `Orderless` head. It replaces a WK-derived
 expectation retired as a testing-policy fossil by
-[Brief 276](codex/brief-276-flat-optional-respec.md) on 2026-07-20.
+[Brief 276](https://github.com/siqiliu-tsinghua/rum/blob/d676c334/docs/dev/codex/brief-276-flat-optional-respec.md) on 2026-07-20.
 
 ## Status
 
