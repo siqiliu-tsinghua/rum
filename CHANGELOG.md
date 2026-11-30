@@ -5,7 +5,49 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Pre-1.0,
 minor versions may include breaking changes; the project aims to follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html) once it reaches 1.0.
 
-## [Unreleased]
+## [0.3.0] — 2026-12-01
+
+### Highlights
+
+v0.3.0 is the security-hardening release since v0.2.0; it has no new
+language-family features. The user-visible highlights:
+
+- Deep values no longer abort the process: the stability walk, the pattern
+  matcher, four recursive descents and ten traversals stay on the 2 MiB native
+  stack, and rebuilt results evaluate through the guarded path.
+- The per-request memory ceiling measures the whole session, and every builtin
+  declares a growth contract; the JSON/YAML/TOML/XML encoders refuse values
+  nested past the decoder's depth limit.
+- Cancellation is one mechanism: a suspended request, a queued input, and an
+  overlapping request all terminate and clean up without leaking kernel state.
+- The Jupyter adapter bounds its hand-written JSON parser at 256 levels and
+  refuses to start on an unrecognized signature scheme; HMAC comparison is
+  constant-time.
+- The host contract documents `$Context`/`$ContextPath` as session state, the
+  code-execution consequence of `restore_from_bytes`, and a threat-model
+  boundary (request vs session, the bundled Jupyter host, modeled ceiling vs
+  process RSS).
+
+### Security
+
+- The Jupyter connection-file parser now enforces a 256-level JSON nesting
+  limit instead of recursing without a bound.
+- The Jupyter kernel now refuses to start when the connection file declares an
+  unrecognized signature scheme; an empty key remains the protocol's
+  no-signature case and warns at startup. HMAC signature checks compare in
+  constant time.
+
+### Changed
+
+- The host documentation now states that `$Context`/`$ContextPath` are session
+  state: a terminated request leaves them where the evaluation left them, and
+  `reset()` restores the configured context. A timeout-termination regression
+  test pins the behavior.
+- `restore_from_bytes` now documents the consequence that restoring untrusted
+  bytes executes them under the session's capability policy.
+- The embedding contract now has a threat-model boundary section covering
+  request vs session state, the bundled Jupyter kernel's authority, and the
+  modeled-memory-ceiling vs process-RSS gap.
 
 ### Fixed
 

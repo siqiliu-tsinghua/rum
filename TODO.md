@@ -22,7 +22,13 @@ brief/gate process with a direct workflow; the directive is `rum-plan-v2.md`
   retention analyzer, census and compiler oracle stay for v0.4+.
   `typed-slot-stages.tsv` receipts and its census baseline updated. Workspace:
   **4,237 / 7 / 60**, 0 new by name.
-- [ ] Phase 3: `v0.3.0` as below.
+- [x] Phase 3.1 audit items: JSON depth (`661e790b`), signature policy
+  (`fb7f7fbf`), `$Context` docs+test (`d24b5acf`), `restore_from_bytes` docs
+  (`e7c0a336`), threat-model section (`0d2a302a`). Workspace:
+  **4,240 / 7 / 60**, 0 new by name.
+- [ ] Phase 3.3 release: `CHANGELOG.md` and the workspace version are updated
+  to `0.3.0`; the release gate is green (4,240 / 7 / 60, 0 new by name). Tag
+  `v0.3.0` after the user approves.
 - [ ] Phase 4: the user chooses the suspension architecture (see Later).
 
 ## Standing engineering debt
@@ -34,8 +40,8 @@ brief/gate process with a direct workflow; the directive is `rum-plan-v2.md`
 
 ## Known environment-dependent test failures
 
-Baseline measured on the post-Phase 2.3b tree (2026-11-30, this host,
-`RUST_TEST_THREADS=8`, `-j8`): 4,237 passed / 7 failed / 60 ignored; 7
+Baseline measured on the post-Phase 3.1 tree (2026-11-30, this host,
+`RUST_TEST_THREADS=8`, `-j8`): 4,240 passed / 7 failed / 60 ignored; 7
 unique failing tests, all in the list below. The two
 `oracle::obligations::execution_tests::cm_*` entries left with the CM1–CM3
 strip and the five `retention_closure::local` entries with the fingerprint
@@ -81,10 +87,11 @@ for input) belong in `CHANGELOG.md`; do not re-list them as open.
    modeled memory cap and the host RSS watchdog is a known limitation for
    v0.4.
 
-Release steps: update `CHANGELOG.md` `[Unreleased]` from `v0.2.0`; set
-`[workspace.package] version = "0.3.0"`; `cargo fmt --check`; the workspace
-suite against the baseline above (no new failures by name); commit, push, and
-tag `v0.3.0` after the user approves.
+All five audit items are implemented (see the Phase 3.1 queue entry). Release
+steps: `CHANGELOG.md` and `[workspace.package] version = "0.3.0"` are updated;
+`cargo fmt --check` and the workspace suite against the baseline above (no new
+failures by name) are the gate; commit, push, and tag `v0.3.0` after the user
+approves.
 
 ## Later (v0.4+)
 
@@ -103,3 +110,7 @@ tag `v0.3.0` after the user approves.
   channel, drop the frames; gives up Layer C), route B (bytecode VM), or
   freeze+refuse (keep the working frames, refuse non-resumable
   `InputRequired` instead of losing the continuation).
+- The trusted-leaf fingerprint in `retention_closure/inventory/leaves.tsv`
+  includes `Cargo.lock`; a workspace version bump refreshes five rows.
+  Consider hashing only the external dependency set when the retention line
+  resumes.
