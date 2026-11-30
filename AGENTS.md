@@ -4,10 +4,11 @@ This file is the first-stop guide for coding agents working in this
 repository. Keep it short and link to the canonical documents instead of
 duplicating them.
 
-`CLAUDE.md` is a separate document for the supervising Claude director (role
-split, the Codex task-brief workflow, and the authoritative gate). An
-executing agent does not need it; follow the brief you were given plus this
-guide.
+`CLAUDE.md` is a separate document for the supervising Claude director
+(direction, the authoritative gate, and the commit/push). An executing agent
+does not need it; follow the task you were given plus this guide. Work is
+done directly: inspect, edit, test, and leave the tree for the director's
+gate. There are no task-brief, JSON-report or state-handoff documents.
 
 ## Project Snapshot
 
@@ -49,6 +50,12 @@ The workspace is organized as Rust crates:
    a same-tier neighbor of the target label, is a defect to fix or report.
 4. Do not "fix" a failing test by weakening its documented contract; surface
    the conflict instead.
+5. **Acceptance baseline.** The workspace suite is not fully green on every
+   machine; `TODO.md`'s `## Known environment-dependent test failures`
+   records the known baseline. A change must introduce no new failure by
+   test name against that baseline. Reproduce a new red at
+   `--test-threads=1` before calling it a defect. Do not chase baseline reds
+   unless the task is about them.
 
 ## Reading Path
 
@@ -85,7 +92,9 @@ cargo test --workspace
 
 Use focused tests while iterating, then run the broader relevant suite before
 handing work back. For runtime semantics work, `cargo test -p rum-runtime` is
-the default minimum; cross-crate changes need `--workspace`.
+the default minimum; cross-crate changes need `--workspace`. Run the
+workspace suite with `RUST_TEST_THREADS=8` and `--no-fail-fast`; it is
+memory-heavy, so cap it with `scripts/memory-scope.sh <unit> 14G` at `-j8`.
 
 For long-running commands or anything that may spawn child processes, do not
 start them bare. Use `scripts/run-bounded.py --timeout SECONDS -- <command>`
@@ -114,12 +123,14 @@ kernel crates — there is almost always a safe equivalent at the same cost
 `.take()` for a manual `Drop`). If you believe `unsafe` is unavoidable, STOP
 and surface it for a decision rather than shipping it.
 
-**Hot-path changes are measured, not asserted.** A change touching an
-evaluation hot path (eval/dispatch/matcher, `Expr`/`SharedExpr`/`SharedArgs`
-construction or `Drop`, candidate-value lookup) must be gated with a
+**Hot-path changes are measured, not asserted.** A task that explicitly
+optimizes, or that structurally changes an evaluation hot path
+(eval/dispatch/matcher, `Expr`/`SharedExpr`/`SharedArgs` construction or
+`Drop`, candidate-value lookup), is gated with a
 `scripts/core-language-microbench.sh` base-vs-new A/B — a "no default-path
 cost" intention is not evidence; an O(N) cost hidden inside a "fast path"
-only shows up when measured.
+only shows up when measured. Ordinary bug fixes and cleanups do not run the
+full microbench panel; they still may not add a default-path cost.
 
 The timing suite uses in-kernel `AbsoluteTiming` backed by Rust's monotonic
 `Instant`. Never difference the wall clock, and do not make timing decisions
@@ -149,9 +160,36 @@ branch paid on every call when the flag is off is a regression.
   `run_all.wls`) is correct and unaffected.
 - Preserve user changes in a dirty worktree. Never revert unrelated edits just
   to make a patch easier.
-- Prefer small, reviewable commits with messages that state the semantic or
-  organizational change (when the workflow has you commit at all — Codex
-  briefs leave the tree uncommitted for the gate).
+- The director owns commits; workers leave the tree uncommitted. When you do
+  commit, prefer small, reviewable commits whose messages state the semantic
+  or organizational change.
+- **`TODO.md` is load-bearing.** `crates/rum-stdlib/src/tests/ownership_graph/
+  host_payload_ledger.rs` reads it with `include_str!`, and a test splits on
+  `## Standing engineering debt`. Keep that exact heading and the pinned
+  phrases ``Deep `Expr` trees`` and "native stack on drop" (contiguous, not
+  split across a line); keep the file under 150 lines.
 - When behavior documented in the guide/reference changes intentionally,
   update the documentation in the same change; the reference drift test will
   fail otherwise.
+
+## Lessons that still bind
+
+These come from incidents, not process ceremony.
+
+- A check nobody has watched fail is not known to work; ship its falsifier.
+  A certificate must force the transformation it names.
+- Calibrate an instrument against a known answer before believing it — a
+  negative result most of all. Trace a mutant's predicted red to its
+  observer.
+- Green measurements do not cover shape: grep the diff for `unreachable!`/
+  `expect` on states the types allow, duplicated bodies, new warnings and
+  file sizes.
+- Reclassification is not repair: moving a declaration into an unenforced
+  contract is a deferral.
+- Worker reports can be invented; gate from code and reruns, and require
+  copied verdict lines.
+- A dangling citation may be a truncated write; check the log tail.
+- Permission lists get under-enumerated; write a disclosure duty. An
+  inventory rule must cover what new call edges make reachable.
+- Hot recursive frames: stack bytes per level are the contract; move locals,
+  not control flow; put the check where the growth is.
