@@ -373,6 +373,7 @@ fn loopback_connection_with_signature(
         signature_scheme,
         kernel_name: Some("rum".to_string()),
     })
+    .expect("valid connection")
     .with_username("rum-kernel")
     .with_session_validation("frontend-session"))
 }

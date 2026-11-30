@@ -44,15 +44,20 @@ pub struct KernelBootstrapConfig {
     pub connection: KernelConnectionFile,
     pub username: String,
     pub session_id_validation: Option<String>,
+    signature_policy: crate::KernelSignaturePolicy,
 }
 
 impl KernelBootstrapConfig {
-    pub fn from_connection_file(connection: KernelConnectionFile) -> Self {
-        Self {
+    pub fn from_connection_file(
+        connection: KernelConnectionFile,
+    ) -> Result<Self, crate::KernelConnectionFileError> {
+        let signature_policy = connection.signature_policy()?;
+        Ok(Self {
             connection,
             username: "kernel".to_string(),
             session_id_validation: None,
-        }
+            signature_policy,
+        })
     }
 
     pub fn with_username(mut self, username: impl Into<String>) -> Self {
@@ -83,7 +88,7 @@ impl KernelBootstrapConfig {
 
     pub fn wire_config(&self) -> KernelWireConfig {
         let mut config =
-            KernelWireConfig::default().with_signature_policy(self.connection.signature_policy());
+            KernelWireConfig::default().with_signature_policy(self.signature_policy.clone());
         if let Some(session_id) = &self.session_id_validation {
             config.session_id = Some(session_id.clone());
         }

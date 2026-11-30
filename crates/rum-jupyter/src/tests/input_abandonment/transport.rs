@@ -41,7 +41,8 @@ fn red_event_pump_without_stdin_abandons() {
 
 #[test]
 fn red_local_driver_without_stdin_abandons() {
-    let config = KernelBootstrapConfig::from_connection_file(test_connection_file());
+    let config = KernelBootstrapConfig::from_connection_file(test_connection_file())
+        .expect("valid connection");
     let codec = config.wire_codec();
     let mut driver = KernelSocketDriver::new(
         config.event_pump(Session::new()),

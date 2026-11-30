@@ -120,13 +120,24 @@ impl KernelConnectionFile {
         format!("{}://{}:{}", self.transport.as_str(), self.ip, self.hb_port)
     }
 
-    pub fn signature_policy(&self) -> KernelSignaturePolicy {
-        match (&self.signature_scheme, self.key.is_empty()) {
-            (_, true) | (KernelSignatureScheme::None, _) => KernelSignaturePolicy::Disabled,
-            (KernelSignatureScheme::HmacSha256, false) => {
-                KernelSignaturePolicy::Required(self.key.clone())
+    pub fn signature_policy(&self) -> Result<KernelSignaturePolicy, KernelConnectionFileError> {
+        if self.key.is_empty() {
+            eprintln!(
+                "warning: Jupyter connection file has an empty key; message signing is disabled"
+            );
+            return Ok(KernelSignaturePolicy::Disabled);
+        }
+
+        match &self.signature_scheme {
+            KernelSignatureScheme::HmacSha256 => {
+                Ok(KernelSignaturePolicy::Required(self.key.clone()))
             }
-            (KernelSignatureScheme::Other(_), false) => KernelSignaturePolicy::Disabled,
+            KernelSignatureScheme::None => Ok(KernelSignaturePolicy::Disabled),
+            KernelSignatureScheme::Other(scheme) => {
+                Err(KernelConnectionFileError::UnsupportedSignatureScheme {
+                    scheme: scheme.clone(),
+                })
+            }
         }
     }
 }
@@ -137,6 +148,7 @@ pub enum KernelConnectionFileError {
     MissingField { field: &'static str },
     InvalidField { field: &'static str, value: String },
     InvalidJson { message: String },
+    UnsupportedSignatureScheme { scheme: String },
 }
 
 fn parse_object(input: &str) -> Result<BTreeMap<String, JsonValue>, KernelConnectionFileError> {

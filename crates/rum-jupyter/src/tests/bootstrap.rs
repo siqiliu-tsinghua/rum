@@ -32,7 +32,9 @@ fn connection_file_parser_loads_jupyter_connection_shapes() {
     );
     assert_eq!(connection.kernel_name.as_deref(), Some("rum"));
     assert_eq!(
-        connection.signature_policy(),
+        connection
+            .signature_policy()
+            .expect("hmac-sha256 with a key is valid"),
         KernelSignaturePolicy::Required("secret".to_string())
     );
 }
@@ -73,6 +75,7 @@ fn bootstrap_config_derives_endpoints_and_wire_policy_from_connection_file() {
     .expect("connection file should parse");
 
     let bootstrap = KernelBootstrapConfig::from_connection_file(connection)
+        .expect("valid connection")
         .with_username("rum-kernel")
         .with_session_validation("frontend-session");
     let layout = bootstrap.transport_layout();
@@ -112,9 +115,13 @@ fn connection_file_signature_policy_respects_declared_signature_scheme() {
         connection.signature_scheme,
         KernelSignatureScheme::Other("hmac-sha512".to_string())
     );
+    let error = KernelBootstrapConfig::from_connection_file(connection)
+        .expect_err("the bootstrap must refuse an unknown signature scheme");
     assert_eq!(
-        connection.signature_policy(),
-        KernelSignaturePolicy::Disabled
+        error,
+        KernelConnectionFileError::UnsupportedSignatureScheme {
+            scheme: "hmac-sha512".to_string()
+        }
     );
 }
 
@@ -157,7 +164,8 @@ fn mock_transport_backend_exposes_bootstrap_boundary_for_future_real_transports(
     )
     .expect("connection file should parse");
 
-    let bootstrap = KernelBootstrapConfig::from_connection_file(connection);
+    let bootstrap =
+        KernelBootstrapConfig::from_connection_file(connection).expect("valid connection");
     let backend = MockTransportBackend::new(bootstrap.clone());
 
     assert_eq!(backend.bootstrap_config(), &bootstrap);
@@ -178,6 +186,7 @@ fn mock_transport_backend_exposes_bootstrap_boundary_for_future_real_transports(
 #[test]
 fn local_socket_transport_backend_exposes_frontend_boundary_for_frontend_style_flows() {
     let bootstrap = KernelBootstrapConfig::from_connection_file(test_connection_file())
+        .expect("valid connection")
         .with_username("rum-kernel")
         .with_session_validation("frontend-session");
     let backend = LocalSocketTransportBackend::new(bootstrap.clone());
@@ -199,6 +208,7 @@ fn local_socket_transport_backend_exposes_frontend_boundary_for_frontend_style_f
 #[test]
 fn frontend_style_execute_round_trip_uses_local_socket_backend() {
     let bootstrap = KernelBootstrapConfig::from_connection_file(test_connection_file())
+        .expect("valid connection")
         .with_username("rum-kernel")
         .with_session_validation("frontend-session");
     let codec = bootstrap.wire_codec();
@@ -256,6 +266,7 @@ fn frontend_style_execute_round_trip_uses_local_socket_backend() {
 #[test]
 fn frontend_style_stdin_round_trip_uses_local_socket_backend() {
     let bootstrap = KernelBootstrapConfig::from_connection_file(test_connection_file())
+        .expect("valid connection")
         .with_session_validation("frontend-session");
     let codec = bootstrap.wire_codec();
     let mut backend = LocalSocketTransportBackend::new(bootstrap);
@@ -345,7 +356,8 @@ fn frontend_style_stdin_round_trip_uses_local_socket_backend() {
 
 #[test]
 fn local_socket_transport_backend_echoes_heartbeat_payloads() {
-    let bootstrap = KernelBootstrapConfig::from_connection_file(test_connection_file());
+    let bootstrap = KernelBootstrapConfig::from_connection_file(test_connection_file())
+        .expect("valid connection");
     let mut backend = LocalSocketTransportBackend::new(bootstrap);
     let frontend = backend.frontend();
 
@@ -362,7 +374,8 @@ fn local_socket_transport_backend_echoes_heartbeat_payloads() {
 
 #[test]
 fn socket_session_config_derives_zero_mq_facing_socket_shapes() {
-    let bootstrap = KernelBootstrapConfig::from_connection_file(test_connection_file());
+    let bootstrap = KernelBootstrapConfig::from_connection_file(test_connection_file())
+        .expect("valid connection");
     let session = bootstrap.socket_session_config();
 
     assert_eq!(session.shell.kind, KernelSocketKind::Router);
@@ -381,6 +394,7 @@ fn socket_session_config_derives_zero_mq_facing_socket_shapes() {
 #[test]
 fn socket_driver_pumps_heartbeat_and_execute_over_local_session() {
     let bootstrap = KernelBootstrapConfig::from_connection_file(test_connection_file())
+        .expect("valid connection")
         .with_username("rum-kernel")
         .with_session_validation("frontend-session");
     let codec = bootstrap.wire_codec();
@@ -441,6 +455,7 @@ fn socket_driver_pumps_heartbeat_and_execute_over_local_session() {
 #[test]
 fn socket_driver_observes_shutdown_promptly_during_running_execute() {
     let bootstrap = KernelBootstrapConfig::from_connection_file(test_connection_file())
+        .expect("valid connection")
         .with_session_validation("frontend-session");
     let codec = bootstrap.wire_codec();
     let mut backend = LocalSocketTransportBackend::new(bootstrap.clone());
@@ -537,6 +552,7 @@ fn socket_driver_observes_shutdown_promptly_during_running_execute() {
 #[test]
 fn socket_driver_resumes_stdin_round_trip_over_local_session() {
     let bootstrap = KernelBootstrapConfig::from_connection_file(test_connection_file())
+        .expect("valid connection")
         .with_session_validation("frontend-session");
     let codec = bootstrap.wire_codec();
     let mut backend = LocalSocketTransportBackend::new(bootstrap.clone());

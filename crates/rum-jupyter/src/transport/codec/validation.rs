@@ -2,6 +2,22 @@ use crate::signature::hmac_sha256_hex;
 
 use super::*;
 
+/// Signatures are fixed-width hex strings; compare every byte even after a
+/// mismatch so the check does not reveal how many leading bytes matched.
+fn signatures_equal(found: &str, expected: &str) -> bool {
+    let found = found.as_bytes();
+    let expected = expected.as_bytes();
+    if found.len() != expected.len() {
+        return false;
+    }
+
+    let mut difference = 0u8;
+    for (left, right) in found.iter().zip(expected) {
+        difference |= left ^ right;
+    }
+    difference == 0
+}
+
 impl KernelWireCodec {
     pub(super) fn validate_delimiter(&self, delimiter: &str) -> Result<(), KernelWireError> {
         if delimiter == self.config.delimiter {
@@ -42,12 +58,12 @@ impl KernelWireCodec {
         ) {
             (None, _) => Ok(()),
             (Some(expected), KernelSignaturePolicy::Optional(_)) => match &message.signature {
-                Some(found) if found == &expected => Ok(()),
+                Some(found) if signatures_equal(found, &expected) => Ok(()),
                 Some(_) => Err(KernelWireError::InvalidSignature),
                 None => Ok(()),
             },
             (Some(expected), KernelSignaturePolicy::Required(_)) => match &message.signature {
-                Some(found) if found == &expected => Ok(()),
+                Some(found) if signatures_equal(found, &expected) => Ok(()),
                 Some(_) => Err(KernelWireError::InvalidSignature),
                 None => Err(KernelWireError::MissingSignature),
             },
@@ -187,5 +203,18 @@ impl KernelWireCodec {
                 msg_type: msg_type.to_string(),
             })
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::signatures_equal;
+
+    #[test]
+    fn signatures_equal_accepts_only_identical_values() {
+        assert!(signatures_equal("deadbeef", "deadbeef"));
+        assert!(!signatures_equal("deadbeef", "deadbee0"));
+        assert!(!signatures_equal("deadbeef", "deadbee"));
+        assert!(!signatures_equal("", "deadbeef"));
     }
 }

@@ -173,6 +173,7 @@ fn test_connection() -> KernelBootstrapConfig {
         )
         .expect("connection file should parse"),
     )
+    .expect("valid connection")
     .with_username("rum-kernel")
     .with_session_validation("frontend-session")
 }

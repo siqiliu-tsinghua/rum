@@ -64,8 +64,11 @@ pub fn run_native_kernel_with_config(
             message: describe_connection_file_error(connection_path, &error),
         }
     })?;
-    let bootstrap =
-        KernelBootstrapConfig::from_connection_file(connection).with_username(config.username);
+    let bootstrap = KernelBootstrapConfig::from_connection_file(connection)
+        .map_err(|error| NativeKernelLauncherError::ConnectionFile {
+            message: describe_connection_file_error(connection_path, &error),
+        })?
+        .with_username(config.username);
     let mut backend = NativeZeroMqTransportBackend::new_native(bootstrap).map_err(|error| {
         NativeKernelLauncherError::Backend {
             message: describe_backend_error(&error),
@@ -110,6 +113,10 @@ fn describe_connection_file_error(
         ),
         KernelConnectionFileError::InvalidJson { message } => format!(
             "invalid Jupyter connection file {}: {message}",
+            connection_path.display()
+        ),
+        KernelConnectionFileError::UnsupportedSignatureScheme { scheme } => format!(
+            "invalid Jupyter connection file {}: unsupported signature scheme `{scheme}`; refusing to start without signature verification",
             connection_path.display()
         ),
     }
