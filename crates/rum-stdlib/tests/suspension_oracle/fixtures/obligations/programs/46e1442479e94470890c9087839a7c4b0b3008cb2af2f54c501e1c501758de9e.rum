@@ -1,1 +1,0 @@
-InputString["prior"];AppendTo[log,701];c17answer=(c17guarded[17]);AppendTo[log,709];{c17answer,log}

@@ -1,1 +1,0 @@
-Block[{Global`c7scope=23},Cases[{1,2,3},List,{1}]]

@@ -1,1 +1,0 @@
-InputString["prior"];C8FixedPointStep[Input["c8step1"],1,3]

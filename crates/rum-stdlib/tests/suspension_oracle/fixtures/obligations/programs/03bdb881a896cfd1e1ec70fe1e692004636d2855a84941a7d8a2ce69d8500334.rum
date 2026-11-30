@@ -1,1 +1,0 @@
-InputString["prior"];Do[c19answer=(c19suffix[17]);Return[c19answer],{1}]

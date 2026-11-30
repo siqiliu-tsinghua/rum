@@ -1,1 +1,0 @@
-Block[{scope=23},AppendTo[log,701];c16answer=(ConformSchema[17,_?Function[x,Input["finish"]]]);AppendTo[log,709];{c16answer,log}]

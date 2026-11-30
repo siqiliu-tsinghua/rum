@@ -1,1 +1,0 @@
-InputString["rewrite caller"];Cases[{1,2,3,4,5},List,{1}]

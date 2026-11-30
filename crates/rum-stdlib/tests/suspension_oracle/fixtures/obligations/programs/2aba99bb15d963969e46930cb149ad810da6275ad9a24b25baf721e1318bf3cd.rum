@@ -1,1 +1,0 @@
-InputString["c7prior"];Hold[71,Evaluate[MemberQ[c7f[1],c7f,{0,Infinity}]],79]

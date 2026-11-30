@@ -1,1 +1,0 @@
-Block[{scope=23},Do[c28answer=(7+(Input["finish"]));Return[c28answer],{1}]]

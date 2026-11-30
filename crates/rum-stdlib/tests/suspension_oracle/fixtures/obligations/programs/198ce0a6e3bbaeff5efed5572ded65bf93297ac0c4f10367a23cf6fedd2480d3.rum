@@ -1,1 +1,0 @@
-Hold[71,Evaluate[Cases[(InputString["target"];{11,{17},{23}}),_Integer,c21level]],79]

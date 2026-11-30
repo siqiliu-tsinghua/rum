@@ -1,1 +1,0 @@
-InputString["control caller"];Catch[Throw[73,tag],Global`catchPattern]

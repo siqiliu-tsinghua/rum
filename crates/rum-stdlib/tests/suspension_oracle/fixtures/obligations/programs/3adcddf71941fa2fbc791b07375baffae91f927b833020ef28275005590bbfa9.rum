@@ -1,1 +1,0 @@
-Normal[LazyTake[LazyNestList[Function[x,Input["finish"]],17],1]]

@@ -1,1 +1,0 @@
-Hold[71,Evaluate[Normal[LazyTake[LazyMap[Function[x,Input["finish"]],LazyRange[17,1]],1]]],79]

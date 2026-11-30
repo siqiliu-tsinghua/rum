@@ -1,1 +1,0 @@
-Block[{Global`scope=23},Catch[Catch[WithCleanup[Throw[73,tag],Throw[99,tag]],Global`catchPattern],tag]]

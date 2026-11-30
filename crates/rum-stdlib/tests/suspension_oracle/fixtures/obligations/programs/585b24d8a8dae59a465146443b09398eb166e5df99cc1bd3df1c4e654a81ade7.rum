@@ -1,1 +1,0 @@
-Normal[LazyTake[LazyFoldList[Function[{a,x},(Input["finish"];Input["finish2"])],13,LazyRange[17,1]],2]]

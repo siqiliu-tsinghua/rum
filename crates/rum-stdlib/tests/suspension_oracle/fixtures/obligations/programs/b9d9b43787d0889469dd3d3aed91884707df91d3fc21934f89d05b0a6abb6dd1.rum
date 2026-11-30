@@ -1,1 +1,0 @@
-InputString["prior"];Do[c29answer=(7+(Input["finish"]));Return[c29answer],{1}]

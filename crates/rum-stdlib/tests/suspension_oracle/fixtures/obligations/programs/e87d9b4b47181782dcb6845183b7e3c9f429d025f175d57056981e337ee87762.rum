@@ -1,1 +1,0 @@
-InputString["prior"];Do[c15answer=(StringReplace["ab",x_:>If[c15once,(c15once=False;Input["finish"]),"X"]]);Return[c15answer],{1}]

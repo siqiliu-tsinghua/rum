@@ -1,1 +1,0 @@
-InputString["prior"];MatchQ[c14seq[71,79],c14seq[x__?c14pred,83]]
