@@ -29,7 +29,12 @@ brief/gate process with a direct workflow; the directive is
 - [x] Phase 3.3 release: `CHANGELOG.md` and the workspace version are updated
   to `0.3.0`; the release gate is green (4,240 / 0 / 67). `v0.3.0` is tagged
   (annotated, at `72b3e5d3`) and pushed.
-- [ ] Phase 4: the user chooses the suspension architecture (see Later).
+- [x] Phase 4 architecture (user ruling 2026-12-01): **route B, explicit-stack
+  bytecode VM**. Layer C and on-demand pause are required features, so route A
+  (thread + channel) is ruled out. Decision note:
+  `docs/dev/suspension-route-decision-2026-12-01.md`. Implementation is
+  **paused** until the worker queue recovers (cdx quota); the first step is
+  the VM vertical slice in the note §5.
 
 ## Standing engineering debt
 
@@ -92,7 +97,8 @@ failures by name) are the gate. The annotated `v0.3.0` tag was created on
 
 ## Later (v0.4+)
 
-- G13 S10–S54, F1–F23, R; E2.
+- G13's remaining per-frame steps (S10–S54, F1–F23, R) are superseded by the
+  route-B VM port (user ruling 2026-12-01); E2 remains open.
 - Retention line: resume at E0, then Q3, Q1/Q2/Q4/Q5; 13 regions / 195
   declarations. The fingerprint certification layer was removed on
   2026-11-30; the analyzer, census and compiler oracle remain, so rebuild the
@@ -103,10 +109,10 @@ failures by name) are the gate. The annotated `v0.3.0` tag was created on
 - Remaining audit-adjacent details: the 165 `Incremental` declarations, the
   call-cache count-vs-bytes bound, the 1,668 unattributed bytes, and the
   doc/code inconsistencies.
-- Phase 4: the suspension architecture choice — route A (worker thread +
-  channel, drop the frames; gives up Layer C), route B (bytecode VM), or
-  freeze+refuse (keep the working frames, refuse non-resumable
-  `InputRequired` instead of losing the continuation).
+- Suspension VM (route B, ruled 2026-12-01): vertical slice first (definitions
+  + one higher-order family), then the broad port against the oracle; the
+  interim fail-closed guard (freeze+refuse) is the recommended first safety
+  commit; delete the 568-frame layer only after the VM passes the oracle.
 - The trusted-leaf fingerprint in `retention_closure/inventory/leaves.tsv`
   includes `Cargo.lock`; a workspace version bump refreshes five rows.
   Consider hashing only the external dependency set when the retention line

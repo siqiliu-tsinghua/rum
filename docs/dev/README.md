@@ -13,6 +13,9 @@ designed and executed at a point in time, and may lag the current code.
 - **[overhaul-plan-2026-11-30.md](./overhaul-plan-2026-11-30.md)** — the v2
   remediation plan the 2026-11-30 overhaul executed; `TODO.md` is the live
   state.
+- **[suspension-route-decision-2026-12-01.md](./suspension-route-decision-2026-12-01.md)**
+  — the v0.4 suspension architecture ruling: route B, an explicit-stack
+  bytecode VM (Layer C and on-demand pause are required features).
 - **Design docs, contracts, and surveys** (this directory's top level) — per-line
   design documents and behavioral contracts (for example
   `lazy-sequences-design.md`, `sealed-scoping-design.md`,
