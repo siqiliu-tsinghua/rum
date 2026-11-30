@@ -49,6 +49,30 @@ are package loading and lookup (`Get`, `Needs`, `FindFile`, `FileNames`) plus
 textual persistence (`Save`, `DumpSave`). There is no general network or process
 API in the kernel.
 
+## Threat-Model Boundary
+
+This document is the embedding contract, not a complete threat model; the
+security policy is [SECURITY.md](../SECURITY.md). Three boundaries matter:
+
+- **Request vs session state.** A request carries its source and its accepted
+  cancellation/deadline handle. Definitions, attributes, options, messages,
+  loaded-package state, the print sink, and `$Context`/`$ContextPath` are
+  session state; cancellation, timeout and failure end the request, not the
+  session, and side effects installed before termination remain (see
+  [Lifecycle And Isolation](#lifecycle-and-isolation)). Isolation needs a fresh
+  session or `reset()`.
+- **The bundled Jupyter kernel is a host.** The `rum-jupyter` launcher builds
+  `HostSession::new()`: the unrestricted scripting profile, with no per-cell
+  timeout and no per-request memory ceiling. A notebook user who can execute
+  cells can do what the kernel process can do. Deploy it only where that
+  authority is intended; the notebook UI is not a sandbox.
+- **Modeled ceiling vs process RSS.** As [Resource And Failure
+  Boundaries](#resource-and-failure-boundaries) states, `eval_memory_limit` is
+  a structural proxy, not process RSS, and does not cover Rust allocator
+  overhead or the process-level symbol table. A hard process bound needs an
+  external RSS watchdog; the remaining gap (including the symbol table's
+  process-level growth) is deferred to v0.4.
+
 ## Resource And Failure Boundaries
 
 `HostResourceLimits` configures evaluator recursion, native-stack use,
