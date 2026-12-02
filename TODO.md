@@ -130,3 +130,14 @@ failures by name) are the gate. The annotated `v0.3.0` tag was created on
   user ruling 2026-12-01 — keep it until after v0.4.0, because the losses data
   is the Phase 4 decision evidence; trim the frozen line's apparatus then,
   keeping the E1 oracle core.
+- Code hygiene (measured read-only at `bff19354`; cleanup after the VM line):
+  1,548 tracked `.rs` / 400,180 lines. Implementation 793 files — 293 >=10k,
+  93 >=20k, 3 >35k (`profiling/logical/mod.rs` 51.9k,
+  `profiling/logical/epoch.rs` 42.2k, `structure_ops/ordering_sets.rs` 35.6k).
+  Tests 747 — 98 >=15k, 15 >=25k, 2 >45k
+  (`frame_root_trace/derived_inventory.rs` 176.4k, generated data — record an
+  exception or split by family; `profiling/tests/evaluator.rs` 49.8k).
+  Directory fan-out over the ~20 soft ceiling: `rum-stdlib/src/tests` 93,
+  `rum-runtime/src/runtime/tests` 81, `profiling/tests` 40. Policy:
+  `docs/code-organization-guidelines.md`; order: test side, the 3 >35k, then
+  assess-on-touch the 20-35k; splits move bodies verbatim.
