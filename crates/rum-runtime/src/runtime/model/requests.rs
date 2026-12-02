@@ -53,6 +53,8 @@ impl fmt::Display for SessionRequestError {
                 write!(f, "evaluation exceeded fixed-point pass limit ({limit})")
             }
             Self::Exit { code } => write!(f, "Exit[{code}]"),
+            #[cfg(any(test, feature = "suspension-vm"))]
+            Self::Paused => f.write_str("paused at a VM instruction boundary"),
             Self::InputRequired { request } => write!(f, "{request}"),
             Self::NestedEvaluationInputBoundary => {
                 f.write_str("nested top-level evaluation cannot suspend for host input")
@@ -217,6 +219,9 @@ pub enum SessionRequestError {
     Exit {
         code: i64,
     },
+    /// A host-requested VM instruction boundary. Resume without a line of guest input.
+    #[cfg(any(test, feature = "suspension-vm"))]
+    Paused,
     InputRequired {
         request: RuntimeInputRequest,
     },
@@ -224,6 +229,29 @@ pub enum SessionRequestError {
         message: String,
     },
     NestedEvaluationInputBoundary,
+}
+
+// Select the error pattern in the crate that defines the variants. Cargo can
+// enable the runtime VM through another dependency of a walker-only host.
+#[cfg(not(any(test, feature = "suspension-vm")))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! suspended_request_error {
+    ($error:ident) => {
+        $crate::$error::InputRequired { .. }
+    };
+}
+
+#[cfg(any(test, feature = "suspension-vm"))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! suspended_request_error {
+    (EvalError) => {
+        $crate::EvalError::InputRequired { .. } | $crate::EvalError::VmPaused
+    };
+    (SessionRequestError) => {
+        $crate::SessionRequestError::InputRequired { .. } | $crate::SessionRequestError::Paused
+    };
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

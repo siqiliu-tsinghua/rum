@@ -54,9 +54,12 @@ pub(in crate::runtime) enum MemoryOwner {
     SymbolGenerations,
     SyntaxInformation,
     TraceEvents,
+    #[cfg(any(test, feature = "suspension-vm"))]
+    VmExecution,
 }
 impl MemoryOwner {
-    pub(in crate::runtime) const ALL: [Self; 52] = [
+    pub(in crate::runtime) const ALL: [Self;
+        52 + cfg!(any(test, feature = "suspension-vm")) as usize] = [
         Self::AbandonmentWorklist,
         Self::AccountingRoute,
         Self::AssociationLookupCache,
@@ -109,8 +112,14 @@ impl MemoryOwner {
         Self::SymbolGenerations,
         Self::SyntaxInformation,
         Self::TraceEvents,
+        #[cfg(any(test, feature = "suspension-vm"))]
+        Self::VmExecution,
     ];
     pub(in crate::runtime) const fn maintained(self) -> bool {
+        #[cfg(any(test, feature = "suspension-vm"))]
+        if matches!(self, Self::VmExecution) {
+            return true;
+        }
         matches!(
             self,
             Self::EvaluationStack
@@ -170,6 +179,7 @@ impl MemoryOwner {
     #[cfg(test)]
     pub(in crate::runtime) const fn name(self) -> &'static str {
         match self {
+            Self::VmExecution => "engine",
             Self::AbandonmentWorklist => "abandonment_worklist",
             Self::AccountingRoute => "accounting_route",
             Self::AssociationLookupCache => "association_lookup_cache",

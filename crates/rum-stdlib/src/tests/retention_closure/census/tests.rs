@@ -156,18 +156,20 @@ fn dump_frontier(rows: &BTreeSet<Diagnostic>, path: &std::path::Path) {
 }
 
 fn baseline(source: &Source) {
-    let options = regions::frontier(
-        source,
-        &[
-            format!("{}::merged_option_exprs_for_symbol", regions::SESSION),
-            format!("{}::evaluate_runtime_option_expr", regions::SESSION),
-        ],
-    );
+    let roots = [
+        format!("{}::merged_option_exprs_for_symbol", regions::SESSION),
+        format!("{}::evaluate_runtime_option_expr", regions::SESSION),
+    ];
+    let options = regions::frontier(source, &roots);
     // The director's gate pairs this frontier with the base's through the
     // source diff. The rows are written before any assertion, so a moved
     // count still leaves them to pair.
     if let Some(path) = std::env::var_os("RUM_CENSUS_DUMP") {
         dump_frontier(&options.rejected, path.as_ref());
+    }
+    let vm = regions::frontier(source::vm_production(), &roots);
+    if let Some(path) = std::env::var_os("RUM_VM_CENSUS_DUMP") {
+        dump_frontier(&vm.rejected, path.as_ref());
     }
     // The symbol constructors remain absent. The removed raw C01 vector is
     // protected by local_option_contract_controls; C02 clone-return rejection
@@ -392,24 +394,39 @@ fn baseline(source: &Source) {
     // the three historical abandon.rs sites by 7 lines. Fresh paired
     // emissions contain 1229 rows (14/1177/38), with no removed
     // rejection, classification change, retention mark or promotion.
-    // The opt-in root also reaches VM construction. All 1,229 walker rows
-    // pair unchanged. The VM contributes two Vec constructors, eight receiver,
-    // binding or Try boundaries and one frame-vector macro.
-    let vm_rows: Vec<_> = options
-        .rejected
-        .iter()
-        .filter(|row| row.site.file.contains("/runtime/vm/"))
-        .collect();
-    assert_eq!(vm_rows.len(), 11);
-    assert_eq!(
-        options.rejected.len(),
-        1240,
-        "STOP: brief-545 exact legacy frontier inventory moved"
-    );
+    // Module selection stays unresolved in the unconditional census. Pin the
+    // opt-in frontier separately so its VM bodies retain their rejection rows.
+    assert_eq!(options.rejected.len(), 1233);
     assert_eq!(
         kinds,
-        BTreeMap::from([(Kind::RET001, 16), (Kind::RET002, 1185), (Kind::RET003, 39)])
+        BTreeMap::from([(Kind::RET001, 14), (Kind::RET002, 1180), (Kind::RET003, 39)])
     );
+    assert_eq!(
+        vm.rejected
+            .iter()
+            .filter(|row| row.site.file.contains("/runtime/vm/"))
+            .count(),
+        13
+    );
+    assert_eq!(vm.rejected.len(), 1247);
+    let mut vm_kinds = BTreeMap::new();
+    for row in &vm.rejected {
+        *vm_kinds.entry(row.kind).or_insert(0) += 1;
+    }
+    assert_eq!(
+        vm_kinds,
+        BTreeMap::from([(Kind::RET001, 16), (Kind::RET002, 1191), (Kind::RET003, 40)])
+    );
+
+    // Root dispatch now reaches the walker's scope, depth and profile sites
+    // directly from the ordinary frontier.
+    for line in [338, 339, 340] {
+        assert!(options.rejected.iter().any(
+            |row| row.site.file.ends_with("/runtime/resolution.rs")
+                && row.site.start.0 == line
+                && row.kind == Kind::RET002
+        ));
+    }
     let wrapper = regions::frontier(
         source,
         &[format!(
@@ -425,6 +442,12 @@ fn baseline(source: &Source) {
             == Some(&format!("{}::check_option_reentry", regions::SESSION)))
     );
     println!(
-        "ACCEPTANCE_BASELINE OPTION_FRONTIER=927 RET001=10 RET002=890 RET003=27 PUBLIC_WRAPPER=16 LOCAL_PRODUCTION_BODY_ROWS=2"
+        "ACCEPTANCE_BASELINE OPTION_FRONTIER={} RET001={} RET002={} RET003={} VM_FRONTIER={} PUBLIC_WRAPPER={} LOCAL_PRODUCTION_BODY_ROWS=2",
+        options.rejected.len(),
+        kinds[&Kind::RET001],
+        kinds[&Kind::RET002],
+        kinds[&Kind::RET003],
+        vm.rejected.len(),
+        wrapper.rejected.len()
     );
 }

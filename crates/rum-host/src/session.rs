@@ -17,6 +17,12 @@ use crate::model::{
     synthesized_host_failure,
 };
 
+#[cfg(feature = "suspension-vm")]
+#[path = "session/vm.rs"]
+mod vm;
+#[cfg(feature = "suspension-vm")]
+pub use vm::{HostVmOutcome, HostVmSession};
+
 /// Builder for [`HostSession`].
 ///
 /// Use this when the default session configuration needs tracing, sandboxing,
@@ -25,6 +31,8 @@ use crate::model::{
 #[derive(Clone, Debug)]
 pub struct HostSessionBuilder {
     config: HostConfig,
+    #[cfg(feature = "suspension-vm")]
+    suspension_vm: bool,
 }
 
 impl Default for HostSessionBuilder {
@@ -38,6 +46,8 @@ impl HostSessionBuilder {
     pub fn new() -> Self {
         Self {
             config: HostConfig::default(),
+            #[cfg(feature = "suspension-vm")]
+            suspension_vm: false,
         }
     }
 
@@ -83,7 +93,11 @@ impl HostSessionBuilder {
 
     /// Builds a new host session from the builder configuration.
     pub fn build(self) -> HostSession {
-        let session = HostSession::build_inner_session(&self.config);
+        let session = HostSession::build_inner_session(
+            &self.config,
+            #[cfg(feature = "suspension-vm")]
+            self.suspension_vm,
+        );
         let install_core_builtins = self.config.install_core_builtins;
 
         HostSession {
@@ -162,8 +176,20 @@ impl HostSession {
         HostSessionBuilder::new()
     }
 
-    fn build_inner_session(config: &HostConfig) -> Session {
+    fn build_inner_session(
+        config: &HostConfig,
+        #[cfg(feature = "suspension-vm")] suspension_vm: bool,
+    ) -> Session {
+        #[cfg(not(feature = "suspension-vm"))]
         let mut session = Session::with_config(config.runtime_config());
+        #[cfg(feature = "suspension-vm")]
+        let mut session = if suspension_vm {
+            let mut vm = Session::new_suspension_vm();
+            vm.apply_config(config.runtime_config());
+            vm
+        } else {
+            Session::with_config(config.runtime_config())
+        };
         session.set_file_io(config.file_io.clone());
         session.set_entropy_source(config.entropy_source.clone());
 
@@ -189,7 +215,11 @@ impl HostSession {
     /// poisoned by a caught panic, reset clears the poisoned flag.
     /// Dropping a suspended request during reset runs no guest cleanup.
     pub fn reset(&mut self) {
-        self.session = Self::build_inner_session(&self.config);
+        self.session = Self::build_inner_session(
+            &self.config,
+            #[cfg(feature = "suspension-vm")]
+            false,
+        );
         self.poisoned = false;
         self.owns_eval_timeout = false;
     }
@@ -733,6 +763,10 @@ impl HostSession {
                 // owns its deadline. Completion, failure, and cancellation via
                 // any guest-code entrypoint release it at this shared boundary.
                 if self.session.pending_input_request().is_none() {
+                    #[cfg(feature = "suspension-vm")]
+                    if self.session.vm_paused() {
+                        return outcome;
+                    }
                     self.clear_owned_eval_timeout();
                 }
                 outcome

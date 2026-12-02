@@ -6,7 +6,7 @@ mod extremum;
 mod factorial;
 mod group_index;
 mod integer_ops;
-mod parts;
+pub(super) mod parts;
 mod rounding;
 
 pub use exact::{expr_as_exact_integer, expr_as_exact_rational};

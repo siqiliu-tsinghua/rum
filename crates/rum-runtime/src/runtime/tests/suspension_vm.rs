@@ -75,6 +75,8 @@ fn nested_bytecode_parks_the_callee_and_completed_map_prefix() {
 fn deep_guest_calls_park_and_return_using_vm_frames() {
     let _entry = NativeStackEntry::enter();
     let mut session = vm_session();
+    session.set_native_stack_limit(128 << 20);
+    session.set_recursion_limit(8192);
     let expr = session
         .lower_text(r#"f[0] := InputString["bottom"]; f[n_] := (f[Plus[n,-1]]; n); f[2048]"#)
         .unwrap();
@@ -88,6 +90,8 @@ fn deep_guest_calls_park_and_return_using_vm_frames() {
     let mut paused = vm_session();
     let mut queued = vm_session();
     for s in [&mut paused, &mut queued] {
+        s.set_native_stack_limit(128 << 20);
+        s.set_recursion_limit(8192);
         s.enable_tracing(true);
     }
     queued.queue_input_response("ok");
@@ -133,4 +137,79 @@ fn unsupported_patterns_heads_and_operands_are_rejected() {
             "{source}"
         );
     }
+}
+
+#[test]
+fn active_vm_bytes_transfer_to_pending_and_release_on_completion_and_cancel() {
+    use crate::runtime::debug_tools::resources::{MemoryOwner, occurrence::session_breakdown};
+    let make = |vm: bool| {
+        let mut s = if vm {
+            Session::new_suspension_vm()
+        } else {
+            Session::new()
+        };
+        test_builtins::register_test_vm_template_builtins(&mut s);
+        s.bind_core_vm_builtins();
+        s.resource_limits.eval_memory_limit = Some(usize::MAX);
+        s
+    };
+    let program =
+        |n| format!(r#"f[0] := InputString["bottom"]; f[n_] := (f[Plus[n,-1]]; n); f[{n}]"#);
+    let mut shallow_vm_peak = 0;
+    for vm in [false, true] {
+        for cancel in [false, true] {
+            let mut s = make(vm);
+            let wait = s.eval_request(&program(5)).unwrap_err();
+            assert!(matches!(
+                wait.error,
+                SessionRequestError::InputRequired { .. }
+            ));
+            s.assert_maintained_memory_accounting();
+            let snapshot = session_breakdown(&s);
+            let pending = snapshot.field("pending_suspension").ceiling_bytes();
+            assert!(pending > 0);
+            assert_eq!(s.engine.active_bytes(), 0);
+            let total = s.accounting_route.as_ref().unwrap().total_bytes.unwrap();
+            assert_eq!(snapshot.total().ceiling_bytes(), total);
+            let peak = s.peak_memory_proxy_bytes.get();
+            if vm {
+                shallow_vm_peak = peak;
+            }
+            if cancel {
+                s.request_cancel_handle().cancel();
+                s.finish_cancelled_pending_evaluation_request()
+                    .unwrap()
+                    .unwrap();
+            } else {
+                assert_eq!(
+                    s.resume_eval_request_with_input("done").unwrap().value,
+                    Expr::small_integer(5)
+                );
+            }
+            s.assert_maintained_memory_accounting();
+            assert_eq!(
+                s.walked_memory_owner_bytes(MemoryOwner::PendingSuspension),
+                0
+            );
+            assert_eq!(s.engine.active_bytes(), 0);
+            println!(
+                "vm={vm} cancel={cancel} waiting_total={total} pending={pending} peak={peak} released_total={}",
+                s.current_memory_proxy_bytes_for_test()
+            );
+        }
+    }
+    // The same source fits through depth five. More live calls must exhaust a
+    // ceiling above that measured peak before reaching the new bottom prompt.
+    let mut s = make(true);
+    s.resource_limits.eval_memory_limit = Some(shallow_vm_peak + 4096);
+    let done = s.eval_request(&program(24)).unwrap();
+    assert_eq!(done.termination, Some(EvalTerminationReason::MemoryLimit));
+    assert!(s.pending_input_request().is_none());
+    assert_eq!(s.engine.active_bytes(), 0);
+    s.assert_maintained_memory_accounting();
+    println!(
+        "live-frame MemoryLimit={} measured_peak={}",
+        shallow_vm_peak + 4096,
+        s.peak_memory_proxy_bytes.get()
+    );
 }

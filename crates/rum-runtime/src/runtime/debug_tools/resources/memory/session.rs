@@ -7,6 +7,8 @@ use crate::runtime::debug_tools::resources::MemoryOwner;
 impl Session {
     pub(in crate::runtime) fn walked_memory_owner_bytes(&self, owner: MemoryOwner) -> usize {
         match owner {
+            #[cfg(any(test, feature = "suspension-vm"))]
+            MemoryOwner::VmExecution => self.engine.memory_bytes(),
             MemoryOwner::AbandonmentWorklist => self
                 .abandonment_worklist
                 .iter()

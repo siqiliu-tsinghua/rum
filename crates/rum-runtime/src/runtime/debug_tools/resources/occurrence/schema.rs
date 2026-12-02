@@ -96,7 +96,8 @@ session_memory_field_decisions! {
         sequence(disabled_message_selectors, selector),
     dynamic_own_values => Accounted("DynamicOwnValueFrame symbols, expressions, and Vec spare capacity") =
         sequence(dynamic_own_values, dynamic_frame),
-    engine => Exempt("fixed-size engine selector included in the inline session size"),
+    engine => Accounted("debugger control and active VM storage at its last instruction boundary") =
+        if engine.enabled() { slots::<usize>(3).add(Bytes::Exact(engine.active_bytes())) } else {Bytes::Exact(0)},
     entropy_source => Accounted("Arc allocation header and concrete EntropySource object") =
         entropy_source.as_ref().map_or(Bytes::Exact(0), |provider| arc_object(provider.as_entropy_source())),
     eval_deadline => Exempt("fixed-size value already covered by size_of::<Session>()"),

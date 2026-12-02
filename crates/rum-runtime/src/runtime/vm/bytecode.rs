@@ -4,18 +4,24 @@ use crate::runtime::kernel_api::{FrameRootTrace, FrameRootVisitor};
 use crate::runtime::{EvalError, Session, call_items_with_head, expr_as_symbol, system_expr};
 use rum_core::{Atom, Expr, Symbol};
 
+use super::control::{Branch, Held, Logic};
 use super::error;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+mod branches;
+mod callbacks;
+use callbacks::slot_index;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, rum_derive::FrameRootTrace)]
 pub(super) enum Parameter {
     Named(Symbol),
-    Slot,
+    Slot(usize),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, rum_derive::FrameRootTrace)]
 pub(in crate::runtime) enum Traversal {
     Map,
     Scan,
+    Fold,
 }
 
 #[derive(Debug, rum_derive::FrameRootTrace)]
@@ -26,11 +32,23 @@ pub(in crate::runtime) enum Instruction {
     List(usize),
     Plus(usize),
     Define(usize),
+    DefineTarget(Symbol, Expr),
+    ArmCleanup(Held),
+    DisarmCleanup,
     Call(Symbol),
     Each(Traversal, usize, Vec<usize>),
     InputString(usize),
     /// Jump over held operands on a denied CompoundExpression.
-    Sequence(usize),
+    Guard(Symbol, usize),
+    Jump(usize),
+    Branch(Branch),
+    Residual(Held, usize, usize),
+    InvalidConditional(Symbol, Held),
+    EvaluateHeld(Held, bool),
+    LogicOperand(Logic, usize, usize),
+    LogicResult(Logic, usize),
+    Total(usize),
+    Reject(String),
     /// An expression's path in the instantiated trace source for this block.
     TracePass(Vec<usize>),
 }
@@ -60,7 +78,7 @@ impl Program {
         Ok(program)
     }
 
-    fn block(
+    pub(super) fn block(
         &mut self,
         session: &Session,
         expr: &Expr,
@@ -149,9 +167,9 @@ struct Compiler<'a> {
 impl Compiler<'_> {
     fn child(&mut self, expr: &Expr, index: usize, top: bool) -> Result<(), EvalError> {
         self.path.push(index);
-        self.emit(expr, top)?;
+        let result = self.emit(expr, top);
         self.path.pop();
-        Ok(())
+        result
     }
 
     fn emit(&mut self, expr: &Expr, top: bool) -> Result<(), EvalError> {
@@ -193,11 +211,12 @@ impl Compiler<'_> {
             self.code.push(Instruction::Call(*name));
         } else {
             match (name.name(), args) {
-                ("Slot", [index])
-                    if *index == Expr::small_integer(1)
-                        && self.locals.last() == Some(&Parameter::Slot) =>
-                {
-                    self.code.push(Instruction::Local(self.locals.len() - 1));
+                ("Slot", [index]) => {
+                    let slot = crate::runtime::expr_as_non_negative_usize(index)
+                        .filter(|&i| i > 0)
+                        .and_then(|i| slot_index(self.locals, i))
+                        .ok_or_else(|| error("unbound function slot"))?;
+                    self.code.push(Instruction::Local(slot));
                     return Ok(());
                 }
                 ("Plus" | "List", _) => {
@@ -210,43 +229,86 @@ impl Compiler<'_> {
                         Instruction::Plus(args.len())
                     });
                 }
-                ("CompoundExpression", [prefix @ .., last]) => {
-                    let start = self.code.len();
-                    self.code.push(Instruction::Sequence(start));
-                    for (i, arg) in prefix.iter().enumerate() {
-                        self.child(arg, i, top)?;
-                        self.code.push(Instruction::Discard);
+                ("CompoundExpression", _) => {
+                    let guard = self.guard(*name);
+                    for (i, arg) in args.iter().enumerate() {
+                        self.held_child(arg, i, top)?;
+                        if i + 1 < args.len() {
+                            self.code.push(Instruction::Discard);
+                        }
                     }
-                    self.child(last, prefix.len(), top)?;
-                    self.code[start] = Instruction::Sequence(self.code.len());
+                    if args.is_empty() {
+                        self.code.push(Instruction::Push(system_expr("Null")));
+                    }
+                    self.finish_guard(guard, *name);
+                }
+                ("If", [_, _, ..]) if args.len() <= 4 => self.emit_if(expr, *name, args, top)?,
+                ("Which", _) if !args.is_empty() && args.len() % 2 == 0 => {
+                    self.emit_which(expr, *name, args, top)?;
+                }
+                ("If" | "Which", _) => {
+                    if name.is_system_name("If") {
+                        if let Some(test) = args.first() {
+                            self.child(test, 0, false)?;
+                        }
+                    }
+                    self.code.push(Instruction::InvalidConditional(
+                        *name,
+                        Held::new(expr, self.locals),
+                    ));
+                }
+                ("And" | "Or" | "Nand" | "Nor", _) => {
+                    self.emit_logic(*name, args)?;
+                }
+                ("Total", _) => {
+                    for (i, arg) in args.iter().enumerate() {
+                        self.child(arg, i, false)?;
+                    }
+                    self.code.push(Instruction::Total(args.len()));
                 }
                 ("SetDelayed", [lhs, rhs]) if top => {
-                    let id = self.program.definition(self.session, lhs, rhs)?;
-                    self.code.push(Instruction::Define(id));
+                    if unary_pattern(lhs).is_ok() {
+                        let id = self.program.definition(self.session, lhs, rhs)?;
+                        self.code.push(Instruction::Define(id));
+                    } else {
+                        let Expr::Call { head, args } = lhs else {
+                            return Err(error("expected a unary definition target"));
+                        };
+                        let [key] = args.as_ref() else {
+                            return Err(error("expected a unary definition target"));
+                        };
+                        let target = binder(head)?;
+                        let guard = self.guard(*name);
+                        self.path.push(0);
+                        self.held_child(key, 0, false)?;
+                        self.path.pop();
+                        self.code
+                            .push(Instruction::DefineTarget(target, rhs.clone()));
+                        self.finish_guard(guard, *name);
+                    }
+                }
+                ("WithCleanup", [primary, cleanup]) if top => {
+                    let guard = self.guard(*name);
+                    self.code
+                        .push(Instruction::ArmCleanup(Held::new(cleanup, self.locals)));
+                    self.held_child(primary, 0, top)?;
+                    self.code.push(Instruction::DisarmCleanup);
+                    self.held_child(cleanup, 1, top)?;
+                    self.code.push(Instruction::Discard);
+                    self.finish_guard(guard, *name);
                 }
                 ("Map" | "Scan", [function, source]) => {
-                    let (param, body) =
-                        match call_items_with_head(function, &system_expr("Function")) {
-                            Some([body]) => (Parameter::Slot, body),
-                            Some([param, body]) => (Parameter::Named(binder(param)?), body),
-                            _ => return Err(error("expected a unary Function callback")),
-                        };
-                    let mut locals = self.locals.to_vec();
-                    locals.push(param);
-                    let body = self.program.block(self.session, body, &locals, false)?;
-                    self.child(source, 1, false)?;
                     let mode = if name.is_system_name("Map") {
                         Traversal::Map
                     } else {
                         Traversal::Scan
                     };
-                    let path = if self.program.tracing {
-                        self.path.clone()
-                    } else {
-                        Vec::new()
-                    };
-                    self.code.push(Instruction::Each(mode, body, path));
-                    return Ok(()); // Each publishes the traversal's intermediate and final passes.
+                    self.emit_traversal(mode, function, None, source)?;
+                    return Ok(());
+                }
+                ("Fold", [function, seed, source]) => {
+                    self.emit_traversal(Traversal::Fold, function, Some(seed), source)?;
+                    return Ok(());
                 }
                 ("InputString", [] | [_]) => {
                     if let [prompt] = args {

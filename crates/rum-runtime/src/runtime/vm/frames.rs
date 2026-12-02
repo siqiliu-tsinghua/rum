@@ -47,7 +47,7 @@ pub(in crate::runtime) struct Each {
     elements: SharedArgs,
     next: usize,
     base: usize,
-    captures: Vec<Expr>,
+    pub(super) captures: Vec<Expr>,
     trace: Option<TraversalTrace>,
 }
 
@@ -78,6 +78,7 @@ impl Each {
     ) -> Result<Option<Code>, EvalError> {
         let results = match self.mode {
             Traversal::Map => self.next,
+            Traversal::Fold => 1,
             Traversal::Scan => usize::from(self.next > 0),
         };
         if values.len().checked_sub(self.base) != Some(results) {
@@ -86,8 +87,8 @@ impl Each {
             ));
         }
         if self.next > 0 {
-            if let (Some(trace), Some(value)) = (&self.trace, values.last()) {
-                trace.returned(session, &self.elements[self.next - 1], value);
+            if let (Some(trace), Some(value)) = (&mut self.trace, values.last()) {
+                trace.returned(session, value)?;
             }
             if self.mode == Traversal::Scan {
                 values.pop();
@@ -96,17 +97,27 @@ impl Each {
         if let Some(arg) = self.elements.get(self.next) {
             self.next += 1;
             let mut locals = self.captures.clone();
+            if self.mode == Traversal::Fold {
+                locals.push(
+                    values
+                        .pop()
+                        .ok_or_else(|| error("missing fold accumulator"))?,
+                );
+            }
             locals.push(arg.clone());
             let source = self
                 .trace
-                .as_ref()
-                .map(|trace| trace.body(arg))
+                .as_mut()
+                .map(|trace| trace.body(&locals[self.captures.len()..]))
                 .transpose()?;
             return Ok(Some(Code::new(self.body, values.len(), locals, source)));
         }
         let value = match self.mode {
             Traversal::Map => Expr::call(system_expr("List"), values.split_off(self.base)),
             Traversal::Scan => system_expr("Null"),
+            Traversal::Fold => values
+                .pop()
+                .ok_or_else(|| error("missing final fold accumulator"))?,
         };
         if let Some(trace) = &self.trace {
             trace.finish(session, &value);

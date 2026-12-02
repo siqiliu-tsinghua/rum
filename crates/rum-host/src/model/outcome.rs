@@ -701,7 +701,7 @@ fn failure_code(error: &SessionRequestError) -> HostFailureCode {
         }
         SessionRequestError::ContinuationSlotMismatch { .. }
         | SessionRequestError::StackLimitExceeded { .. }
-        | SessionRequestError::InputRequired { .. }
+        | rum_runtime::suspended_request_error!(SessionRequestError)
         | SessionRequestError::Other { .. } => HostFailureCode::Other,
     }
 }

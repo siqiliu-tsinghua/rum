@@ -607,3 +607,17 @@ inspection also retains its per-symbol message view in
 `HostInspectResponse.message_catalog`.
 
 They do not expose matcher IR, planner internals, or mutable evaluator state.
+
+## Experimental VM instruction pauses
+
+With the `rum-host` feature `suspension-vm`, construct an experimental value-request session
+with `HostSession::builder().build_suspension_vm()`. Its engine is fixed for its lifetime.
+Call `pause_handle().request_pause()` before or during a request to stop at the next bytecode
+instruction. On `HostVmOutcome::Paused`, `step()` executes one instruction and `resume()`
+continues execution. Either can finish the request or reach a guest input wait.
+Answer `HostVmOutcome::Evaluation(HostEvalOutcome::InputRequired(_))` with `resume_with_input`.
+
+Host debugger control works under a pure capability policy. Guest input still requires
+`Capability::Interactive`. Cancellation and the original request deadline apply across both
+kinds of wait. The VM currently admits a subset of the language and reports unsupported work
+as a VM error. Ordinary host sessions use the walker.

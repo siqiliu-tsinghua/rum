@@ -510,6 +510,49 @@ impl Session {
         pending
     }
 
+    /// The VM owns one continuation at a host breakpoint, with no guest input request.
+    #[cfg(any(test, feature = "suspension-vm"))]
+    pub(in crate::runtime) fn begin_vm_pause(&mut self) {
+        self.suspension_access().pending_owner.install(Vec::new());
+    }
+
+    /// The B-stage VM parks exactly one machine. Take its owner before running
+    /// the next segment, which may install either kind of wait.
+    #[cfg(any(test, feature = "suspension-vm"))]
+    pub(in crate::runtime) fn resume_vm_boundary(
+        &mut self,
+        reply: Option<String>,
+    ) -> Result<Expr, EvalError> {
+        let _entry = NativeStackEntry::enter();
+        let mut owner = self
+            .take_accounted_pending_suspension_for_resume()
+            .ok_or_else(|| EvalError::VmError("missing parked VM".into()))?;
+        let Some(Queued {
+            payload: Entry::Legacy(frame),
+            ..
+        }) = owner.take_front()
+        else {
+            return Err(EvalError::VmError("expected a VM continuation".into()));
+        };
+        if !owner.is_empty() {
+            return Err(EvalError::VmError(
+                "unexpected caller on VM continuation".into(),
+            ));
+        }
+        drop(owner);
+        // The legacy return slot has type Expr. At a breakpoint its unit
+        // acknowledgement is discarded by the VM before touching the operands.
+        let wake = self
+            .poll_resumed_native_stack()
+            .map(|()| reply.map_or_else(|| system_expr("Null"), Expr::string));
+        match frame.resume(self, wake) {
+            FrameAction::Complete(outcome) => outcome,
+            _ => Err(EvalError::VmError(
+                "unexpected native VM continuation action".into(),
+            )),
+        }
+    }
+
     pub(in crate::runtime) fn begin_input_suspension(&mut self, request: RuntimeInputRequest) {
         #[cfg(test)]
         self.record_context_for_test("pause");

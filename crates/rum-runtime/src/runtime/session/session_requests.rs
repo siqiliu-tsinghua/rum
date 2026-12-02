@@ -4,6 +4,7 @@ use super::request_errors::{
     session_request_error_from_eval_error_with_source,
 };
 use crate::runtime::model::OutputMark;
+use crate::suspended_request_error;
 use std::num::NonZeroU64;
 
 /// One clock stamps every session output list, so one mark names the cut on
@@ -11,6 +12,12 @@ use std::num::NonZeroU64;
 #[derive(Clone, Copy, Debug)]
 struct RequestCheckpoint {
     mark: OutputMark,
+}
+
+#[cfg(any(test, feature = "suspension-vm"))]
+enum ResumeRequest {
+    Input(String),
+    Paused,
 }
 
 impl RequestCheckpoint {
@@ -138,10 +145,16 @@ impl Session {
             return Ok(());
         }
 
+        let message = "cannot start a new evaluation while the session is waiting for host input; call resume_with_input or reset first";
+        #[cfg(any(test, feature = "suspension-vm"))]
+        let message = if self.vm_paused() {
+            "cannot start a new evaluation while the VM is paused at an instruction"
+        } else {
+            message
+        };
         Err(SessionRequestFailure {
             error: SessionRequestError::Other {
-                message: "cannot start a new evaluation while the session is waiting for host input; call resume_with_input or reset first"
-                    .to_string(),
+                message: message.to_string(),
             },
             messages: Vec::new(),
             prints: Vec::new(),
@@ -324,14 +337,14 @@ impl Session {
         self.current_message_list_dirty = previous_message_list_dirty;
         let (value, termination) = match finalized {
             Ok(finalized) => finalized,
-            Err(EvalError::InputRequired { .. }) => {
-                return Err(
-                    self.finish_input_required_request(PendingRequest::Resumable(PendingReport {
+            Err(suspended_request_error!(EvalError)) => {
+                return Err(self.finish_suspended_request(PendingRequest::Resumable(
+                    PendingReport {
                         mark: checkpoint.mark,
                         owner,
                         reported,
-                    })),
-                );
+                    },
+                )));
             }
             Err(err) => return Err(self.finish_request_failure(checkpoint, reported, err)),
         };
@@ -343,18 +356,53 @@ impl Session {
         &mut self,
         input: impl Into<String>,
     ) -> Result<SessionEvalResponse, SessionRequestFailure> {
+        #[cfg(any(test, feature = "suspension-vm"))]
+        if self.vm_paused() {
+            return Err(no_suspended_evaluation_failure());
+        }
         if self.pending_suspension_generation().is_some() {
             if let Some(cancelled) = self.finish_cancelled_pending_evaluation_request()? {
                 return Ok(cancelled);
             }
         }
+        let pending = self.take_resumable_report()?;
+        #[cfg(any(test, feature = "suspension-vm"))]
+        let input = {
+            self.engine.resume_step(false);
+            ResumeRequest::Input(input.into())
+        };
+        #[cfg(not(any(test, feature = "suspension-vm")))]
+        let input = input.into();
+        let result = self.resume_eval_request_from_checkpoint(input, pending);
+        self.package_eval_request_outcome(result)
+    }
+
+    /// Continues an instruction pause. A single step grants exactly one opcode.
+    #[cfg(any(test, feature = "suspension-vm"))]
+    pub fn resume_paused_vm_request(
+        &mut self,
+        single_step: bool,
+    ) -> Result<SessionEvalResponse, SessionRequestFailure> {
+        if !self.vm_paused() {
+            return Err(no_suspended_evaluation_failure());
+        }
+        if let Some(cancelled) = self.finish_cancelled_pending_evaluation_request()? {
+            return Ok(cancelled);
+        }
+        let pending = self.take_resumable_report()?;
+        self.engine.resume_step(single_step);
+        let result = self.resume_eval_request_from_checkpoint(ResumeRequest::Paused, pending);
+        self.package_eval_request_outcome(result)
+    }
+
+    fn take_resumable_report(&mut self) -> Result<PendingReport, SessionRequestFailure> {
         // A batch stays installed. Only `Resumable` can be resumed.
-        let pending = match self.pending_request.take() {
+        match self.pending_request.take() {
             Some(PendingRequest::Resumable(report)) => {
                 self.refresh_memory_owner(
                     crate::runtime::debug_tools::resources::MemoryOwner::PendingRequest,
                 );
-                report
+                Ok(report)
             }
             other => {
                 let restore = other.is_some();
@@ -364,16 +412,15 @@ impl Session {
                         crate::runtime::debug_tools::resources::MemoryOwner::PendingRequest,
                     );
                 }
-                return Err(no_suspended_evaluation_failure());
+                Err(no_suspended_evaluation_failure())
             }
-        };
-        let result = self.resume_eval_request_from_checkpoint(input.into(), pending);
-        self.package_eval_request_outcome(result)
+        }
     }
 
     fn resume_eval_request_from_checkpoint(
         &mut self,
-        input: String,
+        #[cfg(not(any(test, feature = "suspension-vm")))] input: String,
+        #[cfg(any(test, feature = "suspension-vm"))] wake: ResumeRequest,
         pending: PendingReport,
     ) -> Result<SessionEvalResponse, SessionRequestFailure> {
         let checkpoint = RequestCheckpoint { mark: pending.mark };
@@ -386,9 +433,22 @@ impl Session {
             &mut self.current_message_list_dirty,
             self.messages.has_after(checkpoint.mark),
         );
+        #[cfg(not(any(test, feature = "suspension-vm")))]
         let outcome = self.resume_suspended_evaluation(input.clone());
+        #[cfg(any(test, feature = "suspension-vm"))]
+        let (outcome, input) = match &wake {
+            ResumeRequest::Paused => (self.resume_vm_boundary(None), None),
+            ResumeRequest::Input(line) if self.engine.enabled() => (
+                self.resume_vm_boundary(Some(line.clone())),
+                Some(line.as_str()),
+            ),
+            ResumeRequest::Input(line) => (
+                self.resume_suspended_evaluation(line.clone()),
+                Some(line.as_str()),
+            ),
+        };
         let outcome = match outcome {
-            Err(error @ EvalError::InputRequired { .. }) => {
+            Err(error @ suspended_request_error!(EvalError)) => {
                 if self.cancels_owned_request(owner) {
                     self.store_pending_request(PendingRequest::Resumable(PendingReport {
                         mark: checkpoint.mark,
@@ -428,7 +488,7 @@ impl Session {
             Ok((value, termination)) => {
                 Ok(self.finish_reported_success(checkpoint, reported, value, termination))
             }
-            Err(EvalError::InputRequired { .. }) => Err(self.finish_input_required_request(
+            Err(suspended_request_error!(EvalError)) => Err(self.finish_suspended_request(
                 PendingRequest::Resumable(PendingReport {
                     mark: checkpoint.mark,
                     owner,
@@ -436,7 +496,9 @@ impl Session {
                 }),
             )),
             Err(err @ EvalError::Syntax { .. }) => {
-                Err(self.finish_completed_request_failure(checkpoint, reported, Some(&input), err))
+                #[cfg(not(any(test, feature = "suspension-vm")))]
+                let input = Some(input.as_str());
+                Err(self.finish_completed_request_failure(checkpoint, reported, input, err))
             }
             Err(err) => Err(self.finish_request_failure(checkpoint, reported, err)),
         }
@@ -467,7 +529,7 @@ impl Session {
             Ok((value, termination)) => {
                 Ok(self.finish_reported_success(checkpoint, reported, value, termination))
             }
-            Err(EvalError::InputRequired { .. }) => Err(self.finish_input_required_request(
+            Err(suspended_request_error!(EvalError)) => Err(self.finish_suspended_request(
                 PendingRequest::Batch(PendingReport {
                     mark: checkpoint.mark,
                     owner,
@@ -517,7 +579,7 @@ impl Session {
             Ok((value, termination)) => {
                 Ok(self.finish_reported_success(checkpoint, reported, value, termination))
             }
-            Err(EvalError::InputRequired { .. }) => Err(self.finish_input_required_request(
+            Err(suspended_request_error!(EvalError)) => Err(self.finish_suspended_request(
                 PendingRequest::Batch(PendingReport {
                     mark: checkpoint.mark,
                     owner,
@@ -588,10 +650,7 @@ impl Session {
 
     /// A pause publishes each channel through its own boundary and keeps the
     /// reported prefix for a later completion or cancellation.
-    fn finish_input_required_request(
-        &mut self,
-        mut request: PendingRequest,
-    ) -> SessionRequestFailure {
+    fn finish_suspended_request(&mut self, mut request: PendingRequest) -> SessionRequestFailure {
         // One walk of the pending frames serves the publication and `$MessageList`.
         let boundary = self.pending_output_boundary();
         let report = request.report_mut();
@@ -606,11 +665,15 @@ impl Session {
         );
         self.store_pending_request(request);
         SessionRequestFailure {
-            error: SessionRequestError::InputRequired {
-                request: self
-                    .pending_input_request()
-                    .cloned()
-                    .expect("input suspension should record the pending request"),
+            error: match self {
+                #[cfg(any(test, feature = "suspension-vm"))]
+                session if session.vm_paused() => SessionRequestError::Paused,
+                session => SessionRequestError::InputRequired {
+                    request: session
+                        .pending_input_request()
+                        .cloned()
+                        .expect("input suspension should record the pending request"),
+                },
             },
             messages,
             prints,
@@ -691,7 +754,7 @@ impl Session {
         if matches!(
             &result,
             Err(SessionRequestFailure {
-                error: SessionRequestError::InputRequired { .. },
+                error: suspended_request_error!(SessionRequestError),
                 ..
             })
         ) {
@@ -728,7 +791,7 @@ impl Session {
         if matches!(
             &result,
             Err(SessionRequestFailure {
-                error: SessionRequestError::InputRequired { .. },
+                error: suspended_request_error!(SessionRequestError),
                 ..
             })
         ) {
@@ -755,7 +818,7 @@ impl Session {
             matches!(
                 &result,
                 Err(SessionRequestFailure {
-                    error: SessionRequestError::InputRequired { .. },
+                    error: suspended_request_error!(SessionRequestError),
                     ..
                 })
             ) || (self.pending_suspension.is_none()

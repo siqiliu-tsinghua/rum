@@ -571,12 +571,16 @@ pub enum EvalError {
     Continue,
     #[error("Exit[{code}]")]
     Exit { code: i64 },
+    #[cfg(any(test, feature = "suspension-vm"))]
+    #[error("paused at a VM instruction boundary")]
+    VmPaused,
     #[error("{request}")]
     InputRequired { request: RuntimeInputRequest },
     #[error("nested top-level evaluation cannot suspend for host input")]
     NestedEvaluationInputBoundary,
     #[error("uncaught exception: {exception}")]
     ExceptionThrown { exception: Expr },
+    #[cfg(any(test, feature = "suspension-vm"))]
     #[doc(hidden)]
     #[error("suspension VM: {0}")]
     VmError(String),

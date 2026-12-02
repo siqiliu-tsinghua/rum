@@ -401,3 +401,10 @@ fn replacement_handlers_cannot_run_with_standard_vm_semantics() {
     );
     assert!(s.pending_input_request().is_none());
 }
+
+#[path = "suspension_vm/control.rs"]
+mod control;
+#[path = "suspension_vm/probes.rs"]
+mod probes;
+#[path = "suspension_vm/resources.rs"]
+mod resources;

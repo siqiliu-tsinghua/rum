@@ -48,7 +48,7 @@ fn files(dir: &Path, source: &mut Source) {
     }
 }
 
-fn fresh_production() -> Source {
+fn fresh_production(module_feature: Option<&'static str>) -> Source {
     let mut source = Source::default();
     // The manifest, rather than a stored inventory, selects workspace roots.
     let manifest = fs::read_to_string(workspace().join("Cargo.toml")).unwrap();
@@ -109,6 +109,7 @@ fn fresh_production() -> Source {
         }
     }
     let mut loader = Loader {
+        module_feature,
         source,
         visits: BTreeSet::new(),
         active_files: BTreeSet::new(),
@@ -134,11 +135,18 @@ fn fresh_production() -> Source {
 
 pub(super) fn production() -> &'static Source {
     static PRODUCTION: std::sync::OnceLock<Source> = std::sync::OnceLock::new();
-    PRODUCTION.get_or_init(fresh_production)
+    PRODUCTION.get_or_init(|| fresh_production(None))
+}
+
+/// Reachability through module gates for the opt-in compiler witnesses.
+pub(super) fn vm_production() -> &'static Source {
+    static VM: std::sync::OnceLock<Source> = std::sync::OnceLock::new();
+    VM.get_or_init(|| fresh_production(Some("suspension-vm")))
 }
 
 pub(super) fn fixture(files: &[(&str, &str, &str)]) -> Source {
     let mut loader = Loader {
+        module_feature: None,
         source: Source::default(),
         visits: BTreeSet::new(),
         active_files: BTreeSet::new(),
@@ -173,6 +181,7 @@ pub(super) fn test_module(mut source: Source, file: &str, module: &str) -> Sourc
     // functions a second time when adding the explicitly selected test module.
     let mut existing_impls = std::mem::take(&mut source.impls);
     let mut loader = Loader {
+        module_feature: None,
         source,
         visits: BTreeSet::new(),
         active_files: BTreeSet::new(),
@@ -186,15 +195,27 @@ pub(super) fn test_module(mut source: Source, file: &str, module: &str) -> Sourc
     result
 }
 
-pub(super) fn cfg(meta: &syn::Meta) -> Option<bool> {
+fn cfg(meta: &syn::Meta, feature: Option<&str>) -> Option<bool> {
     match meta {
         syn::Meta::Path(path) if path.is_ident("test") => Some(false),
+        syn::Meta::NameValue(pair) if pair.path.is_ident("feature") => {
+            let syn::Expr::Lit(syn::ExprLit {
+                lit: syn::Lit::Str(name),
+                ..
+            }) = &pair.value
+            else {
+                return None;
+            };
+            feature
+                .filter(|enabled| *enabled == name.value())
+                .map(|_| true)
+        }
         syn::Meta::List(list) => {
             let entries =
                 syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated
                     .parse2(list.tokens.clone())
                     .ok()?;
-            let values: Vec<_> = entries.iter().map(cfg).collect();
+            let values: Vec<_> = entries.iter().map(|meta| cfg(meta, feature)).collect();
             if list.path.is_ident("not") && values.len() == 1 {
                 values[0].map(|v| !v)
             } else if list.path.is_ident("all") {
@@ -222,21 +243,33 @@ pub(super) fn cfg(meta: &syn::Meta) -> Option<bool> {
 }
 
 pub(super) fn test_only(attrs: &[syn::Attribute]) -> bool {
+    excluded(attrs, None)
+}
+
+fn excluded(attrs: &[syn::Attribute], feature: Option<&str>) -> bool {
     attrs.iter().any(|a| {
         a.path().is_ident("test")
             || (a.path().is_ident("cfg")
-                && a.parse_args::<syn::Meta>().ok().as_ref().and_then(cfg) == Some(false))
+                && a.parse_args::<syn::Meta>()
+                    .ok()
+                    .as_ref()
+                    .and_then(|meta| cfg(meta, feature))
+                    == Some(false))
     })
 }
 
 pub(super) fn conditional(attrs: &[syn::Attribute]) -> bool {
+    unresolved(attrs, None)
+}
+
+fn unresolved(attrs: &[syn::Attribute], feature: Option<&str>) -> bool {
     attrs.iter().any(|a| {
         a.path().is_ident("cfg_attr")
             || (a.path().is_ident("cfg")
                 && a.parse_args::<syn::Meta>()
                     .ok()
                     .as_ref()
-                    .and_then(cfg)
+                    .and_then(|meta| cfg(meta, feature))
                     .is_none())
     })
 }
@@ -301,6 +334,7 @@ fn bind(
 }
 
 struct Loader {
+    module_feature: Option<&'static str>,
     source: Source,
     visits: BTreeSet<(String, String, bool)>,
     active_files: BTreeSet<String>,
@@ -369,8 +403,13 @@ impl Loader {
         }
         for item in items {
             let a = attrs(item);
-            let excluded = test || test_only(a);
-            let uncertain = parent_cfg || conditional(a);
+            let feature = if matches!(item, syn::Item::Mod(_)) {
+                self.module_feature
+            } else {
+                None
+            };
+            let excluded = test || excluded(a, feature);
+            let uncertain = parent_cfg || unresolved(a, feature);
             let site = Site::new(file, item.span());
             if let syn::Item::Mod(m) = item {
                 let child = format!("{module}::{}", m.ident);

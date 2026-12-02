@@ -318,7 +318,7 @@ impl Session {
     /// Evaluates an expression to a fixed point under the current session state.
     pub fn evaluate(&mut self, expr: Expr) -> Result<Expr, EvalError> {
         if self.evaluation_depth.get() == 0 {
-            return self.evaluate_selected_root(expr);
+            return self.evaluate_at_root(expr);
         }
         self.record_profile_evaluate_entry();
         let runtime_profile = runtime_path_timing_start_adopted(self, "evaluate.total");
@@ -329,8 +329,12 @@ impl Session {
 
     #[cold]
     #[inline(never)]
-    pub(super) fn evaluate_at_root(&mut self, expr: Expr) -> Result<Expr, EvalError> {
+    fn evaluate_at_root(&mut self, expr: Expr) -> Result<Expr, EvalError> {
         let _entry = NativeStackEntry::enter();
+        #[cfg(any(test, feature = "suspension-vm"))]
+        if self.engine.enabled() {
+            return super::vm::machine::evaluate(self, expr);
+        }
         let _scope = crate::runtime::profiling::logical::ExecutionScope::enter(self);
         self.evaluation_depth.restore(0);
         self.record_profile_evaluate_entry();

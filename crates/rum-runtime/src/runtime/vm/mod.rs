@@ -1,41 +1,71 @@
 //! Opt-in bytecode evaluator for the admitted stage-B language subset.
 #![forbid(unsafe_code)]
 
-use super::{BuiltinSpec, EvalError, Expr, Session, Symbol};
+#[cfg(any(test, feature = "suspension-vm"))]
+use super::EvalError;
+use super::{BuiltinSpec, Session, Symbol};
 
+#[cfg(any(test, feature = "suspension-vm"))]
+mod boundary;
+#[cfg(any(test, feature = "suspension-vm"))]
 pub(super) mod bytecode;
+#[cfg(any(test, feature = "suspension-vm"))]
+mod control;
+#[cfg(any(test, feature = "suspension-vm"))]
 mod dispatch;
+#[cfg(any(test, feature = "suspension-vm"))]
 pub(super) mod frames;
+#[cfg(any(test, feature = "suspension-vm"))]
 pub(super) mod machine;
+#[cfg(any(test, feature = "suspension-vm"))]
+mod pause;
+#[cfg(any(test, feature = "suspension-vm"))]
+mod resources;
+#[cfg(any(test, feature = "suspension-vm"))]
 mod trace;
 
-const BUILTINS: [&str; 6] = [
+#[cfg(any(test, feature = "suspension-vm"))]
+pub use pause::VmPauseHandle;
+
+#[cfg(any(test, feature = "suspension-vm"))]
+const BUILTINS: [&str; 15] = [
     "CompoundExpression",
     "Map",
     "Scan",
     "Plus",
     "SetDelayed",
     "InputString",
+    "If",
+    "Which",
+    "And",
+    "Or",
+    "Nand",
+    "Nor",
+    "Total",
+    "Fold",
+    "WithCleanup",
 ];
 
+#[cfg(any(test, feature = "suspension-vm"))]
 enum Mode {
     Walker,
-    #[cfg(any(test, feature = "suspension-vm"))]
-    Vm,
+    Vm(pause::DebugControl),
 }
 
+#[cfg(any(test, feature = "suspension-vm"))]
 #[derive(Clone, Copy)]
 enum Binding {
     Core,
-    #[cfg(any(test, feature = "suspension-vm"))]
     Replaced,
 }
 
-/// Only construction selects the mode. Replacing one of the six registered
+/// Only construction selects the mode. Replacing one of the registered
 /// handlers withdraws that instruction until the stdlib installs its core again.
 pub(in crate::runtime) struct Engine {
+    #[cfg(any(test, feature = "suspension-vm"))]
     mode: Mode,
-    bindings: [Binding; 6],
+    #[cfg(any(test, feature = "suspension-vm"))]
+    bindings: [Binding; BUILTINS.len()],
 }
 
 #[cfg(not(any(test, feature = "suspension-vm")))]
@@ -43,23 +73,25 @@ const _: () = assert!(std::mem::size_of::<Engine>() == 0);
 
 impl Engine {
     pub(super) const WALKER: Self = Self {
+        #[cfg(any(test, feature = "suspension-vm"))]
         mode: Mode::Walker,
+        #[cfg(any(test, feature = "suspension-vm"))]
         bindings: [Binding::Core; BUILTINS.len()],
     };
 
+    #[cfg(any(test, feature = "suspension-vm"))]
     #[inline(always)]
-    fn enabled(&self) -> bool {
+    pub(in crate::runtime) fn enabled(&self) -> bool {
         match self.mode {
             Mode::Walker => false,
-            #[cfg(any(test, feature = "suspension-vm"))]
-            Mode::Vm => true,
+            Mode::Vm(_) => true,
         }
     }
 
     #[inline]
     pub(super) fn registering_builtin(&mut self, spec: &BuiltinSpec) -> Symbol {
         #[cfg(any(test, feature = "suspension-vm"))]
-        if matches!(self.mode, Mode::Vm) && spec.handler.is_some() {
+        if matches!(self.mode, Mode::Vm(_)) && spec.handler.is_some() {
             if let Some(index) = BUILTINS.iter().position(|&name| name == spec.name) {
                 self.bindings[index] = Binding::Replaced;
             }
@@ -67,6 +99,7 @@ impl Engine {
         Symbol::system(spec.name)
     }
 
+    #[cfg(any(test, feature = "suspension-vm"))]
     fn supports(&self, name: &str) -> bool {
         BUILTINS
             .iter()
@@ -76,21 +109,12 @@ impl Engine {
 }
 
 impl Session {
-    #[inline(always)]
-    pub(super) fn evaluate_selected_root(&mut self, expr: Expr) -> Result<Expr, EvalError> {
-        if self.engine.enabled() {
-            let _entry = super::native_stack_guard::NativeStackEntry::enter();
-            return machine::evaluate(self, expr);
-        }
-        self.evaluate_at_root(expr)
-    }
-
     /// Constructs a session pinned to the experimental bytecode evaluator.
     #[doc(hidden)]
     #[cfg(any(test, feature = "suspension-vm"))]
     pub fn new_suspension_vm() -> Self {
         let mut session = Self::new();
-        session.engine.mode = Mode::Vm;
+        session.engine.mode = Mode::Vm(pause::DebugControl::default());
         session
     }
 
@@ -98,10 +122,14 @@ impl Session {
     #[doc(hidden)]
     #[inline]
     pub fn bind_core_vm_builtins(&mut self) {
-        self.engine.bindings = [Binding::Core; BUILTINS.len()];
+        #[cfg(any(test, feature = "suspension-vm"))]
+        {
+            self.engine.bindings = [Binding::Core; BUILTINS.len()];
+        }
     }
 }
 
+#[cfg(any(test, feature = "suspension-vm"))]
 fn error(message: &str) -> EvalError {
     EvalError::VmError(message.to_owned())
 }

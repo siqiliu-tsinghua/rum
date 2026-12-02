@@ -65,6 +65,10 @@ macro_rules! define_oracle {
         }
 
         impl FrameRootVisitor for OccurrenceRoots {
+            fn visit_vm_capacity(&mut self, slots: usize, slot_bytes: usize) {
+                self.bytes = self.bytes.add(Bytes::Exact(slots).multiply(slot_bytes));
+            }
+
             fn visit_expr(&mut self, expr: &Expr) {
                 self.bytes = self.bytes.add(expression(expr));
             }

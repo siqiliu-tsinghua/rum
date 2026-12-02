@@ -400,6 +400,9 @@ impl ContinuationValue for EvalError {
                     request.password.into_continuation_expr(),
                 ],
             ),
+            #[cfg(any(test, feature = "suspension-vm"))]
+            EvalError::VmPaused => tagged("InternalContinuationVmPaused", Vec::new()),
+            #[cfg(any(test, feature = "suspension-vm"))]
             EvalError::VmError(message) => tagged(
                 "InternalContinuationEvalErrorVm",
                 vec![string_expr(message)],
@@ -630,16 +633,25 @@ impl ContinuationValue for EvalError {
             "InternalContinuationEvalErrorNestedEvaluationInputBoundary",
         ) {
             Self::NestedEvaluationInputBoundary
-        } else if is_system_symbol_name(&head, "InternalContinuationEvalErrorVm") {
-            Self::VmError(string_from_expr(
-                args.next().expect("VM error stores its message"),
-                "VM error",
-            ))
         } else if is_system_symbol_name(&head, "InternalContinuationEvalErrorExceptionThrown") {
             Self::ExceptionThrown {
                 exception: args.next().expect("exception error stores its exception"),
             }
         } else {
+            #[cfg(any(test, feature = "suspension-vm"))]
+            if is_system_symbol_name(&head, "InternalContinuationEvalErrorVm") {
+                let error = Self::VmError(string_from_expr(
+                    args.next().expect("VM error stores its message"),
+                    "VM error",
+                ));
+                debug_assert!(args.next().is_none());
+                return error;
+            }
+            #[cfg(any(test, feature = "suspension-vm"))]
+            if is_system_symbol_name(&head, "InternalContinuationVmPaused") {
+                debug_assert!(args.len() == 0);
+                return Self::VmPaused;
+            }
             panic!("unexpected evaluation-error continuation tag: {head:?}")
         };
         debug_assert!(args.next().is_none());

@@ -126,7 +126,7 @@ fn exact_types_and_constructor_claims_match_rustc() {
         legacy_clone_claims += claims.len();
     }
 
-    let production = source::production();
+    let production = source::vm_production();
     let frontier = regions::frontier(
         &production,
         &[
@@ -177,14 +177,15 @@ fn exact_types_and_constructor_claims_match_rustc() {
     // logical_phase_start; its early `return None` adds one context: 175.
     // Brief-713 admission-refusal None: evaluation_cache/profile/source.rs:316.
     // Stage B VM constructors: vm/bytecode.rs:60 and vm/machine.rs:38 add two
-    // live `Ok` contexts: 178.
+    // live `Ok` contexts: 178. B2's VM instruction poll adds Cancelled,
+    // TimeConstraintExceeded and the successful unit result.
     assert_eq!(
-        total, 178,
+        total, 181,
         "all live constructor contexts, including the direct unarmed guest entry"
     );
     assert_eq!(
         total + legacy_clone_claims,
-        180,
+        183,
         "all live contexts and both preserved clone-return contexts"
     );
     fs::write(directory.join("production.tsv"), out).unwrap();

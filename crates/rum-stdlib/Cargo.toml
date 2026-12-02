@@ -10,6 +10,7 @@ categories.workspace = true
 description = "Standard library builtin implementations and catalog specs for rum sessions."
 
 [features]
+suspension-vm = ["rum-runtime/suspension-vm"]
 default = ["hash"]
 hash = ["dep:sha2", "dep:sha1", "dep:md-5", "dep:crc32fast"]
 

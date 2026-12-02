@@ -9,13 +9,7 @@ enum TotalLevel {
 
 impl Session {
     pub(super) fn eval_total(&mut self, head: &Expr, args: &[Expr]) -> Result<Expr, EvalError> {
-        let total = match args {
-            [list] if list_args(list).is_some() => Some(build_total_levels(list, 1)),
-            [list, spec] => build_total_with_spec(list, spec),
-            _ => None,
-        };
-
-        let Some(total) = total else {
+        let Some(total) = total_tail(args) else {
             return Ok(Expr::call(head.clone(), args.to_vec()));
         };
 
@@ -48,6 +42,14 @@ impl Session {
             Expr::Atom(Atom::Rational(value)) => Ok(Expr::integer(value.numerator().clone())),
             _ => Ok(Expr::call(head.clone(), args.to_vec())),
         }
+    }
+}
+
+pub(in crate::runtime) fn total_tail(args: &[Expr]) -> Option<Expr> {
+    match args {
+        [list] if list_args(list).is_some() => Some(build_total_levels(list, 1)),
+        [list, spec] => build_total_with_spec(list, spec),
+        _ => None,
     }
 }
 

@@ -21,6 +21,9 @@ pub trait FrameRootVisitor {
     /// Admission observes its spare slots on later arming. S/GC visitors keep
     /// their existing root meanings and deliberately ignore this separate term.
     fn visit_retained_capacity(&mut self, _spare_slots: usize) {}
+    /// Backing storage of an explicit VM stack or bytecode vector.
+    #[cfg(any(test, feature = "suspension-vm"))]
+    fn visit_vm_capacity(&mut self, _slots: usize, _slot_bytes: usize) {}
 }
 
 /// Recursively visits expression and bare-symbol roots without taking ownership.
@@ -454,6 +457,7 @@ pub(in crate::runtime) const MANUAL_FRAME_ROOT_TRACE_IMPLS: &[&str] = &[
     "OnceLock<T>",
     "Option<T>",
     "Ordering",
+    "ParkedMachine",
     "PreparedDefinitionLhsCallback",
     "RandomState",
     "Rational",

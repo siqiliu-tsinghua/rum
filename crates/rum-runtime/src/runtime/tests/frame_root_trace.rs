@@ -41,6 +41,7 @@ const STATEFUL_FRAME_ABANDON_TYPES: &[&str] = &[
     "crates/rum-runtime/src/runtime/session/guest_loading/file.rs:GuestFileCloseFrame",
     "crates/rum-runtime/src/runtime/session/guest_loading/script.rs:GuestScriptFormFrame",
     "crates/rum-runtime/src/runtime/session/session_api/resume_frames.rs:EvaluateWithRandomStateRestoredSuspensionFrame",
+    "crates/rum-runtime/src/runtime/vm/boundary.rs:BoundaryFrame",
 ];
 
 #[test]
@@ -223,7 +224,20 @@ fn suspension_protocol_repository_invariants_hold() {
         let cleanup_constructor_hits = compact
             .matches("FrameAbandonAction::evaluate_cleanup(")
             .count();
-        if path == &cleanup_path {
+        if path.ends_with("runtime/vm/boundary.rs") {
+            assert_eq!(cleanup_constructor_hits, 1);
+            let abandon = trait_impl_blocks(&source, "FrameAbandon");
+            assert_eq!(abandon.len(), 1);
+            assert_eq!(
+                implemented_type_name(abandon[0].header, "FrameAbandon"),
+                "BoundaryFrame"
+            );
+            assert!(
+                abandon[0]
+                    .body
+                    .contains("FrameAbandonAction::evaluate_cleanup(")
+            );
+        } else if path == &cleanup_path {
             assert_eq!(
                 cleanup_constructor_hits, 2,
                 "only the two WithCleanup owner frames may request cleanup evaluation"
@@ -562,7 +576,7 @@ fn suspension_protocol_repository_invariants_hold() {
     for entry in STATEFUL_FRAME_ABANDON_TYPES {
         println!("stateful_frame_abandon={entry}");
     }
-    println!("evaluate_cleanup_allowlist=WithCleanup owner frames (2)");
+    println!("evaluate_cleanup_allowlist=WithCleanup owner frames (2 walker, 1 VM)");
     assert_eq!(
         raw_live_owner_clear_hits, 0,
         "the deleted raw live-owner clear API returned"

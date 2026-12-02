@@ -32,6 +32,7 @@ pub(super) fn pass(session: &mut Session, before: &Expr, after: &Expr) {
 pub(super) struct TraversalTrace {
     function: Expr,
     before_finish: Expr,
+    pending_call: Option<Expr>,
 }
 
 impl TraversalTrace {
@@ -44,11 +45,11 @@ impl TraversalTrace {
         let Expr::Call { args, .. } = source else {
             return Err(error("invalid traversal trace source"));
         };
-        let [function, _] = args.as_ref() else {
+        let Some(function) = args.first() else {
             return Err(error("invalid traversal trace arity"));
         };
         let before_finish = match mode {
-            Traversal::Scan => source.clone(),
+            Traversal::Scan | Traversal::Fold => source.clone(),
             Traversal::Map => {
                 let calls = elements
                     .iter()
@@ -62,17 +63,23 @@ impl TraversalTrace {
         Ok(Self {
             function: function.clone(),
             before_finish,
+            pending_call: None,
         })
     }
 
-    pub fn body(&self, arg: &Expr) -> Result<Expr, EvalError> {
+    pub fn body(&mut self, args: &[Expr]) -> Result<Expr, EvalError> {
+        self.pending_call = Some(Expr::call(self.function.clone(), args.to_vec()));
         match call_items_with_head(&self.function, &system_expr("Function")) {
-            Some([body]) => Ok(substitute_slots(body, std::slice::from_ref(arg))),
+            Some([body]) => Ok(substitute_slots(body, args)),
             Some([param, body]) => {
-                let name =
-                    expr_as_symbol(param).ok_or_else(|| error("invalid traced parameter"))?;
+                let params = call_items_with_head(param, &system_expr("List"))
+                    .unwrap_or_else(|| std::slice::from_ref(param));
                 let mut bindings = SymbolExprMap::default();
-                bindings.insert(*name, arg.clone());
+                for (param, arg) in params.iter().zip(args) {
+                    let name =
+                        expr_as_symbol(param).ok_or_else(|| error("invalid traced parameter"))?;
+                    bindings.insert(*name, arg.clone());
+                }
                 Ok(substitute_lexical_bindings(
                     body,
                     &bindings,
@@ -83,12 +90,13 @@ impl TraversalTrace {
         }
     }
 
-    pub fn returned(&self, session: &mut Session, arg: &Expr, result: &Expr) {
-        pass(
-            session,
-            &Expr::call(self.function.clone(), vec![arg.clone()]),
-            result,
-        );
+    pub fn returned(&mut self, session: &mut Session, result: &Expr) -> Result<(), EvalError> {
+        let call = self
+            .pending_call
+            .take()
+            .ok_or_else(|| error("missing callback trace source"))?;
+        pass(session, &call, result);
+        Ok(())
     }
 
     pub fn finish(&self, session: &mut Session, result: &Expr) {
