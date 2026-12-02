@@ -16,6 +16,9 @@ designed and executed at a point in time, and may lag the current code.
 - **[suspension-route-decision-2026-12-01.md](./suspension-route-decision-2026-12-01.md)**
   — the v0.4 suspension architecture ruling: route B, an explicit-stack
   bytecode VM (Layer C and on-demand pause are required features).
+- **[suspension-vm-staged-plan-2026-12-02.md](./suspension-vm-staged-plan-2026-12-02.md)**
+  — the confirmed stage plan for the route-B port: stage 0 guard, B core,
+  C families, D cutover; E (Layer C) is a separate ruling.
 - **Design docs, contracts, and surveys** (this directory's top level) — per-line
   design documents and behavioral contracts (for example
   `lazy-sequences-design.md`, `sealed-scoping-design.md`,

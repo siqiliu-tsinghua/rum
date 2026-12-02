@@ -109,10 +109,11 @@ failures by name) are the gate. The annotated `v0.3.0` tag was created on
 - Remaining audit-adjacent details: the 165 `Incremental` declarations, the
   call-cache count-vs-bytes bound, the 1,668 unattributed bytes, and the
   doc/code inconsistencies.
-- Suspension VM (route B, ruled 2026-12-01): vertical slice first (definitions
-  + one higher-order family), then the broad port against the oracle; the
-  interim fail-closed guard (freeze+refuse) is the recommended first safety
-  commit; delete the 568-frame layer only after the VM passes the oracle.
+- Suspension VM (route B, ruled 2026-12-01): staged plan
+  `docs/dev/suspension-vm-staged-plan-2026-12-02.md` confirmed (2026-12-02);
+  stage A done (`01d97ae0`; workspace 4,240/0/67); stage 0 (fail-closed guard)
+  next, then B (VM core) → C (families) → D (cutover/delete). Delete the
+  568-frame layer only after the VM passes the full oracle.
 - The trusted-leaf fingerprint in `retention_closure/inventory/leaves.tsv`
   includes `Cargo.lock`; a workspace version bump refreshes five rows.
   Consider hashing only the external dependency set when the retention line
