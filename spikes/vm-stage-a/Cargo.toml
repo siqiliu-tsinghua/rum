@@ -1,0 +1,19 @@
+# Independent test target so the runtime and its workspace can build without the spike.
+[workspace]
+resolver = "3"
+
+[package]
+name = "rum-vm-stage-a"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.85"
+publish = false
+
+[[test]]
+name = "vm"
+path = "mod.rs"
+
+[dev-dependencies]
+rum-core = { path = "../../crates/rum-core" }
+rum-runtime = { path = "../../crates/rum-runtime" }
+rum-stdlib = { path = "../../crates/rum-stdlib" }

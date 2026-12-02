@@ -1,0 +1,230 @@
+//! Sizing projection for the local guest phases. Shared evaluator preparation
+//! applies to every row. Rows with the same retained state are candidates for
+//! one shared frame kind. Run with --nocapture for the complete list.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+const CATALOG: &str =
+    include_str!("../../crates/rum-stdlib/tests/suspension_oracle/inventory/catalog.tsv");
+const EFFECTS: &str =
+    include_str!("../../crates/rum-stdlib/tests/suspension_oracle/inventory/effects.tsv");
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Route {
+    Instruction,
+    GenericFrame,
+    SynchronousRust,
+    NewFrame,
+}
+
+// Prefer the obligation that requires retained state in a mixed row. A pure
+// constructor can return guest work for the VM to dispatch. Option-only
+// bodies can stay native if the VM evaluates the options at the original site.
+fn project(name: &str, phases: &[(&str, &str)]) -> Option<(Route, &'static str)> {
+    use Route::*;
+    let has = |role| phases.iter().any(|&(r, _)| r == role);
+    let only = |roles: &[&str]| phases.iter().all(|(role, _)| roles.contains(role));
+
+    if phases.iter().any(|&(_, policy)| policy == "Boundary") {
+        return Some((NewFrame, "retire input at a nested evaluation boundary"));
+    }
+    if matches!(name, "InputString" | "CompoundExpression") {
+        return Some((Instruction, "read or sequence"));
+    }
+    if only(&["operand", "branch", "test"]) && (has("operand") || has("branch")) {
+        return Some((Instruction, "conditional jumps and held branches"));
+    }
+    if matches!(name, "Map" | "Scan") {
+        return Some((GenericFrame, "element cursor and collect/discard"));
+    }
+    if phases.iter().all(|&(_, policy)| policy == "Tail") {
+        return Some((SynchronousRust, "return the tail expression to the VM"));
+    }
+    // The owners construct Function[...], Divide[Total[...], ...] or a
+    // midpoint expression. The latter two forward the evaluated result unchanged.
+    if matches!(name, "EchoFunction" | "Mean" | "Median") {
+        return Some((SynchronousRust, "return a function or generated arithmetic"));
+    }
+    if only(&["defaultOption", "explicitOption"]) {
+        return Some((SynchronousRust, "native body after VM option reads"));
+    }
+    if has("target") || has("lhsPreparation") {
+        return Some((
+            NewFrame,
+            "prepared target, bindings and pending store or rule",
+        ));
+    }
+    if name.starts_with("Lazy") || has("lazyConsumer") {
+        return Some((NewFrame, "demand and partially consumed producer"));
+    }
+    if has("fileForms") {
+        return Some((NewFrame, "source form cursor and package context"));
+    }
+    if has("bounds") || matches!(name, "For" | "While" | "Until") {
+        return Some((NewFrame, "iteration variables and loop control exits"));
+    }
+    if matches!(name, "Sow" | "ConfirmQuiet" | "OptionValue" | "TestReport")
+        || has("body") && !matches!(name, "Evaluate" | "ReleaseHold")
+    {
+        return Some((NewFrame, "dynamic scope, observation or nonlocal exit"));
+    }
+    if has("guard")
+        || has("pattern")
+        || has("rankPattern")
+        || has("patternPreparation")
+        || matches!(
+            name,
+            "ConformSchema"
+                | "SchemaErrors"
+                | "MapAt"
+                | "SubsetMap"
+                | "MergeNested"
+                | "GroupBy"
+                | "Lookup"
+                | "Inner"
+        )
+    {
+        return Some((
+            NewFrame,
+            "match or tree traversal with a pending reconstruction",
+        ));
+    }
+    // Their catalog role is keyFunction. The three-argument forms also enter
+    // sort_with_comparator after the key callback pass.
+    if has("comparator") || has("sameTest") || matches!(name, "SortBy" | "KeySortBy") {
+        return Some((
+            NewFrame,
+            "comparison cursors and partial ordering or membership",
+        ));
+    }
+    if matches!(
+        name,
+        "Accumulate"
+            | "AllTrue"
+            | "AnyTrue"
+            | "NoneTrue"
+            | "Differences"
+            | "Dot"
+            | "FixedPoint"
+            | "FixedPointList"
+            | "Fold"
+            | "FoldList"
+            | "FoldPair"
+            | "FoldWhile"
+            | "LengthWhile"
+            | "MatrixQ"
+            | "Nest"
+            | "NestList"
+            | "NestWhile"
+            | "NestWhileList"
+            | "Select"
+            | "SelectFirst"
+            | "SelectPositions"
+            | "SequenceFold"
+            | "SequenceFoldList"
+            | "TakeWhile"
+            | "VectorQ"
+    ) {
+        return Some((
+            NewFrame,
+            "previous answer controls the next call or early exit",
+        ));
+    }
+    if only(&[
+        "callback",
+        "keyFunction",
+        "predicate",
+        "arithmetic",
+        "reducer",
+        "delayedValue",
+        "defaultOption",
+        "explicitOption",
+        "missingValue",
+        "keyValue",
+    ]) {
+        return Some((
+            GenericFrame,
+            "ordered batches with native preparation and finish",
+        ));
+    }
+    if only(&[
+        "callback",
+        "test",
+        "body",
+        "attributes",
+        "optionSyntax",
+        "propertyParameters",
+        "propertyTemplate",
+        "template",
+        "request",
+        "parsedAnswer",
+        "parsedSource",
+        "resultHead",
+        "default",
+        "delayedValue",
+        "heldTarget",
+        "key",
+        "wrapper",
+        "defaultOption",
+        "explicitOption",
+    ]) {
+        return Some((
+            GenericFrame,
+            "staged operands or generated code in a call frame",
+        ));
+    }
+    None
+}
+
+fn rows(tsv: &str) -> impl Iterator<Item = Vec<&str>> {
+    tsv.lines()
+        .filter(|line| !line.starts_with('#'))
+        .map(|line| line.split('\t').collect())
+}
+
+#[test]
+fn every_guest_callback_row_has_a_sizing_disposition() {
+    let mut effects = BTreeMap::new();
+    for r in rows(EFFECTS) {
+        assert!(matches!(r[5], "Frame" | "Tail" | "Boundary"));
+        assert!(effects.insert(r[0], (r[1], r[2], r[5])).is_none());
+    }
+    let mut names = BTreeSet::new();
+    let mut phases_seen = BTreeSet::new();
+    let mut groups = BTreeMap::<_, Vec<_>>::new();
+    let mut totals = BTreeMap::<_, usize>::new();
+    for row in rows(CATALOG).filter(|r| r[8] == "GuestEntries") {
+        let name = row[0].strip_prefix("System`").unwrap();
+        assert!(names.insert(name), "{name}");
+        let mut phases = Vec::new();
+        for entry in row[9].split(',') {
+            let (owner, role, policy) = effects[entry];
+            assert_eq!(owner, row[0]);
+            assert!(phases_seen.insert(entry), "{entry}");
+            phases.push((role, policy));
+        }
+        let (route, reason) =
+            project(name, &phases).unwrap_or_else(|| panic!("unclassified {name}: {phases:?}"));
+        groups.entry((route, reason)).or_default().push(name);
+        *totals.entry(route).or_default() += 1;
+    }
+    for ((route, reason), names) in &groups {
+        println!("{route:?} ({}) {reason}: {}", names.len(), names.join(", "));
+    }
+    println!(
+        "{} guest rows, {} phases: {totals:?}",
+        names.len(),
+        phases_seen.len()
+    );
+    assert_eq!(phases_seen.len(), effects.len());
+    assert_eq!((names.len(), effects.len()), (235, 436));
+    assert_eq!(
+        totals,
+        BTreeMap::from([
+            (Route::Instruction, 8),
+            (Route::GenericFrame, 40),
+            (Route::SynchronousRust, 37),
+            (Route::NewFrame, 150),
+        ])
+    );
+}
