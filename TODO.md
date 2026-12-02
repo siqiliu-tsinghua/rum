@@ -110,9 +110,13 @@ failures by name) are the gate. The annotated `v0.3.0` tag was created on
   call-cache count-vs-bytes bound, the 1,668 unattributed bytes, and the
   doc/code inconsistencies.
 - Suspension VM (route B, ruled 2026-12-01): staged plan
-  `docs/dev/suspension-vm-staged-plan-2026-12-02.md` confirmed (2026-12-02);
-  stage A done (`01d97ae0`; workspace 4,240/0/67); stage 0 (fail-closed guard)
-  next, then B (VM core) → C (families) → D (cutover/delete). Delete the
+  `docs/dev/suspension-vm-staged-plan-2026-12-02.md`; stage A done
+  (`01d97ae0`; workspace 4,240/0/67); stage 0 (fail-closed guard) ruled skipped
+  (2026-12-02: a tail return and an omitted frame are indistinguishable by
+  frame count; a sound guard needs caller evidence across ~302 seams). Stage B
+  (VM core) next, then C (families) → D (cutover/delete). Known interim gap:
+  a real handler that omits a suspension frame can resume to a wrong value
+  instead of failing early; the VM makes the class inexpressible. Delete the
   568-frame layer only after the VM passes the full oracle.
 - The trusted-leaf fingerprint in `retention_closure/inventory/leaves.tsv`
   includes `Cargo.lock`; a workspace version bump refreshes five rows.

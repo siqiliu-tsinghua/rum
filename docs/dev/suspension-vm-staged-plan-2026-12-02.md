@@ -1,7 +1,8 @@
 # Staged plan for the v0.4 suspension VM
 
 Route B requires an explicit-stack bytecode VM, on-demand pause/step and later cross-process continuation
-(Layer C). The ruling estimates days for the interim guard and months for the port. [Route decision](./suspension-route-decision-2026-12-01.md)
+(Layer C). The route ruling sizes the port in months; stage 0's guard was ruled out on 2026-12-02 (see
+Stages). [Route decision](./suspension-route-decision-2026-12-01.md)
 
 ## What stage A measured
 
@@ -35,10 +36,13 @@ The census classified 235 guest-callback rows covering 436 phases. It assigned 8
 
 ## Stages
 
-**Stage 0. Fail closed on the frame evaluator.** On input unwind, require a frame for pending non-tail work.
-Route an unrepresentable continuation through fault/abandonment before exposing `InputRequired`.
-Omit a required frame in a test and check host-visible failure, no suffix effects and a usable session.
-Covered pauses must resume. Freeze G13 additions. Roll back to the pre-guard walker.
+**Stage 0 (skipped, user ruling 2026-12-02).** The guard needs caller evidence: a genuine tail return
+and an omitted non-tail frame leave the same queued-frame shape, so a frame-count guard refuses
+legitimate tail calls. A sound guard would add a tail/frame declaration to the dispatch and review ~302
+`resume_or_suspend!` sites — the per-site coverage work the VM replaces. The current frame layer stays
+as-is; G13 remains frozen. The interim gap is recorded in `TODO.md`: a real handler that omits a frame
+can resume to a wrong value instead of failing early. The probe falsifier is in `.temp/stage0-guard/`
+(scratch). Rollback point: the pre-B walker.
 
 **Stage B. Build the opt-in production VM core.** Compile lowered `Expr` in `rum-runtime`. Use operand
 and call stacks, session definitions and capability-checked stdlib dispatch. Port the 8 instruction rows,
