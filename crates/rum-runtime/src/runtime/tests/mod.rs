@@ -185,6 +185,7 @@ mod session_requests;
 mod structure_data;
 mod structured_exceptions;
 mod suspension_abandonment;
+mod suspension_vm;
 mod syntax_information_debug_catalog;
 mod syntax_information_lifecycle;
 mod thread_and_dispatch;

@@ -176,13 +176,15 @@ fn exact_types_and_constructor_claims_match_rustc() {
     // LP04 R-638-2: the shared Session starter lets the walk enter
     // logical_phase_start; its early `return None` adds one context: 175.
     // Brief-713 admission-refusal None: evaluation_cache/profile/source.rs:316.
+    // Stage B VM constructors: vm/bytecode.rs:60 and vm/machine.rs:38 add two
+    // live `Ok` contexts: 178.
     assert_eq!(
-        total, 176,
+        total, 178,
         "all live constructor contexts, including the direct unarmed guest entry"
     );
     assert_eq!(
         total + legacy_clone_claims,
-        178,
+        180,
         "all live contexts and both preserved clone-return contexts"
     );
     fs::write(directory.join("production.tsv"), out).unwrap();

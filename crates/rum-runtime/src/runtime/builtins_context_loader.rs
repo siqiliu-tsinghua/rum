@@ -66,7 +66,7 @@ impl LoaderSpecNormalizationError {
 }
 
 impl Session {
-    fn ensure_capability_allowed(
+    pub(super) fn ensure_capability_allowed(
         &mut self,
         operator: &str,
         capability: Capability,

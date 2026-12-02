@@ -61,6 +61,7 @@ mod suspension;
 #[cfg(test)]
 mod test_builtins;
 mod tree_walkers;
+mod vm;
 
 #[allow(unused_imports)]
 use self::{

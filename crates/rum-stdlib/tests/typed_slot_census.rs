@@ -216,9 +216,9 @@ fn forced_red(remove_guard: bool) {
     fs::create_dir_all(log_path.parent().unwrap()).unwrap();
     fs::write(&log_path, &log).unwrap();
     let marker = if remove_guard {
-        "production frames=472 finalizers=55 implementations=627"
+        "production frames=473 finalizers=55 implementations=628"
     } else {
-        "G15-C1 PARTITION implementations=626"
+        "G15-C1 PARTITION implementations=627"
     };
     assert!(
         !output.status.success()

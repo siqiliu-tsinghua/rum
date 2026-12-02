@@ -577,6 +577,9 @@ pub enum EvalError {
     NestedEvaluationInputBoundary,
     #[error("uncaught exception: {exception}")]
     ExceptionThrown { exception: Expr },
+    #[doc(hidden)]
+    #[error("suspension VM: {0}")]
+    VmError(String),
 }
 
 impl From<SyntaxError> for EvalError {
@@ -703,6 +706,7 @@ impl Session {
             interrupt_poll_counter: 0,
             capability_policy: CapabilityPolicy::unrestricted(),
             value_q_effect_suppression_active: false,
+            engine: vm::Engine::WALKER,
         }
     }
 }

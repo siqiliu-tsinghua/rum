@@ -392,14 +392,23 @@ fn baseline(source: &Source) {
     // the three historical abandon.rs sites by 7 lines. Fresh paired
     // emissions contain 1229 rows (14/1177/38), with no removed
     // rejection, classification change, retention mark or promotion.
+    // The opt-in root also reaches VM construction. All 1,229 walker rows
+    // pair unchanged. The VM contributes two Vec constructors, eight receiver,
+    // binding or Try boundaries and one frame-vector macro.
+    let vm_rows: Vec<_> = options
+        .rejected
+        .iter()
+        .filter(|row| row.site.file.contains("/runtime/vm/"))
+        .collect();
+    assert_eq!(vm_rows.len(), 11);
     assert_eq!(
         options.rejected.len(),
-        1229,
+        1240,
         "STOP: brief-545 exact legacy frontier inventory moved"
     );
     assert_eq!(
         kinds,
-        BTreeMap::from([(Kind::RET001, 14), (Kind::RET002, 1177), (Kind::RET003, 38)])
+        BTreeMap::from([(Kind::RET001, 16), (Kind::RET002, 1185), (Kind::RET003, 39)])
     );
     let wrapper = regions::frontier(
         source,

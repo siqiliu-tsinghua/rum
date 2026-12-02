@@ -111,13 +111,16 @@ failures by name) are the gate. The annotated `v0.3.0` tag was created on
   doc/code inconsistencies.
 - Suspension VM (route B, ruled 2026-12-01): staged plan
   `docs/dev/suspension-vm-staged-plan-2026-12-02.md`; stage A done
-  (`01d97ae0`; workspace 4,240/0/67); stage 0 (fail-closed guard) ruled skipped
-  (2026-12-02: a tail return and an omitted frame are indistinguishable by
-  frame count; a sound guard needs caller evidence across ~302 seams). Stage B
-  (VM core) next, then C (families) → D (cutover/delete). Known interim gap:
-  a real handler that omits a suspension frame can resume to a wrong value
-  instead of failing early; the VM makes the class inexpressible. Delete the
-  568-frame layer only after the VM passes the full oracle.
+  (`01d97ae0`); stage 0 (fail-closed guard) ruled skipped (2026-12-02: a tail
+  return and an omitted frame are indistinguishable by frame count; a sound
+  guard needs caller evidence across ~302 seams). Stage B1 done: the opt-in VM
+  core, the zero-size engine selector, the stage-A subset and its 11 behavior
+  regressions (workspace 4,256/0/67; oracle 500×2). Stage B2 next: the 8
+  instruction rows, `Total`, the Fold/SetDelayed/WithCleanup probes, on-demand
+  pause, and the resource hooks. Then C (families) → D (cutover/delete).
+  Known interim gap: a real handler that omits a suspension frame can resume to
+  a wrong value instead of failing early; the VM makes the class inexpressible.
+  Delete the 568-frame layer only after the VM passes the full oracle.
 - The trusted-leaf fingerprint in `retention_closure/inventory/leaves.tsv`
   includes `Cargo.lock`; a workspace version bump refreshes five rows.
   Consider hashing only the external dependency set when the retention line

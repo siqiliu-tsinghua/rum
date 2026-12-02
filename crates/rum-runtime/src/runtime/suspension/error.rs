@@ -400,6 +400,10 @@ impl ContinuationValue for EvalError {
                     request.password.into_continuation_expr(),
                 ],
             ),
+            EvalError::VmError(message) => tagged(
+                "InternalContinuationEvalErrorVm",
+                vec![string_expr(message)],
+            ),
             EvalError::ExceptionThrown { exception } => tagged(
                 "InternalContinuationEvalErrorExceptionThrown",
                 vec![exception],
@@ -626,6 +630,11 @@ impl ContinuationValue for EvalError {
             "InternalContinuationEvalErrorNestedEvaluationInputBoundary",
         ) {
             Self::NestedEvaluationInputBoundary
+        } else if is_system_symbol_name(&head, "InternalContinuationEvalErrorVm") {
+            Self::VmError(string_from_expr(
+                args.next().expect("VM error stores its message"),
+                "VM error",
+            ))
         } else if is_system_symbol_name(&head, "InternalContinuationEvalErrorExceptionThrown") {
             Self::ExceptionThrown {
                 exception: args.next().expect("exception error stores its exception"),

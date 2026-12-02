@@ -136,6 +136,9 @@ pub(super) fn session_request_error_from_eval_error_with_source(
         EvalError::NestedEvaluationInputBoundary => {
             SessionRequestError::NestedEvaluationInputBoundary
         }
+        EvalError::VmError(_) => SessionRequestError::Other {
+            message: err.to_string(),
+        },
         EvalError::ExceptionThrown { exception } => SessionRequestError::Other {
             message: format!("uncaught exception: {exception}"),
         },

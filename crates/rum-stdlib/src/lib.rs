@@ -148,6 +148,7 @@ pub fn install_core(session: &mut Session) {
         session.register_builtin(*spec);
     }
     character_classes::install(session);
+    session.bind_core_vm_builtins();
 
     session.install_system_down_value(
         TrustedSystemDownValueLhs::default_for_plus(),
