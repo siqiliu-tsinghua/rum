@@ -43,18 +43,23 @@ pub(super) fn callee(
     if !session.attribute_set_for_symbol(&name).is_empty() {
         return Err(error("unsupported attributes on user call"));
     }
+    if session.has_up_value_definitions {
+        return general_callee(session, program, name, arg, base);
+    }
     let Some(def) = session.definitions.get(&name) else {
         return Ok(None);
     };
     for rule in &def.down_values {
+        let Ok((literal, param)) = unary_pattern(&rule.lhs) else {
+            return general_callee(session, program, name, arg, base);
+        };
         if !rule.delayed || !rule.guards.is_empty() {
-            return Err(error("unsupported session downvalue"));
+            return general_callee(session, program, name, arg, base);
         }
-        let (literal, param) = unary_pattern(&rule.lhs)?;
         if param.is_none() && literal != arg {
             continue;
         }
-        let id = program.definition(session, &rule.lhs, &rule.rhs)?;
+        let id = program.definition(session, &rule.lhs, &rule.rhs, param)?;
         let block = program.definitions[id].body;
         let source = if program.tracing {
             let mut bindings = SymbolExprMap::default();
@@ -83,15 +88,27 @@ pub(super) fn callee(
     Ok(None)
 }
 
+fn general_callee(
+    session: &mut Session,
+    program: &mut Program,
+    name: Symbol,
+    arg: &Expr,
+    base: usize,
+) -> Result<Option<Code>, EvalError> {
+    super::guest::user_rule(session, name, &vec![arg.clone()].into())?
+        .map(|body| program.temporary_code(session, body, base, false))
+        .transpose()
+}
+
 /// Sandbox denial produces a guest value. Unsupported dispatch is a VM error.
-pub(super) fn admitted(
+pub(in crate::runtime) fn admitted(
     session: &mut Session,
     name: &str,
 ) -> Result<Result<BuiltinFn, Expr>, EvalError> {
     admitted_symbol(session, Symbol::system(name))
 }
 
-fn admitted_symbol(
+pub(super) fn admitted_symbol(
     session: &mut Session,
     symbol: Symbol,
 ) -> Result<Result<BuiltinFn, Expr>, EvalError> {
@@ -114,7 +131,8 @@ fn admitted_symbol(
     } else {
         spec.attributes
     };
-    if !session.engine.supports(name) || session.attribute_set_for_symbol(&symbol) != attributes {
+    if !session.engine.supports(&symbol) || session.attribute_set_for_symbol(&symbol) != attributes
+    {
         return Err(error(&format!(
             "unsupported handler or attributes for {name}"
         )));

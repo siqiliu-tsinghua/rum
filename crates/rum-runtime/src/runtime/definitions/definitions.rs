@@ -511,7 +511,7 @@ fn list_expr_args(expr: &Expr) -> Option<&[Expr]> {
     }
 }
 
-fn list_destructuring_shapes_match(lhs: &Expr, rhs: &Expr) -> bool {
+pub(in crate::runtime) fn list_destructuring_shapes_match(lhs: &Expr, rhs: &Expr) -> bool {
     let Some(lhs_items) = list_expr_args(lhs) else {
         return true;
     };

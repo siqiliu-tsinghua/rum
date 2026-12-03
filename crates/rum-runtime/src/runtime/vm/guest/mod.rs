@@ -16,23 +16,25 @@ use rum_core::{Atom, Expr, SharedArgs, Symbol};
 use std::collections::BTreeSet;
 
 mod definitions;
-pub(super) use definitions::{arithmetic_rule, own_value, supported_upvalues};
+pub(super) use definitions::{
+    arithmetic_rule, own_value, supported_definition, supported_upvalue_target, supported_upvalues,
+    user_rule,
+};
 
 #[derive(Clone, Debug, rum_derive::FrameRootTrace)]
 pub(in crate::runtime) enum Op {
     Literal(Held),
     Function(Held),
-    FinishFeedback(Held),
+    FinishCall(Held),
     LiteralFold(Held, usize),
-    Rule,
+    Prepared(Held),
+    UserCall(Symbol, usize),
     Feedback(Symbol, usize, Option<usize>),
     Primitive(Symbol, usize),
     Apply(usize),
     Input(usize),
     ParseReply,
     Switch(Held, bool),
-    Store(Symbol, Held),
-    Tag(Held),
     EnterScope(Symbol),
     InitializeScope(Symbol),
     ExitScope,
@@ -44,10 +46,9 @@ impl Op {
             Op::Literal(h)
             | Op::Function(h)
             | Op::LiteralFold(h, _)
-            | Op::FinishFeedback(h)
+            | Op::FinishCall(h)
             | Op::Switch(h, _)
-            | Op::Store(_, h)
-            | Op::Tag(h) => visitor.visit_vm_capacity(
+            | Op::Prepared(h) => visitor.visit_vm_capacity(
                 h.parameters.capacity(),
                 size_of::<super::bytecode::Parameter>(),
             ),
@@ -161,20 +162,22 @@ impl Machine {
                     Err(denied) => denied,
                 }
             }
-            Op::FinishFeedback(template) => {
+            Op::FinishCall(template) => {
                 let result = pop(&mut self.values, base)?;
                 let before = template.instantiate(&code.locals);
-                if before != result {
-                    if self.program.tracing {
-                        super::trace::pass(s, &before, &result);
-                    }
-                    if !s.cached_expr_is_evaluation_stable(&result) {
-                        return self.push_expression(s, result, false);
-                    }
-                }
-                result
+                return self.finish_call(s, &before, result);
             }
-            Op::Rule => Expr::call(system_expr("Rule"), take(&mut self.values, base, 2)?),
+            Op::Prepared(template) => {
+                let call = template.instantiate(&code.locals);
+                return self.prepared_call(s, call);
+            }
+            Op::UserCall(name, n) => {
+                let args = user_arguments(take(&mut self.values, base, n)?);
+                if let Some(body) = user_rule(s, name, &args)? {
+                    return self.push_expression(s, body, false);
+                }
+                Expr::call_with_shared_args(Expr::Atom(Atom::Symbol(name)), args)
+            }
             Op::Primitive(name, n) => {
                 let args = take(&mut self.values, base, n)?;
                 if name.is_system_name("Association") {
@@ -185,8 +188,10 @@ impl Machine {
                     self.values.push(value);
                     return Ok(());
                 }
-                if name.is_system_name("Times") && s.has_up_value_definitions {
-                    if let Some(rhs) = arithmetic_rule(s, "Times", &args)? {
+                if matches!(name.name(), "Times" | "Subtract" | "Divide")
+                    && s.has_up_value_definitions
+                {
+                    if let Some(rhs) = arithmetic_rule(s, name.name(), &args)? {
                         return self.push_expression(s, rhs, false);
                     }
                 }
@@ -198,12 +203,20 @@ impl Machine {
                 {
                     return Err(error("unsupported listable primitive operands"));
                 }
-                if matches!(name.name(), "Times" | "Min" | "Less" | "Equal")
-                    && !args
-                        .iter()
-                        .all(|e| matches!(e, Expr::Atom(Atom::Integer(_))))
+                if matches!(
+                    name.name(),
+                    "Times" | "Subtract" | "Divide" | "Min" | "Less" | "Equal"
+                ) && !args
+                    .iter()
+                    .all(|e| matches!(e, Expr::Atom(Atom::Integer(_) | Atom::Rational(_))))
                 {
                     return Err(error("unsupported noninteger comparison or arithmetic"));
+                }
+                if name.is_system_name("Part")
+                    && !matches!(args.as_slice(), [Expr::Call {head,..}, selectors @ ..]
+                    if is_system_symbol_name(head,"List") && selectors.iter().all(|e| matches!(e,Expr::Atom(Atom::Integer(_)))))
+                {
+                    return Err(error("unsupported Part read"));
                 }
                 dispatch(s, name.name(), args.into())?
             }
@@ -284,22 +297,6 @@ impl Machine {
                     Err(denied) => denied,
                 }
             }
-            Op::Store(name, target) => {
-                let lhs = target.instantiate(&code.locals);
-                let rhs = if name.is_system_name("Increment") {
-                    None
-                } else {
-                    Some(pop(&mut self.values, base)?)
-                };
-                definitions::store(s, name, lhs, rhs)?
-            }
-            Op::Tag(h) => {
-                let expr = h.instantiate(&code.locals);
-                let Expr::Call { args, .. } = expr else {
-                    return Err(error("invalid tagged definition"));
-                };
-                definitions::tag(s, args)?
-            }
             Op::EnterScope(name) => {
                 if self.cleanup.is_some() {
                     return Err(error("nested cleanup and Block are unsupported"));
@@ -332,6 +329,24 @@ impl Machine {
         self.values.push(value);
         Ok(())
     }
+
+    pub(in crate::runtime::vm) fn finish_call(
+        &mut self,
+        s: &mut Session,
+        before: &Expr,
+        result: Expr,
+    ) -> Result<(), EvalError> {
+        if before != &result {
+            if self.program.tracing {
+                super::trace::pass(s, before, &result);
+            }
+            if !s.cached_expr_is_evaluation_stable(&result) {
+                return self.push_expression(s, result, false);
+            }
+        }
+        self.values.push(result);
+        Ok(())
+    }
 }
 
 /// Closed association keys need only the same data canonicalization as the
@@ -359,4 +374,12 @@ pub(super) fn list_arguments(args: Vec<Expr>) -> Vec<Expr> {
         crate::runtime::append_prepared_list_argument(&mut prepared, arg, true, false);
     }
     prepared
+}
+
+pub(super) fn user_arguments(args: Vec<Expr>) -> SharedArgs {
+    let mut prepared = Vec::with_capacity(args.len());
+    for value in args {
+        crate::runtime::append_prepared_argument(&mut prepared, value, true, false);
+    }
+    prepared.into()
 }

@@ -9,11 +9,12 @@ fn vm_session() -> Session {
     test_builtins::register_test_vm_template_builtins(&mut session);
     // The runtime crate has no stdlib dependency. Its Map instruction must
     // drive the callback itself. The session/trace tests install the real spec.
-    for name in ["Map", "Scan"] {
+    // Install Table so the unsupported-call test resolves the actual system head.
+    for name in ["Map", "Scan", "Table"] {
         session.register_builtin(BuiltinSpec::ordinary(
             name,
             "",
-            |_, _, _| panic!("Map entered a native callback loop"),
+            |_, _, _| panic!("VM entered a native callback loop"),
             MemoryGrowthContract::Incremental,
         ));
     }
@@ -280,5 +281,55 @@ fn feedback_driver_parks_a_typed_cursor_and_one_child_return_slot() {
             system_expr("List"),
             vec![Expr::small_integer(11), Expr::string("reply")]
         )
+    );
+}
+
+#[test]
+fn prepared_target_retains_its_prefix_and_commits_once_after_the_last_child() {
+    let _entry = NativeStackEntry::enter();
+    let mut s = vm_session();
+    s.enable_tracing(true);
+    let source = s
+        .lower_text(r#"f[InputString["first"],InputString["second"]]:=7"#)
+        .unwrap();
+    let mut machine = Machine::new(&s, source).unwrap();
+    for (prompt, prefix) in [("first", None), ("second", Some("one"))] {
+        assert!(
+            matches!(machine.run_until_input(&mut s),Err(EvalError::InputRequired { request }) if request.prompt == prompt)
+        );
+        assert!(matches!(
+            &machine.frames[..],
+            [Frame::Code(_), Frame::Prepared(_), Frame::Code(_)]
+        ));
+        if let Some(prefix) = prefix {
+            assert_eq!(machine.values.last(), Some(&Expr::string(prefix)));
+        }
+        assert!(
+            s.inspect_definition_catalog("f")
+                .unwrap_or_default()
+                .is_empty()
+        );
+        let reply = if prompt == "first" { "one" } else { "two" };
+        machine
+            .values
+            .push(s.resume_suspended_evaluation(reply).unwrap());
+    }
+    s.vm_pause_handle().unwrap().request_pause();
+    assert!(matches!(
+        machine.run_until_input(&mut s),
+        Err(EvalError::VmPaused)
+    ));
+    assert!(
+        s.inspect_definition_catalog("f")
+            .unwrap_or_default()
+            .is_empty()
+    );
+    assert_eq!(
+        machine.run_until_input(&mut s).unwrap(),
+        system_expr("Null")
+    );
+    assert_eq!(
+        s.eval_request(r#"f["one","two"]"#).unwrap().value,
+        Expr::small_integer(7)
     );
 }

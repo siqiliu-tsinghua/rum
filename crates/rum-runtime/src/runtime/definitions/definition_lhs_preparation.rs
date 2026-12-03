@@ -821,3 +821,8 @@ mod tests {
         assert!(SharedArgs::ptr_eq(&args, &prepared_args));
     }
 }
+
+#[cfg(any(test, feature = "suspension-vm"))]
+mod vm;
+#[cfg(any(test, feature = "suspension-vm"))]
+pub(in crate::runtime) use vm::{vm_contains_pattern, vm_definition_children};

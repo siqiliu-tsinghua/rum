@@ -708,3 +708,8 @@ fn exact_argument_count_message(symbol: &str, count: usize, expected: usize) -> 
 fn two_argument_mutation_arity_tag(count: usize) -> &'static str {
     if count == 1 { "argr" } else { "argrx" }
 }
+
+#[cfg(any(test, feature = "suspension-vm"))]
+mod vm;
+#[cfg(any(test, feature = "suspension-vm"))]
+pub(crate) use vm::vm_association_stage;

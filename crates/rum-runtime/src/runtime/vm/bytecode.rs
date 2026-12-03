@@ -34,7 +34,6 @@ pub(in crate::runtime) enum Instruction {
     List(usize, bool),
     Plus(usize),
     Define(usize),
-    DefineTarget(Symbol, Expr),
     ArmCleanup(Held),
     DisarmCleanup,
     Call(Symbol),
@@ -109,6 +108,7 @@ impl Program {
         session: &Session,
         lhs: &Expr,
         rhs: &Expr,
+        parameter: Option<Parameter>,
     ) -> Result<usize, EvalError> {
         if let Some(id) = self
             .definitions
@@ -117,7 +117,6 @@ impl Program {
         {
             return Ok(id);
         }
-        let (_, parameter) = unary_pattern(lhs)?;
         let body = self.block(session, rhs, parameter.as_slice(), false)?;
         let id = self.definitions.len();
         self.definitions.push(Definition {
@@ -178,6 +177,27 @@ struct Compiler<'a> {
 }
 
 impl Compiler<'_> {
+    fn literal_definition(&mut self, lhs: &Expr, rhs: &Expr) -> bool {
+        let Ok((arg, parameter)) = unary_pattern(lhs) else {
+            return false;
+        };
+        if parameter.is_none() && !matches!(arg, Expr::Atom(Atom::Integer(_) | Atom::String(_))) {
+            return false;
+        }
+        let checkpoint = (self.program.blocks.len(), self.program.definitions.len());
+        match self.program.definition(self.session, lhs, rhs, parameter) {
+            Ok(id) => {
+                self.code.push(Instruction::Define(id));
+                true
+            }
+            Err(_) => {
+                self.program.blocks.truncate(checkpoint.0);
+                self.program.definitions.truncate(checkpoint.1);
+                false
+            }
+        }
+    }
+
     fn child(&mut self, expr: &Expr, index: usize, top: bool) -> Result<(), EvalError> {
         if !self.program.tracing {
             return self.emit(expr, top);
@@ -206,11 +226,10 @@ impl Compiler<'_> {
                 });
                 return Ok(());
             }
-            Expr::Atom(Atom::Integer(_) | Atom::String(_)) => {
+            Expr::Atom(_) => {
                 self.code.push(Instruction::Push(expr.clone()));
                 return Ok(());
             }
-            Expr::Atom(_) => return Err(error("unsupported literal")),
             Expr::Call { head, args } if expr_as_symbol(head).is_none() => {
                 let Some(function) = crate::runtime::parse_function(head) else {
                     return Err(error("unsupported computed head"));
@@ -239,14 +258,21 @@ impl Compiler<'_> {
             ),
         };
         if !name.is_system() {
-            let [arg] = args else {
-                return Err(error("expected a unary user call"));
-            };
             if self.locals.contains(&Parameter::Named(*name)) {
                 return Err(error("unsupported computed head"));
             }
-            self.child(arg, 0, false)?;
-            self.code.push(Instruction::Call(*name));
+            for (i, arg) in args.iter().enumerate() {
+                self.held_child(arg, i, false)?;
+            }
+            if args.len() == 1 {
+                self.code.push(Instruction::Call(*name));
+            } else {
+                self.code
+                    .push(Instruction::Guest(super::guest::Op::UserCall(
+                        *name,
+                        args.len(),
+                    )));
+            }
         } else {
             match (name.name(), args) {
                 ("Slot", [index]) => {
@@ -304,27 +330,8 @@ impl Compiler<'_> {
                     }
                     self.code.push(Instruction::Total(args.len()));
                 }
-                ("SetDelayed", [lhs, rhs]) if top => {
-                    if unary_pattern(lhs).is_ok() {
-                        let id = self.program.definition(self.session, lhs, rhs)?;
-                        self.code.push(Instruction::Define(id));
-                    } else {
-                        let Expr::Call { head, args } = lhs else {
-                            return Err(error("expected a unary definition target"));
-                        };
-                        let [key] = args.as_ref() else {
-                            return Err(error("expected a unary definition target"));
-                        };
-                        let target = binder(head)?;
-                        let guard = self.guard(*name);
-                        self.path.push(0);
-                        self.held_child(key, 0, false)?;
-                        self.path.pop();
-                        self.code
-                            .push(Instruction::DefineTarget(target, rhs.clone()));
-                        self.finish_guard(guard, *name);
-                    }
-                }
+                ("SetDelayed", [lhs, rhs])
+                    if top && self.locals.is_empty() && self.literal_definition(lhs, rhs) => {}
                 ("WithCleanup", [primary, cleanup]) if top => {
                     let guard = self.guard(*name);
                     self.code
@@ -357,14 +364,21 @@ impl Compiler<'_> {
                 _ if self.extended(*name, expr, args, top)? => {
                     if matches!(
                         self.code.last(),
+                        Some(Instruction::Guest(super::guest::Op::Prepared(_)))
+                    ) {
+                        return Ok(());
+                    }
+                    if matches!(
+                        self.code.last(),
                         Some(Instruction::Guest(
                             super::guest::Op::Feedback(..) | super::guest::Op::LiteralFold(..)
                         ))
                     ) {
                         self.code
-                            .push(Instruction::Guest(super::guest::Op::FinishFeedback(
-                                Held::new(expr, self.locals),
-                            )));
+                            .push(Instruction::Guest(super::guest::Op::FinishCall(Held::new(
+                                expr,
+                                self.locals,
+                            ))));
                         return Ok(());
                     }
                 }

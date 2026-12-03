@@ -129,6 +129,25 @@ impl Machine {
                     }
                     continue;
                 }
+                Frame::Prepared(f) => {
+                    if session.engine.pause_before_instruction() {
+                        return Err(EvalError::VmPaused);
+                    }
+                    match f.advance(session, &mut self.values)? {
+                        Step::Continue => (),
+                        Step::Evaluate(expr) => self.push_expression(session, expr, false)?,
+                        Step::Return(value) => {
+                            let original = f.original.take();
+                            self.frames.pop();
+                            if let Some(call) = original {
+                                self.finish_prepared_call(session, &call, value)?;
+                            } else {
+                                self.values.push(value);
+                            }
+                        }
+                    }
+                    continue;
+                }
                 Frame::Code(code) => code,
             };
             let block = &self.program.blocks[code.block];
@@ -151,7 +170,7 @@ impl Machine {
             }
             code.pc += 1;
             match instruction {
-                Instruction::Guest(super::guest::Op::FinishFeedback(_))
+                Instruction::Guest(super::guest::Op::FinishCall(_))
                     if !self.program.tracing
                         && self.values.len() > code.base
                         && matches!(
@@ -220,7 +239,7 @@ impl Machine {
                     }
                     if !args
                         .iter()
-                        .all(|arg| matches!(arg, Expr::Atom(Atom::Integer(_))))
+                        .all(|arg| matches!(arg, Expr::Atom(Atom::Integer(_) | Atom::Rational(_))))
                     {
                         return Err(error("Plus requires integer operands"));
                     }
@@ -228,17 +247,28 @@ impl Machine {
                 }
                 Instruction::Define(id) => {
                     let def = &self.program.definitions[*id];
-                    let args = vec![def.lhs.clone(), def.rhs.clone()];
-                    self.values
-                        .push(dispatch(session, "SetDelayed", args.into())?);
-                }
-                Instruction::DefineTarget(name, rhs) => {
-                    let key = pop(&mut self.values, code.base)?;
-                    let lhs = Expr::call(Expr::Atom(Atom::Symbol(*name)), vec![key]);
-                    let rhs = rhs.clone();
-                    self.program.definition(session, &lhs, &rhs)?;
-                    self.values
-                        .push(dispatch(session, "SetDelayed", vec![lhs, rhs].into())?);
+                    let op = Symbol::system("SetDelayed");
+                    let stable_head = matches!(&def.lhs, Expr::Call { head, .. }
+                        if expr_as_symbol(head).is_some_and(|name| session.symbol_is_atom_evaluation_stable(name)
+                            && session.attribute_set_for_symbol(name).is_empty()));
+                    if stable_head {
+                        let value = match admitted(session, op.name())? {
+                            Ok(_) => session.vm_commit_definition(
+                                op,
+                                Default::default(),
+                                None,
+                                def.lhs.clone(),
+                                Some(def.rhs.clone()),
+                            )?,
+                            Err(denied) => denied,
+                        };
+                        self.values.push(value);
+                    } else {
+                        let args = vec![def.lhs.clone(), def.rhs.clone()].into();
+                        self.frames.push(Frame::Prepared(Box::new(
+                            super::prepared::Prepared::new(session, op, args, self.values.len()),
+                        )));
+                    }
                 }
                 Instruction::ArmCleanup(template) => {
                     if self.cleanup.is_some() || !self.scopes.is_empty() {
@@ -263,6 +293,19 @@ impl Machine {
                 Instruction::Call(name) => {
                     let arg = pop(&mut self.values, code.base)?;
                     let name = *name;
+                    if matches!(&arg,Expr::Call { head,.. } if is_system_symbol_name(head,"Sequence"))
+                    {
+                        let args = super::guest::user_arguments(vec![arg]);
+                        if let Some(body) = super::guest::user_rule(session, name, &args)? {
+                            self.push_expression(session, body, false)?;
+                        } else {
+                            self.values.push(Expr::call_with_shared_args(
+                                Expr::Atom(Atom::Symbol(name)),
+                                args,
+                            ));
+                        }
+                        continue;
+                    }
                     if let Some(callee) =
                         callee(session, &mut self.program, name, &arg, self.values.len())?
                     {

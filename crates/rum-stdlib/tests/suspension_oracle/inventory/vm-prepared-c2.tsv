@@ -1,0 +1,25 @@
+# Builtin	Ported local phases
+AddTo	AddTo.target,AddTo.update
+AppendTo	AppendTo.target,AppendTo.update
+ApplyTo	ApplyTo.target,ApplyTo.update
+AssociateTo	AssociateTo.target
+Decrement	Decrement.target,Decrement.update
+DivideBy	DivideBy.target,DivideBy.update
+Increment	Increment.target,Increment.update
+KeyDropFrom	KeyDropFrom.target
+NormalizeRules	NormalizeRules.lhsPreparation
+PreDecrement	PreDecrement.target,PreDecrement.update
+PreIncrement	PreIncrement.target,PreIncrement.update
+PrependTo	PrependTo.target,PrependTo.update
+Rule	Rule.lhsPreparation
+RuleDelayed	RuleDelayed.lhsPreparation
+Set	Set.destructuring,Set.target
+SetDelayed	SetDelayed.target
+SubtractFrom	SubtractFrom.target,SubtractFrom.update
+TagSet	TagSet.target
+TagSetDelayed	TagSetDelayed.target
+TagUnset	TagUnset.target
+TimesBy	TimesBy.target,TimesBy.update
+Unset	Unset.target
+UpSet	UpSet.target
+UpSetDelayed	UpSetDelayed.target

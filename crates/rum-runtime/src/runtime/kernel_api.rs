@@ -161,3 +161,7 @@ pub use rum_derive::PureFrameAbandon;
 pub use super::kernel_data::text_rendering::{
     ToStringFormat, render_input_like_expr, render_to_string_expr,
 };
+
+#[doc(hidden)]
+#[cfg(any(test, feature = "suspension-vm"))]
+pub use super::vm::prepared as vm_prepared;

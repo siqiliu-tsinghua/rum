@@ -1,0 +1,112 @@
+use super::*;
+use crate::runtime::expr_is_self_evaluating_atom;
+use crate::runtime::vm::{dispatch::admitted_symbol, frames::Frame, machine::Machine};
+
+impl Machine {
+    /// Literal operands are already prepared. A symbol update can still
+    /// produce a guest call, in which case its checked store parks on the VM.
+    pub(in crate::runtime::vm) fn prepared_call(
+        &mut self,
+        s: &mut Session,
+        call: Expr,
+    ) -> Result<(), EvalError> {
+        let Expr::Call { head, args } = &call else {
+            return Err(error("invalid prepared target instruction"));
+        };
+        let name = *expr_as_symbol(head).ok_or_else(|| error("invalid prepared target head"))?;
+        let result = match (name.name(), args.as_ref()) {
+            ("Rule" | "RuleDelayed", [lhs, rhs])
+                if expr_is_self_evaluating_atom(lhs)
+                    && (name.is_system_name("RuleDelayed")
+                        || expr_is_self_evaluating_atom(rhs)) =>
+            {
+                match admitted_symbol(s, name)? {
+                    Ok(_) => {
+                        self.values.push(call);
+                        return Ok(());
+                    }
+                    Err(denied) => denied,
+                }
+            }
+            ("Set", [lhs, rhs])
+                if expr_as_symbol(lhs).is_some_and(|sym| !sym.is_system())
+                    && literal_value(rhs) =>
+            {
+                match admitted_symbol(s, name)? {
+                    Ok(_) => s.resume_set_with_rhs(lhs.clone(), rhs.clone())?,
+                    Err(denied) => denied,
+                }
+            }
+            ("Increment" | "Decrement" | "PreIncrement" | "PreDecrement", [lhs])
+            | (
+                "AddTo" | "SubtractFrom" | "TimesBy" | "DivideBy" | "ApplyTo" | "AppendTo"
+                | "PrependTo",
+                [lhs, _],
+            ) if !s.tracing_enabled
+                && expr_as_symbol(lhs).is_some_and(|sym| !sym.is_system())
+                && args.get(1).is_none_or(expr_is_self_evaluating_atom) =>
+            {
+                match admitted_symbol(s, name)? {
+                    Err(denied) => denied,
+                    Ok(_) => match s.vm_held_update(name, args, None)? {
+                        Err(value) => value,
+                        Ok((store, update)) => {
+                            let value = match &update {
+                                Expr::Call { head, args }
+                                    if is_system_symbol_name(head, "Plus")
+                                        && args
+                                            .iter()
+                                            .all(|e| matches!(e, Expr::Atom(Atom::Integer(_)))) =>
+                                {
+                                    dispatch(s, "Plus", args.clone())?
+                                }
+                                Expr::Call { head, .. }
+                                    if is_system_symbol_name(head, "List")
+                                        && (literal_value(&update)
+                                            || s.cached_expr_is_evaluation_stable(&update)) =>
+                                {
+                                    update
+                                }
+                                _ => {
+                                    let frame = Prepared {
+                                        base: self.values.len(),
+                                        work: vec![Work::StoreUpdate(store)],
+                                        original: Some(call),
+                                    };
+                                    self.frames.push(Frame::Prepared(Box::new(frame)));
+                                    return self.push_expression(s, update, false);
+                                }
+                            };
+                            store.commit(s, value)?
+                        }
+                    },
+                }
+            }
+            _ => {
+                let mut frame = Prepared::new(s, name, args.clone(), self.values.len());
+                frame.original = Some(call);
+                self.frames.push(Frame::Prepared(Box::new(frame)));
+                return Ok(());
+            }
+        };
+        self.finish_prepared_call(s, &call, result)
+    }
+
+    pub(in crate::runtime::vm) fn finish_prepared_call(
+        &mut self,
+        s: &mut Session,
+        call: &Expr,
+        result: Expr,
+    ) -> Result<(), EvalError> {
+        if !s.tracing_enabled && literal_value(&result) {
+            self.values.push(result);
+            return Ok(());
+        }
+        self.finish_call(s, call, result)
+    }
+}
+
+fn literal_value(value: &Expr) -> bool {
+    expr_is_self_evaluating_atom(value)
+        || matches!(call_items_with_head(value, &system_expr("List")), Some(items) if items.iter().all(expr_is_self_evaluating_atom))
+}

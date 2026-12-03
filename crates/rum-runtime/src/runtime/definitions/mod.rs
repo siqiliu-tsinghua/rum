@@ -34,3 +34,6 @@ pub(super) use self::{
     rhs_guards::*,
     value_table_assignment::*,
 };
+
+#[cfg(any(test, feature = "suspension-vm"))]
+pub(in crate::runtime) use rule_lhs::vm::vm_rule_children;

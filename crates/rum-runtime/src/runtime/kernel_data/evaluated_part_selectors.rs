@@ -19,7 +19,7 @@ enum EvaluatedPartSelectorStorage {
 }
 
 impl EvaluatedPartSelectors {
-    fn from_evaluated(values: Vec<Expr>) -> Self {
+    pub(in crate::runtime) fn from_evaluated(values: Vec<Expr>) -> Self {
         Self {
             storage: EvaluatedPartSelectorStorage::Owned(values),
         }

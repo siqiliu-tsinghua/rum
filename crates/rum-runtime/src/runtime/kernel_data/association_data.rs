@@ -796,7 +796,7 @@ impl Session {
         })
     }
 
-    fn association_lvalue_current(&self, symbol: &Symbol) -> Option<Expr> {
+    pub(in crate::runtime) fn association_lvalue_current(&self, symbol: &Symbol) -> Option<Expr> {
         let current = self
             .definitions
             .get(symbol)
@@ -888,7 +888,7 @@ impl Session {
         }
     }
 
-    fn finish_association_set_function_lvalue(
+    pub(in crate::runtime) fn finish_association_set_function_lvalue(
         &mut self,
         symbol: Symbol,
         raw_selectors: &[Expr],
@@ -929,7 +929,7 @@ impl Session {
         Ok(rhs)
     }
 
-    fn finish_association_set_part_lvalue(
+    pub(in crate::runtime) fn finish_association_set_part_lvalue(
         &mut self,
         symbol: Symbol,
         direct_single_key: bool,

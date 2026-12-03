@@ -14,6 +14,8 @@ mod control;
 #[cfg(any(test, feature = "suspension-vm"))]
 mod dispatch;
 #[cfg(any(test, feature = "suspension-vm"))]
+pub(in crate::runtime) use dispatch::admitted;
+#[cfg(any(test, feature = "suspension-vm"))]
 pub mod feedback;
 #[cfg(any(test, feature = "suspension-vm"))]
 pub(super) mod frames;
@@ -23,6 +25,8 @@ mod guest;
 pub(super) mod machine;
 #[cfg(any(test, feature = "suspension-vm"))]
 mod pause;
+#[cfg(any(test, feature = "suspension-vm"))]
+pub mod prepared;
 #[cfg(any(test, feature = "suspension-vm"))]
 mod resources;
 #[cfg(any(test, feature = "suspension-vm"))]
@@ -37,7 +41,6 @@ const BUILTINS: &[&str] = &[
     "Map",
     "Scan",
     "Plus",
-    "SetDelayed",
     "InputString",
     "If",
     "Which",
@@ -50,11 +53,7 @@ const BUILTINS: &[&str] = &[
     "Input",
     "Function",
     "Switch",
-    "Set",
     "Print",
-    "AppendTo",
-    "AddTo",
-    "Increment",
     "Times",
     "Equal",
     "Less",
@@ -63,10 +62,17 @@ const BUILTINS: &[&str] = &[
     "OddQ",
     "Throw",
     "Block",
-    "TagSetDelayed",
     "Sequence",
     "Association",
-    "Rule",
+    "Subtract",
+    "Divide",
+    "Length",
+    "SameQ",
+    "DownValues",
+    "OwnValues",
+    "UpValues",
+    "Part",
+    "Identity",
 ];
 
 #[cfg(any(test, feature = "suspension-vm"))]
@@ -82,15 +88,36 @@ enum Binding {
     Replaced,
 }
 
+#[cfg(any(test, feature = "suspension-vm"))]
+fn binding_index(symbol: &Symbol) -> Option<usize> {
+    use std::{collections::HashMap, hash::BuildHasherDefault, sync::OnceLock};
+    type Indices = HashMap<Symbol, usize, BuildHasherDefault<super::RuntimeCacheHasher>>;
+    static INDICES: OnceLock<Indices> = OnceLock::new();
+    INDICES
+        .get_or_init(|| {
+            BUILTINS
+                .iter()
+                .chain(feedback::FAMILY)
+                .chain(prepared::FAMILY)
+                .enumerate()
+                .map(|(i, &name)| (Symbol::system(name), i))
+                .collect()
+        })
+        .get(symbol)
+        .copied()
+}
+
 /// Only construction selects the mode. Replacing one of the registered
 /// handlers withdraws that instruction until the stdlib installs its core again.
 pub(in crate::runtime) struct Engine {
     #[cfg(any(test, feature = "suspension-vm"))]
     mode: Mode,
     #[cfg(any(test, feature = "suspension-vm"))]
-    bindings: [Binding; BUILTINS.len() + feedback::FAMILY.len()],
+    bindings: [Binding; BUILTINS.len() + feedback::FAMILY.len() + prepared::FAMILY.len()],
     #[cfg(any(test, feature = "suspension-vm"))]
     feedback: Option<feedback::Driver>,
+    #[cfg(any(test, feature = "suspension-vm"))]
+    association: Option<prepared::AssociationDriver>,
 }
 
 #[cfg(not(any(test, feature = "suspension-vm")))]
@@ -101,9 +128,11 @@ impl Engine {
         #[cfg(any(test, feature = "suspension-vm"))]
         mode: Mode::Walker,
         #[cfg(any(test, feature = "suspension-vm"))]
-        bindings: [Binding::Core; BUILTINS.len() + feedback::FAMILY.len()],
+        bindings: [Binding::Core; BUILTINS.len() + feedback::FAMILY.len() + prepared::FAMILY.len()],
         #[cfg(any(test, feature = "suspension-vm"))]
         feedback: None,
+        #[cfg(any(test, feature = "suspension-vm"))]
+        association: None,
     };
 
     #[cfg(any(test, feature = "suspension-vm"))]
@@ -119,11 +148,7 @@ impl Engine {
     pub(super) fn registering_builtin(&mut self, spec: &BuiltinSpec) -> Symbol {
         #[cfg(any(test, feature = "suspension-vm"))]
         if matches!(self.mode, Mode::Vm(_)) && spec.handler.is_some() {
-            if let Some(index) = BUILTINS
-                .iter()
-                .chain(feedback::FAMILY)
-                .position(|&name| name == spec.name)
-            {
+            if let Some(index) = binding_index(&Symbol::system(spec.name)) {
                 self.bindings[index] = Binding::Replaced;
             }
         }
@@ -131,12 +156,8 @@ impl Engine {
     }
 
     #[cfg(any(test, feature = "suspension-vm"))]
-    fn supports(&self, name: &str) -> bool {
-        BUILTINS
-            .iter()
-            .chain(feedback::FAMILY)
-            .zip(&self.bindings)
-            .any(|(&builtin, binding)| builtin == name && matches!(binding, Binding::Core))
+    fn supports(&self, symbol: &Symbol) -> bool {
+        binding_index(symbol).is_some_and(|i| matches!(self.bindings[i], Binding::Core))
     }
 }
 
@@ -158,13 +179,22 @@ impl Session {
         }
     }
 
+    #[doc(hidden)]
+    #[cfg(any(test, feature = "suspension-vm"))]
+    pub fn install_vm_association_driver(&mut self, driver: prepared::AssociationDriver) {
+        if self.engine.enabled() {
+            self.engine.association = Some(driver);
+        }
+    }
+
     /// The stdlib installer calls this after registering its canonical handlers.
     #[doc(hidden)]
     #[inline]
     pub fn bind_core_vm_builtins(&mut self) {
         #[cfg(any(test, feature = "suspension-vm"))]
         {
-            self.engine.bindings = [Binding::Core; BUILTINS.len() + feedback::FAMILY.len()];
+            self.engine.bindings =
+                [Binding::Core; BUILTINS.len() + feedback::FAMILY.len() + prepared::FAMILY.len()];
         }
     }
 }

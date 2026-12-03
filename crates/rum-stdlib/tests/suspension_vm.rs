@@ -403,6 +403,19 @@ fn replacement_handlers_cannot_run_with_standard_vm_semantics() {
         matches!(err.error, SessionRequestError::Other {message} if message.contains("unsupported handler or attributes for Scan"))
     );
     assert!(s.pending_input_request().is_none());
+
+    s.enable_tracing(false);
+    s.eval_request("x=7").unwrap();
+    s.register_builtin(BuiltinSpec::ordinary(
+        "Plus",
+        "Host override",
+        |_, _, _| Ok(int(41)),
+        MemoryGrowthContract::NonAmplifying,
+    ));
+    let err = s.eval_request("Increment[x]").unwrap_err();
+    assert!(matches!(err.error, SessionRequestError::Other { message }
+        if message.contains("unsupported handler or attributes for Plus")));
+    assert_eq!(s.eval_request("x").unwrap().value, int(7));
 }
 
 #[path = "suspension_vm/control.rs"]
@@ -415,3 +428,36 @@ mod resources;
 #[cfg(feature = "suspension-vm")]
 #[path = "suspension_vm/feedback.rs"]
 mod feedback;
+
+#[test]
+fn prepared_targets_revisit_the_result_after_commit_and_preserve_rhs_order() {
+    compare(
+        r#"f[(InputString["lhs"];x=3)] = (InputString["rhs"];x)"#,
+        &[("rhs", ""), ("lhs", "")],
+        int(3),
+    );
+    compare(
+        r#"Rule[(InputString["lhs"]; x=3), (InputString["rhs"]; x)]"#,
+        &[("lhs", ""), ("rhs", "")],
+        Expr::call(Expr::system_symbol("Rule"), vec![int(3), int(3)]),
+    );
+    compare(
+        r#"f[{x_, InputString["slot"]}] := x; f[{9, "key"}]"#,
+        &[("slot", "key")],
+        int(9),
+    );
+}
+
+#[test]
+fn unsupported_upvalue_dispatch_is_rejected_before_the_tag_is_stored() {
+    let mut s = session(true);
+    let error = s
+        .eval_request("TagSetDelayed[t, Print[t], 7]; Print[t]")
+        .unwrap_err();
+    assert!(matches!(error.error, SessionRequestError::Other { message }
+        if message.contains("unsupported upvalue target")));
+    assert_eq!(
+        s.eval_request("UpValues[t]").unwrap().value,
+        Expr::call(Expr::system_symbol("List"), vec![])
+    );
+}

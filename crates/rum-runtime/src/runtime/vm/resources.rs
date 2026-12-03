@@ -46,6 +46,7 @@ impl Machine {
                 Frame::Code(code) => vector(&code.locals, visitor),
                 Frame::Each(each) => vector(&each.captures, visitor),
                 Frame::Feedback(f) => f.visit_capacity(visitor),
+                Frame::Prepared(f) => f.visit_capacity(visitor),
             }
         }
         vector(&self.program.temporaries, visitor);

@@ -50,3 +50,6 @@ pub(crate) use self::{
         eval_key_sort, eval_key_union, eval_key_value_map,
     },
 };
+
+#[cfg(any(test, feature = "suspension-vm"))]
+pub(crate) use mutation::vm_association_stage;

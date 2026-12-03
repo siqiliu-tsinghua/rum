@@ -461,3 +461,31 @@ fn baseline(source: &Source) {
         wrapper.rejected.len()
     );
 }
+
+#[test]
+fn vm_prepared_target_retention_edges_are_inventoried() {
+    // The options frontier stops at dynamic dispatch. Enumerate the local
+    // instructions, target operations, and installed association driver too.
+    let source = source::vm_production();
+    let mut bodies = 0;
+    let mut rejected = BTreeMap::new();
+    for f in source.functions.values().flatten().filter(|f| {
+        let path = &f.site.file;
+        path.contains("/runtime/vm/prepared/")
+            || path.ends_with("/definition_lhs_preparation/vm.rs")
+            || path.ends_with("/definition_updates/vm.rs")
+            || path.ends_with("/associations/mutation/vm.rs")
+            || f.id.ends_with("::vm_rule_children")
+    }) {
+        bodies += 1;
+        for edge in regions::definition_edges(source, f).rejected {
+            *rejected.entry(edge.kind).or_insert(0) += 1;
+        }
+    }
+    println!("C2 prepared target retention bodies={bodies} rejected={rejected:?}");
+    assert_eq!(bodies, 28);
+    assert_eq!(
+        rejected,
+        BTreeMap::from([(Kind::RET001, 2), (Kind::RET002, 466), (Kind::RET003, 31)])
+    );
+}

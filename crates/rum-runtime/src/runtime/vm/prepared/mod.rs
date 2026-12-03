@@ -1,0 +1,319 @@
+//! One pending target operation. Local work and child results live on explicit
+//! stacks. Only Eval transfers control to guest bytecode.
+use super::dispatch::{admitted, dispatch};
+use super::error;
+use super::feedback::Step;
+use super::machine::{pop, take};
+use crate::runtime::kernel_api::{FrameRootTrace, FrameRootVisitor};
+use crate::runtime::{
+    AttributeSet, BuiltinDispatch, CallArgumentMode, EvalError, EvaluatedPartSelectors,
+    PreparedDefinitionLhs, Session, append_prepared_argument, append_prepared_list_argument,
+    call_items_with_head, expr_as_symbol, is_system_symbol_name, plan_call_argument_preparation,
+    system_expr,
+};
+use rum_core::{Atom, Expr, SharedArgs, Symbol};
+
+mod assignments;
+mod lhs;
+mod literal;
+
+pub const FAMILY: &[&str] = &[
+    "AddTo",
+    "AppendTo",
+    "ApplyTo",
+    "AssociateTo",
+    "Decrement",
+    "DivideBy",
+    "Increment",
+    "KeyDropFrom",
+    "NormalizeRules",
+    "PreDecrement",
+    "PreIncrement",
+    "PrependTo",
+    "Rule",
+    "RuleDelayed",
+    "Set",
+    "SetDelayed",
+    "SubtractFrom",
+    "TagSet",
+    "TagSetDelayed",
+    "TagUnset",
+    "TimesBy",
+    "Unset",
+    "UpSet",
+    "UpSetDelayed",
+];
+
+/// The stdlib owns association mutation semantics. Each entry here is a
+/// synchronous stage with all its guest operands already on the VM.
+pub enum AssociationStage {
+    Validate,
+    BeforeRead(PreparedDefinitionLhs),
+    Store(PreparedDefinitionLhs, Expr),
+    Part(Symbol, EvaluatedPartSelectors),
+}
+pub type AssociationDriver =
+    fn(&mut Session, Symbol, &SharedArgs, AssociationStage) -> Result<Option<Expr>, EvalError>;
+
+#[derive(Clone, Copy, rum_derive::FrameRootTrace)]
+pub(in crate::runtime) enum Visit {
+    Literal,
+    Eval,
+    Definition,
+    Pattern,
+    Raw,
+    Rule,
+    StructuralRule,
+}
+
+#[derive(rum_derive::FrameRootTrace)]
+enum Selection {
+    AssociationCall,
+    AssociationPart,
+    PositionalPart,
+}
+
+#[derive(rum_derive::FrameRootTrace)]
+enum Work {
+    Visit(Expr, Visit),
+    /// Evaluate a definition's head before inspecting its attributes.
+    DefinitionArgs(SharedArgs),
+    Build(usize),
+    Normalize(Expr, SharedArgs, AttributeSet, bool),
+    Dispatch(Symbol),
+    Run(Symbol, SharedArgs),
+    Set(Expr),
+    Assign(Expr, Expr),
+    Discard,
+    Commit(Symbol, SharedArgs, Option<Symbol>),
+    FinishRule(Symbol, Expr),
+    RuleValue(Expr),
+    NormalizeRules(Expr),
+    SetPart(Symbol, SharedArgs, Selection, Expr),
+    Update(Symbol, SharedArgs, Option<(Symbol, usize)>),
+    StoreUpdate(crate::runtime::definitions::VmHeldUpdate),
+    AssociationPart(Symbol, SharedArgs, Symbol, usize),
+    ReadAssociation(Symbol, SharedArgs),
+    StoreAssociation(Symbol, SharedArgs, PreparedDefinitionLhs),
+}
+
+#[derive(rum_derive::FrameRootTrace)]
+pub(in crate::runtime) struct Prepared {
+    base: usize,
+    work: Vec<Work>,
+    pub(super) original: Option<Expr>,
+}
+
+impl Prepared {
+    pub(in crate::runtime::vm) fn new(
+        s: &Session,
+        name: Symbol,
+        args: SharedArgs,
+        base: usize,
+    ) -> Self {
+        let mut frame = Self {
+            base,
+            work: Vec::new(),
+            original: None,
+        };
+        if s.builtin_dispatch_spec_for_symbol(&name)
+            .is_some_and(|spec| spec.dispatch == BuiltinDispatch::Ordinary)
+        {
+            frame.work.push(Work::Dispatch(name));
+            frame.arguments(
+                Expr::Atom(Atom::Symbol(name)),
+                args,
+                s.attribute_set_for_symbol(&name),
+                false,
+            );
+        } else {
+            frame.work.push(Work::Run(name, args));
+        }
+        frame
+    }
+
+    pub(super) fn visit_capacity(&self, visitor: &mut dyn FrameRootVisitor) {
+        visitor.visit_vm_capacity(1, size_of::<Self>());
+        visitor.visit_vm_capacity(self.work.capacity(), size_of::<Work>());
+        for work in &self.work {
+            if let Work::StoreUpdate(store) = work {
+                store.visit_capacity(visitor);
+            }
+        }
+    }
+
+    pub(super) fn advance(
+        &mut self,
+        s: &mut Session,
+        values: &mut Vec<Expr>,
+    ) -> Result<Step, EvalError> {
+        let Some(work) = self.work.pop() else {
+            if values.len().checked_sub(self.base) != Some(1) {
+                return Err(error("invalid prepared target result slot"));
+            }
+            return Ok(Step::Return(pop(values, self.base)?));
+        };
+        match work {
+            Work::Visit(expr, Visit::Eval) => {
+                if crate::runtime::expr_is_self_evaluating_atom(&expr)
+                    || expr_as_symbol(&expr)
+                        .is_some_and(|sym| s.symbol_is_atom_evaluation_stable(sym))
+                {
+                    values.push(expr);
+                } else {
+                    return Ok(Step::Evaluate(expr));
+                }
+            }
+            Work::Visit(expr, Visit::Literal) => values.push(expr),
+            Work::Visit(expr, mode) => self.visit(s, expr, mode, values)?,
+            Work::DefinitionArgs(args) => {
+                let head = pop(values, self.base)?;
+                let attrs = s.call_preparation_metadata(&head).attributes();
+                self.arguments(head, args, attrs, true);
+            }
+            Work::Build(n) => {
+                let args = take(values, self.base, n)?;
+                let head = pop(values, self.base)?;
+                values.push(Expr::call(head, args));
+            }
+            Work::Normalize(head, raw, attrs, definition) => {
+                let items = take(values, self.base, raw.len())?;
+                let list = is_system_symbol_name(&head, "List");
+                let mut args = Vec::with_capacity(items.len());
+                for (i, item) in items.into_iter().enumerate() {
+                    let splice = plan_call_argument_preparation(attrs, i, raw[i].clone())
+                        .allow_sequence_splice;
+                    if list {
+                        append_prepared_list_argument(
+                            &mut args,
+                            item,
+                            splice,
+                            attrs.sequence_hold(),
+                        );
+                    } else {
+                        append_prepared_argument(&mut args, item, splice, attrs.sequence_hold());
+                    }
+                }
+                let args = s.normalize_call_args_shared(&head, args.into(), attrs);
+                let call = Expr::call_with_shared_args(head, args);
+                values.push(if definition {
+                    s.normalize_definition_identity_for_matching(&call, attrs)
+                } else {
+                    call
+                });
+            }
+            Work::Dispatch(name) => {
+                let Expr::Call { args, .. } = pop(values, self.base)? else {
+                    return Err(error("invalid prepared argument list"));
+                };
+                self.start(s, values, name, args)?;
+            }
+            Work::Run(name, args) => self.start(s, values, name, args)?,
+            Work::Discard => {
+                pop(values, self.base)?;
+            }
+            other => return self.finish(s, values, other),
+        }
+        Ok(Step::Continue)
+    }
+
+    fn eval(&mut self, expr: Expr) {
+        self.work.push(Work::Visit(expr, Visit::Eval));
+    }
+
+    fn selectors(&mut self, selectors: &[Expr]) {
+        for selector in selectors.iter().rev() {
+            self.eval(selector.clone());
+        }
+    }
+
+    fn start(
+        &mut self,
+        s: &mut Session,
+        values: &mut Vec<Expr>,
+        name: Symbol,
+        args: SharedArgs,
+    ) -> Result<(), EvalError> {
+        if let Err(denied) = admitted(s, name.name())? {
+            values.push(denied);
+            return Ok(());
+        }
+        match (name.name(), args.as_ref()) {
+            ("Set", [lhs, rhs]) => {
+                self.work.push(Work::Set(lhs.clone()));
+                self.eval(rhs.clone());
+            }
+            ("SetDelayed" | "UpSetDelayed" | "UpSet", [lhs, rhs]) => {
+                self.definition(name, &args, None, lhs, Some(rhs));
+            }
+            ("Unset", [lhs]) => self.definition(name, &args, None, lhs, None),
+            ("TagSet" | "TagSetDelayed", [tag, lhs, _]) | ("TagUnset", [tag, lhs]) => {
+                match s.normalize_tag_target(tag) {
+                    Ok(tag)
+                        if name.is_system_name("TagUnset")
+                            && !s.ensure_symbol_not_protected_for_write("TagUnset", &tag) =>
+                    {
+                        values.push(system_expr("Null"));
+                    }
+                    Ok(tag) => self.definition(name, &args, Some(tag), lhs, args.get(2)),
+                    Err(e) => {
+                        values.push(s.invalid_call_with_arg_form(name.name(), &args, e.message()))
+                    }
+                }
+            }
+            ("Rule" | "RuleDelayed", [lhs, rhs]) => {
+                self.work.push(Work::FinishRule(name, rhs.clone()));
+                self.work.push(Work::Visit(lhs.clone(), Visit::Rule));
+            }
+            ("NormalizeRules", [rules]) => {
+                self.work.push(Work::NormalizeRules(rules.clone()));
+                self.eval(rules.clone());
+            }
+            ("AssociateTo" | "KeyDropFrom", [lhs, _]) => {
+                self.association(s, values, name, &args, lhs)?
+            }
+            ("Increment" | "PreIncrement" | "Decrement" | "PreDecrement", [lhs])
+            | (
+                "AddTo" | "SubtractFrom" | "DivideBy" | "TimesBy" | "AppendTo" | "PrependTo"
+                | "ApplyTo",
+                [lhs, _],
+            ) => {
+                let target = part_target(s, lhs);
+                self.work.push(Work::Update(
+                    name,
+                    args.clone(),
+                    target.map(|(owner, selectors)| (owner, selectors.len())),
+                ));
+                if let Some((_, selectors)) = target {
+                    self.selectors(selectors);
+                }
+            }
+            // These handlers check arity before touching a guest operand.
+            _ => values.push(dispatch(s, name.name(), args)?),
+        }
+        Ok(())
+    }
+}
+
+fn part_target<'a>(s: &Session, lhs: &'a Expr) -> Option<(Symbol, &'a [Expr])> {
+    let (owner, selectors) = call_items_with_head(lhs, &system_expr("Part"))?.split_first()?;
+    if selectors.is_empty() {
+        return None;
+    }
+    Some((s.normalize_symbol_target_expr(owner, true)?, selectors))
+}
+
+fn association_stage(
+    s: &mut Session,
+    name: Symbol,
+    args: &SharedArgs,
+    stage: AssociationStage,
+) -> Result<Option<Expr>, EvalError> {
+    let driver = s
+        .engine
+        .association
+        .ok_or_else(|| error("missing stdlib association driver"))?;
+    driver(s, name, args, stage)
+}
+
+pub(in crate::runtime) use lhs::Children;

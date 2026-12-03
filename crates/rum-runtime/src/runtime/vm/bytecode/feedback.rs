@@ -72,7 +72,8 @@ impl Compiler<'_> {
                 }
                 (
                     "Association" | "Sequence" | "Print" | "Times" | "Min" | "Equal" | "Less"
-                    | "OddQ" | "IntegerQ" | "Throw",
+                    | "OddQ" | "IntegerQ" | "Throw" | "Subtract" | "Divide" | "Length" | "SameQ"
+                    | "Part" | "Identity",
                     _,
                 ) => {
                     for (i, arg) in args.iter().enumerate() {
@@ -81,12 +82,18 @@ impl Compiler<'_> {
                     self.code
                         .push(Instruction::Guest(Op::Primitive(name, args.len())));
                 }
-                ("Rule", [lhs, rhs]) => {
-                    let guard = self.guard(name);
-                    self.held_child(lhs, 0, false)?;
-                    self.held_child(rhs, 1, false)?;
-                    self.code.push(Instruction::Guest(Op::Rule));
-                    self.finish_guard(guard, name);
+                _ if super::super::prepared::FAMILY.contains(&n) => {
+                    self.code.push(Instruction::Guest(Op::Prepared(Held::new(
+                        expr,
+                        self.locals,
+                    ))));
+                }
+                ("UpValues" | "DownValues" | "OwnValues", [target]) => {
+                    self.code.push(Instruction::Guest(Op::Literal(Held::new(
+                        target,
+                        self.locals,
+                    ))));
+                    self.code.push(Instruction::Guest(Op::Primitive(name, 1)));
                 }
                 ("Input", _) => {
                     for (i, arg) in args.iter().enumerate() {
@@ -95,20 +102,6 @@ impl Compiler<'_> {
                     self.code.push(Instruction::Guest(Op::Input(args.len())));
                     self.code.push(Instruction::Guest(Op::ParseReply));
                 }
-                ("Set" | "AddTo" | "AppendTo", [lhs, _]) | ("Increment", [lhs]) => {
-                    // Set evaluates its RHS inside the special-form handler.
-                    let guard = (n == "Set").then(|| self.guard(name));
-                    if let Some(rhs) = args.get(1) {
-                        self.held_child(rhs, 1, false)?;
-                    }
-                    self.code.push(Instruction::Guest(Op::Store(
-                        name,
-                        Held::new(lhs, self.locals),
-                    )));
-                    if let Some(guard) = guard {
-                        self.finish_guard(guard, name);
-                    }
-                }
                 ("Switch", [subject, rest @ ..]) if !rest.is_empty() && rest.len() % 2 == 0 => {
                     self.child(subject, 0, false)?;
                     self.code.push(Instruction::Guest(Op::Switch(
@@ -116,9 +109,6 @@ impl Compiler<'_> {
                         top,
                     )));
                 }
-                ("TagSetDelayed", [_, _, _]) => self
-                    .code
-                    .push(Instruction::Guest(Op::Tag(Held::new(expr, self.locals)))),
                 ("Block", [spec, body]) => {
                     let Some([item]) = call_items_with_head(spec, &system_expr("List")) else {
                         return Err(error("expected one Block variable"));

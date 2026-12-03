@@ -160,6 +160,8 @@ pub fn install_core(session: &mut Session) {
         TrustedSystemDownValueLhs::default_for_times(),
         Expr::small_integer(1),
     );
+    #[cfg(any(test, feature = "suspension-vm"))]
+    session.install_vm_association_driver(associations::vm_association_stage);
 }
 
 #[cfg(test)]

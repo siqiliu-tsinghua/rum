@@ -248,3 +248,6 @@ fn accept_rule_lhs_value(
         destination = state.destination();
     }
 }
+
+#[cfg(any(test, feature = "suspension-vm"))]
+pub(in crate::runtime) mod vm;

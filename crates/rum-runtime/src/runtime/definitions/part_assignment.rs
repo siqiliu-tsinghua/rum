@@ -54,7 +54,7 @@ impl Session {
             .map(Some)
     }
 
-    fn finish_positional_part_assignment(
+    pub(in crate::runtime) fn finish_positional_part_assignment(
         &mut self,
         owner: Symbol,
         evaluated_selectors: EvaluatedPartSelectors,
