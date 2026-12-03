@@ -321,7 +321,10 @@ impl Session {
             .push(ReplaceAllTraversalWork::Visit(head.into_owned()));
     }
 
-    fn replace_all_unheld_hold_attribute_for_head(&mut self, head: &Expr) -> HoldAttribute {
+    pub(in crate::runtime) fn replace_all_unheld_hold_attribute_for_head(
+        &mut self,
+        head: &Expr,
+    ) -> HoldAttribute {
         let mut attributes = self.cached_attribute_set_for_head(head);
 
         if expr_as_symbol(head).is_none() {

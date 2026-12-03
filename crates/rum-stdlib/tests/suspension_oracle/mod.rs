@@ -16,3 +16,6 @@ mod vm_family;
 
 #[cfg(feature = "suspension-vm")]
 mod scope_vm;
+
+#[cfg(feature = "suspension-vm")]
+mod cursor_vm;

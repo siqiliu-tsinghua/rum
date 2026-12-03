@@ -169,6 +169,34 @@ impl Machine {
                     }
                     continue;
                 }
+                Frame::Reconstruct(cursor) => {
+                    if session.engine.pause_before_instruction() {
+                        return Err(EvalError::VmPaused);
+                    }
+                    match cursor.advance(session, &mut self.values)? {
+                        Step::Continue => (),
+                        Step::Evaluate(expr) => self.push_expression(session, expr, false)?,
+                        Step::Return(value) => {
+                            self.frames.pop();
+                            self.values.push(value);
+                        }
+                    }
+                    continue;
+                }
+                Frame::Comparison(cursor) => {
+                    if session.engine.pause_before_instruction() {
+                        return Err(EvalError::VmPaused);
+                    }
+                    match cursor.advance(session, &mut self.values)? {
+                        Step::Continue => (),
+                        Step::Evaluate(expr) => self.push_expression(session, expr, false)?,
+                        Step::Return(value) => {
+                            self.frames.pop();
+                            self.values.push(value);
+                        }
+                    }
+                    continue;
+                }
                 Frame::Scope(_) => {
                     let Some(Frame::Scope(f)) = self.frames.pop() else {
                         return Err(error("missing scope frame"));
@@ -253,7 +281,7 @@ impl Machine {
                     };
                     self.values.push(Expr::call(system_expr("List"), args));
                 }
-                Instruction::Plus(n) => {
+                Instruction::Plus(name, n) => {
                     let args = take(&mut self.values, code.base, *n)?;
                     if session.has_up_value_definitions {
                         if let Some(rhs) = super::guest::arithmetic_rule(session, "Plus", &args)? {
@@ -262,7 +290,7 @@ impl Machine {
                         }
                         // Plus[x] is also the single-term reduction of a contraction.
                         if let [term] = args.as_slice() {
-                            if let Err(denied) = admitted(session, "Plus")? {
+                            if let Err(denied) = admitted_symbol(session, *name)? {
                                 self.values.push(denied);
                             } else {
                                 self.values.push(term.clone());
@@ -276,7 +304,7 @@ impl Machine {
                     {
                         return Err(error("Plus requires integer operands"));
                     }
-                    self.values.push(dispatch(session, "Plus", args.into())?);
+                    self.values.push(dispatch(session, *name, args.into())?);
                 }
                 Instruction::Define(id) => {
                     let def = &self.program.definitions[*id];
@@ -285,7 +313,7 @@ impl Machine {
                         if expr_as_symbol(head).is_some_and(|name| session.symbol_is_atom_evaluation_stable(name)
                             && session.attribute_set_for_symbol(name).is_empty()));
                     if stable_head {
-                        let value = match admitted(session, op.name())? {
+                        let value = match admitted_symbol(session, op)? {
                             Ok(_) => session.vm_commit_definition(
                                 op,
                                 Default::default(),
@@ -351,8 +379,11 @@ impl Machine {
                 Instruction::InputString(n) => {
                     poll_interrupt(session)?;
                     let args = take(&mut self.values, code.base, *n)?;
-                    self.values
-                        .push(dispatch(session, "InputString", args.into())?);
+                    self.values.push(dispatch(
+                        session,
+                        Symbol::system("InputString"),
+                        args.into(),
+                    )?);
                 }
                 Instruction::Guard(name, end) => {
                     if let Err(denied) = admitted_symbol(session, *name)? {
@@ -411,7 +442,7 @@ impl Machine {
                     }
                     // These arities only publish the canonical diagnostic. The
                     // native handler never visits a held operand on this path.
-                    let value = dispatch(session, name.name(), args.into())?;
+                    let value = dispatch(session, *name, args.into())?;
                     if value != source
                         && matches!(&value, Expr::Call { head, .. } if is_system_symbol_name(head, name.name()))
                     {

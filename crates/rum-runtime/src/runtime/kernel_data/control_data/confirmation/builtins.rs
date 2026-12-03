@@ -526,3 +526,25 @@ impl Session {
         })
     }
 }
+
+#[cfg(any(test, feature = "suspension-vm"))]
+impl Session {
+    pub(in crate::runtime) fn vm_confirm_match_info(args: &SharedArgs) -> Option<Expr> {
+        args.get(2)
+            .filter(|e| !is_internal_confirmation_auto_info(e))
+            .cloned()
+    }
+
+    pub(in crate::runtime) fn vm_confirm_match_failure(
+        &mut self,
+        args: &SharedArgs,
+        info: Option<Expr>,
+    ) -> Result<Expr, EvalError> {
+        self.finish_confirm_match_failure(
+            args[0].clone(),
+            args[1].clone(),
+            info,
+            confirmation_tag_from_args(args, 3),
+        )
+    }
+}

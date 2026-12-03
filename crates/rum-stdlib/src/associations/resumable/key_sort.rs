@@ -305,7 +305,7 @@ fn resume_suspended_key_sort_by_ordering(
     }
 }
 
-fn key_sort_ordering_precedes(value: &Expr) -> bool {
+pub(crate) fn key_sort_ordering_precedes(value: &Expr) -> bool {
     key_sort_ordering_decision(value) == KeySortOrderingDecision::InsertBefore
 }
 

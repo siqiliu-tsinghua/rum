@@ -10,6 +10,8 @@ mod boundary;
 #[cfg(any(test, feature = "suspension-vm"))]
 pub(super) mod bytecode;
 #[cfg(any(test, feature = "suspension-vm"))]
+pub mod comparison;
+#[cfg(any(test, feature = "suspension-vm"))]
 mod control;
 #[cfg(any(test, feature = "suspension-vm"))]
 mod dispatch;
@@ -27,6 +29,8 @@ pub(super) mod machine;
 mod pause;
 #[cfg(any(test, feature = "suspension-vm"))]
 pub mod prepared;
+#[cfg(any(test, feature = "suspension-vm"))]
+pub mod reconstruct;
 #[cfg(any(test, feature = "suspension-vm"))]
 mod resources;
 #[cfg(any(test, feature = "suspension-vm"))]
@@ -53,7 +57,6 @@ const BUILTINS: &[&str] = &[
     "Total",
     "Input",
     "Function",
-    "Switch",
     "Print",
     "Times",
     "Equal",
@@ -61,6 +64,7 @@ const BUILTINS: &[&str] = &[
     "Min",
     "IntegerQ",
     "OddQ",
+    "EvenQ",
     "Throw",
     "Sequence",
     "Association",
@@ -73,6 +77,13 @@ const BUILTINS: &[&str] = &[
     "UpValues",
     "Part",
     "Identity",
+    "Reverse",
+    "Unequal",
+    "ToUpperCase",
+    "Power",
+    "Mod",
+    "Greater",
+    "Values",
 ];
 
 #[cfg(any(test, feature = "suspension-vm"))]
@@ -80,7 +91,9 @@ const BINDING_COUNT: usize = BUILTINS.len()
     + feedback::FAMILY.len()
     + prepared::FAMILY.len()
     + scope::FAMILY.len()
-    + scope::SUPPORT.len();
+    + scope::SUPPORT.len()
+    + reconstruct::FAMILY.len()
+    + comparison::FAMILY.len();
 
 #[cfg(any(test, feature = "suspension-vm"))]
 enum Mode {
@@ -98,22 +111,40 @@ enum Binding {
 #[cfg(any(test, feature = "suspension-vm"))]
 fn binding_index(symbol: &Symbol) -> Option<usize> {
     use std::{collections::HashMap, hash::BuildHasherDefault, sync::OnceLock};
-    type Indices = HashMap<Symbol, usize, BuildHasherDefault<super::RuntimeCacheHasher>>;
-    static INDICES: OnceLock<Indices> = OnceLock::new();
-    INDICES
-        .get_or_init(|| {
-            BUILTINS
-                .iter()
-                .chain(feedback::FAMILY)
-                .chain(prepared::FAMILY)
-                .chain(scope::FAMILY)
-                .chain(scope::SUPPORT)
-                .enumerate()
-                .map(|(i, &name)| (Symbol::system(name), i))
-                .collect()
-        })
-        .get(symbol)
-        .copied()
+    type Sparse = HashMap<u32, usize, BuildHasherDefault<super::RuntimeCacheHasher>>;
+    static INDICES: OnceLock<(Box<[Option<usize>]>, Sparse)> = OnceLock::new();
+    if symbol.identity().is_some() {
+        return None;
+    }
+    let (dense, sparse) = INDICES.get_or_init(|| {
+        // Host interning before VM installation can place core symbols arbitrarily
+        // high. Bound the direct index by catalog size and keep late IDs sparse.
+        let mut dense = vec![None; BINDING_COUNT * 8];
+        let mut sparse = Sparse::default();
+        for (index, &name) in BUILTINS
+            .iter()
+            .chain(feedback::FAMILY)
+            .chain(prepared::FAMILY)
+            .chain(scope::FAMILY)
+            .chain(scope::SUPPORT)
+            .chain(reconstruct::FAMILY)
+            .chain(comparison::FAMILY)
+            .enumerate()
+        {
+            let id = Symbol::system(name).interned_id();
+            if let Some(slot) = dense.get_mut(id as usize) {
+                *slot = Some(index);
+            } else {
+                sparse.insert(id, index);
+            }
+        }
+        (dense.into_boxed_slice(), sparse)
+    });
+    let id = symbol.interned_id();
+    match dense.get(id as usize) {
+        Some(slot) => *slot,
+        None => sparse.get(&id).copied(),
+    }
 }
 
 /// Only construction selects the mode. Replacing one of the registered
@@ -127,6 +158,10 @@ pub(in crate::runtime) struct Engine {
     feedback: Option<feedback::Driver>,
     #[cfg(any(test, feature = "suspension-vm"))]
     association: Option<prepared::AssociationDriver>,
+    #[cfg(any(test, feature = "suspension-vm"))]
+    array_plan: Option<reconstruct::ArrayPlan>,
+    #[cfg(any(test, feature = "suspension-vm"))]
+    library: Option<reconstruct::library::Driver>,
 }
 
 #[cfg(not(any(test, feature = "suspension-vm")))]
@@ -142,6 +177,10 @@ impl Engine {
         feedback: None,
         #[cfg(any(test, feature = "suspension-vm"))]
         association: None,
+        #[cfg(any(test, feature = "suspension-vm"))]
+        array_plan: None,
+        #[cfg(any(test, feature = "suspension-vm"))]
+        library: None,
     };
 
     #[cfg(any(test, feature = "suspension-vm"))]
@@ -210,4 +249,20 @@ impl Session {
 #[cfg(any(test, feature = "suspension-vm"))]
 fn error(message: &str) -> EvalError {
     EvalError::VmError(message.to_owned())
+}
+
+#[cfg(any(test, feature = "suspension-vm"))]
+impl Session {
+    #[doc(hidden)]
+    pub fn install_vm_cursor_driver(&mut self, driver: reconstruct::library::Driver) {
+        if self.engine.enabled() {
+            self.engine.library = Some(driver);
+        }
+    }
+    #[doc(hidden)]
+    pub fn install_vm_array_plan(&mut self, plan: reconstruct::ArrayPlan) {
+        if self.engine.enabled() {
+            self.engine.array_plan = Some(plan);
+        }
+    }
 }

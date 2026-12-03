@@ -298,6 +298,36 @@ pub fn accept(f: &Fixture, checks: Checks) -> Result<ResultView, Rejection> {
     Ok(r)
 }
 
+/// Exercise an individual local reader with its own direct and paused sessions.
+pub(super) fn check_local_phase(mut f: Fixture) {
+    f.configure = |session| session.enable_tracing(true);
+    let walker = accept(&f, Checks::ALL).unwrap_or_else(|e| panic!("walker {}: {e:?}", f.id));
+    #[cfg(feature = "suspension-vm")]
+    {
+        let row = include_str!("inventory/vm-local-c4.tsv")
+            .lines()
+            .find(|line| line.split('\t').next() == Some(f.id.as_str()))
+            .unwrap();
+        assert_eq!(row.split('\t').nth(3), Some("PAIRED"));
+        let cancelled = super::vm_family::cancel_at(&f, 0);
+        let mut f = f;
+        f.new_session = super::vm_family::forced;
+        assert_eq!(
+            cancelled,
+            super::vm_family::cancel_at(&f, 0),
+            "abandon {}",
+            f.id
+        );
+        let vm = accept(&f, Checks::ALL).unwrap_or_else(|e| panic!("VM {}: {e:?}", f.id));
+        assert_eq!(walker.observation, vm.observation, "{}", f.id);
+        assert_eq!(walker.pauses, vm.pauses, "{}", f.id);
+        assert_eq!(walker.projections, vm.projections, "{}", f.id);
+        assert_eq!(walker.log, vm.log, "{}", f.id);
+    }
+    #[cfg(not(feature = "suspension-vm"))]
+    drop(walker);
+}
+
 /// Buffered lifecycle coverage checks the same exact pause observations as
 /// completion; the streaming counterpart separately verifies sink exclusivity.
 pub fn exercise_fixture(f: &Fixture, verify: impl Fn(&mut Session, usize, bool)) -> usize {

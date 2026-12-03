@@ -244,7 +244,7 @@ fn resume_suspended_tally_test_with_value(
     resume_suspended_tally_test_from_count(session, test, items, index, counts, count_index)
 }
 
-fn render_tally_counts(counts: Vec<(Expr, usize)>) -> Expr {
+pub(super) fn render_tally_counts(counts: Vec<(Expr, usize)>) -> Expr {
     list_expr(
         counts
             .into_iter()

@@ -171,7 +171,11 @@ pub(super) fn admitted_symbol(
         spec.attributes
     };
     let mut actual = session.attribute_set_for_symbol(&symbol);
-    if actual != attributes && super::scope::admits(name) {
+    if actual != attributes
+        && (super::scope::admits(name)
+            || super::comparison::FAMILY.contains(&name)
+            || super::reconstruct::FAMILY.contains(&name))
+    {
         actual.remove(crate::runtime::Attribute::Protected);
         attributes.remove(crate::runtime::Attribute::Protected);
     }
@@ -187,10 +191,9 @@ pub(super) fn admitted_symbol(
 
 pub(super) fn dispatch(
     session: &mut Session,
-    name: &str,
+    symbol: Symbol,
     args: SharedArgs,
 ) -> Result<Expr, EvalError> {
-    let symbol = Symbol::system(name);
     match admitted_symbol(session, symbol)? {
         Ok(handler) => {
             session.run_builtin_handler(handler, &Expr::Atom(Atom::Symbol(symbol)), &args)

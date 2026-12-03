@@ -100,3 +100,6 @@ fn structural_head_expr(expr: &Expr) -> Expr {
         Expr::Call { head, .. } => head.as_ref().clone(),
     }
 }
+
+#[cfg(any(test, feature = "suspension-vm"))]
+pub(in crate::runtime) use replace::vm as vm_replace_part;

@@ -1,0 +1,4 @@
+# Phase	census route	C0	evidence	walker resume entry
+ArrayQ.rankPattern	NewFrame	OFF_PHASE	PAIRED	EvalArrayQSuspensionFrame
+If.test	Instruction	OFF_PHASE	PAIRED	EvalIfSuspensionFrame
+Switch.test	NewFrame	OFF_PHASE	PAIRED	EvalSwitchSuspensionFrame

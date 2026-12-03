@@ -10,9 +10,9 @@ use rum_runtime::kernel_api::{
 };
 
 mod aggregate;
-mod basic;
-mod data;
-mod grouping;
+pub(crate) mod basic;
+pub(crate) mod data;
+pub(crate) mod grouping;
 mod join_across;
 mod key_reshape;
 mod missing;
@@ -53,3 +53,6 @@ pub(crate) use self::{
 
 #[cfg(any(test, feature = "suspension-vm"))]
 pub(crate) use mutation::vm_association_stage;
+
+#[cfg(any(test, feature = "suspension-vm"))]
+pub(crate) use resumable::vm_key_precedes;

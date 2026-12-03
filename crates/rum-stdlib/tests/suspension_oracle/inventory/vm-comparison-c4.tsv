@@ -1,0 +1,22 @@
+# Builtin and C0 comparison phases
+Complement	Complement.defaultOption,Complement.explicitOption,Complement.sameTest
+ContainsAll	ContainsAll.sameTest,ContainsAll.explicitOption,ContainsAll.defaultOption
+ContainsAny	ContainsAny.sameTest,ContainsAny.explicitOption,ContainsAny.defaultOption
+ContainsExactly	ContainsExactly.sameTest,ContainsExactly.explicitOption,ContainsExactly.defaultOption
+ContainsNone	ContainsNone.sameTest,ContainsNone.explicitOption,ContainsNone.defaultOption
+ContainsOnly	ContainsOnly.sameTest,ContainsOnly.explicitOption,ContainsOnly.defaultOption
+DeleteDuplicates	DeleteDuplicates.sameTest
+DisjointQ	DisjointQ.sameTest,DisjointQ.explicitOption,DisjointQ.defaultOption
+DuplicateFreeQ	DuplicateFreeQ.defaultOption,DuplicateFreeQ.explicitOption,DuplicateFreeQ.sameTest
+IntersectingQ	IntersectingQ.sameTest,IntersectingQ.explicitOption,IntersectingQ.defaultOption
+Intersection	Intersection.sameTest
+KeySort	KeySort.comparator
+KeySortBy	KeySortBy.keyFunction
+LexicographicOrder	LexicographicOrder.comparator
+OrderedQ	OrderedQ.comparator
+ReverseSort	ReverseSort.comparator
+Sort	Sort.comparator
+SortBy	SortBy.keyFunction
+SubsetQ	SubsetQ.sameTest,SubsetQ.explicitOption,SubsetQ.defaultOption
+Tally	Tally.sameTest
+Union	Union.sameTest

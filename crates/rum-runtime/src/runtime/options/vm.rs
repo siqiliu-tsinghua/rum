@@ -165,3 +165,24 @@ impl VmOptions {
         }
     }
 }
+
+impl Session {
+    #[doc(hidden)]
+    pub fn vm_option_snapshot<R: OptionReentry>(
+        &mut self,
+        consumer: R,
+    ) -> Option<(u64, Vec<Expr>)> {
+        if !self.check_option_reentry::<R>() {
+            return None;
+        }
+        Some((
+            self.option_domain_generation(),
+            self.option_rule_exprs_for_symbol(&Symbol::system(consumer.symbol_name())),
+        ))
+    }
+
+    #[doc(hidden)]
+    pub fn vm_option_snapshot_current<R: OptionReentry>(&mut self, _: R, generation: u64) -> bool {
+        self.check_option_resume::<R>(generation)
+    }
+}

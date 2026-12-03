@@ -168,3 +168,8 @@ pub use super::vm::prepared as vm_prepared;
 
 #[cfg(any(test, feature = "suspension-vm"))]
 pub use super::vm::scope as vm_scope;
+
+#[cfg(any(test, feature = "suspension-vm"))]
+pub use super::vm::comparison as vm_comparison;
+#[cfg(any(test, feature = "suspension-vm"))]
+pub use super::vm::reconstruct as vm_reconstruct;

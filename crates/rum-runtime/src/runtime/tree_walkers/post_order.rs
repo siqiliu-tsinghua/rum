@@ -329,3 +329,12 @@ const _: fn() = || {
     assert_traces::<PathEntry>();
     assert_traces::<PostOrderPathTraversal>();
 };
+
+#[cfg(any(test, feature = "suspension-vm"))]
+impl PostOrderPathTraversal {
+    pub(in crate::runtime) fn vm_visit_capacity(&self, v: &mut dyn FrameRootVisitor) {
+        v.visit_vm_capacity(self.work.capacity(), size_of::<PostOrderPathWork>());
+        v.visit_vm_capacity(self.depths.capacity(), size_of::<usize>());
+        v.visit_vm_capacity(self.paths.capacity(), size_of::<PathEntry>());
+    }
+}

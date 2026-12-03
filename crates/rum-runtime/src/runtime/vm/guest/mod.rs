@@ -1,7 +1,7 @@
 //! VM instructions used by feedback callbacks, including the held operations
 //! which must leave their pending store or selected branch on the VM stacks.
 use super::control::Held;
-use super::dispatch::{admitted, dispatch};
+use super::dispatch::{admitted, admitted_symbol, dispatch};
 use super::error;
 use super::feedback::{Cursor, Feedback};
 use super::frames::{Code, Each, Frame};
@@ -31,11 +31,11 @@ pub(in crate::runtime) enum Op {
     UserCall(Symbol, usize),
     Feedback(Symbol, usize, Option<usize>),
     Primitive(Symbol, usize),
+    RuleAtKey(Expr),
     Apply(usize),
     Input(usize),
     ParseReply,
-    Switch(Held, bool),
-    Scope(Symbol, Vec<bool>, bool),
+    DispatchPrepared(Symbol, Vec<bool>, bool),
 }
 
 impl Op {
@@ -45,12 +45,11 @@ impl Op {
             | Op::Function(h)
             | Op::LiteralFold(h, _)
             | Op::FinishCall(h)
-            | Op::Switch(h, _)
             | Op::Prepared(h) => visitor.visit_vm_capacity(
                 h.parameters.capacity(),
                 size_of::<super::bytecode::Parameter>(),
             ),
-            Op::Scope(_, splice, _) => {
+            Op::DispatchPrepared(_, splice, _) => {
                 visitor.visit_vm_capacity(splice.capacity(), size_of::<bool>())
             }
             _ => (),
@@ -130,7 +129,7 @@ impl Machine {
             }
             Op::Feedback(name, n, body) => {
                 let operands = take(&mut self.values, base, n)?;
-                match admitted(s, name.name())? {
+                match admitted_symbol(s, name)? {
                     Ok(_) => {
                         if let Some((each, seed)) = body.and_then(|block| {
                             Each::prepared_fold(block, &operands, self.values.len(), &code.locals)
@@ -139,7 +138,7 @@ impl Machine {
                             self.frames.push(Frame::Each(each));
                             return Ok(());
                         }
-                        let head = system_expr(name.name());
+                        let head = Expr::Atom(Atom::Symbol(name));
                         let attrs = s.attribute_set_for_symbol(&name);
                         let mut prepared = Vec::with_capacity(operands.len());
                         for operand in operands {
@@ -203,12 +202,24 @@ impl Machine {
                 }
                 if matches!(
                     name.name(),
-                    "Times" | "Subtract" | "Divide" | "Min" | "Less"
+                    "Times" | "Subtract" | "Divide" | "Min" | "Less" | "Greater" | "Mod"
                 ) && !args
                     .iter()
                     .all(|e| matches!(e, Expr::Atom(Atom::Integer(_) | Atom::Rational(_))))
                 {
                     return Err(error("unsupported noninteger comparison or arithmetic"));
+                }
+                // Division in a guest key function lowers to multiplication by a reciprocal.
+                if name.is_system_name("Power")
+                    && !matches!(
+                        args.as_slice(),
+                        [
+                            Expr::Atom(Atom::Integer(_) | Atom::Rational(_)),
+                            Expr::Atom(Atom::Integer(exponent))
+                        ] if exponent.as_i64() == Some(-1)
+                    )
+                {
+                    return Err(error("unsupported Power operands"));
                 }
                 if name.is_system_name("Part")
                     && !matches!(args.as_slice(), [Expr::Call {head,..}, selectors @ ..]
@@ -216,7 +227,7 @@ impl Machine {
                 {
                     return Err(error("unsupported Part read"));
                 }
-                dispatch(s, name.name(), args.into())?
+                dispatch(s, name, args.into())?
             }
             Op::Apply(n) => {
                 let args = take(&mut self.values, base, n)?;
@@ -256,6 +267,9 @@ impl Machine {
                     Err(denied) => denied,
                 }
             }
+            Op::RuleAtKey(key) => {
+                Expr::call(system_expr("Rule"), vec![key, pop(&mut self.values, base)?])
+            }
             Op::ParseReply => {
                 let value = pop(&mut self.values, base)?;
                 if let Expr::Atom(Atom::String(source)) = value {
@@ -266,40 +280,7 @@ impl Machine {
                 }
                 value
             }
-            Op::Switch(h, top) => {
-                let source = h.instantiate(&code.locals);
-                let subject = pop(&mut self.values, base)?;
-                match admitted(s, "Switch")? {
-                    Ok(_) => {
-                        let Expr::Call { head, args } = source else {
-                            return Err(error("invalid Switch template"));
-                        };
-                        for pair in args[1..].chunks_exact(2) {
-                            let hit = match &pair[0] {
-                                Expr::Atom(Atom::Integer(_) | Atom::String(_)) => {
-                                    pair[0] == subject
-                                }
-                                p if matches!(
-                                    call_items_with_head(p, &system_expr("Blank")),
-                                    Some([])
-                                ) =>
-                                {
-                                    true
-                                }
-                                _ => return Err(error("unsupported Switch pattern")),
-                            };
-                            if hit {
-                                return self.push_expression(s, pair[1].clone(), top);
-                            }
-                        }
-                        let mut args = args.to_vec();
-                        args[0] = subject;
-                        Expr::call(head.as_ref().clone(), args)
-                    }
-                    Err(denied) => denied,
-                }
-            }
-            Op::Scope(name, splice, ordinary) => {
+            Op::DispatchPrepared(name, splice, ordinary) => {
                 let args = take(&mut self.values, base, splice.len())?;
                 let args = if ordinary {
                     let attrs = s.attribute_set_for_symbol(&name);
@@ -334,8 +315,39 @@ impl Machine {
                         .push(Expr::call_with_shared_args(system_expr(name.name()), args));
                     return Ok(());
                 }
-                match admitted(s, name.name())? {
+                match admitted_symbol(s, name)? {
                     Err(denied) => denied,
+                    Ok(_) if super::comparison::FAMILY.contains(&name.name()) => {
+                        self.frames.push(Frame::Comparison(Box::new(
+                            super::comparison::Comparison::new(name, args, self.values.len()),
+                        )));
+                        return Ok(());
+                    }
+                    Ok(_) if name.is_system_name("Inner") => {
+                        self.frames.push(Frame::Feedback(Box::new(Feedback {
+                            name,
+                            args,
+                            cursor: Cursor::Start,
+                            awaiting_answer: false,
+                            base: self.values.len(),
+                        })));
+                        return Ok(());
+                    }
+                    Ok(_) if super::reconstruct::FAMILY.contains(&name.name()) => {
+                        self.frames.push(Frame::Reconstruct(Box::new(
+                            super::reconstruct::Reconstruction::new(name, args, self.values.len()),
+                        )));
+                        return Ok(());
+                    }
+                    Ok(_) if name.is_system_name("If") => {
+                        if !(2..=4).contains(&args.len()) {
+                            s.invalid_call_with_arg_range("If", &args, 2, 4)
+                        } else {
+                            let code = self.program.prepared_if(s, args, self.values.len())?;
+                            self.frames.push(Frame::Code(code));
+                            return Ok(());
+                        }
+                    }
                     Ok(handler) => {
                         let step = super::scope::start(s, name, args, handler)?;
                         return self.scope_step(s, step);

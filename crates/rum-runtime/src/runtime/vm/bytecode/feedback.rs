@@ -8,7 +8,7 @@ impl Compiler<'_> {
         name: Symbol,
         expr: &Expr,
         args: &[Expr],
-        top: bool,
+        _top: bool,
     ) -> Result<bool, EvalError> {
         let n = name.name();
         if FAMILY.contains(&n) && self.session.engine.feedback.is_some() {
@@ -72,8 +72,9 @@ impl Compiler<'_> {
                 }
                 (
                     "Association" | "Sequence" | "Print" | "Times" | "Min" | "Equal" | "Less"
-                    | "OddQ" | "IntegerQ" | "Throw" | "Subtract" | "Divide" | "Length" | "SameQ"
-                    | "Part" | "Identity",
+                    | "EvenQ" | "OddQ" | "IntegerQ" | "Throw" | "Subtract" | "Divide" | "Length"
+                    | "SameQ" | "Part" | "Reverse" | "Unequal" | "ToUpperCase" | "Power"
+                    | "Greater" | "Mod" | "Values" | "Identity",
                     _,
                 ) => {
                     for (i, arg) in args.iter().enumerate() {
@@ -81,6 +82,23 @@ impl Compiler<'_> {
                     }
                     self.code
                         .push(Instruction::Guest(Op::Primitive(name, args.len())));
+                }
+                ("Rule", [lhs, rhs @ Expr::Call { head, .. }])
+                    if crate::runtime::expr_is_self_evaluating_atom(lhs)
+                        && crate::runtime::is_system_symbol_name(head, "Association") =>
+                {
+                    // The literal lhs has no preparation work. Compile the nested
+                    // constructor into this block so its data depth does not
+                    // consume a synthetic function-call budget at every key.
+                    let guard = self.guard(name);
+                    self.held_child(rhs, 1, false)?;
+                    self.code
+                        .push(Instruction::Guest(Op::RuleAtKey(lhs.clone())));
+                    self.code.push(Instruction::Guest(Op::FinishCall(Held::new(
+                        expr,
+                        self.locals,
+                    ))));
+                    self.finish_guard(guard, name);
                 }
                 _ if super::super::prepared::FAMILY.contains(&n) => {
                     self.code.push(Instruction::Guest(Op::Prepared(Held::new(
@@ -102,26 +120,34 @@ impl Compiler<'_> {
                     self.code.push(Instruction::Guest(Op::Input(args.len())));
                     self.code.push(Instruction::Guest(Op::ParseReply));
                 }
-                ("Switch", [subject, rest @ ..]) if !rest.is_empty() && rest.len() % 2 == 0 => {
-                    self.child(subject, 0, false)?;
-                    self.code.push(Instruction::Guest(Op::Switch(
-                        Held::new(expr, self.locals),
-                        top,
-                    )));
-                }
-                _ if super::super::scope::admits(n) => {
+                _ if super::super::scope::admits(n)
+                    || super::super::comparison::FAMILY.contains(&n)
+                    || super::super::reconstruct::FAMILY.contains(&n)
+                    || n == "If" =>
+                {
                     let attrs = self.session.attribute_set_for_symbol(&name);
+                    // Heads without an installed handler still have ordinary argument
+                    // preparation (e.g. Condition inside an ordinary rank argument).
                     let ordinary = self
                         .session
                         .builtin_dispatch_spec_for_symbol(&name)
-                        .is_some_and(|spec| {
+                        .is_none_or(|spec| {
                             spec.dispatch == crate::runtime::BuiltinDispatch::Ordinary
                         });
                     let mut splice = Vec::with_capacity(args.len());
                     for (i, raw) in args.iter().enumerate() {
                         let plan = plan_call_argument_preparation(attrs, i, raw.clone());
                         if ordinary && matches!(plan.mode, CallArgumentMode::Evaluate) {
-                            self.held_child(&plan.expr, i, false)?;
+                            if self.program.tracing && attrs.hold_attribute().holds_argument(i) {
+                                // Evaluate exposes its first child inside a held operand.
+                                // Trace paths still refer to the original expression.
+                                self.path.push(i);
+                                let result = self.held_child(&plan.expr, 0, false);
+                                self.path.pop();
+                                result?;
+                            } else {
+                                self.held_child(&plan.expr, i, false)?;
+                            }
                         } else {
                             let held = if ordinary { &plan.expr } else { raw };
                             self.code.push(Instruction::Guest(Op::Literal(Held::new(
@@ -131,8 +157,9 @@ impl Compiler<'_> {
                         }
                         splice.push(ordinary && plan.allow_sequence_splice);
                     }
-                    self.code
-                        .push(Instruction::Guest(Op::Scope(name, splice, ordinary)));
+                    self.code.push(Instruction::Guest(Op::DispatchPrepared(
+                        name, splice, ordinary,
+                    )));
                     self.code.push(Instruction::Guest(Op::FinishCall(Held::new(
                         expr,
                         self.locals,

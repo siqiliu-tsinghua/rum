@@ -16,7 +16,7 @@ pub(crate) mod feedback;
 mod iteration;
 mod sequence;
 mod suspended_state;
-mod targeted_map;
+pub(crate) mod targeted_map;
 
 use self::suspended_state::{FrozenFunctionalSequence, PersistentFunctionalSequence};
 

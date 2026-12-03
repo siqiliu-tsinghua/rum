@@ -271,6 +271,19 @@ const BOOLEAN: &[(&str, &str)] = &[
     ("rum-stdlib/src/structure_ops/surface.rs", "eval_depth"),
 ];
 const RAW_SITES: &[(&str, &str, &str, usize)] = &[
+    // Reconstruction schedules a delayed Heads read on the operand stack.
+    (
+        "rum-runtime/src/runtime/vm/reconstruct/collect.rs",
+        "collect",
+        "raw_option_value_for_symbol",
+        1,
+    ),
+    (
+        "rum-runtime/src/runtime/vm/reconstruct/rewrite.rs",
+        "rewrite_step",
+        "raw_option_value_for_symbol",
+        1,
+    ),
     // Each opt-in scope schedules delayed values as child bytecode.
     (
         "rum-runtime/src/runtime/debug_tools/trace/vm.rs",

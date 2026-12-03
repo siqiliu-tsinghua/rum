@@ -70,7 +70,7 @@ pub(crate) fn advance(
             | "SequenceFoldList" => folds::start(s, name, args)?,
             "Nest" | "NestList" | "FixedPoint" | "FixedPointList" | "NestWhile"
             | "NestWhileList" => iteration::start(s, name, args)?,
-            "Dot" | "Differences" => arithmetic::start(s, name, args)?,
+            "Dot" | "Inner" | "Differences" => arithmetic::start(s, name, args)?,
             _ => predicates::start(s, name, args)?,
         };
         match start {

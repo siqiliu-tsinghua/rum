@@ -197,3 +197,6 @@ impl Session {
         }
     }
 }
+
+#[cfg(any(test, feature = "suspension-vm"))]
+pub(in crate::runtime) use cases::{DeleteStep, VmDelete};

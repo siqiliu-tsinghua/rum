@@ -162,8 +162,15 @@ pub fn install_core(session: &mut Session) {
     );
     #[cfg(any(test, feature = "suspension-vm"))]
     session.install_vm_association_driver(associations::vm_association_stage);
+    #[cfg(any(test, feature = "suspension-vm"))]
+    session.install_vm_array_plan(predicates::vm_array_plan);
+    #[cfg(any(test, feature = "suspension-vm"))]
+    session.install_vm_cursor_driver(vm_cursors::start);
 }
 
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;
+
+#[cfg(any(test, feature = "suspension-vm"))]
+mod vm_cursors;

@@ -486,7 +486,8 @@ fn vm_prepared_target_retention_edges_are_inventoried() {
     assert_eq!(bodies, 28);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 2), (Kind::RET002, 470), (Kind::RET003, 31)])
+        // Literal updates retain the resolved operation head through dispatch.
+        BTreeMap::from([(Kind::RET001, 2), (Kind::RET002, 472), (Kind::RET003, 31)])
     );
 }
 
@@ -507,7 +508,7 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
             || path.ends_with("/trace/filter/vm.rs")
             || path.ends_with("/confirmation/vm.rs")
             || path.ends_with("/exceptions/vm.rs")
-            || path.ends_with("/options/vm.rs")
+            || (path.ends_with("/options/vm.rs") && !f.id.contains("::vm_option_snapshot"))
             || [
                 "::eval_define_package",
                 "::vm_define_package",
@@ -539,6 +540,109 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
     assert_eq!(bodies, 98);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 16), (Kind::RET002, 1604), (Kind::RET003, 58)])
+        // RuleAtKey, the shared argument preparer, and the two new frame
+        // arms extend the same 98 bodies. Snapshot reads are counted below.
+        BTreeMap::from([(Kind::RET001, 16), (Kind::RET002, 1637), (Kind::RET003, 59)])
+    );
+}
+
+#[test]
+fn vm_reconstruction_and_comparison_retention_edges_are_inventoried() {
+    let source = source::vm_production();
+    let mut bodies = 0;
+    let mut rejected = BTreeMap::new();
+    for f in source.functions.values().flatten().filter(|f| {
+        let path = &f.site.file;
+        path.contains("/vm/reconstruct/")
+            || path.ends_with("/vm/comparison.rs")
+            || path.contains("/vm_cursors")
+            || path.ends_with("/iterative/vm.rs")
+            || path.ends_with("/replace/vm.rs")
+            || path.ends_with("/lookup/vm.rs")
+            || path.ends_with("/grouping/vm.rs")
+            || path.ends_with("/targeted_map/vm.rs")
+            || path.ends_with("/collections/vm.rs")
+            || path.ends_with("/ordering/vm.rs")
+            || path.ends_with("/schema/vm.rs")
+            || path.ends_with("/patterns/vm.rs")
+            || path.ends_with("/ordering_sets/vm.rs")
+            || path.ends_with("/ordering_sets/vm_set.rs")
+            || path.ends_with("/structure_ops/vm_count.rs")
+            || (path.ends_with("/resumable_merge_sort.rs") && f.id.contains("::vm::"))
+            || f.id.contains("::vm_option_snapshot")
+            || f.id.contains("::vm_replace_")
+            || f.id.contains("::vm_repeated_")
+            || f.id.contains("::vm_confirm_match_")
+            || [
+                "::install_vm_array_plan",
+                "::install_vm_cursor_driver",
+                "::prepared_if",
+                "::if_branches",
+                "::vm_visit_capacity",
+                "::vm_capacity",
+            ]
+            .iter()
+            .any(|suffix| f.id.ends_with(suffix))
+    }) {
+        bodies += 1;
+        for edge in regions::definition_edges(source, f).rejected {
+            *rejected.entry(edge.kind).or_insert(0) += 1;
+        }
+    }
+    println!("C4 cursor retention bodies={bodies} rejected={rejected:?}");
+    assert_eq!(bodies, 86);
+    assert_eq!(
+        rejected,
+        BTreeMap::from([(Kind::RET001, 25), (Kind::RET002, 1515), (Kind::RET003, 27)])
+    );
+    // The inherent-method census stops at trait dispatch. Discover the
+    // implementations that a saved cursor can actually call as well.
+    let mut cursors = BTreeSet::new();
+    for (_, text, _, _) in source.trait_impls.iter() {
+        let block: syn::ItemImpl = syn::parse_str(text).unwrap();
+        if !block
+            .trait_
+            .as_ref()
+            .is_some_and(|(_, path, _)| path.segments.last().is_some_and(|s| s.ident == "Cursor"))
+        {
+            continue;
+        }
+        let syn::Type::Path(owner) = *block.self_ty else {
+            panic!("non-nominal VM cursor")
+        };
+        let name = owner.path.segments.last().unwrap().ident.to_string();
+        let methods: BTreeSet<_> = block
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                syn::ImplItem::Fn(f) => Some(f.sig.ident.to_string()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            methods,
+            BTreeSet::from(["advance".to_owned(), "visit_capacity".to_owned()]),
+            "{name}"
+        );
+        assert!(cursors.insert(name));
+    }
+    assert_eq!(
+        cursors.into_iter().collect::<Vec<_>>(),
+        [
+            "Counts",
+            "DuplicateFreeSameTestState",
+            "Keys",
+            "Lex",
+            "Lookup",
+            "Map",
+            "MergeSortState",
+            "Options",
+            "OrderedQComparatorState",
+            "SameTestMatrixState",
+            "Schema",
+            "SetSameTestState",
+            "Strings",
+            "Tree",
+        ]
     );
 }

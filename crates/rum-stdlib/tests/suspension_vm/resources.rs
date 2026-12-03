@@ -156,3 +156,53 @@ fn stepping_through_a_computed_definition_keeps_its_single_vm_owner() {
     align_trace(&mut done.trace);
     assert_eq!(done, expected);
 }
+
+#[test]
+fn cursor_frames_survive_instruction_steps_between_input_and_rebuild() {
+    // Workspace dev-dependencies enable the runtime VM independently of the
+    // stdlib feature. Its kernel rebuild works; a missing stdlib driver faults.
+    #[cfg(not(feature = "suspension-vm"))]
+    assert!(matches!(
+        session(true).eval_request("Sort[{2,1},Less]").unwrap_err().error,
+        SessionRequestError::Other { message } if message.contains("missing stdlib comparison driver")
+    ));
+    for source in [
+        r#"ReplaceAll[{1,2,3}, x_Integer:>(Print[x]; If[x==2,InputString["pause"]];x+1)]"#,
+        #[cfg(feature = "suspension-vm")]
+        r#"Sort[{3,1,2}, Function[{x,y},(Print[x];If[y==3,InputString["pause"]];x<y)]]"#,
+    ] {
+        let mut vm = session(true);
+        vm.enable_tracing(false);
+        let mut at = vm.eval_request(source);
+        let mut steps = 0;
+        let mut prompts = 0;
+        loop {
+            match at {
+                Err(ref fail)
+                    if matches!(fail.error, SessionRequestError::InputRequired { .. }) =>
+                {
+                    let p = vm.pending_input_request().unwrap();
+                    assert_eq!(p.prompt, "pause");
+                    prompts += 1;
+                    vm.vm_pause_handle().unwrap().request_pause();
+                    at = vm.resume_eval_request_with_input("ok");
+                }
+                Err(ref wait) if wait.error == SessionRequestError::Paused => {
+                    steps += 1;
+                    assert!(steps < 1024);
+                    at = vm.resume_paused_vm_request(true);
+                }
+                _ => break,
+            }
+        }
+        assert!(prompts > 0, "{source}: {at:?}");
+        assert!(steps > 1);
+        let mut walker = session(false);
+        walker.enable_tracing(false);
+        for _ in 0..prompts {
+            walker.queue_input_response("ok");
+        }
+        assert_eq!(at.unwrap(), walker.eval_request(source).unwrap());
+        assert!(vm.pending_input_request().is_none());
+    }
+}

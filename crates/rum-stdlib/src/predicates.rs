@@ -11,9 +11,9 @@ mod arrays;
 #[cfg(any(test, feature = "suspension-vm"))]
 pub(crate) use arrays::collect_array_leaves;
 mod basic;
-mod collections;
+pub(crate) mod collections;
 mod numeric;
-mod ordering;
+pub(crate) mod ordering;
 mod suspended_state;
 mod truth;
 
@@ -463,3 +463,13 @@ pub(crate) use collections::{
     eval_duplicate_free_q_with_options, eval_intersecting_q_with_options,
     eval_subset_q_with_options,
 };
+
+#[cfg(any(test, feature = "suspension-vm"))]
+pub(crate) fn vm_array_plan(expr: &Expr, test_leaves: bool) -> Option<(usize, Vec<Expr>)> {
+    let rank = array_shape(expr)?.len();
+    let mut leaves = Vec::new();
+    if test_leaves {
+        arrays::collect_array_leaves(expr, &mut leaves);
+    }
+    Some((rank, leaves))
+}

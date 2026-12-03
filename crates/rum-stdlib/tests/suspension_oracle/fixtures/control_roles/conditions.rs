@@ -59,3 +59,38 @@ pub fn fixture(entry: &str, v: Variant) -> Fixture {
     };
     finish(f, v, expected)
 }
+
+fn local_reader(entry: &str, source: &str, answer: &str) {
+    use super::super::super::descriptors::{Pause, check_local_phase};
+    let mut f = Fixture::new(entry, source);
+    f.pauses.push(Pause {
+        kind: rum_runtime::RuntimeInputKind::Input,
+        prompt: "test".into(),
+        answer: answer.into(),
+    });
+    f.pause_prints = Some(vec![vec!["1".into()]]);
+    f.expected_prints = Some(vec!["1".into(), "2".into()]);
+    f.expected_value = Some("73".into());
+    f.expected_log = Some("List[2]".into());
+    check_local_phase(f);
+}
+
+#[test]
+fn local_if_test_resumes_into_the_selected_branch() {
+    local_reader(
+        "If.test",
+        r#"If[Unevaluated[Input["test"]], (AppendTo[Global`log,2];Print[2];73),
+            Evaluate[(Print[1];999)]]"#,
+        "True",
+    );
+}
+
+#[test]
+fn local_switch_test_resumes_into_the_selected_branch() {
+    local_reader(
+        "Switch.test",
+        r#"Switch[Unevaluated[Input["test"]], Evaluate[(Print[1];0)],999,
+            7,(AppendTo[Global`log,2];Print[2];73)]"#,
+        "7",
+    );
+}

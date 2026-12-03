@@ -47,6 +47,8 @@ impl Machine {
                 Frame::Feedback(f) => f.visit_capacity(visitor),
                 Frame::Prepared(f) => f.visit_capacity(visitor),
                 Frame::Scope(f) => f.visit_capacity(visitor),
+                Frame::Comparison(c) => c.visit_capacity(visitor),
+                Frame::Reconstruct(f) => f.visit_capacity(visitor),
             }
         }
         vector(&self.program.temporaries, visitor);

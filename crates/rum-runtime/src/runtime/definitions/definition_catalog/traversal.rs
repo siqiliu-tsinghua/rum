@@ -170,7 +170,7 @@ impl Session {
         }
     }
 
-    fn compile_traversal_without_limit_from_resolved_exprs(
+    pub(in crate::runtime) fn compile_traversal_without_limit_from_resolved_exprs(
         &self,
         resolved: &[Expr],
         defaults: CasesTraversalConfig,

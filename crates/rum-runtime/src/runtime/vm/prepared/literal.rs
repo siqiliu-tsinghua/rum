@@ -1,6 +1,6 @@
 use super::*;
 use crate::runtime::expr_is_self_evaluating_atom;
-use crate::runtime::vm::{dispatch::admitted_symbol, frames::Frame, machine::Machine};
+use crate::runtime::vm::{frames::Frame, machine::Machine};
 
 impl Machine {
     /// Literal operands are already prepared. A symbol update can still
@@ -51,17 +51,23 @@ impl Machine {
                     Ok(_) => match s.vm_held_update(name, args, None)? {
                         Err(value) => value,
                         Ok((store, update)) => {
-                            let value = match &update {
-                                Expr::Call { head, args }
-                                    if is_system_symbol_name(head, "Plus")
+                            let operation = match &update {
+                                Expr::Call { head, args } => {
+                                    expr_as_symbol(head).map(|s| (*s, args))
+                                }
+                                _ => None,
+                            };
+                            let value = match operation {
+                                Some((head, args))
+                                    if head.is_system_name("Plus")
                                         && args
                                             .iter()
                                             .all(|e| matches!(e, Expr::Atom(Atom::Integer(_)))) =>
                                 {
-                                    dispatch(s, "Plus", args.clone())?
+                                    dispatch(s, head, args.clone())?
                                 }
-                                Expr::Call { head, .. }
-                                    if is_system_symbol_name(head, "List")
+                                Some((head, _))
+                                    if head.is_system_name("List")
                                         && (literal_value(&update)
                                             || s.cached_expr_is_evaluation_stable(&update)) =>
                                 {

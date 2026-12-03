@@ -278,3 +278,39 @@ fn stage_c3b_ports_every_dynamic_scope_row_and_phase_in_the_projection() {
         29,
     );
 }
+
+#[test]
+fn stage_c4_ports_match_reconstruction_and_comparison_with_the_local_readers() {
+    assert_ported_family(
+        "match or tree traversal with a pending reconstruction",
+        include_str!(
+            "../../crates/rum-stdlib/tests/suspension_oracle/inventory/vm-reconstruction-c4.tsv"
+        ),
+        27,
+    );
+    assert_ported_family(
+        "comparison cursors and partial ordering or membership",
+        include_str!(
+            "../../crates/rum-stdlib/tests/suspension_oracle/inventory/vm-comparison-c4.tsv"
+        ),
+        21,
+    );
+    let gaps: Vec<_> = rows(include_str!(
+        "../../crates/rum-stdlib/tests/suspension_oracle/inventory/vm-local-c4.tsv"
+    ))
+    .collect();
+    let effects: BTreeMap<_, _> = rows(EFFECTS).map(|e| (e[0], (e[2], e[5]))).collect();
+    assert_eq!(
+        gaps.iter().map(|r| r[0]).collect::<Vec<_>>(),
+        ["ArrayQ.rankPattern", "If.test", "Switch.test"]
+    );
+    for row in gaps {
+        let (name, _) = row[0].split_once('.').unwrap();
+        let catalog = rows(CATALOG)
+            .find(|r| r[0].strip_prefix("System`") == Some(name))
+            .unwrap();
+        let phases: Vec<_> = catalog[9].split(',').map(|p| effects[p]).collect();
+        assert_eq!(format!("{:?}", project(name, &phases).unwrap().0), row[1]);
+        assert_eq!(&row[2..4], ["OFF_PHASE", "PAIRED"]);
+    }
+}

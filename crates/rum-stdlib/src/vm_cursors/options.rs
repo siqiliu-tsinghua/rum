@@ -1,0 +1,127 @@
+use crate::option_consumers::OptionConsumer;
+use rum_core::{Expr, SharedArgs};
+use rum_runtime::kernel_api::{
+    EvalError, FrameRootTrace, FrameRootVisitor, Session, call_items_with_head, system_expr,
+    vm_reconstruct::library::{self, Cursor, Next},
+};
+
+#[derive(FrameRootTrace)]
+struct Options {
+    owner: OptionConsumer,
+    generation: u64,
+    args: SharedArgs,
+    pending: Vec<Expr>,
+    resolved: Vec<Expr>,
+    key: Option<Expr>,
+}
+
+pub(crate) fn read(
+    s: &mut Session,
+    owner: OptionConsumer,
+    args: SharedArgs,
+    explicit: &[Expr],
+) -> library::Result {
+    let Some((generation, mut pending)) = s.vm_option_snapshot(owner) else {
+        return Ok(Next::Done(system_expr("$Failed")));
+    };
+    pending.extend_from_slice(explicit);
+    pending.reverse();
+    Ok(Next::Run(Box::new(Options {
+        owner,
+        generation,
+        args,
+        pending,
+        resolved: Vec::new(),
+        key: None,
+    })))
+}
+
+impl Cursor for Options {
+    fn advance(mut self: Box<Self>, s: &mut Session, answer: Option<Expr>) -> library::Result {
+        if !s.vm_option_snapshot_current(self.owner, self.generation) {
+            return Ok(Next::Done(system_expr("$Failed")));
+        }
+        if let Some(key) = self.key.take() {
+            self.resolved.push(Expr::call(
+                system_expr("Rule"),
+                vec![
+                    key,
+                    answer.ok_or_else(|| EvalError::VmError("missing option value".into()))?,
+                ],
+            ));
+        }
+        let Some(opt) = self.pending.pop() else {
+            return match self.owner {
+                OptionConsumer::StringCases | OptionConsumer::StringReplace => {
+                    crate::strings::patterns::vm::finish_options(
+                        s,
+                        self.owner,
+                        self.args,
+                        &self.resolved,
+                    )
+                }
+                OptionConsumer::ContainsAll
+                | OptionConsumer::ContainsAny
+                | OptionConsumer::ContainsExactly
+                | OptionConsumer::ContainsNone
+                | OptionConsumer::ContainsOnly
+                | OptionConsumer::DisjointQ
+                | OptionConsumer::DuplicateFreeQ
+                | OptionConsumer::IntersectingQ
+                | OptionConsumer::SubsetQ => crate::predicates::collections::vm::finish_options(
+                    s,
+                    self.owner,
+                    self.args,
+                    &self.resolved,
+                ),
+                OptionConsumer::Union
+                | OptionConsumer::Intersection
+                | OptionConsumer::Complement => {
+                    crate::structure_ops::ordering_sets::vm_set::finish_options(
+                        s,
+                        self.owner,
+                        self.args,
+                        &self.resolved,
+                    )
+                }
+                _ => Err(EvalError::VmError("unsupported VM option consumer".into())),
+            };
+        };
+        if let Some([key, body]) = call_items_with_head(&opt, &system_expr("RuleDelayed")) {
+            self.key = Some(key.clone());
+            return Ok(Next::Call(body.clone(), self));
+        }
+        self.resolved.push(opt);
+        Ok(Next::Run(self))
+    }
+    fn visit_capacity(&self, v: &mut dyn FrameRootVisitor) {
+        v.visit_vm_capacity(
+            self.pending.capacity() + self.resolved.capacity(),
+            size_of::<Expr>(),
+        );
+    }
+}
+
+pub(crate) fn same_test(options: &[Expr]) -> Option<Expr> {
+    let mut result = None;
+    for opt in options {
+        let Expr::Call { head, args } = opt else {
+            return None;
+        };
+        let [key, value] = args.as_ref() else {
+            return None;
+        };
+        if !rum_runtime::kernel_api::is_system_symbol_name(head, "Rule") {
+            return None;
+        }
+        let key = rum_runtime::kernel_api::expr_as_string(key)
+            .or_else(|| rum_runtime::kernel_api::expr_as_symbol(key).map(|s| s.name()));
+        if key != Some("SameTest") {
+            return None;
+        }
+        result = Some(value);
+    }
+    result
+        .filter(|v| !rum_runtime::kernel_api::is_system_symbol_name(v, "Automatic"))
+        .cloned()
+}

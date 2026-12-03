@@ -2,11 +2,24 @@ use super::*;
 use crate::functional_ops::arrays::{feedback_tensor, feedback_tensor_result};
 
 pub(super) fn start(s: &mut Session, name: Symbol, args: &SharedArgs) -> Result<Start, EvalError> {
+    if name.is_system_name("Inner") {
+        return match args.as_ref() {
+            [_, left, right] | [_, left, right, _] => {
+                Ok(match contraction(s, name, left, right, 0)? {
+                    Some(d) => Start::Run(Cursor::Dot(d)),
+                    None => Start::Done(residual(name, args)),
+                })
+            }
+            _ => Ok(Start::Done(
+                s.invalid_call_with_arg_range("Inner", args, 3, 4),
+            )),
+        };
+    }
     if name.is_system_name("Dot") {
         return match args.as_ref() {
             [] => Ok(Start::Done(residual(name, args))),
             [only] => Ok(Start::Done(only.clone())),
-            [left, right, ..] => Ok(match contraction(s, left, right, 1)? {
+            [left, right, ..] => Ok(match contraction(s, name, left, right, 1)? {
                 Some(d) => Start::Run(Cursor::Dot(d)),
                 None => Start::Done(residual(name, args)),
             }),
@@ -68,6 +81,7 @@ pub(super) fn difference(s: &Session, d: &mut Differences, answer: Option<Expr>)
 
 fn contraction(
     s: &mut Session,
+    name: Symbol,
     left: &Expr,
     right: &Expr,
     operand: usize,
@@ -87,15 +101,20 @@ fn contraction(
         return Ok(None);
     };
     if lw != width {
+        let tag = if name.is_system_name("Dot") {
+            "dot"
+        } else {
+            "dim"
+        };
         let text = format!(
             "Tensor contraction dimensions {lw} and {width} do not match for {left} and {right}."
         );
         if !s
             .messages()
             .iter()
-            .any(|m| m.symbol == "Dot" && m.tag == "dot" && m.text == text)
+            .any(|m| m.symbol == name.name() && m.tag == tag && m.text == text)
         {
-            s.push_message("Dot", "dot", text);
+            s.push_message(name.name(), tag, text);
         }
         return Ok(None);
     }
@@ -139,11 +158,14 @@ pub(super) fn dot(
     let cell = d.output.len();
     if cell == d.cells {
         let value = feedback_tensor_result(&d.head, &d.shape, &d.output);
+        if name.is_system_name("Inner") {
+            return Ok(Step::Return(value));
+        }
         let next = d.operand + 1;
         let Some(right) = args.get(next) else {
             return Ok(Step::Return(value));
         };
-        let Some(state) = contraction(s, &value, right, next)? else {
+        let Some(state) = contraction(s, name, &value, right, next)? else {
             return Ok(Step::Return(residual(name, args)));
         };
         *d = state;
@@ -152,9 +174,20 @@ pub(super) fn dot(
     let k = d.terms.len();
     if k == d.width {
         d.reducing = true;
-        return Ok(call(&system_expr("Plus"), std::mem::take(&mut d.terms)));
+        let reducer = if name.is_system_name("Inner") {
+            args.get(3).cloned()
+        } else {
+            None
+        }
+        .unwrap_or_else(|| system_expr("Plus"));
+        return Ok(call(&reducer, std::mem::take(&mut d.terms)));
     }
     let lhs = &d.left[(cell / d.columns) * d.width + k];
     let rhs = &d.right[k * d.columns + cell % d.columns];
-    Ok(call(&system_expr("Times"), vec![lhs.clone(), rhs.clone()]))
+    let operator = if name.is_system_name("Inner") {
+        args[0].clone()
+    } else {
+        system_expr("Times")
+    };
+    Ok(call(&operator, vec![lhs.clone(), rhs.clone()]))
 }

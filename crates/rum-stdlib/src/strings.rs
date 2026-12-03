@@ -15,7 +15,7 @@ use rum_runtime::kernel_api::{
 use rum_syntax::parse_expr;
 
 mod encoding;
-mod patterns;
+pub(crate) mod patterns;
 mod scripting;
 mod similarity;
 mod suspended_state;

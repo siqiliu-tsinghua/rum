@@ -10,7 +10,7 @@ use rum_runtime::kernel_api::{FrameRootTrace, FrameRootVisitor};
 mod key_predicates;
 mod key_take_drop;
 mod keys;
-mod lookup;
+pub(crate) mod lookup;
 mod values;
 
 pub(crate) use self::key_predicates::{eval_key_free_q, eval_key_member_q};

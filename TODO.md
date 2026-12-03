@@ -116,11 +116,11 @@ failures by name) are the gate. The annotated `v0.3.0` tag was created on
   Stage 0 was ruled skipped; the interim gap (a handler that omits a frame can
   resume to a wrong value) stays until D. C0: 229/235 guest rows paired (231
   with retirement); gaps `ArrayQ.rankPattern`, `Switch.test`, `If.test`,
-  Monitor's four phases, `RestoreSealedReferences.body`, `ValueQ.trial`;
-  fixture estimate 5 files / 7 tests / 14 steps (3x stop). C1: feedback/
-  early-exit (25 rows), C2: prepared target (24), C3: dynamic scope (29)
-  ported; cross-engine 193/205/422 variants; default CLI `.text`/`.rodata`
-  unchanged. C4 (match/comparison) next. Then C (families) →
+  Monitor's four phases, `RestoreSealedReferences.body`, `ValueQ.trial`
+  (5 files / 7 tests / 14 steps, 3x stop). C1-C4 ported: feedback (25),
+  prepared target (24), dynamic scope (29), match/comparison (48), the three
+  C0 gaps now paired; cross-engine 193/205/422/1,069 variants; default CLI
+  `.text`/`.rodata` unchanged. C5 (loop/lazy) next. Then C →
   D (cutover/delete); delete the 568-frame layer only after the oracle passes.
 - The trusted-leaf fingerprint in `retention_closure/inventory/leaves.tsv`
   includes `Cargo.lock`; a workspace version bump refreshes five rows.

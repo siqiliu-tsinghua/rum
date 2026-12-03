@@ -907,3 +907,15 @@ fn option_symbol_matches(expr: &Expr, option_name: &str) -> bool {
         _ => false,
     }
 }
+
+#[cfg(any(test, feature = "suspension-vm"))]
+impl Session {
+    pub(in crate::runtime) fn vm_replace_depth(expr: &Expr, heads: bool) -> usize {
+        replace_expr_depth_for_heads(expr, heads)
+    }
+    pub(in crate::runtime) fn vm_replace_options(
+        args: &[Expr],
+    ) -> Option<(Option<Expr>, Vec<Expr>)> {
+        partition_replace_trailing_args(args)
+    }
+}

@@ -1,6 +1,6 @@
 //! One pending target operation. Local work and child results live on explicit
 //! stacks. Only Eval transfers control to guest bytecode.
-use super::dispatch::{admitted, dispatch};
+use super::dispatch::{admitted_symbol, dispatch};
 use super::error;
 use super::feedback::Step;
 use super::machine::{pop, take};
@@ -234,7 +234,7 @@ impl Prepared {
         name: Symbol,
         args: SharedArgs,
     ) -> Result<(), EvalError> {
-        if let Err(denied) = admitted(s, name.name())? {
+        if let Err(denied) = admitted_symbol(s, name)? {
             values.push(denied);
             return Ok(());
         }
@@ -289,7 +289,7 @@ impl Prepared {
                 }
             }
             // These handlers check arity before touching a guest operand.
-            _ => values.push(dispatch(s, name.name(), args)?),
+            _ => values.push(dispatch(s, name, args)?),
         }
         Ok(())
     }

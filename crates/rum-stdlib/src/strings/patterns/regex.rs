@@ -542,3 +542,25 @@ const _: fn() = || {
     assert_traces::<RegexQuantifier>();
     assert_traces::<RegexToken>();
 };
+
+#[cfg(any(test, feature = "suspension-vm"))]
+impl RegexPattern {
+    pub(super) fn vm_capacity(&self, v: &mut dyn FrameRootVisitor) {
+        v.visit_vm_capacity(self.branches.capacity(), size_of::<Vec<RegexToken>>());
+        for branch in &self.branches {
+            v.visit_vm_capacity(branch.capacity(), size_of::<RegexToken>());
+            for t in branch {
+                match &t.atom {
+                    RegexAtom::Group(g) => {
+                        v.visit_vm_capacity(1, size_of::<Self>());
+                        g.vm_capacity(v);
+                    }
+                    RegexAtom::Class { items, .. } => {
+                        v.visit_vm_capacity(items.capacity(), size_of::<RegexClassItem>())
+                    }
+                    _ => (),
+                }
+            }
+        }
+    }
+}

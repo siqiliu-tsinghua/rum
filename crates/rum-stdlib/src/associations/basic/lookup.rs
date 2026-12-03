@@ -863,3 +863,6 @@ mod tests {
         assert!(joined.is_ok(), "LookupOutcome drop certificate panicked");
     }
 }
+
+#[cfg(any(test, feature = "suspension-vm"))]
+pub(crate) mod vm;

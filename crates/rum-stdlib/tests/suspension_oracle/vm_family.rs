@@ -4,13 +4,16 @@ use super::support::{observe::Observation, session};
 use rum_runtime::{EvalTerminationReason, Session, SessionRequestError};
 use std::collections::BTreeSet;
 
-fn forced() -> Session {
+pub(super) fn forced() -> Session {
     let s = Session::new_suspension_vm();
     assert!(s.vm_pause_handle().is_some());
     session::initialize(s)
 }
 
-fn cancel_at(f: &Fixture, index: usize) -> (Vec<Observation>, Observation, Vec<rum_core::Expr>) {
+pub(super) fn cancel_at(
+    f: &Fixture,
+    index: usize,
+) -> (Vec<Observation>, Observation, Vec<rum_core::Expr>) {
     let mut s = f.session();
     let mut output = s.eval_request(&f.source);
     let mut pauses = Vec::new();

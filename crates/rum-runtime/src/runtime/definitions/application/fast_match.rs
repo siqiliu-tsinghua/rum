@@ -13,7 +13,7 @@ impl Session {
         }
     }
 
-    pub(super) fn definition_lhs_could_match_candidate(
+    pub(in crate::runtime) fn definition_lhs_could_match_candidate(
         &self,
         _lhs: &Expr,
         matcher: &MatcherNode,

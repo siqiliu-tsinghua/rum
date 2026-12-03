@@ -19,3 +19,6 @@ pub(super) fn one_or_two_argument_count_message(symbol: &str, count: usize) -> S
 pub(super) fn one_to_three_argument_count_message(symbol: &str, count: usize) -> String {
     format!("{symbol} called with {count} arguments; 1, 2, or 3 arguments are expected.")
 }
+
+#[cfg(any(test, feature = "suspension-vm"))]
+pub(crate) use key_sort::key_sort_ordering_precedes as vm_key_precedes;

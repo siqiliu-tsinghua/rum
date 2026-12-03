@@ -16,7 +16,7 @@ mod flatten;
 mod join;
 mod list_lookup;
 mod list_plumbing;
-mod ordering_sets;
+pub(crate) mod ordering_sets;
 mod reordering;
 mod resumable_merge_sort;
 mod selectors;
@@ -200,3 +200,6 @@ pub(crate) use ordering_sets::{
 
 #[cfg(any(test, feature = "suspension-vm"))]
 pub(crate) use list_plumbing::invalid_differences_order_call;
+
+#[cfg(any(test, feature = "suspension-vm"))]
+pub(crate) mod vm_count;

@@ -138,6 +138,13 @@ fn unsupported_patterns_heads_and_operands_are_rejected() {
             "{source}"
         );
     }
+    // An embedding can supply the same interned text with a distinct identity.
+    let named = Symbol::with_identity("System`", "Plus", 17);
+    let call = Expr::call(
+        Expr::Atom(Atom::Symbol(named)),
+        vec![Expr::small_integer(2), Expr::small_integer(3)],
+    );
+    assert!(matches!(session.evaluate(call), Err(EvalError::VmError(_))));
 }
 
 #[test]
@@ -362,4 +369,90 @@ fn nested_scopes_park_on_the_vm_and_disarm_in_return_order() {
         machine.run_until_input(&mut session).unwrap(),
         Expr::string("answer")
     );
+}
+
+#[test]
+fn reconstruction_and_comparison_charge_the_parked_cursor_and_release_it() {
+    use crate::runtime::debug_tools::resources::MemoryOwner;
+    use crate::runtime::kernel_api::{FrameRootTrace, FrameRootVisitor};
+    use crate::runtime::vm::reconstruct::library::{self, Cursor, Next};
+
+    #[derive(FrameRootTrace)]
+    struct PendingPrefix(Vec<Expr>);
+
+    impl Cursor for PendingPrefix {
+        fn advance(mut self: Box<Self>, _: &mut Session, answer: Option<Expr>) -> library::Result {
+            self.0.push(answer.unwrap());
+            Ok(Next::Done(Expr::call(system_expr("List"), self.0)))
+        }
+        fn visit_capacity(&self, v: &mut dyn FrameRootVisitor) {
+            v.visit_vm_capacity(self.0.capacity(), size_of::<Expr>());
+        }
+    }
+    for name in ["MapAt", "Sort"] {
+        let mut small = 0;
+        for (capacity, cancel) in [(1, false), (256, false), (256, true)] {
+            let mut s = vm_session();
+            s.register_builtin(BuiltinSpec::ordinary(
+                name,
+                "",
+                |_, _, _| panic!("entered native cursor"),
+                MemoryGrowthContract::Incremental,
+            ));
+            s.bind_core_vm_builtins();
+            s.install_vm_cursor_driver(|_, _, args| {
+                let Expr::Atom(Atom::Integer(n)) = &args[0] else {
+                    panic!("cursor capacity")
+                };
+                let mut prefix = Vec::with_capacity(n.as_i64().unwrap() as usize);
+                prefix.push(Expr::string("retained child"));
+                Ok(Next::Call(
+                    Expr::call(system_expr("InputString"), vec![]),
+                    Box::new(PendingPrefix(prefix)),
+                ))
+            });
+            s.resource_limits.eval_memory_limit = Some(usize::MAX);
+            assert!(matches!(
+                s.eval_request(&format!("{name}[{capacity}]"))
+                    .unwrap_err()
+                    .error,
+                SessionRequestError::InputRequired { .. }
+            ));
+            s.assert_maintained_memory_accounting();
+            let pending = s.walked_memory_owner_bytes(MemoryOwner::PendingSuspension);
+            if capacity == 1 {
+                small = pending;
+            } else {
+                assert!(
+                    pending >= small + (capacity - 1) * size_of::<Expr>(),
+                    "{name}: {small} -> {pending}"
+                );
+            }
+            assert_eq!(s.engine.active_bytes(), 0);
+            if cancel {
+                s.request_cancel_handle().cancel();
+                let done = s
+                    .finish_cancelled_pending_evaluation_request()
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(done.termination, Some(EvalTerminationReason::Cancelled));
+            } else {
+                assert_eq!(
+                    s.resume_eval_request_with_input("reply").unwrap().value,
+                    Expr::call(
+                        system_expr("List"),
+                        vec![Expr::string("retained child"), Expr::string("reply")]
+                    )
+                );
+            }
+            s.assert_maintained_memory_accounting();
+            assert_eq!(
+                s.walked_memory_owner_bytes(MemoryOwner::PendingSuspension),
+                0
+            );
+            println!(
+                "{name} slots={capacity} pending_bytes={pending} cancelled={cancel} released=0"
+            );
+        }
+    }
 }

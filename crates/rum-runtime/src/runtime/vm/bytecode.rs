@@ -32,7 +32,7 @@ pub(in crate::runtime) enum Instruction {
     Local(usize),
     Discard,
     List(usize, bool),
-    Plus(usize),
+    Plus(Symbol, usize),
     Define(usize),
     Call(Symbol),
     Each(Traversal, usize, Vec<usize>),
@@ -311,7 +311,7 @@ impl Compiler<'_> {
                     self.code.push(if name.is_system_name("List") {
                         Instruction::List(args.len(), !scalar_literals(args))
                     } else {
-                        Instruction::Plus(args.len())
+                        Instruction::Plus(*name, args.len())
                     });
                 }
                 ("CompoundExpression", _) => {
@@ -326,6 +326,11 @@ impl Compiler<'_> {
                         self.code.push(Instruction::Push(system_expr("Null")));
                     }
                     self.finish_guard(guard, *name);
+                }
+                ("If", _) if args.iter().any(|arg| matches!(arg, Expr::Call { head, .. }
+                    if expr_as_symbol(head).is_some_and(|sym| sym.is_system() && matches!(sym.name(), "Evaluate" | "Unevaluated" | "Sequence")))) => {
+                    self.extended(*name, expr, args, top)?;
+                    return Ok(());
                 }
                 ("If", [_, _, ..]) if args.len() <= 4 => self.emit_if(expr, *name, args, top)?,
                 ("Which", _) if !args.is_empty() && args.len() % 2 == 0 => {

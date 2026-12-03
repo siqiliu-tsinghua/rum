@@ -530,3 +530,13 @@ impl crate::runtime::suspension::SuspensionFrame for ContinueReplaceListResultsW
         crate::runtime::suspension::FrameAction::complete(resumed)
     }
 }
+
+#[cfg(any(test, feature = "suspension-vm"))]
+impl Session {
+    pub(in crate::runtime) fn vm_replace_list_operator(expr: Expr) -> Expr {
+        replace_list_operator_form(expr)
+    }
+    pub(in crate::runtime) fn vm_replace_list_limit(expr: &Expr) -> Option<Option<usize>> {
+        parse_replace_list_max_results(expr)
+    }
+}

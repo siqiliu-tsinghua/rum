@@ -561,3 +561,16 @@ impl crate::runtime::suspension::SuspensionFrame
         crate::runtime::suspension::FrameAction::complete(resumed)
     }
 }
+
+#[cfg(any(test, feature = "suspension-vm"))]
+impl Session {
+    pub(in crate::runtime) fn vm_repeated_option(expr: &Expr) -> bool {
+        replace_repeated_max_iterations_option_value(expr).is_some()
+    }
+    pub(in crate::runtime) fn vm_repeated_limit(&self, option: &Expr) -> Option<usize> {
+        parse_replace_repeated_max_iterations_value(
+            replace_repeated_max_iterations_option_value(option)?,
+            self.resource_limits.replace_repeated_limit,
+        )
+    }
+}

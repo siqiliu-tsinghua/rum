@@ -1,0 +1,393 @@
+//! The cursor retains the pattern bindings and unfinished work at a guest call.
+//! Intermediate values, including evaluated children of a pending rebuild,
+//! occupy the caller's operand stack.
+use super::error;
+use super::feedback::Step;
+use super::machine::{pop, take};
+use crate::runtime::kernel_api::{FrameRootTrace, FrameRootVisitor};
+use crate::runtime::*;
+use rum_core::{Expr, SharedArgs, Symbol};
+
+use crate::runtime::kernel_data::rewrite_data::{DeleteStep, VmDelete};
+pub mod library;
+use crate::runtime::kernel_data::structure_data::vm_replace_part as part;
+mod collect;
+mod matching;
+mod rewrite;
+
+pub const FAMILY: &[&str] = &[
+    "ArrayQ",
+    "Cases",
+    "ConfirmMatch",
+    "ConformSchema",
+    "Count",
+    "DeleteCases",
+    "FreeQ",
+    "GroupBy",
+    "Inner",
+    "Lookup",
+    "MapAt",
+    "MatchQ",
+    "MemberQ",
+    "MergeNested",
+    "Position",
+    "Replace",
+    "ReplaceAll",
+    "ReplaceAllUnheld",
+    "ReplaceAt",
+    "ReplaceList",
+    "ReplacePart",
+    "ReplaceRepeated",
+    "SchemaErrors",
+    "StringCases",
+    "StringReplace",
+    "SubsetMap",
+    "Switch",
+];
+pub type ArrayPlan = fn(&Expr, bool) -> Option<(usize, Vec<Expr>)>;
+
+#[derive(rum_derive::FrameRootTrace)]
+pub(in crate::runtime) struct Reconstruction {
+    base: usize,
+    work: Vec<Work>,
+    bindings: SymbolExprMap,
+    rewrite: Option<Box<rewrite::Rewrite>>,
+    matched: bool,
+}
+
+#[derive(rum_derive::FrameRootTrace)]
+enum Work {
+    Start(Symbol, SharedArgs),
+    Collect(collect::Collect),
+    Rewrite(rewrite::Task),
+    Delete(VmDelete),
+    Part(Box<part::Part>, bool),
+    Library(Box<dyn library::Cursor>, bool),
+    Eval(Expr),
+    Prepare(Expr),
+    Build(usize),
+    MatchPrepared,
+    Match(matching::Test),
+    Boolean,
+    ConfirmValue(SharedArgs),
+    ConfirmMatched(SharedArgs, Expr),
+    ConfirmInfo(SharedArgs),
+    SwitchSubject(SharedArgs),
+    SwitchChoice(SharedArgs, Expr, usize),
+    ArrayLeaves(Option<Expr>, SharedArgs, usize),
+}
+
+impl Reconstruction {
+    pub(super) fn new(name: Symbol, args: SharedArgs, base: usize) -> Self {
+        Self {
+            base,
+            work: vec![Work::Start(name, args)],
+            bindings: SymbolExprMap::default(),
+            rewrite: None,
+            matched: false,
+        }
+    }
+
+    pub(super) fn visit_capacity(&self, v: &mut dyn FrameRootVisitor) {
+        v.visit_vm_capacity(1, size_of::<Self>());
+        v.visit_vm_capacity(self.work.capacity(), size_of::<Work>());
+        v.visit_vm_capacity(self.bindings.capacity(), size_of::<(Symbol, Expr)>());
+        if let Some(r) = &self.rewrite {
+            r.visit_capacity(v);
+        }
+        for work in &self.work {
+            if let Work::Library(cursor, _) = work {
+                library::visit(cursor.as_ref(), v);
+            }
+            if let Work::Rewrite(t) = work {
+                t.visit_capacity(v);
+            }
+            if let Work::Part(p, _) = work {
+                p.visit_capacity(v);
+            }
+            if let Work::Delete(d) = work {
+                d.visit_capacity(v);
+            }
+            if let Work::Collect(c) = work {
+                c.visit_capacity(v);
+            }
+            if let Work::Match(matching::Test::Node(node, _)) = work {
+                matching::visit_capacity(node, v);
+            }
+        }
+    }
+
+    pub(super) fn advance(
+        &mut self,
+        s: &mut Session,
+        values: &mut Vec<Expr>,
+    ) -> Result<Step, EvalError> {
+        let Some(work) = self.work.pop() else {
+            if values.len().checked_sub(self.base) != Some(1) {
+                return Err(error("invalid reconstruction result slot"));
+            }
+            return Ok(Step::Return(pop(values, self.base)?));
+        };
+        match work {
+            Work::Library(cursor, waiting) => {
+                let value = if waiting {
+                    Some(pop(values, self.base)?)
+                } else {
+                    None
+                };
+                let next = cursor.advance(s, value)?;
+                return Ok(self.library_step(next, values));
+            }
+            Work::Part(p, waiting) => {
+                let answer = if waiting {
+                    Some(pop(values, self.base)?)
+                } else {
+                    None
+                };
+                let step = p.advance(s, answer, &mut self.bindings)?;
+                self.part_step(s, step, values);
+            }
+            Work::Delete(d) => {
+                let matched =
+                    d.waiting() && is_system_symbol_name(&pop(values, self.base)?, "True");
+                match d.step(s, matched)? {
+                    DeleteStep::Complete(expr) => values.push(expr),
+                    DeleteStep::Match(p, expr, d) => {
+                        self.work.push(Work::Delete(d));
+                        self.begin_match(s, &p, expr);
+                    }
+                }
+            }
+            Work::Rewrite(t) => self.rewrite_step(s, t, values)?,
+            Work::Collect(c) => self.collect(s, c, values)?,
+            Work::Start(name, args) => self.start(s, name, args, values)?,
+            Work::Eval(expr) => return Ok(Step::Evaluate(expr)),
+            Work::Prepare(expr) => self.prepare(expr, values)?,
+            Work::Build(n) => {
+                let args = take(values, self.base, n)?;
+                let head = pop(values, self.base)?;
+                if expr_as_symbol(&head).is_none_or(|h| {
+                    !s.symbol_is_atom_evaluation_stable(h) || s.definitions.contains_key(h)
+                }) {
+                    return Err(error(
+                        "unsupported active head in matcher pattern preparation",
+                    ));
+                }
+                values.push(Expr::call(head, args));
+            }
+            Work::MatchPrepared => {
+                let pattern = pop(values, self.base)?;
+                let value = pop(values, self.base)?;
+                self.begin_match(s, &pattern, value);
+            }
+            Work::Match(test) => self.test(s, test, values)?,
+            Work::Boolean => values.push(boolean(self.matched)),
+            Work::ConfirmValue(args) => {
+                let value = pop(values, self.base)?;
+                let pattern = args[1].clone();
+                self.work.push(Work::ConfirmMatched(args, value.clone()));
+                self.begin_match(s, &pattern, value);
+            }
+            Work::ConfirmMatched(args, value) => {
+                if is_system_symbol_name(&pop(values, self.base)?, "True") {
+                    values.push(value);
+                } else if let Some(info) = Session::vm_confirm_match_info(&args) {
+                    self.work.push(Work::ConfirmInfo(args));
+                    return Ok(Step::Evaluate(info));
+                } else {
+                    values.push(s.vm_confirm_match_failure(&args, None)?);
+                }
+            }
+            Work::ConfirmInfo(args) => {
+                let info = pop(values, self.base)?;
+                values.push(s.vm_confirm_match_failure(&args, Some(info))?);
+            }
+            Work::SwitchSubject(args) => {
+                let value = pop(values, self.base)?;
+                self.switch(s, args, value, 1, values);
+            }
+            Work::SwitchChoice(args, subject, index) => {
+                if is_system_symbol_name(&pop(values, self.base)?, "True") {
+                    self.work.push(Work::Eval(args[index + 1].clone()));
+                } else {
+                    self.switch(s, args, subject, index + 2, values);
+                }
+            }
+            Work::ArrayLeaves(test, leaves, i) => {
+                if !is_system_symbol_name(&pop(values, self.base)?, "True") {
+                    values.push(boolean(false));
+                } else if let (Some(f), Some(leaf)) = (&test, leaves.get(i)) {
+                    if i >= s.resource_limits.iteration_work_limit {
+                        return Err(EvalError::IterationWorkLimitExceeded {
+                            limit: s.resource_limits.iteration_work_limit,
+                        });
+                    }
+                    let call = Expr::call(f.clone(), vec![leaf.clone()]);
+                    self.work.push(Work::ArrayLeaves(test, leaves, i + 1));
+                    return Ok(Step::Evaluate(call));
+                } else {
+                    values.push(boolean(true));
+                }
+            }
+        }
+        Ok(Step::Continue)
+    }
+
+    fn start(
+        &mut self,
+        s: &mut Session,
+        name: Symbol,
+        args: SharedArgs,
+        values: &mut Vec<Expr>,
+    ) -> Result<(), EvalError> {
+        match (name.name(), args.as_ref()) {
+            ("Cases" | "Count" | "DeleteCases" | "FreeQ" | "MemberQ" | "Position", _) => {
+                self.collection(name, args, s, values)
+            }
+            (
+                "Replace" | "ReplaceList" | "ReplaceAt" | "ReplaceAll" | "ReplaceAllUnheld"
+                | "ReplaceRepeated",
+                _,
+            ) => self.start_rewrite(s, name, args, values)?,
+            ("ReplacePart", _) => {
+                let step = part::Part::start(s, &args)?;
+                self.part_step(s, step, values);
+            }
+            ("ConfirmMatch", [value, _, ..]) if args.len() <= 4 => {
+                let value = value.clone();
+                self.work.push(Work::ConfirmValue(args));
+                self.work.push(Work::Eval(value));
+            }
+            ("ConfirmMatch", _) => {
+                values.push(s.invalid_call_with_arg_range("ConfirmMatch", &args, 2, 4))
+            }
+            ("Switch", [subject, ..]) if args.len() >= 3 && args.len() % 2 == 1 => {
+                let subject = subject.clone();
+                self.work.push(Work::SwitchSubject(args));
+                self.work.push(Work::Eval(subject));
+            }
+            ("Switch", _) => values.push(s.invalid_call_with_arg_form(
+                "Switch",
+                &args,
+                "expected an expression followed by one or more form/value pairs",
+            )),
+            ("MatchQ", [value, pattern]) => {
+                if first_invalid_repeated_bounds(pattern).is_some() {
+                    return Err(error("unsupported invalid repetition bound in VM match"));
+                }
+                self.work.push(Work::MatchPrepared);
+                self.work.push(Work::Prepare(pattern.clone()));
+                self.work.push(Work::Eval(value.clone()));
+            }
+            ("MatchQ", [_]) => values.push(s.invalid_call("MatchQ", &args)),
+            ("MatchQ", _) => values.push(s.invalid_call_with_exact_arg_count("MatchQ", &args, 2)),
+            ("ArrayQ", [array, ..]) if args.len() <= 3 => {
+                let plan = s
+                    .engine
+                    .array_plan
+                    .ok_or_else(|| error("missing stdlib ArrayQ plan"))?;
+                match (plan(array, args.len() == 3), args.get(1)) {
+                    (None, _) => values.push(boolean(false)),
+                    (Some(_), None) => values.push(boolean(true)),
+                    (Some((rank, leaves)), Some(pattern)) => {
+                        self.work
+                            .push(Work::ArrayLeaves(args.get(2).cloned(), leaves.into(), 0));
+                        self.work.push(Work::MatchPrepared);
+                        self.work.push(Work::Prepare(pattern.clone()));
+                        values.push(Expr::integer(rank.into()));
+                    }
+                }
+            }
+            ("ArrayQ", _) => values.push(s.invalid_call_with_arg_range("ArrayQ", &args, 1, 3)),
+            _ => {
+                let driver = s
+                    .engine
+                    .library
+                    .ok_or_else(|| error("missing stdlib reconstruction driver"))?;
+                let next = driver(s, name, args)?;
+                match self.library_step(next, values) {
+                    Step::Continue => (),
+                    Step::Evaluate(expr) => self.work.push(Work::Eval(expr)),
+                    Step::Return(value) => values.push(value),
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn part_step(&mut self, s: &Session, step: part::Step, values: &mut Vec<Expr>) {
+        match step {
+            part::Step::Done(value) => values.push(value),
+            part::Step::Continue(p) => self.work.push(Work::Part(p, false)),
+            part::Step::Prepare(expr, p) => {
+                self.work.push(Work::Part(p, true));
+                self.work.push(Work::Prepare(expr));
+            }
+            part::Step::Guard(expr, p) => {
+                self.work.push(Work::Part(p, true));
+                self.work.push(Work::Eval(expr));
+            }
+            part::Step::Match(pattern, value, p) => {
+                self.work.push(Work::Part(p, true));
+                self.begin_match(s, &pattern, value);
+            }
+        }
+    }
+
+    fn library_step(&mut self, next: library::Next, values: &mut Vec<Expr>) -> Step {
+        match next {
+            library::Next::Done(value) => values.push(value),
+            library::Next::Tail(expr) => return Step::Evaluate(expr),
+            library::Next::Call(expr, cursor) => {
+                self.work.push(Work::Library(cursor, true));
+                return Step::Evaluate(expr);
+            }
+            library::Next::Run(cursor) => self.work.push(Work::Library(cursor, false)),
+        }
+        Step::Continue
+    }
+
+    fn switch(
+        &mut self,
+        s: &Session,
+        args: SharedArgs,
+        subject: Expr,
+        index: usize,
+        values: &mut Vec<Expr>,
+    ) {
+        let Some(pattern) = args.get(index).cloned() else {
+            let mut parts = args.to_vec();
+            parts[0] = subject;
+            values.push(Expr::call(system_expr("Switch"), parts));
+            return;
+        };
+        self.work
+            .push(Work::SwitchChoice(args, subject.clone(), index));
+        self.begin_match(s, &pattern, subject);
+    }
+
+    fn prepare(&mut self, expr: Expr, values: &mut Vec<Expr>) -> Result<(), EvalError> {
+        if let Expr::Call { head, args } = strip_hold_pattern(&expr) {
+            if matcher_pattern_head(head)
+                .is_some_and(|kind| kind != MatcherPatternHead::OptionsPattern)
+            {
+                values.push(expr);
+                return Ok(());
+            }
+            if crate::runtime::definitions::vm_contains_pattern(&expr) {
+                self.work.push(Work::Build(args.len()));
+                for arg in args.iter().rev() {
+                    self.work.push(Work::Prepare(arg.clone()));
+                }
+                self.work.push(Work::Prepare(head.as_ref().clone()));
+                return Ok(());
+            }
+        }
+        self.work.push(Work::Eval(expr));
+        Ok(())
+    }
+}
+
+fn boolean(value: bool) -> Expr {
+    system_expr(if value { "True" } else { "False" })
+}

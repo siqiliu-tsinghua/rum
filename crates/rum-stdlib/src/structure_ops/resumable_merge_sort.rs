@@ -382,3 +382,59 @@ const _: fn() = || {
     assert_traces::<MergeSortComparisonFrame<Expr, Expr>>();
     assert_traces::<MergeSortState<Expr, Expr>>();
 };
+
+#[cfg(any(test, feature = "suspension-vm"))]
+pub(super) mod vm {
+    use super::*;
+    use rum_runtime::kernel_api::vm_reconstruct::library::{self, Cursor, Next};
+
+    pub(in crate::structure_ops) fn sort<T, C>(
+        items: Vec<T>,
+        ordering: Expr,
+        result_policy: ComparatorResultPolicy,
+        completion: C,
+    ) -> Next
+    where
+        T: MergeSortItem + Send + Sync + 'static,
+        C: MergeCompletion<T>,
+    {
+        let len = items.len();
+        Next::Run(Box::new(MergeSortState {
+            ordering,
+            result_policy,
+            items: Arc::new(items),
+            completion: Arc::new(completion),
+            indices: (0..len).collect(),
+            run_width: 1,
+            pair_start: 0,
+            left_cursor: 0,
+            right_cursor: 0,
+            merged: PersistentIndexBuffer::default(),
+        }))
+    }
+
+    impl<T, C> Cursor for MergeSortState<T, C>
+    where
+        T: MergeSortItem + Send + Sync + 'static,
+        C: MergeCompletion<T>,
+    {
+        fn advance(mut self: Box<Self>, _: &mut Session, answer: Option<Expr>) -> library::Result {
+            if let Some(value) = answer {
+                self.apply_comparison(&value);
+            }
+            match MergeSortState::advance(&mut self) {
+                MergeSortStep::Compare(expr) => Ok(Next::Call(expr, self)),
+                MergeSortStep::Finish => Box::new(self.into_finalizer()).finish().map(Next::Done),
+            }
+        }
+        fn visit_capacity(&self, v: &mut dyn FrameRootVisitor) {
+            v.visit_vm_capacity(
+                1,
+                size_of::<Vec<T>>() + 4 * size_of::<usize>() + size_of::<C>(),
+            );
+            v.visit_vm_capacity(self.items.capacity(), size_of::<T>());
+            v.visit_vm_capacity(self.indices.len() + 2, size_of::<usize>());
+            v.visit_vm_capacity(self.merged.pending.capacity(), size_of::<usize>());
+        }
+    }
+}

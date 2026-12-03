@@ -53,6 +53,12 @@ impl Compiler<'_> {
     ) -> Result<(), EvalError> {
         self.child(&args[0], 0, false)?; // If has HoldRest
         let guard = self.guard(name);
+        self.if_branches(expr, args, top)?;
+        self.finish_guard(guard, name);
+        Ok(())
+    }
+
+    fn if_branches(&mut self, expr: &Expr, args: &[Expr], top: bool) -> Result<(), EvalError> {
         let branch = self.jump();
         self.held_child(&args[1], 1, top)?;
         let yes = self.jump();
@@ -80,7 +86,6 @@ impl Compiler<'_> {
         });
         self.code[yes] = Instruction::Jump(self.code.len());
         self.code[no] = Instruction::Jump(self.code.len());
-        self.finish_guard(guard, name);
         Ok(())
     }
 
@@ -136,5 +141,39 @@ impl Compiler<'_> {
         }
         self.finish_guard(guard, name);
         Ok(())
+    }
+}
+
+impl Program {
+    /// The caller has prepared every operand and checked the installed If.
+    /// Compile the local read and its two held destinations directly.
+    pub(in crate::runtime::vm) fn prepared_if(
+        &mut self,
+        s: &Session,
+        args: rum_core::SharedArgs,
+        base: usize,
+    ) -> Result<super::super::frames::Code, EvalError> {
+        let expr = Expr::call_with_shared_args(system_expr("If"), args.clone());
+        let block = self.blocks.len();
+        let defs = self.definitions.len();
+        let mut compiler = Compiler {
+            program: self,
+            session: s,
+            locals: &[],
+            code: Vec::new(),
+            path: Vec::new(),
+        };
+        compiler.child(&args[0], 0, false)?;
+        compiler.if_branches(&expr, &args, false)?;
+        let code = compiler.code;
+        let id = self.blocks.len();
+        self.blocks.push(code);
+        self.temporaries.push((id, block, defs));
+        Ok(super::super::frames::Code::new(
+            id,
+            base,
+            Vec::new(),
+            self.tracing.then_some(expr),
+        ))
     }
 }
