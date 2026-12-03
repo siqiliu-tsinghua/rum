@@ -63,6 +63,8 @@ pub(super) fn configure(s: &mut Session) {
             handler,
             MemoryGrowthContract::Delegated,
         ));
+        #[cfg(feature = "suspension-vm")]
+        s.test_vm_bind_oracle_witness(name, None);
     }
 }
 
@@ -128,4 +130,6 @@ pub(super) fn configure_legacy_first(s: &mut Session) {
         legacy_first_handler,
         MemoryGrowthContract::Delegated,
     ));
+    #[cfg(feature = "suspension-vm")]
+    s.test_vm_bind_oracle_witness("G14LegacyFirst", None);
 }

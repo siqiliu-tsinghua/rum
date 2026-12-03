@@ -47,6 +47,9 @@ impl Compiler<'_> {
                     Ok(body) => Some(body),
                     Err(_) => {
                         self.program.blocks.truncate(blocks);
+                        if let Some(plan) = &mut self.program.profile {
+                            plan.truncate(blocks);
+                        }
                         self.program.definitions.truncate(definitions);
                         None
                     }
@@ -102,7 +105,7 @@ impl Compiler<'_> {
                     "Association" | "Sequence" | "Print" | "Times" | "Min" | "Equal" | "Less"
                     | "LessEqual" | "EvenQ" | "OddQ" | "IntegerQ" | "Throw" | "Subtract" | "Divide"
                     | "Length" | "SameQ" | "Part" | "Reverse" | "Unequal" | "ToUpperCase" | "Power"
-                    | "Greater" | "Mod" | "Values" | "Identity",
+                    | "Greater" | "Mod" | "Identity",
                     _,
                 ) => {
                     for (i, arg) in args.iter().enumerate() {
@@ -142,15 +145,19 @@ impl Compiler<'_> {
                     self.code.push(Instruction::Guest(Op::Primitive(name, 1)));
                 }
                 ("Input", _) => {
-                    for (i, arg) in args.iter().enumerate() {
-                        self.held_child(arg, i, false)?;
-                    }
+                    self.argument_range(args)?;
+                    let start = self.code.len();
                     self.code.push(Instruction::Guest(Op::Input(args.len())));
                     self.code.push(Instruction::Guest(Op::ParseReply));
+                    self.record_range(
+                        start,
+                        super::super::profile::Site::Builtin(name, args.len()),
+                    );
                 }
                 _ if super::super::scope::admits(&name)
                     || self.session.vm_witness_admitted(name)
-                    || n == "If" =>
+                    || matches!(n, "If" | "Values")
+                    || (n == "Map" && self.session.engine.library.is_some()) =>
                 {
                     let attrs = self.session.attribute_set_for_symbol(&name);
                     // Heads without an installed handler still have ordinary argument

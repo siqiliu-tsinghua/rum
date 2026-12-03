@@ -1579,3 +1579,22 @@ pub(in crate::runtime) mod budget_witness;
 #[cfg(test)]
 #[path = "../tests/default_fallback.rs"]
 mod default_fallback;
+
+#[cfg(any(test, feature = "suspension-vm"))]
+impl Call {
+    pub(in crate::runtime) fn vm_park(self, input: bool) -> Option<Arc<ProfileBoundary>> {
+        if input {
+            self.pause()
+        } else {
+            self.into_boundary()
+        }
+    }
+}
+
+#[cfg(any(test, feature = "suspension-vm"))]
+impl ProfileBoundary {
+    pub(in crate::runtime) fn vm_resume_segment(&self) -> Option<segments::Segment> {
+        let path = self.epoch.path(self.record)?;
+        segments::restore(&self.epoch, &path)
+    }
+}

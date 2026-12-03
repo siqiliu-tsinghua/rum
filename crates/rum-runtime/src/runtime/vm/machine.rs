@@ -19,6 +19,7 @@ use rum_core::{Atom, Expr, Symbol};
 
 pub(in crate::runtime) fn evaluate(session: &mut Session, expr: Expr) -> Result<Expr, EvalError> {
     poll_interrupt(session)?;
+    let _execution = crate::runtime::profiling::logical::ExecutionScope::enter(session);
     let machine = Machine::new(session, expr)?;
     machine.drive(session)
 }
@@ -28,6 +29,7 @@ pub(in crate::runtime) struct Machine {
     pub(in crate::runtime) program: Program,
     pub(in crate::runtime) frames: Vec<Frame>,
     pub(in crate::runtime) values: Vec<Expr>,
+    pub(super) parked_profile: Option<Box<super::profile::Parked>>,
 }
 
 impl Machine {
@@ -43,13 +45,22 @@ impl Machine {
             program,
             frames: vec![Frame::Code(root)],
             values: Vec::new(),
+            parked_profile: None,
         })
     }
 
-    pub(super) fn drive(mut self, session: &mut Session) -> Result<Expr, EvalError> {
+    pub(super) fn drive(self, session: &mut Session) -> Result<Expr, EvalError> {
+        self.drive_after_wake(session, None)
+    }
+
+    pub(super) fn drive_after_wake(
+        mut self,
+        session: &mut Session,
+        wake_error: Option<EvalError>,
+    ) -> Result<Expr, EvalError> {
         let active = session.engine.active_bytes();
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            self.run_until_input(session)
+            self.run_after_wake(session, wake_error)
         }));
         let outcome = match outcome {
             Ok(result) => result,
@@ -94,6 +105,7 @@ impl Machine {
             let boundary = Boundary::Machine {
                 machine: Mutex::new(Some(ParkedMachine(self))),
                 input,
+                caller_depth: caller.get(),
             };
             let scopes = guards
                 .into_iter()
@@ -109,17 +121,43 @@ impl Machine {
         outcome
     }
 
+    #[cfg(test)]
     pub(in crate::runtime) fn run_until_input(
         &mut self,
         session: &mut Session,
     ) -> Result<Expr, EvalError> {
+        self.run_after_wake(session, None)
+    }
+
+    fn run_after_wake(
+        &mut self,
+        session: &mut Session,
+        wake_error: Option<EvalError>,
+    ) -> Result<Expr, EvalError> {
+        let mut profile = super::profile::Active::resume(self.parked_profile.take());
+        if let Some(error) = wake_error {
+            self.raise(session, error, &mut profile)?;
+        }
+        let result = self.run_segment(session, &mut profile);
+        if matches!(result, Err(crate::suspended_request_error!(EvalError))) {
+            self.parked_profile =
+                profile.park(matches!(result, Err(EvalError::InputRequired { .. })));
+        }
+        result
+    }
+
+    fn run_segment(
+        &mut self,
+        session: &mut Session,
+        profile: &mut super::profile::Active,
+    ) -> Result<Expr, EvalError> {
         let active = session.engine.active_bytes();
-        let mut result = self.run(session, active);
+        let mut result = self.run(session, active, profile);
         while let Err(err) = result {
             if let EvalError::InputRequired { request } = &err {
-                match self.retire_child(session, request) {
+                match self.retire_child(session, request, profile) {
                     Ok(true) => {
-                        result = self.run(session, active);
+                        result = self.run(session, active, profile);
                         continue;
                     }
                     Err(e) => {
@@ -133,8 +171,8 @@ impl Machine {
                 result = Err(err);
                 break;
             }
-            match self.raise(session, err) {
-                Ok(()) => result = self.run(session, active),
+            match self.raise(session, err, profile) {
+                Ok(()) => result = self.run(session, active, profile),
                 Err(err) => {
                     result = Err(err);
                     break;
@@ -145,7 +183,12 @@ impl Machine {
         result
     }
 
-    fn run(&mut self, session: &mut Session, active: usize) -> Result<Expr, EvalError> {
+    fn run(
+        &mut self,
+        session: &mut Session,
+        active: usize,
+        profile: &mut super::profile::Active,
+    ) -> Result<Expr, EvalError> {
         if session.has_up_value_definitions && !super::guest::supported_upvalues(session) {
             return Err(error("unsupported session upvalues"));
         }
@@ -159,6 +202,7 @@ impl Machine {
             if self.program.tracing && self.dispatch_monitor_event(session)? {
                 continue;
             }
+            let depth = self.frames.len();
             let frame = self
                 .frames
                 .last_mut()
@@ -256,12 +300,18 @@ impl Machine {
                 if self.values.len().checked_sub(code.base) != Some(1) {
                     return Err(error("code block must return exactly one value"));
                 }
+                if self.program.profile.is_some() {
+                    profile.returned(depth, None);
+                }
                 self.program.release_block(code.block);
                 self.frames.pop();
                 continue;
             };
             if session.engine.pause_before_instruction() {
                 return Err(EvalError::VmPaused);
+            }
+            if let Some(plan) = &mut self.program.profile {
+                profile.instruction(session, plan, code.block, block.len(), code.pc, depth);
             }
             code.pc += 1;
             match instruction {

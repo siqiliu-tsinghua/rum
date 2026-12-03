@@ -317,7 +317,7 @@ impl Session {
 
     /// Evaluates an expression to a fixed point under the current session state.
     pub fn evaluate(&mut self, expr: Expr) -> Result<Expr, EvalError> {
-        if self.evaluation_depth.get() == 0 {
+        if self.evaluation_depth.get() == 0 || self.engine.enabled() {
             return self.evaluate_at_root(expr);
         }
         self.record_profile_evaluate_entry();

@@ -113,8 +113,8 @@ pub trait SuspensionFrame: FrameRootTrace + FrameAbandon + Send + Sync + 'static
     ) -> FrameAction;
 
     #[cfg(any(test, feature = "suspension-vm"))]
-    fn vm_retirement_marker(&self) -> bool {
-        false
+    fn vm_role(&self) -> VmRole {
+        VmRole::Native
     }
     /// Buffered output owned until this frame's capture settles. Metadata only.
     fn output_boundary(&self) -> OutputBoundary {
@@ -205,7 +205,7 @@ impl SuspendedEvaluation {
 
     #[inline]
     fn pop_front_legacy(&mut self) -> Arc<DynSuspensionFrame> {
-        self.frames.pop_front_legacy()
+        self.pop_legacy_with_markers()
     }
 
     #[allow(dead_code)]
@@ -532,7 +532,7 @@ impl Session {
     /// The B-stage VM parks exactly one machine. Take its owner before running
     /// the next segment, which may install either kind of wait.
     #[cfg(any(test, feature = "suspension-vm"))]
-    pub(in crate::runtime) fn resume_vm_boundary(
+    pub(in crate::runtime) fn resume_lone_vm(
         &mut self,
         reply: Option<String>,
     ) -> Result<Expr, EvalError> {
@@ -548,7 +548,7 @@ impl Session {
             return Err(EvalError::VmError("expected a VM continuation".into()));
         };
         while let Some(cell) = owner.take_front() {
-            if matches!(cell.payload, Entry::Legacy(ref guard) if guard.vm_retirement_marker()) {
+            if matches!(cell.payload, Entry::Legacy(ref f) if f.vm_role() == VmRole::Scope) {
                 continue;
             }
             return Err(EvalError::VmError(
@@ -784,6 +784,13 @@ impl Session {
                 }
                 Err(EvalError::InputRequired { request })
             }
+            #[cfg(any(test, feature = "suspension-vm"))]
+            Ok(Err(EvalError::VmPaused)) => {
+                if let Some(displaced) = displaced_guest_environment {
+                    displaced.restore(self);
+                }
+                Err(EvalError::VmPaused)
+            }
             Ok(Err(error)) => {
                 self.finish_completed_resumption();
                 Err(error)
@@ -855,5 +862,81 @@ impl AbandonmentContext<'_> {
     }
     pub(in crate::runtime) fn enable_vm_monitor_callbacks(&mut self) {
         self.session.monitor_callbacks_enabled = true;
+    }
+}
+
+#[cfg(any(test, feature = "suspension-vm"))]
+#[doc(hidden)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum VmRole {
+    Native,
+    Machine,
+    Scope,
+}
+
+impl SuspendedEvaluation {
+    #[inline(always)]
+    fn pop_legacy_with_markers(&mut self) -> Arc<DynSuspensionFrame> {
+        let frame = self.frames.pop_front_legacy();
+        #[cfg(any(test, feature = "suspension-vm"))]
+        if frame.vm_role() == VmRole::Machine {
+            // Each park arms the live scopes anew. The old guards have finished
+            // their lifetime when the machine consumes its incoming result.
+            while matches!(self.front(), Some(Queued { payload: EntryRef::Legacy(marker), .. })
+                if marker.vm_role() == VmRole::Scope)
+            {
+                self.frames.pop_front_legacy();
+            }
+        }
+        frame
+    }
+}
+
+#[cfg(any(test, feature = "suspension-vm"))]
+impl Session {
+    pub(in crate::runtime) fn resume_vm_boundary(
+        &mut self,
+        reply: Option<String>,
+    ) -> Result<Expr, EvalError> {
+        let wait = self
+            .pending_suspension
+            .as_ref()
+            .ok_or_else(|| EvalError::VmError("missing parked VM".into()))?;
+        let mut machines = 0;
+        let mut native = false;
+        wait.frames.visit(|entry| match entry {
+            EntryRef::Legacy(frame) => match frame.vm_role() {
+                VmRole::Machine => machines += 1,
+                VmRole::Native => native = true,
+                VmRole::Scope => (),
+            },
+            _ => native = true,
+        });
+        if machines == 0 {
+            return Err(EvalError::VmError("expected a parked VM".into()));
+        }
+        if machines == 1 && !native {
+            return self.resume_lone_vm(reply);
+        }
+        // The native continuation consumes its reply at the head of the queue.
+        // The validated result reaches the machine in its expression slot.
+        self.resume_suspended_evaluation(reply.unwrap_or_default())
+    }
+
+    fn park_vm_caller_suffix(&mut self) -> Result<(), EvalError> {
+        let mut nested = self
+            .pending_suspension
+            .take()
+            .ok_or_else(|| EvalError::VmError("missing debugger pause owner".into()))?;
+        let mut suffix = self
+            .resuming_suspension
+            .take()
+            .ok_or_else(|| EvalError::VmError("missing VM caller queue".into()))?;
+        nested.append(&mut suffix);
+        self.pending_suspension.restore_nested(nested);
+        use crate::runtime::debug_tools::resources::MemoryOwner;
+        self.refresh_memory_owner(MemoryOwner::ResumingSuspension);
+        self.refresh_memory_owner(MemoryOwner::PendingSuspension);
+        Ok(())
     }
 }

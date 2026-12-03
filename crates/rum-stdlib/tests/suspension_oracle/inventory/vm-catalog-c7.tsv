@@ -1,5 +1,5 @@
-# C7 stop at 683544c0. Each local descriptor variant was measured in queued and paused sessions on both engines, with hash enabled and disabled.
-# FAMILY has complete C1-C6 ledger coverage and matching descriptors. EXISTING_MATCH passed all of its descriptors on the pre-existing VM. OPEN has a failing descriptor.
+# C7a measurements on the C7 tree. Each descriptor variant was measured in queued and paused sessions on both engines, with hash enabled and disabled.
+# FAMILY has complete C1-C6 ledger coverage. EXISTING_MATCH passed on C7. C7A_MATCH first passes all local variants in C7a. OPEN has a failing variant.
 # builtin	census_route	C1-C6_ledgers	phases_outside_C1-C6	descriptor_status	matched_variants	total_variants	failing_phases
 AbortProtect	NewFrame	vm-scope-c3b	-	FAMILY	5	5	-
 AbsoluteTiming	NewFrame	vm-scope-c3b	-	FAMILY	5	5	-
@@ -29,7 +29,7 @@ CatchExceptions	NewFrame	vm-scope-c3b	-	FAMILY	20	20	-
 Catenate	GenericFrame	-	Catenate.delayedValue	OPEN	0	10	Catenate.delayedValue
 Check	NewFrame	vm-scope-c3b	-	FAMILY	10	10	-
 CheckAbort	NewFrame	vm-scope-c3b	-	FAMILY	25	25	-
-ClearAttributes	GenericFrame	-	ClearAttributes.attributes	OPEN	0	5	ClearAttributes.attributes
+ClearAttributes	GenericFrame	-	ClearAttributes.attributes	C7A_MATCH	5	5	-
 Comap	SynchronousRust	-	Comap.callback	OPEN	0	5	Comap.callback
 ComapApply	SynchronousRust	-	ComapApply.callback	OPEN	0	5	ComapApply.callback
 Complement	NewFrame	vm-comparison-c4	-	FAMILY	22	22	-
@@ -65,7 +65,7 @@ DumpSave	SynchronousRust	-	DumpSave.defaultOption,DumpSave.explicitOption	OPEN	0
 DuplicateFreeQ	NewFrame	vm-comparison-c4	-	FAMILY	16	16	-
 EchoFunction	SynchronousRust	-	EchoFunction.callback	OPEN	0	5	EchoFunction.callback
 Enclose	NewFrame	vm-scope-c3b	-	FAMILY	10	10	-
-Evaluate	GenericFrame	-	Evaluate.body	OPEN	0	5	Evaluate.body
+Evaluate	GenericFrame	-	Evaluate.body	C7A_MATCH	5	5	-
 EvaluationData	NewFrame	vm-scope-c3b	-	FAMILY	5	5	-
 Failure	GenericFrame	-	Failure.propertyParameters,Failure.propertyTemplate	OPEN	0	20	Failure.propertyParameters,Failure.propertyTemplate
 First	NewFrame	vm-lazy-c5	-	FAMILY	5	5	-
@@ -90,12 +90,12 @@ IntersectingQ	NewFrame	vm-comparison-c4	-	FAMILY	16	16	-
 Intersection	NewFrame	vm-comparison-c4	-	FAMILY	12	12	-
 KeyDropFrom	NewFrame	vm-prepared-c2	-	FAMILY	15	15	-
 KeyGroupBy	GenericFrame	-	KeyGroupBy.callback	OPEN	0	10	KeyGroupBy.callback
-KeyMap	SynchronousRust	-	KeyMap.callback	OPEN	0	5	KeyMap.callback
+KeyMap	SynchronousRust	-	KeyMap.callback	C7A_MATCH	5	5	-
 KeySelect	GenericFrame	-	KeySelect.predicate	OPEN	0	6	KeySelect.predicate
 KeySort	NewFrame	vm-comparison-c4	-	FAMILY	5	5	-
 KeySortBy	NewFrame	vm-comparison-c4	-	FAMILY	10	10	-
 KeyUnion	GenericFrame	-	KeyUnion.missingValue	OPEN	0	5	KeyUnion.missingValue
-KeyValueMap	SynchronousRust	-	KeyValueMap.callback	OPEN	0	5	KeyValueMap.callback
+KeyValueMap	SynchronousRust	-	KeyValueMap.callback	C7A_MATCH	5	5	-
 LazyDrop	NewFrame	vm-lazy-c5	-	FAMILY	5	5	-
 LazyFoldList	NewFrame	vm-lazy-c5	-	FAMILY	10	10	-
 LazyMap	NewFrame	vm-lazy-c5	-	FAMILY	10	10	-
@@ -107,11 +107,11 @@ LengthWhile	NewFrame	vm-feedback-c1	-	FAMILY	6	6	-
 Level	SynchronousRust	-	Level.defaultOption	OPEN	0	5	Level.defaultOption
 LexicographicOrder	NewFrame	vm-comparison-c4	-	FAMILY	30	30	-
 Lookup	NewFrame	vm-reconstruction-c4	-	FAMILY	30	30	-
-Map	GenericFrame	-	Map.callback	OPEN	0	5	Map.callback
-MapAll	SynchronousRust	-	MapAll.callback	OPEN	0	5	MapAll.callback
+Map	GenericFrame	-	Map.callback	C7A_MATCH	5	5	-
+MapAll	SynchronousRust	-	MapAll.callback	C7A_MATCH	5	5	-
 MapAt	NewFrame	vm-reconstruction-c4	-	FAMILY	5	5	-
-MapIndexed	SynchronousRust	-	MapIndexed.callback	OPEN	0	5	MapIndexed.callback
-MapThread	SynchronousRust	-	MapThread.callback	OPEN	0	5	MapThread.callback
+MapIndexed	SynchronousRust	-	MapIndexed.callback	C7A_MATCH	5	5	-
+MapThread	SynchronousRust	-	MapThread.callback	C7A_MATCH	5	5	-
 MatchQ	NewFrame	vm-reconstruction-c4	-	FAMILY	17	17	-
 MatrixQ	NewFrame	vm-feedback-c1	-	FAMILY	6	6	-
 MaxBy	GenericFrame	-	MaxBy.keyFunction	OPEN	0	5	MaxBy.keyFunction
@@ -153,7 +153,7 @@ PrependTo	NewFrame	vm-prepared-c2	-	FAMILY	10	10	-
 Product	NewFrame	vm-loop-c5	-	FAMILY	10	10	-
 Quiet	NewFrame	vm-scope-c3b	-	FAMILY	10	10	-
 Reap	NewFrame	vm-scope-c3b	-	FAMILY	15	15	-
-ReleaseHold	GenericFrame	-	ReleaseHold.body	OPEN	0	5	ReleaseHold.body
+ReleaseHold	GenericFrame	-	ReleaseHold.body	C7A_MATCH	5	5	-
 RepeatedTiming	NewFrame	vm-scope-c3b	-	FAMILY	5	5	-
 Replace	NewFrame	vm-reconstruction-c4	-	FAMILY	42	42	-
 ReplaceAll	NewFrame	vm-reconstruction-c4	-	FAMILY	22	22	-
@@ -175,7 +175,7 @@ SelectPositions	NewFrame	vm-feedback-c1	-	FAMILY	6	6	-
 SequenceFold	NewFrame	vm-feedback-c1	-	FAMILY	5	5	-
 SequenceFoldList	NewFrame	vm-feedback-c1	-	FAMILY	5	5	-
 Set	NewFrame	vm-prepared-c2	-	FAMILY	15	15	-
-SetAttributes	GenericFrame	-	SetAttributes.attributes	OPEN	0	5	SetAttributes.attributes
+SetAttributes	GenericFrame	-	SetAttributes.attributes	C7A_MATCH	5	5	-
 SetDelayed	NewFrame	vm-prepared-c2	-	FAMILY	5	5	-
 SetOptions	GenericFrame	-	SetOptions.optionSyntax	EXISTING_MATCH	5	5	-
 Sort	NewFrame	vm-comparison-c4	-	FAMILY	5	5	-
@@ -230,7 +230,7 @@ UrlDecode	SynchronousRust	-	UrlDecode.defaultOption,UrlDecode.explicitOption	OPE
 UrlEncode	SynchronousRust	-	UrlEncode.defaultOption,UrlEncode.explicitOption	OPEN	0	10	UrlEncode.defaultOption,UrlEncode.explicitOption
 UrlParse	SynchronousRust	-	UrlParse.defaultOption,UrlParse.explicitOption	OPEN	0	10	UrlParse.defaultOption,UrlParse.explicitOption
 ValueQ	NewFrame	vm-retirement-c6	-	FAMILY	2	2	-
-Values	SynchronousRust	-	Values.delayedValue	OPEN	0	5	Values.delayedValue
+Values	SynchronousRust	-	Values.delayedValue	C7A_MATCH	5	5	-
 VectorQ	NewFrame	vm-feedback-c1	-	FAMILY	6	6	-
 Which	Instruction	-	Which.branch,Which.test	EXISTING_MATCH	10	10	-
 While	NewFrame	vm-loop-c5	-	FAMILY	10	10	-

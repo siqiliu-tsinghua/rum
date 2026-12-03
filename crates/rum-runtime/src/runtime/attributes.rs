@@ -260,3 +260,53 @@ impl crate::runtime::suspension::SuspensionFrame for EvalUpdateAttributesSuspens
         crate::runtime::suspension::FrameAction::complete(resumed)
     }
 }
+
+#[cfg(any(test, feature = "suspension-vm"))]
+impl Session {
+    pub(in crate::runtime) fn vm_update_attributes(
+        &mut self,
+        name: Symbol,
+        args: SharedArgs,
+    ) -> Result<vm::scope::Next, EvalError> {
+        use vm::scope::{Next, Phase};
+        let [raw_targets, attributes] = args.as_ref() else {
+            return Ok(Next::Return(self.invalid_call_with_exact_arg_count(
+                name.name(),
+                &args,
+                2,
+            )));
+        };
+        match self.normalize_attribute_update_targets(raw_targets) {
+            Err(error) => Ok(Next::Return(self.invalid_call_with_arg_form(
+                name.name(),
+                &args,
+                error.message(),
+            ))),
+            Ok(targets) => Ok(Next::Eval(
+                attributes.clone(),
+                Phase::UpdateAttributes(name, args, targets),
+            )),
+        }
+    }
+
+    pub(in crate::runtime) fn vm_finish_update_attributes(
+        &mut self,
+        name: Symbol,
+        args: &SharedArgs,
+        targets: &[Symbol],
+        attributes: Expr,
+    ) -> Result<Expr, EvalError> {
+        let operation = if name.is_system_name("SetAttributes") {
+            AttributeUpdate::Insert
+        } else {
+            AttributeUpdate::Remove
+        };
+        self.finish_update_attributes_after_resolved_attributes(
+            name.name(),
+            args,
+            targets,
+            operation,
+            attributes,
+        )
+    }
+}

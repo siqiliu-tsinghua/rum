@@ -97,6 +97,7 @@ impl Machine {
         &mut self,
         s: &mut Session,
         request: &RuntimeInputRequest,
+        profile: &mut super::profile::Active,
     ) -> Result<bool, EvalError> {
         let mut boundary = None;
         for (index, frame) in self.frames.iter().enumerate().rev() {
@@ -118,6 +119,9 @@ impl Machine {
         let Some((index, reason)) = boundary else {
             return Ok(false);
         };
+        if self.program.profile.is_some() {
+            profile.retire(index + 1, reason);
+        }
         while self.frames.len() > index + 1 {
             match self.frames.pop() {
                 Some(Frame::Scope(scope)) => {

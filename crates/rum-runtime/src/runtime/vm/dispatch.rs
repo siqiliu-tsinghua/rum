@@ -71,7 +71,7 @@ impl Machine {
             return self.general_call(session, name, vec![arg].into());
         }
         if let Some(def) = session.definitions.get(&name) {
-            for rule in &def.down_values {
+            for (index, rule) in def.down_values.iter().enumerate() {
                 let Ok((literal, param)) = unary_pattern(&rule.lhs) else {
                     return self.general_call(session, name, vec![arg].into());
                 };
@@ -85,6 +85,7 @@ impl Machine {
                     .program
                     .definition(session, &rule.lhs, &rule.rhs, param)?;
                 let block = self.program.definitions[id].body;
+                self.program.selected_rule(name, index);
                 let source = if self.program.tracing {
                     let mut bindings = SymbolExprMap::default();
                     if let Some(Parameter::Named(symbol)) = param {

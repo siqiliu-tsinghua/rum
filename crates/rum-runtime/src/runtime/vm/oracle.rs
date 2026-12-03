@@ -1,5 +1,5 @@
-//! Explicit test adapters for native oracle witnesses. A leaf may only complete
-//! synchronously. An observer compiles its held child on the current machine.
+//! Explicit test adapters for native oracle witnesses. A native return may
+//! suspend. An observer compiles its held child on the current machine.
 use super::{
     Mode, error,
     scope::{Next, Phase},
@@ -72,11 +72,13 @@ impl Session {
         }
         let outcome =
             self.run_builtin_handler(witness.handler, &Expr::system_symbol(name.name()), args);
-        if matches!(outcome, Err(crate::suspended_request_error!(EvalError))) {
-            self.abandon_pending_suspension(
-                crate::runtime::suspension::AbandonReason::HelperBestEffortDiscard,
-            );
-            return Err(error("synchronous VM witness suspended"));
+        if matches!(outcome, Err(EvalError::InputRequired { .. })) {
+            // The native handler has already installed its continuation. Check
+            // its completed value under the active limits before it enters the
+            // machine's operand stack. This widens a populated legacy queue.
+            self.insert_evaluation_return();
+        } else if let Ok(value) = &outcome {
+            self.enforce_active_resource_limits_for_expr(value)?;
         }
         outcome.map(Next::Return)
     }

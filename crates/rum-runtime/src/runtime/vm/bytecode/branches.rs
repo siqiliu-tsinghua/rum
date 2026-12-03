@@ -20,9 +20,11 @@ impl Compiler<'_> {
         top: bool,
     ) -> Result<(), EvalError> {
         let start = self.code.len();
+        let ranges = self.profile_ranges.len();
         match self.child(expr, index, top) {
             Err(EvalError::VmError(message)) => {
                 self.code.truncate(start);
+                self.profile_ranges.truncate(ranges);
                 self.code.push(Instruction::Reject(message));
                 Ok(())
             }
@@ -30,6 +32,7 @@ impl Compiler<'_> {
                 // Retry from the instruction loop if this operand is selected.
                 // By then the enclosing compiler frames have returned.
                 self.code.truncate(start);
+                self.profile_ranges.truncate(ranges);
                 self.code
                     .push(Instruction::EvaluateHeld(Held::new(expr, self.locals), top));
                 Ok(())
@@ -162,12 +165,17 @@ impl Program {
             locals: &[],
             code: Vec::new(),
             path: Vec::new(),
+            profile_ranges: Vec::new(),
         };
         compiler.child(&args[0], 0, false)?;
         compiler.if_branches(&expr, &args, false)?;
+        let ranges = compiler.profile_ranges;
         let code = compiler.code;
         let id = self.blocks.len();
         self.blocks.push(code);
+        if let Some(plan) = &mut self.profile {
+            plan.install(id, ranges);
+        }
         self.temporaries.push((id, block, defs));
         Ok(super::super::frames::Code::new(
             id,

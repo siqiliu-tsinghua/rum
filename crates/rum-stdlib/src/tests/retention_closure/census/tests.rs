@@ -398,17 +398,32 @@ fn baseline(source: &Source) {
     // opt-in frontier separately so its VM bodies retain their rejection rows.
     // The VM monitor event hook adds one unresolved edge to the common
     // frontier and its event queue contributes four more opt-in edges.
-    assert_eq!(options.rejected.len(), 1234);
+    // The engine selector introduces its receiver and boolean operator. Under
+    // the VM configuration the execution scope and profile plan add two sites.
+    assert!(
+        options
+            .rejected
+            .iter()
+            .any(|r| r.site.file.ends_with("/runtime/resolution.rs")
+                && r.site.start == (320, 48)
+                && r.kind == Kind::RET002)
+    );
+    for (file, line) in [("/vm/machine.rs", 22), ("/vm/bytecode.rs", 77)] {
+        assert!(vm.rejected.iter().any(|r| r.site.file.ends_with(file)
+            && r.site.start.0 == line
+            && r.kind == Kind::RET002));
+    }
+    assert_eq!(options.rejected.len(), 1236);
     assert_eq!(
         kinds,
-        BTreeMap::from([(Kind::RET001, 14), (Kind::RET002, 1181), (Kind::RET003, 39)])
+        BTreeMap::from([(Kind::RET001, 14), (Kind::RET002, 1183), (Kind::RET003, 39)])
     );
     assert_eq!(
         vm.rejected
             .iter()
             .filter(|row| row.site.file.contains("/runtime/vm/"))
             .count(),
-        18
+        20
     );
     // C3b puts lexical restoration on the frame stack. Machine.scopes is gone.
     assert_eq!(
@@ -420,14 +435,14 @@ fn baseline(source: &Source) {
             .count(),
         2
     );
-    assert_eq!(vm.rejected.len(), 1252);
+    assert_eq!(vm.rejected.len(), 1256);
     let mut vm_kinds = BTreeMap::new();
     for row in &vm.rejected {
         *vm_kinds.entry(row.kind).or_insert(0) += 1;
     }
     assert_eq!(
         vm_kinds,
-        BTreeMap::from([(Kind::RET001, 16), (Kind::RET002, 1196), (Kind::RET003, 40)])
+        BTreeMap::from([(Kind::RET001, 16), (Kind::RET002, 1200), (Kind::RET003, 40)])
     );
 
     // Root dispatch now reaches the walker's scope, depth and profile sites
@@ -502,6 +517,7 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
         let path = &f.site.file;
         path.contains("/runtime/vm/scope/")
             || path.ends_with("/vm/boundary.rs")
+            || path.ends_with("/vm/profile.rs")
             || path.ends_with("/vm/machine.rs")
             || path.ends_with("/vm/bytecode/feedback.rs")
             || path.ends_with("/vm/guest/mod.rs")
@@ -529,6 +545,18 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
                 "::vm_check_abort",
                 "::vm_check_abort_body",
                 "::vm_check_abort_explicit",
+                "::vm_update_attributes",
+                "::vm_finish_update_attributes",
+                "::resume_vm_boundary",
+                "::resume_lone_vm",
+                "::park_vm_caller_suffix",
+                "::pop_legacy_with_markers",
+                "::vm_park",
+                "::vm_resume_segment",
+                "::vm_definition_timing_enabled",
+                "::vm_builtin_timing_enabled",
+                "::argument_range",
+                "::record_range",
             ]
             .iter()
             .any(|suffix| f.id.ends_with(suffix))
@@ -539,10 +567,10 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
         }
     }
     println!("C3b dynamic scope retention bodies={bodies} rejected={rejected:?}");
-    assert_eq!(bodies, 100);
+    assert_eq!(bodies, 126);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 15), (Kind::RET002, 1681), (Kind::RET003, 51)])
+        BTreeMap::from([(Kind::RET001, 16), (Kind::RET002, 1849), (Kind::RET003, 57)])
     );
 }
 
@@ -593,7 +621,7 @@ fn vm_reconstruction_and_comparison_retention_edges_are_inventoried() {
     assert_eq!(bodies, 86);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 25), (Kind::RET002, 1515), (Kind::RET003, 27)])
+        BTreeMap::from([(Kind::RET001, 26), (Kind::RET002, 1516), (Kind::RET003, 27)])
     );
     // The inherent-method census stops at trait dispatch. Discover the
     // implementations that a saved cursor can actually call as well.
@@ -675,7 +703,7 @@ fn vm_loop_and_lazy_retention_edges_are_inventoried() {
     assert_eq!(bodies, 30);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 4), (Kind::RET002, 335), (Kind::RET003, 19)])
+        BTreeMap::from([(Kind::RET001, 4), (Kind::RET002, 338), (Kind::RET003, 19)])
     );
 }
 
@@ -720,6 +748,6 @@ fn vm_package_and_retirement_edges_are_inventoried() {
     assert_eq!(bodies, 49);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET002, 328), (Kind::RET003, 7)])
+        BTreeMap::from([(Kind::RET002, 332), (Kind::RET003, 7)])
     );
 }

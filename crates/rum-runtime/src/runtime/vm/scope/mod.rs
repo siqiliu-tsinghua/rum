@@ -83,6 +83,15 @@ pub(super) const SUPPORT: &[&str] = &[
     "File",
     "End",
     "EndPackage",
+    "Evaluate",
+    "ReleaseHold",
+    "MapIndexed",
+    "MapAll",
+    "MapThread",
+    "KeyMap",
+    "KeyValueMap",
+    "Attributes",
+    "ClearAttributes",
 ];
 
 pub(super) fn admits(symbol: &Symbol) -> bool {
@@ -117,6 +126,7 @@ pub(in crate::runtime) enum Phase {
     File(Box<FileCursor>),
     Loader(Box<loading::Loader>),
     SetOptions(Vec<Symbol>, bool, SharedArgs),
+    UpdateAttributes(Symbol, SharedArgs, Vec<Symbol>),
     CleanupInit(Expr, Expr),
     CleanupPrimary(Expr),
     CleanupFinish(Outcome),
@@ -258,7 +268,9 @@ impl Scope {
             }
             Phase::Exceptions(exceptions) => exceptions.visit_capacity(v),
             Phase::Sow(sow) => sow.visit_capacity(v),
-            Phase::SetOptions(targets, ..) => visit_vec(v, targets),
+            Phase::SetOptions(targets, ..) | Phase::UpdateAttributes(_, _, targets) => {
+                visit_vec(v, targets)
+            }
             Phase::Message(_, Some(selectors), ..) => {
                 visit_selectors(v, selectors, selectors.capacity())
             }
@@ -483,8 +495,16 @@ impl Machine {
         }
     }
 
-    pub(super) fn raise(&mut self, s: &mut Session, mut err: EvalError) -> Result<(), EvalError> {
+    pub(super) fn raise(
+        &mut self,
+        s: &mut Session,
+        mut err: EvalError,
+        profile: &mut super::profile::Active,
+    ) -> Result<(), EvalError> {
         while let Some(frame) = self.frames.pop() {
+            if self.program.profile.is_some() {
+                profile.returned(self.frames.len() + 1, Some(&err));
+            }
             match frame {
                 Frame::Code(code) => self.program.release_block(code.block),
                 Frame::Scope(f) => {

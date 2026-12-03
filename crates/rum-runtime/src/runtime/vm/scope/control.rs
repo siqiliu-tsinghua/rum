@@ -34,10 +34,19 @@ pub(super) fn start(
         ("Names", [pattern]) if expr_as_string(pattern).is_some() => {
             s.vm_names(&args).map(Next::Return)
         }
-        ("SetAttributes", [_, attr]) if s.cached_expr_is_evaluation_stable(attr) => s
-            .run_builtin_handler(handler, &system_expr(n), &args)
-            .map(Next::Return),
-        ("Failure", _) => s
+        ("SetAttributes" | "ClearAttributes", _) => s.vm_update_attributes(name, args),
+        ("Evaluate", [body]) => Ok(Next::Eval(body.clone(), Phase::Tail)),
+        ("ReleaseHold", [body]) => Ok(Next::Eval(
+            release_hold_once(body).unwrap_or_else(|| body.clone()),
+            Phase::Tail,
+        )),
+        // These native handlers either validate the call or construct its result.
+        // FinishCall evaluates any generated callback on the current machine.
+        (
+            "Evaluate" | "ReleaseHold" | "Map" | "MapIndexed" | "MapAll" | "MapThread" | "KeyMap"
+            | "KeyValueMap" | "Values" | "Attributes" | "Failure",
+            _,
+        ) => s
             .run_builtin_handler(handler, &system_expr(n), &args)
             .map(Next::Return),
         (
@@ -90,6 +99,9 @@ pub(super) fn resume(s: &mut Session, phase: Phase, result: Outcome) -> Result<N
         }
         Phase::SetOptions(targets, list, args) => s
             .finish_set_options_from_resolved(&targets, list, &args, result?)
+            .map(Next::Return),
+        Phase::UpdateAttributes(name, args, targets) => s
+            .vm_finish_update_attributes(name, &args, &targets, result?)
             .map(Next::Return),
         _ => Err(error("invalid control scope return")),
     }

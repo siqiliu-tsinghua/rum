@@ -25,13 +25,18 @@ pub(super) enum Boundary {
     Machine {
         machine: Mutex<Option<ParkedMachine>>,
         input: bool,
+        caller_depth: usize,
     },
     Scope(Retirement),
 }
 
 impl SuspensionFrame for BoundaryFrame {
-    fn vm_retirement_marker(&self) -> bool {
-        matches!(self.payload, Boundary::Scope(_))
+    fn vm_role(&self) -> crate::runtime::suspension::VmRole {
+        use crate::runtime::suspension::VmRole;
+        match self.payload {
+            Boundary::Machine { .. } => VmRole::Machine,
+            Boundary::Scope(_) => VmRole::Scope,
+        }
     }
 
     fn output_boundary(&self) -> OutputBoundary {
@@ -46,7 +51,12 @@ impl SuspensionFrame for BoundaryFrame {
         session: &mut Session,
         outcome: Result<Expr, EvalError>,
     ) -> FrameAction {
-        let Boundary::Machine { machine, input } = &self.payload else {
+        let Boundary::Machine {
+            machine,
+            input,
+            caller_depth,
+        } = &self.payload
+        else {
             return FrameAction::complete(Err(error("unexpected VM scope wakeup")));
         };
         let parked = machine
@@ -56,6 +66,10 @@ impl SuspensionFrame for BoundaryFrame {
         let Some(ParkedMachine(mut machine)) = parked else {
             return FrameAction::complete(Err(error("VM continuation was already consumed")));
         };
+        session.refresh_memory_owner(
+            crate::runtime::debug_tools::resources::MemoryOwner::ResumingSuspension,
+        );
+        session.evaluation_depth.restore(*caller_depth);
         let wake = outcome.and_then(|value| {
             if session.vm_trace_passes() != machine.program.tracing {
                 return Err(error(
@@ -72,9 +86,7 @@ impl SuspensionFrame for BoundaryFrame {
                 }
                 machine.drive(session)
             }
-            Err(error) => machine
-                .raise(session, error)
-                .and_then(|()| machine.drive(session)),
+            Err(error) => machine.drive_after_wake(session, Some(error)),
         };
         FrameAction::complete(result)
     }
@@ -90,7 +102,18 @@ impl FrameAbandon for BoundaryFrame {
                 guard.restore(context);
                 FrameAbandonAction::Discard
             }
-            Boundary::Machine { .. } => FrameAbandonAction::Discard,
+            Boundary::Machine { machine, .. } => {
+                let parked = machine
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                if let Some(profile) = parked
+                    .as_ref()
+                    .and_then(|parked| parked.0.parked_profile.as_ref())
+                {
+                    profile.abandon(context.reason());
+                }
+                FrameAbandonAction::Discard
+            }
         }
     }
 }

@@ -325,3 +325,14 @@ impl Session {
         }
     }
 }
+
+#[cfg(not(any(test, feature = "suspension-vm")))]
+impl Engine {
+    #[inline(always)]
+    pub(in crate::runtime) const fn enabled(&self) -> bool {
+        false
+    }
+}
+
+#[cfg(any(test, feature = "suspension-vm"))]
+mod profile;

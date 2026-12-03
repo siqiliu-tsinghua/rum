@@ -34,3 +34,6 @@ pub(in crate::runtime) use self::error::{
 
 #[cfg(test)]
 pub(in crate::runtime) use typed::resume_typed_completion_for_test;
+
+#[cfg(any(test, feature = "suspension-vm"))]
+pub use self::core::VmRole;

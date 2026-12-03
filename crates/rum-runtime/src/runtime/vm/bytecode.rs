@@ -67,12 +67,14 @@ pub(in crate::runtime) struct Program {
     pub(super) temporaries: Vec<(usize, usize, usize)>,
     pub entry: usize,
     pub(super) tracing: bool,
+    pub(super) profile: Option<Box<super::profile::Plan>>,
 }
 
 impl Program {
     pub(in crate::runtime) fn compile(session: &Session, expr: &Expr) -> Result<Self, EvalError> {
         let mut program = Self {
             tracing: session.vm_trace_passes(),
+            profile: crate::runtime::profiling::lexical_profile_enabled().then(Box::default),
             ..Self::default()
         };
         program.entry = program.block(session, expr, &[], true)?;
@@ -85,6 +87,9 @@ impl Program {
             if entry == block {
                 self.temporaries.pop();
                 self.blocks.truncate(blocks);
+                if let Some(plan) = &mut self.profile {
+                    plan.truncate(blocks);
+                }
                 self.definitions.truncate(definitions);
             }
         }
@@ -103,11 +108,16 @@ impl Program {
             locals,
             code: Vec::new(),
             path: Vec::new(),
+            profile_ranges: Vec::new(),
         };
         block.emit(expr, top)?;
+        let ranges = block.profile_ranges;
         let code = block.code;
         let index = self.blocks.len();
         self.blocks.push(code);
+        if let Some(plan) = &mut self.profile {
+            plan.install(index, ranges);
+        }
         Ok(index)
     }
 
@@ -194,9 +204,25 @@ struct Compiler<'a> {
     locals: &'a [Parameter],
     code: Vec<Instruction>,
     path: Vec<usize>,
+    profile_ranges: Vec<super::profile::Range>,
 }
 
 impl Compiler<'_> {
+    fn argument_range(&mut self, args: &[Expr]) -> Result<(), EvalError> {
+        let start = self.code.len();
+        for (i, arg) in args.iter().enumerate() {
+            self.held_child(arg, i, false)?;
+        }
+        self.record_range(start, super::profile::Site::Arguments);
+        Ok(())
+    }
+
+    fn record_range(&mut self, start: usize, site: super::profile::Site) {
+        if self.program.profile.is_some() {
+            self.profile_ranges.push((start, self.code.len(), site));
+        }
+    }
+
     fn literal_definition(&mut self, lhs: &Expr, rhs: &Expr) -> bool {
         let Ok((arg, parameter)) = unary_pattern(lhs) else {
             return false;
@@ -212,6 +238,9 @@ impl Compiler<'_> {
             }
             Err(_) => {
                 self.program.blocks.truncate(checkpoint.0);
+                if let Some(plan) = &mut self.program.profile {
+                    plan.truncate(checkpoint.0);
+                }
                 self.program.definitions.truncate(checkpoint.1);
                 false
             }
@@ -272,9 +301,7 @@ impl Compiler<'_> {
                         head,
                         self.locals,
                     ))));
-                for (i, arg) in args.iter().enumerate() {
-                    self.held_child(arg, i, false)?;
-                }
+                self.argument_range(args)?;
                 self.code
                     .push(Instruction::Guest(super::guest::Op::Apply(args.len())));
                 if self.program.tracing {
@@ -306,9 +333,7 @@ impl Compiler<'_> {
                 });
                 self.code
                     .push(Instruction::Guest(super::guest::Op::CheckHead));
-                for (i, arg) in args.iter().enumerate() {
-                    self.held_child(arg, i, false)?;
-                }
+                self.argument_range(args)?;
                 self.code
                     .push(Instruction::Guest(super::guest::Op::Apply(args.len())));
                 if self.program.tracing {
@@ -316,9 +341,7 @@ impl Compiler<'_> {
                 }
                 return Ok(());
             }
-            for (i, arg) in args.iter().enumerate() {
-                self.held_child(arg, i, false)?;
-            }
+            self.argument_range(args)?;
             if args.len() == 1 {
                 self.code.push(Instruction::Call(*name));
             } else {
@@ -389,7 +412,10 @@ impl Compiler<'_> {
                 }
                 ("SetDelayed", [lhs, rhs])
                     if top && self.locals.is_empty() && self.literal_definition(lhs, rhs) => {}
-                ("Map" | "Scan", [function, source]) => {
+                ("Map" | "Scan", [function, source])
+                    if !name.is_system_name("Map")
+                        || self.session.engine.library.is_none()
+                        || canonical_call_args(function, "Function").is_some() => {
                     let mode = if name.is_system_name("Map") {
                         Traversal::Map
                     } else {

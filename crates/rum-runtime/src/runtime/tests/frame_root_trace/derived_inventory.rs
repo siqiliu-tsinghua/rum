@@ -736,6 +736,8 @@ pub(super) const DERIVED_FRAME_ROOT_TRACE_TYPES: &[&str] = &[
     "crates/rum-runtime/src/runtime/vm/prepared/mod.rs:Selection",
     "crates/rum-runtime/src/runtime/vm/prepared/mod.rs:Visit",
     "crates/rum-runtime/src/runtime/vm/prepared/mod.rs:Work",
+    "crates/rum-runtime/src/runtime/vm/profile.rs:Plan",
+    "crates/rum-runtime/src/runtime/vm/profile.rs:Site",
     "crates/rum-runtime/src/runtime/vm/reconstruct/collect.rs:Collect",
     "crates/rum-runtime/src/runtime/vm/reconstruct/collect.rs:Scan",
     "crates/rum-runtime/src/runtime/vm/reconstruct/library.rs:LibraryCall",

@@ -181,6 +181,11 @@ impl Session {
                     request: request.clone(),
                 }));
             }
+            #[cfg(any(test, feature = "suspension-vm"))]
+            if matches!(outcome, Err(EvalError::VmPaused)) {
+                M::pause(&profile_context);
+                return Ok(self.park_vm_caller_suffix().and(Err(EvalError::VmPaused)));
+            }
         }
     }
 }
