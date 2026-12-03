@@ -30,17 +30,17 @@ fn traced_package_and_retirement_descriptors_agree_at_each_pause() {
         }
         let mut f = (d.factory)(d.entry, Variant::Middle);
         f.pause_trace = None;
-        f.new_session = || {
-            let mut s = super::support::session::new();
+        f.new_session = Some(|| {
+            let mut s = super::support::session::walker();
             s.enable_tracing(true);
             s
-        };
+        });
         let walker = accept(&f, Checks::ALL).unwrap_or_else(|e| panic!("walker {}: {e:?}", d.id));
-        f.new_session = || {
+        f.new_session = Some(|| {
             let mut s = super::vm_family::forced();
             s.enable_tracing(true);
             s
-        };
+        });
         let vm = accept(&f, Checks::ALL).unwrap_or_else(|e| panic!("VM {}: {e:?}", d.id));
         assert_eq!(walker.pauses.len(), vm.pauses.len(), "{}", d.id);
         for (w, v) in walker
@@ -78,7 +78,7 @@ fn nested_file_cursor_survives_instruction_steps_and_cancellation() {
         ("/oracle/inner.rum".into(), "Print[$InputFileName]\nAppendTo[Global`log,$InputFileName]\nAppendTo[Global`log,$Context]".into()),
     ];
     let source = r#"Get["/oracle/outer.rum"]"#;
-    let mut walker = session::new();
+    let mut walker = session::walker();
     files::configure_memory(&mut walker, &files);
     let expected = walker.eval_request(source).unwrap();
     assert_eq!(
@@ -142,7 +142,7 @@ fn c6_capabilities_argument_order_and_late_declared_heads_match() {
     use super::support::{files, observe::Observation, session};
     use rum_runtime::{Capability, CapabilityPolicy};
     let mut views = Vec::new();
-    for new in [session::new, super::vm_family::forced] {
+    for new in [session::walker, super::vm_family::forced] {
         let mut s = new();
         files::configure_memory(
             &mut s,

@@ -1,14 +1,10 @@
 use super::descriptors::{Checks, Fixture, Variant, accept};
 use super::fixtures::primary::descriptors;
 use super::support::{observe::Observation, session};
-use rum_runtime::{EvalTerminationReason, Session, SessionRequestError};
+use rum_runtime::{EvalTerminationReason, SessionRequestError};
 use std::collections::BTreeSet;
 
-pub(super) fn forced() -> Session {
-    let s = Session::new_suspension_vm();
-    assert!(s.vm_pause_handle().is_some());
-    session::initialize(s)
-}
+pub(super) use session::forced;
 
 pub(super) fn cancel_at(
     f: &Fixture,
@@ -77,9 +73,10 @@ pub(super) fn compare_family(
             phase_count.insert(d.entry);
             for &variant in d.variants {
                 let mut f = (d.factory)(d.entry, variant);
+                f.new_session = Some(session::walker);
                 let walker = accept(&f, Checks::ALL)
                     .unwrap_or_else(|e| panic!("walker {} {variant:?}: {e:?}", d.id));
-                f.new_session = forced;
+                f.new_session = Some(forced);
                 let vm = accept(&f, Checks::ALL)
                     .unwrap_or_else(|e| panic!("VM {} {variant:?}: {e:?}", d.id));
                 assert_eq!(
@@ -102,9 +99,10 @@ pub(super) fn compare_family(
             }
             for index in [0, 1] {
                 let mut f = twice.clone();
+                f.new_session = Some(session::walker);
                 abandonments += 2;
                 let walker = cancel_at(&f, index);
-                f.new_session = forced;
+                f.new_session = Some(forced);
                 assert_eq!(walker, cancel_at(&f, index), "abandon {} at {index}", d.id);
             }
         }

@@ -151,6 +151,7 @@ pub(super) fn paired_caller(mut f: Fixture) {
             .push(format!("List[{}]", vec![attempt; count].join(", ")));
         f.expected_log = Some(log.into());
     }
+    f.new_session = Some(super::super::support::session::walker);
     let walker = accept(&f, Checks::ALL).unwrap_or_else(|e| panic!("walker {}: {e:?}", f.id));
     println!(
         "C6 caller {} answer=accepted state={} projections={:?} pending=none queue=empty",
@@ -165,7 +166,7 @@ pub(super) fn paired_caller(mut f: Fixture) {
     #[cfg(feature = "suspension-vm")]
     {
         let abandoned = super::super::vm_family::cancel_at(&f, 0);
-        f.new_session = super::super::vm_family::forced;
+        f.new_session = Some(super::super::vm_family::forced);
         assert_eq!(abandoned, super::super::vm_family::cancel_at(&f, 0));
         let vm = accept(&f, Checks::ALL).unwrap_or_else(|e| panic!("VM {}: {e:?}", f.id));
         assert_eq!(

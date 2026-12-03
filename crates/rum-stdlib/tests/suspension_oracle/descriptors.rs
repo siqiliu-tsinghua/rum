@@ -44,7 +44,8 @@ pub struct Fixture {
     pub files: Option<Vec<(String, String)>>,
     pub lifecycle_pauses: [usize; 2],
     pub configure: fn(&mut Session),
-    pub new_session: fn() -> Session,
+    /// Explicit reference or subject constructor for fixtures that compare their own engines.
+    pub new_session: Option<fn() -> Session>,
     /// Native collection for the logical-profiler context, after setup only.
     pub logical_profile: bool,
     pub profile_trace: bool,
@@ -70,7 +71,7 @@ impl Fixture {
             files: None,
             lifecycle_pauses: [0, 1],
             configure: |_| {},
-            new_session: session::new,
+            new_session: None,
             logical_profile: false,
             profile_trace: false,
         }
@@ -100,7 +101,10 @@ impl Fixture {
         Ok(())
     }
     pub fn session(&self) -> Session {
-        let mut s = (self.new_session)();
+        self.session_with(self.new_session.unwrap_or(session::new))
+    }
+    fn session_with(&self, make: fn() -> Session) -> Session {
+        let mut s = make();
         (self.configure)(&mut s);
         if let Some(files) = &self.files {
             super::support::files::configure_memory(&mut s, files);
@@ -139,10 +143,39 @@ impl Checks {
 }
 
 pub fn run(f: &Fixture, queued: bool, checks: Checks) -> Result<ResultView, Rejection> {
+    #[cfg(feature = "suspension-vm")]
+    if f.new_session.is_none() && session::force_requested() {
+        let walker = run_on(f, queued, checks, session::walker);
+        let vm = run_on(f, queued, checks, session::forced);
+        match (&walker, &vm) {
+            (Ok(w), Ok(v)) => assert_eq!(
+                (&w.observation, &w.pauses, &w.log, &w.projections),
+                (&v.observation, &v.pauses, &v.log, &v.projections),
+                "{} queued={queued}",
+                f.id
+            ),
+            (w, v) => assert_eq!(
+                w.as_ref().err(),
+                v.as_ref().err(),
+                "{} queued={queued}",
+                f.id
+            ),
+        }
+        return vm;
+    }
+    run_on(f, queued, checks, f.new_session.unwrap_or(session::new))
+}
+
+fn run_on(
+    f: &Fixture,
+    queued: bool,
+    checks: Checks,
+    make: fn() -> Session,
+) -> Result<ResultView, Rejection> {
     let profile_lease = f
         .logical_profile
         .then(rum_runtime::Session::logical_profile_test_acquire);
-    let mut s = f.session();
+    let mut s = f.session_with(make);
     if let Some(lease) = profile_lease.as_ref() {
         s.set_eval_timeout(Some(std::time::Duration::from_secs(2)));
         if f.profile_trace {
@@ -301,6 +334,7 @@ pub fn accept(f: &Fixture, checks: Checks) -> Result<ResultView, Rejection> {
 /// Exercise an individual local reader with its own direct and paused sessions.
 pub(super) fn check_local_phase(mut f: Fixture) {
     f.configure = |session| session.enable_tracing(true);
+    f.new_session = Some(session::walker);
     let walker = accept(&f, Checks::ALL).unwrap_or_else(|e| panic!("walker {}: {e:?}", f.id));
     #[cfg(feature = "suspension-vm")]
     {
@@ -311,7 +345,7 @@ pub(super) fn check_local_phase(mut f: Fixture) {
         assert_eq!(row.split('\t').nth(3), Some("PAIRED"));
         let cancelled = super::vm_family::cancel_at(&f, 0);
         let mut f = f;
-        f.new_session = super::vm_family::forced;
+        f.new_session = Some(super::vm_family::forced);
         assert_eq!(
             cancelled,
             super::vm_family::cancel_at(&f, 0),

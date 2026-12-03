@@ -51,8 +51,9 @@ fn decorated_orders_can_pause_again_in_the_comparator() {
                 answer: "ok".into(),
             });
         }
+        f.new_session = Some(super::support::session::walker);
         let mut vm = f.clone();
-        vm.new_session = forced;
+        vm.new_session = Some(forced);
         for (i, _) in f.pauses.iter().enumerate() {
             assert_eq!(cancel_at(&f, i), cancel_at(&vm, i), "{name} cancel {i}");
         }
@@ -81,10 +82,11 @@ fn enabled_trace_prefixes_match_at_each_family_descriptor() {
         // The original run pins an empty trace with tracing off. In this
         // additional run the walker supplies the exact, nonempty prefixes.
         fixture.pause_trace = None;
+        fixture.new_session = Some(super::support::session::walker);
         let walker =
             accept(&fixture, Checks::ALL).unwrap_or_else(|e| panic!("walker {}: {e:?}", d.id));
         fixture.pause_trace = Some(walker.pauses.iter().map(|p| p.trace.clone()).collect());
-        fixture.new_session = super::vm_family::forced;
+        fixture.new_session = Some(super::vm_family::forced);
         let vm = accept(&fixture, Checks::ALL).unwrap_or_else(|e| panic!("VM {}: {e:?}", d.id));
         assert_eq!(walker.observation, vm.observation, "{}", d.id);
         assert_eq!(walker.pauses, vm.pauses, "{}", d.id);

@@ -137,12 +137,12 @@ fn local_monitor_explicit_snapshot_freezes_for_each_option() {
             f.expected_messages = Some(vec![]);
             let mut views = Vec::new();
             let engines: &[fn() -> Session] = &[
-                super::super::super::support::session::new,
+                super::super::super::support::session::walker,
                 #[cfg(feature = "suspension-vm")]
                 super::super::super::vm_family::forced,
             ];
             for &new in engines {
-                f.new_session = new;
+                f.new_session = Some(new);
                 Session::test_take_monitor_snapshot_freezes();
                 let pair = super::super::super::descriptors::accept(&f, Checks::ALL)
                     .unwrap_or_else(|e| panic!("{key} held={held}: {e:?}"));

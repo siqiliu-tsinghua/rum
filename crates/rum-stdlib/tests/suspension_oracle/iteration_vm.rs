@@ -31,9 +31,10 @@ fn traced_loop_and_lazy_prefixes_match_at_each_descriptor() {
         let mut fixture = (d.factory)(d.entry, Variant::Middle);
         fixture.configure = |s| s.enable_tracing(true);
         fixture.pause_trace = None;
+        fixture.new_session = Some(super::support::session::walker);
         let walker =
             accept(&fixture, Checks::ALL).unwrap_or_else(|e| panic!("walker {}: {e:?}", d.id));
-        fixture.new_session = super::vm_family::forced;
+        fixture.new_session = Some(super::vm_family::forced);
         let vm = accept(&fixture, Checks::ALL).unwrap_or_else(|e| panic!("VM {}: {e:?}", d.id));
         for (w, v) in walker
             .pauses
