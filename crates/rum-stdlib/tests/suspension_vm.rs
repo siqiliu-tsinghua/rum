@@ -321,9 +321,12 @@ fn definitions_and_engine_survive_request_boundaries_and_abandonment() {
         vm.inspect_definition_catalog("f"),
         walker.inspect_definition_catalog("f")
     );
-    assert!(walker.eval_request("Times[2,3]").is_ok());
+    // C1 admits integer Times for tensor terms and projector callbacks.
+    // Power still distinguishes a resumed VM session from a walker.
+    assert_eq!(vm.eval_request("Times[2,3]").unwrap().value, int(6));
+    assert_eq!(walker.eval_request("Power[2,3]").unwrap().value, int(8));
     assert!(
-        matches!(vm.eval_request("Times[2,3]").unwrap_err().error,SessionRequestError::Other {message} if message.starts_with("suspension VM:"))
+        matches!(vm.eval_request("Power[2,3]").unwrap_err().error,SessionRequestError::Other {message} if message.starts_with("suspension VM:"))
     );
     compare(
         r#"f[0] := InputString["bottom"]; f[n_] := (f[Plus[n,-1]]; n); f[3]"#,
@@ -408,3 +411,7 @@ mod control;
 mod probes;
 #[path = "suspension_vm/resources.rs"]
 mod resources;
+
+#[cfg(feature = "suspension-vm")]
+#[path = "suspension_vm/feedback.rs"]
+mod feedback;

@@ -3,7 +3,10 @@ use rum_core::Expr;
 use rum_runtime::Session;
 
 pub fn new() -> Session {
-    let mut s = Session::new();
+    initialize(Session::new())
+}
+
+pub fn initialize(mut s: Session) -> Session {
     let _fault_check = super::faults::Check::new(&s);
     rum_stdlib::install_core(&mut s);
     s.eval_request("Global`log={};Global`probe::tag=\"oracle message\"")

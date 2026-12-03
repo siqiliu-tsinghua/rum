@@ -10,7 +10,7 @@ categories.workspace = true
 description = "Rust embedding facade for rum runtime sessions, structured outcomes, and resumable input."
 
 [features]
-suspension-vm = ["rum-runtime/suspension-vm"]
+suspension-vm = ["rum-stdlib/suspension-vm"]
 default = ["hash"]
 hash = ["rum-stdlib/hash"]
 test-builtin-memory-growth = ["rum-runtime/test-builtin-memory-growth"]

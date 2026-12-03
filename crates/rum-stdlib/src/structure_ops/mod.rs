@@ -197,3 +197,6 @@ fn normalize_structural_arg_position(position: isize, len: usize) -> Option<usiz
 pub(crate) use ordering_sets::{
     eval_complement_with_options, eval_intersection_with_options, eval_union_with_options,
 };
+
+#[cfg(any(test, feature = "suspension-vm"))]
+pub(crate) use list_plumbing::invalid_differences_order_call;

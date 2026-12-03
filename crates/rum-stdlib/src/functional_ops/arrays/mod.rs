@@ -16,6 +16,17 @@ pub(crate) use self::generators::{eval_array, eval_outer};
 use self::spec::*;
 use self::tensor::*;
 
+#[cfg(any(test, feature = "suspension-vm"))]
+pub(super) fn feedback_tensor(expr: &Expr, head: &Expr) -> Option<(Vec<usize>, Vec<Expr>)> {
+    let node = parse_tensor_node(expr, head);
+    Some((tensor_shape(&node)?, flatten_tensor_scalars(&node)))
+}
+
+#[cfg(any(test, feature = "suspension-vm"))]
+pub(super) fn feedback_tensor_result(head: &Expr, shape: &[usize], flat: &[Expr]) -> Expr {
+    rebuild_tensor_expr(head, shape, flat)
+}
+
 pub(crate) fn eval_inner(
     session: &mut Session,
     _head: &Expr,

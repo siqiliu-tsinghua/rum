@@ -136,7 +136,10 @@ impl Session {
         dynamic_depth
     }
 
-    fn capture_single_block_symbol_state(&self, symbol: &Symbol) -> BlockSymbolState {
+    pub(in crate::runtime) fn capture_single_block_symbol_state(
+        &self,
+        symbol: &Symbol,
+    ) -> BlockSymbolState {
         BlockSymbolState {
             definition: self.definitions.get(symbol).cloned(),
             attributes: self.attributes.get(symbol).copied(),
@@ -167,7 +170,11 @@ impl Session {
             .collect()
     }
 
-    fn clear_single_block_symbol_state(&mut self, symbol: &Symbol, saved_state: &BlockSymbolState) {
+    pub(in crate::runtime) fn clear_single_block_symbol_state(
+        &mut self,
+        symbol: &Symbol,
+        saved_state: &BlockSymbolState,
+    ) {
         let removed_up_values = saved_state
             .definition
             .as_ref()

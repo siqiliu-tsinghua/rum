@@ -213,3 +213,72 @@ fn active_vm_bytes_transfer_to_pending_and_release_on_completion_and_cancel() {
         s.peak_memory_proxy_bytes.get()
     );
 }
+
+#[test]
+fn feedback_driver_parks_a_typed_cursor_and_one_child_return_slot() {
+    use crate::runtime::vm::feedback::{Cursor, Driver, Predicate, Step};
+    let _entry = NativeStackEntry::enter();
+    let mut s = vm_session();
+    s.register_builtin(BuiltinSpec::ordinary(
+        "Select",
+        "",
+        |_, _, _| panic!("entered native predicate loop"),
+        MemoryGrowthContract::Incremental,
+    ));
+    s.bind_core_vm_builtins();
+    let driver: Driver = |session, _, args, cursor, answer| match (cursor, answer) {
+        (start @ Cursor::Start, None) => {
+            let Expr::Call { args: items, .. } = &args[0] else {
+                panic!("expected test list")
+            };
+            *start = Cursor::Predicate(Predicate {
+                items: items.clone(),
+                index: 1,
+                limit: 2,
+                selected: vec![items[0].clone()],
+                unknown: false,
+            });
+            session.vm_pause_handle().unwrap().request_pause();
+            Ok(Step::Continue)
+        }
+        (Cursor::Predicate(p), None) => Ok(Step::Evaluate(Expr::call(
+            system_expr("InputString"),
+            vec![p.items[p.index].clone()],
+        ))),
+        (Cursor::Predicate(p), Some(value)) => {
+            p.selected.push(value);
+            Ok(Step::Return(Expr::call(
+                system_expr("List"),
+                std::mem::take(&mut p.selected),
+            )))
+        }
+        _ => panic!("missing feedback cursor or input result"),
+    };
+    s.install_vm_feedback_driver(driver);
+    let source = s.lower_text("Select[{11,22},True]").unwrap();
+    let mut m = Machine::new(&s, source).unwrap();
+    assert!(matches!(
+        m.run_until_input(&mut s),
+        Err(EvalError::VmPaused)
+    ));
+    assert!(
+        matches!(m.frames.last(), Some(Frame::Feedback(f)) if !f.awaiting_answer
+        && matches!(&f.cursor, Cursor::Predicate(p) if p.index == 1))
+    );
+
+    assert!(
+        matches!(m.run_until_input(&mut s),Err(EvalError::InputRequired{request}) if request.prompt=="22")
+    );
+    assert!(
+        matches!(&m.frames[..],[Frame::Code(_),Frame::Feedback(f),Frame::Code(_)]
+        if f.awaiting_answer && matches!(&f.cursor,Cursor::Predicate(p) if p.index==1 && p.selected==[Expr::small_integer(11)]))
+    );
+    m.values.push(Expr::string("reply"));
+    assert_eq!(
+        m.run_until_input(&mut s).unwrap(),
+        Expr::call(
+            system_expr("List"),
+            vec![Expr::small_integer(11), Expr::string("reply")]
+        )
+    );
+}

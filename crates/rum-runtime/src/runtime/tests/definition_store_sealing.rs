@@ -210,10 +210,17 @@ fn prepared_store_and_removal_call_site_inventory_is_closed() {
     );
     assert_eq!(
         call_inventory(&workspace, &files, ".store_immediate_symbol_own_value("),
-        vec![(
-            "crates/rum-stdlib/src/associations/mutation.rs".to_string(),
-            2
-        )]
+        vec![
+            // The VM's Increment, AddTo and AppendTo share one checked symbol store.
+            (
+                "crates/rum-runtime/src/runtime/vm/guest/definitions.rs".to_string(),
+                1
+            ),
+            (
+                "crates/rum-stdlib/src/associations/mutation.rs".to_string(),
+                2
+            ),
+        ]
     );
     assert_eq!(
         call_inventory(&workspace, &files, ".store_trusted_system_down_value("),

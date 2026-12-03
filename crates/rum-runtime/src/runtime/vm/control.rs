@@ -14,7 +14,7 @@ pub(in crate::runtime) struct Branch {
     pub when_unknown: usize,
 }
 
-#[derive(Debug, rum_derive::FrameRootTrace)]
+#[derive(Clone, Debug, rum_derive::FrameRootTrace)]
 pub(in crate::runtime) struct Held {
     pub expr: Expr,
     pub(super) parameters: Vec<Parameter>,

@@ -1,0 +1,26 @@
+# Stage C1 feedback rows and their ported guest phases.
+Accumulate	Accumulate.arithmetic
+AllTrue	AllTrue.predicate
+AnyTrue	AnyTrue.predicate
+Differences	Differences.arithmetic
+Dot	Dot.arithmetic
+FixedPoint	FixedPoint.callback
+FixedPointList	FixedPointList.callback
+Fold	Fold.callback
+FoldList	FoldList.callback
+FoldPair	FoldPair.callback,FoldPair.combiner
+FoldWhile	FoldWhile.callback,FoldWhile.predicate
+LengthWhile	LengthWhile.predicate
+MatrixQ	MatrixQ.predicate
+Nest	Nest.callback
+NestList	NestList.callback
+NestWhile	NestWhile.callback,NestWhile.predicate
+NestWhileList	NestWhileList.callback,NestWhileList.predicate
+NoneTrue	NoneTrue.predicate
+Select	Select.predicate
+SelectFirst	SelectFirst.predicate
+SelectPositions	SelectPositions.predicate
+SequenceFold	SequenceFold.callback
+SequenceFoldList	SequenceFoldList.callback
+TakeWhile	TakeWhile.predicate
+VectorQ	VectorQ.predicate

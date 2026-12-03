@@ -4,15 +4,32 @@ use super::error;
 use super::frames::Code;
 use crate::runtime::{
     BuiltinFn, EvalError, RuleApplicationSource, Session, SymbolExprMap,
-    substitute_rule_bindings_for_rhs, system_expr,
+    substitute_rule_bindings_for_rhs,
 };
 use rum_core::{Atom, Expr, SharedArgs, Symbol};
 
 pub(super) fn require_stable_symbol(session: &mut Session, name: &Symbol) -> Result<(), EvalError> {
-    if name.is_system_name("Nothing") || !session.symbol_is_atom_evaluation_stable(name) {
+    if session.symbol_is_atom_evaluation_stable(name) {
+        return Ok(());
+    }
+    // An arithmetic tag alone cannot rewrite a bare user symbol.
+    if !session.vm_inert_arithmetic_tag(name) {
         return Err(error(&format!("unsupported symbol evaluation for {name}")));
     }
     Ok(())
+}
+
+impl Session {
+    pub(in crate::runtime) fn vm_inert_arithmetic_tag(&self, name: &Symbol) -> bool {
+        self.engine.enabled()
+            && !name.is_system()
+            && !self.removed_symbols.contains(name)
+            && !self.declared_stubs.contains(name)
+            && self.dynamic_own_value_binding(name).is_none()
+            && self.definitions.get(name).is_some_and(|d| {
+                !d.up_values.is_empty() && d.own_value.is_none() && d.delayed_own_value.is_none()
+            })
+    }
 }
 
 pub(super) fn callee(
@@ -71,7 +88,14 @@ pub(super) fn admitted(
     session: &mut Session,
     name: &str,
 ) -> Result<Result<BuiltinFn, Expr>, EvalError> {
-    let symbol = Symbol::system(name);
+    admitted_symbol(session, Symbol::system(name))
+}
+
+fn admitted_symbol(
+    session: &mut Session,
+    symbol: Symbol,
+) -> Result<Result<BuiltinFn, Expr>, EvalError> {
+    let name = symbol.name();
     if session
         .definitions
         .get(&symbol)
@@ -105,8 +129,11 @@ pub(super) fn dispatch(
     name: &str,
     args: SharedArgs,
 ) -> Result<Expr, EvalError> {
-    match admitted(session, name)? {
-        Ok(handler) => session.run_builtin_handler(handler, &system_expr(name), &args),
+    let symbol = Symbol::system(name);
+    match admitted_symbol(session, symbol)? {
+        Ok(handler) => {
+            session.run_builtin_handler(handler, &Expr::Atom(Atom::Symbol(symbol)), &args)
+        }
         Err(denied) => Ok(denied),
     }
 }

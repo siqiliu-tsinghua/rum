@@ -1,8 +1,8 @@
 use crate::runtime::kernel_api::{FrameRootTrace, FrameRootVisitor};
-use crate::runtime::{EvalError, Session, system_expr};
-use rum_core::{Expr, SharedArgs};
+use crate::runtime::{EvalError, Session, is_system_symbol_name, system_expr};
+use rum_core::{Atom, Expr, SharedArgs};
 
-use super::bytecode::Traversal;
+use super::bytecode::{Program, Traversal};
 use super::error;
 use super::trace::TraversalTrace;
 
@@ -10,6 +10,7 @@ use super::trace::TraversalTrace;
 pub(in crate::runtime) enum Frame {
     Code(Code),
     Each(Each),
+    Feedback(Box<super::feedback::Feedback>),
 }
 
 #[derive(rum_derive::FrameRootTrace)]
@@ -38,6 +39,13 @@ impl Code {
     }
 }
 
+#[derive(rum_derive::FrameRootTrace)]
+enum Callback {
+    Compiled,
+    Traced(TraversalTrace),
+    PreparedFold(Expr),
+}
+
 /// The completed Map prefix occupies the value stack at base. Scan discards
 /// one result between callbacks. Captures belong to this invocation.
 #[derive(rum_derive::FrameRootTrace)]
@@ -48,7 +56,7 @@ pub(in crate::runtime) struct Each {
     next: usize,
     base: usize,
     pub(super) captures: Vec<Expr>,
-    trace: Option<TraversalTrace>,
+    callback: Callback,
 }
 
 impl Each {
@@ -67,14 +75,50 @@ impl Each {
             next: 0,
             base,
             captures,
-            trace,
+            callback: trace.map_or(Callback::Compiled, Callback::Traced),
         }
+    }
+
+    pub(super) fn prepared_fold(
+        block: usize,
+        args: &[Expr],
+        base: usize,
+        captures: &[Expr],
+    ) -> Option<(Self, Expr)> {
+        let [
+            function,
+            seed,
+            Expr::Call {
+                head,
+                args: elements,
+            },
+        ] = args
+        else {
+            return None;
+        };
+        if matches!(seed, Expr::Call { head, .. } if is_system_symbol_name(head, "Sequence"))
+            || !is_system_symbol_name(head, "List")
+            || !matches!(function, Expr::Call { head, .. } if is_system_symbol_name(head, "Function"))
+        {
+            return None;
+        }
+        let mut each = Self::new(
+            Traversal::Fold,
+            block,
+            elements.clone(),
+            base,
+            captures.to_vec(),
+            None,
+        );
+        each.callback = Callback::PreparedFold(function.clone());
+        Some((each, seed.clone()))
     }
 
     pub(super) fn advance(
         &mut self,
         session: &mut Session,
         values: &mut Vec<Expr>,
+        program: &mut Program,
     ) -> Result<Option<Code>, EvalError> {
         let results = match self.mode {
             Traversal::Map => self.next,
@@ -87,7 +131,7 @@ impl Each {
             ));
         }
         if self.next > 0 {
-            if let (Some(trace), Some(value)) = (&mut self.trace, values.last()) {
+            if let (Callback::Traced(trace), Some(value)) = (&mut self.callback, values.last()) {
                 trace.returned(session, value)?;
             }
             if self.mode == Traversal::Scan {
@@ -105,11 +149,23 @@ impl Each {
                 );
             }
             locals.push(arg.clone());
-            let source = self
-                .trace
-                .as_mut()
-                .map(|trace| trace.body(&locals[self.captures.len()..]))
-                .transpose()?;
+            let arguments = &locals[self.captures.len()..];
+            let source = match &mut self.callback {
+                Callback::Traced(trace) => Some(trace.body(arguments)?),
+                // Earlier callbacks can bind a symbol in a later argument.
+                // Only immutable scalar arguments can skip guest preparation.
+                Callback::PreparedFold(function)
+                    if !arguments.iter().all(|arg| {
+                        matches!(arg, Expr::Atom(Atom::Integer(_) | Atom::String(_)))
+                    }) =>
+                {
+                    let call = Expr::call(function.clone(), arguments.to_vec());
+                    return program
+                        .temporary_code(session, call, values.len(), false)
+                        .map(Some);
+                }
+                _ => None,
+            };
             return Ok(Some(Code::new(self.body, values.len(), locals, source)));
         }
         let value = match self.mode {
@@ -119,7 +175,7 @@ impl Each {
                 .pop()
                 .ok_or_else(|| error("missing final fold accumulator"))?,
         };
-        if let Some(trace) = &self.trace {
+        if let Callback::Traced(trace) = &self.callback {
             trace.finish(session, &value);
         }
         values.push(value);

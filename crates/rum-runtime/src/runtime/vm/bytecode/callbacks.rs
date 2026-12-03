@@ -8,14 +8,11 @@ pub(super) fn slot_index(locals: &[Parameter], index: usize) -> Option<usize> {
 }
 
 impl Compiler<'_> {
-    pub(super) fn emit_traversal(
+    pub(super) fn callback_block(
         &mut self,
-        mode: Traversal,
         function: &Expr,
-        seed: Option<&Expr>,
-        source: &Expr,
-    ) -> Result<(), EvalError> {
-        let arity = if seed.is_some() { 2 } else { 1 };
+        arity: usize,
+    ) -> Result<usize, EvalError> {
         let mut locals = self.locals.to_vec();
         let body = match call_items_with_head(function, &system_expr("Function")) {
             Some([body]) => {
@@ -35,11 +32,27 @@ impl Compiler<'_> {
             }
             _ => return Err(error("expected a Function callback")),
         };
-        let block = self.program.block(self.session, body, &locals, false)?;
+        self.program.block(self.session, body, &locals, false)
+    }
+
+    pub(super) fn emit_traversal(
+        &mut self,
+        mode: Traversal,
+        function: &Expr,
+        seed: Option<&Expr>,
+        source: &Expr,
+    ) -> Result<(), EvalError> {
+        let arity = if seed.is_some() { 2 } else { 1 };
+        let block = self.callback_block(function, arity)?;
         if let Some(seed) = seed {
             self.child(seed, 1, false)?;
         }
-        self.child(source, arity, false)?;
+        if !self.program.tracing && literal_list(source) {
+            // The traversal consumes the collection as a single operand.
+            self.code.push(Instruction::Push(source.clone()));
+        } else {
+            self.child(source, arity, false)?;
+        }
         let path = if self.program.tracing {
             self.path.clone()
         } else {

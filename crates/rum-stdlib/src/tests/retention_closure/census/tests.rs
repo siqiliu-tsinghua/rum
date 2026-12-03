@@ -406,16 +406,26 @@ fn baseline(source: &Source) {
             .iter()
             .filter(|row| row.site.file.contains("/runtime/vm/"))
             .count(),
-        13
+        14
     );
-    assert_eq!(vm.rejected.len(), 1247);
+    // C1 adds Machine.scopes, a third unmodeled Vec::new in the VM constructor.
+    assert_eq!(
+        vm.rejected
+            .iter()
+            .filter(|r| r.kind == Kind::RET001
+                && r.site.file.ends_with("/runtime/vm/machine.rs")
+                && r.target.as_deref() == Some("std::vec::Vec::new"))
+            .count(),
+        3
+    );
+    assert_eq!(vm.rejected.len(), 1248);
     let mut vm_kinds = BTreeMap::new();
     for row in &vm.rejected {
         *vm_kinds.entry(row.kind).or_insert(0) += 1;
     }
     assert_eq!(
         vm_kinds,
-        BTreeMap::from([(Kind::RET001, 16), (Kind::RET002, 1191), (Kind::RET003, 40)])
+        BTreeMap::from([(Kind::RET001, 17), (Kind::RET002, 1191), (Kind::RET003, 40)])
     );
 
     // Root dispatch now reaches the walker's scope, depth and profile sites

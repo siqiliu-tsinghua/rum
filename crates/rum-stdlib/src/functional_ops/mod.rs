@@ -11,6 +11,8 @@ use rum_runtime::kernel_api::{
 mod apply_map;
 mod arrays;
 mod callable;
+#[cfg(any(test, feature = "suspension-vm"))]
+pub(crate) mod feedback;
 mod iteration;
 mod sequence;
 mod suspended_state;

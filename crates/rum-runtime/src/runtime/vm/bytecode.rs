@@ -9,6 +9,7 @@ use super::error;
 
 mod branches;
 mod callbacks;
+mod feedback;
 use callbacks::slot_index;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, rum_derive::FrameRootTrace)]
@@ -27,9 +28,10 @@ pub(in crate::runtime) enum Traversal {
 #[derive(Debug, rum_derive::FrameRootTrace)]
 pub(in crate::runtime) enum Instruction {
     Push(Expr),
+    Guest(super::guest::Op),
     Local(usize),
     Discard,
-    List(usize),
+    List(usize, bool),
     Plus(usize),
     Define(usize),
     DefineTarget(Symbol, Expr),
@@ -64,6 +66,7 @@ pub(super) struct Definition {
 pub(in crate::runtime) struct Program {
     pub blocks: Vec<Vec<Instruction>>,
     pub(super) definitions: Vec<Definition>,
+    pub(super) temporaries: Vec<(usize, usize, usize)>,
     pub entry: usize,
     pub(super) tracing: bool,
 }
@@ -149,6 +152,16 @@ pub(super) fn unary_pattern(lhs: &Expr) -> Result<(&Expr, Option<Parameter>), Ev
     Err(error("expected a literal or a named, untyped single blank"))
 }
 
+fn scalar_literals(args: &[Expr]) -> bool {
+    args.iter()
+        .all(|arg| matches!(arg, Expr::Atom(Atom::Integer(_) | Atom::String(_))))
+}
+
+fn literal_list(expr: &Expr) -> bool {
+    matches!(expr, Expr::Call { head, args }
+        if crate::runtime::is_system_symbol_name(head, "List") && scalar_literals(args))
+}
+
 fn binder(expr: &Expr) -> Result<Symbol, EvalError> {
     expr_as_symbol(expr)
         .copied()
@@ -166,6 +179,9 @@ struct Compiler<'a> {
 
 impl Compiler<'_> {
     fn child(&mut self, expr: &Expr, index: usize, top: bool) -> Result<(), EvalError> {
+        if !self.program.tracing {
+            return self.emit(expr, top);
+        }
         self.path.push(index);
         let result = self.emit(expr, top);
         self.path.pop();
@@ -195,6 +211,28 @@ impl Compiler<'_> {
                 return Ok(());
             }
             Expr::Atom(_) => return Err(error("unsupported literal")),
+            Expr::Call { head, args } if expr_as_symbol(head).is_none() => {
+                let Some(function) = crate::runtime::parse_function(head) else {
+                    return Err(error("unsupported computed head"));
+                };
+                if !function.attributes().is_empty() {
+                    return Err(error("unsupported Function attributes"));
+                }
+                self.code
+                    .push(Instruction::Guest(super::guest::Op::Function(Held::new(
+                        head,
+                        self.locals,
+                    ))));
+                for (i, arg) in args.iter().enumerate() {
+                    self.held_child(arg, i, false)?;
+                }
+                self.code
+                    .push(Instruction::Guest(super::guest::Op::Apply(args.len())));
+                if self.program.tracing {
+                    self.code.push(Instruction::TracePass(self.path.clone()));
+                }
+                return Ok(());
+            }
             Expr::Call { head, args } => (
                 expr_as_symbol(head).ok_or_else(|| error("unsupported computed head"))?,
                 args.as_ref(),
@@ -224,7 +262,7 @@ impl Compiler<'_> {
                         self.child(arg, i, false)?;
                     }
                     self.code.push(if name.is_system_name("List") {
-                        Instruction::List(args.len())
+                        Instruction::List(args.len(), !scalar_literals(args))
                     } else {
                         Instruction::Plus(args.len())
                     });
@@ -306,7 +344,7 @@ impl Compiler<'_> {
                     self.emit_traversal(mode, function, None, source)?;
                     return Ok(());
                 }
-                ("Fold", [function, seed, source]) => {
+                ("Fold", [function, seed, source]) if self.session.engine.feedback.is_none() => {
                     self.emit_traversal(Traversal::Fold, function, Some(seed), source)?;
                     return Ok(());
                 }
@@ -315,6 +353,20 @@ impl Compiler<'_> {
                         self.child(prompt, 0, false)?;
                     }
                     self.code.push(Instruction::InputString(args.len()));
+                }
+                _ if self.extended(*name, expr, args, top)? => {
+                    if matches!(
+                        self.code.last(),
+                        Some(Instruction::Guest(
+                            super::guest::Op::Feedback(..) | super::guest::Op::LiteralFold(..)
+                        ))
+                    ) {
+                        self.code
+                            .push(Instruction::Guest(super::guest::Op::FinishFeedback(
+                                Held::new(expr, self.locals),
+                            )));
+                        return Ok(());
+                    }
                 }
                 _ => {
                     return Err(error(&format!(

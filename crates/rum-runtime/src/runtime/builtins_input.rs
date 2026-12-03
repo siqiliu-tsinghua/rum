@@ -84,6 +84,14 @@ impl Session {
         self.drive_input_request(request)
     }
 
+    #[cfg(any(test, feature = "suspension-vm"))]
+    pub(in crate::runtime) fn vm_input_text(&mut self, args: &[Expr]) -> Result<Expr, EvalError> {
+        match self.compile_input_request("Input", args, "?".into()) {
+            Ok(request) => self.drive_input_request(request),
+            Err(error) => Ok(self.invalid_input_options_call("Input", args, error)),
+        }
+    }
+
     pub(super) fn eval_input(&mut self, args: &[Expr]) -> Result<Expr, EvalError> {
         let request = match self.compile_input_request("Input", args, "?".to_string()) {
             Ok(request) => request,

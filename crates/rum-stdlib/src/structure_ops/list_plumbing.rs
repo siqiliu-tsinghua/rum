@@ -299,7 +299,7 @@ fn eval_pad(session: &mut Session, args: &[Expr], side: PadSide) -> Result<Expr,
     Ok(result)
 }
 
-fn invalid_differences_order_call(session: &mut Session, args: &[Expr]) -> Expr {
+pub(crate) fn invalid_differences_order_call(session: &mut Session, args: &[Expr]) -> Expr {
     session.invalid_call_with_message(
         "Differences",
         args,

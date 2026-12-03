@@ -164,7 +164,7 @@ impl Session {
         }
     }
 
-    fn resume_set_with_rhs(&mut self, lhs: Expr, rhs: Expr) -> Result<Expr, EvalError> {
+    pub(crate) fn resume_set_with_rhs(&mut self, lhs: Expr, rhs: Expr) -> Result<Expr, EvalError> {
         if matches!(&lhs, Expr::Atom(Atom::Symbol(target)) if target.context() != SYSTEM_CONTEXT || !matches!(target.name(), "$ContextPath" | "$Packages" | "$Path"))
         {
             let runtime_profile_symbol = runtime_path_timing_start("set.try_symbol_own_value");

@@ -244,7 +244,7 @@ fn resume_suspended_array_leaf_test_with_value(
     resume_suspended_array_leaf_test_from_index(session, state)
 }
 
-fn collect_array_leaves(expr: &Expr, leaves: &mut Vec<Expr>) {
+pub(crate) fn collect_array_leaves(expr: &Expr, leaves: &mut Vec<Expr>) {
     match list_items(expr) {
         Some(items) => {
             for item in items {

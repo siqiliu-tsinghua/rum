@@ -149,6 +149,8 @@ pub fn install_core(session: &mut Session) {
     }
     character_classes::install(session);
     session.bind_core_vm_builtins();
+    #[cfg(any(test, feature = "suspension-vm"))]
+    session.install_vm_feedback_driver(functional_ops::feedback::advance);
 
     session.install_system_down_value(
         TrustedSystemDownValueLhs::default_for_plus(),

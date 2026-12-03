@@ -117,7 +117,9 @@ failures by name) are the gate. The annotated `v0.3.0` tag was created on
   resume to a wrong value) stays until D. C0: 229/235 guest rows paired (231
   with retirement); gaps `ArrayQ.rankPattern`, `Switch.test`, `If.test`,
   Monitor's four phases, `RestoreSealedReferences.body`, `ValueQ.trial`;
-  fixture estimate 5 files / 7 tests / 14 steps (3x stop). Then C (families) →
+  fixture estimate 5 files / 7 tests / 14 steps (3x stop). C1: feedback/
+  early-exit (25 rows) ported; cross-engine 193 variants pass; default CLI
+  `.text`/`.rodata` unchanged. C2 (prepared target) next. Then C (families) →
   D (cutover/delete); delete the 568-frame layer only after the oracle passes.
 - The trusted-leaf fingerprint in `retention_closure/inventory/leaves.tsv`
   includes `Cargo.lock`; a workspace version bump refreshes five rows.

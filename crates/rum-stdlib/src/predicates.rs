@@ -8,6 +8,8 @@ use rum_runtime::kernel_api::{
 };
 
 mod arrays;
+#[cfg(any(test, feature = "suspension-vm"))]
+pub(crate) use arrays::collect_array_leaves;
 mod basic;
 mod collections;
 mod numeric;
@@ -99,7 +101,7 @@ fn expr_counts(items: &[Expr]) -> std::collections::HashMap<Expr, usize> {
     counts
 }
 
-fn array_shape(expr: &Expr) -> Option<Vec<usize>> {
+pub(crate) fn array_shape(expr: &Expr) -> Option<Vec<usize>> {
     let items = list_items(expr)?;
     list_shape(items)
 }

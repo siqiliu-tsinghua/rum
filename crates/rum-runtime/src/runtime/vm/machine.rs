@@ -6,6 +6,7 @@ use super::boundary::BoundaryFrame;
 use super::bytecode::{Instruction, Program, Traversal};
 use super::dispatch::{admitted, callee, dispatch, require_stable_symbol};
 use super::error;
+use super::feedback::Step;
 use super::frames::{Code, Each, Frame};
 use super::resources::{ParkedMachine, poll_interrupt};
 use super::trace::{TraversalTrace, at_path, pass};
@@ -14,7 +15,7 @@ use crate::runtime::kernel_api::{FrameRootTrace, FrameRootVisitor};
 use crate::runtime::{
     EvalError, Session, expr_as_symbol, is_system_symbol_name, system_expr, truthiness_symbol,
 };
-use rum_core::{Atom, Expr};
+use rum_core::{Atom, Expr, Symbol};
 
 pub(in crate::runtime) fn evaluate(session: &mut Session, expr: Expr) -> Result<Expr, EvalError> {
     poll_interrupt(session)?;
@@ -28,6 +29,7 @@ pub(in crate::runtime) struct Machine {
     pub(in crate::runtime) frames: Vec<Frame>,
     pub(in crate::runtime) values: Vec<Expr>,
     pub(super) cleanup: Option<Expr>,
+    pub(super) scopes: Vec<(Symbol, crate::runtime::BlockSymbolState, usize)>,
 }
 
 impl Machine {
@@ -44,6 +46,7 @@ impl Machine {
             frames: vec![Frame::Code(root)],
             values: Vec::new(),
             cleanup: None,
+            scopes: Vec::new(),
         })
     }
 
@@ -60,11 +63,19 @@ impl Machine {
         }
         session.engine.resume_step(false);
         if outcome.is_err() {
-            if let Some(cleanup) = self.cleanup.take() {
-                evaluate(session, cleanup)?;
-            }
+            self.unwind(session)?;
         }
         outcome
+    }
+
+    pub(super) fn unwind(&mut self, session: &mut Session) -> Result<(), EvalError> {
+        while let Some((name, saved, depth)) = self.scopes.pop() {
+            session.abandon_single_block_scope(name, saved, depth);
+        }
+        if let Some(cleanup) = self.cleanup.take() {
+            evaluate(session, cleanup)?;
+        }
+        Ok(())
     }
 
     pub(in crate::runtime) fn run_until_input(
@@ -78,8 +89,8 @@ impl Machine {
     }
 
     fn run(&mut self, session: &mut Session, active: usize) -> Result<Expr, EvalError> {
-        if session.has_up_value_definitions {
-            return Err(error("sessions with upvalues are unsupported"));
+        if session.has_up_value_definitions && !super::guest::supported_upvalues(session) {
+            return Err(error("unsupported session upvalues"));
         }
         while !self.frames.is_empty() {
             poll_interrupt(session)?;
@@ -93,10 +104,28 @@ impl Machine {
                 .ok_or_else(|| error("missing current frame"))?;
             let code = match frame {
                 Frame::Each(each) => {
-                    if let Some(code) = each.advance(session, &mut self.values)? {
+                    if let Some(code) =
+                        each.advance(session, &mut self.values, &mut self.program)?
+                    {
                         self.frames.push(Frame::Code(code));
                     } else {
                         self.frames.pop();
+                    }
+                    continue;
+                }
+                Frame::Feedback(f) => {
+                    if session.engine.pause_before_instruction() {
+                        return Err(EvalError::VmPaused);
+                    }
+                    match f.advance(session, &mut self.values)? {
+                        Step::Continue => (),
+                        Step::Evaluate(expr) => {
+                            self.push_expression(session, expr, false)?;
+                        }
+                        Step::Return(value) => {
+                            self.frames.pop();
+                            self.values.push(value);
+                        }
                     }
                     continue;
                 }
@@ -107,18 +136,49 @@ impl Machine {
                 if self.values.len().checked_sub(code.base) != Some(1) {
                     return Err(error("code block must return exactly one value"));
                 }
+                if let Some(&(entry, blocks, definitions)) = self.program.temporaries.last() {
+                    if entry == code.block {
+                        self.program.temporaries.pop();
+                        self.program.blocks.truncate(blocks);
+                        self.program.definitions.truncate(definitions);
+                    }
+                }
                 self.frames.pop();
                 continue;
             };
-            #[cfg(any(test, feature = "suspension-vm"))]
             if session.engine.pause_before_instruction() {
                 return Err(EvalError::VmPaused);
             }
             code.pc += 1;
             match instruction {
+                Instruction::Guest(super::guest::Op::FinishFeedback(_))
+                    if !self.program.tracing
+                        && self.values.len() > code.base
+                        && matches!(
+                            self.values.last(),
+                            Some(Expr::Atom(Atom::Integer(_) | Atom::String(_)))
+                        ) => {}
+                Instruction::Guest(op) => {
+                    let op = op.clone();
+                    self.execute_guest(session, op)?;
+                }
                 Instruction::Push(value) => {
                     if let Some(name) = expr_as_symbol(value) {
-                        require_stable_symbol(session, name)?;
+                        if session.symbol_is_atom_evaluation_stable(name) {
+                            self.values.push(value.clone());
+                            continue;
+                        }
+                        if let Some(body) = super::guest::own_value(session, *name)? {
+                            if &body != value {
+                                if self.program.tracing {
+                                    pass(session, value, &body);
+                                }
+                                self.push_expression(session, body, false)?;
+                                continue;
+                            }
+                        } else {
+                            require_stable_symbol(session, name)?;
+                        }
                     }
                     self.values.push(value.clone());
                 }
@@ -132,12 +192,32 @@ impl Machine {
                 Instruction::Discard => {
                     pop(&mut self.values, code.base)?;
                 }
-                Instruction::List(n) => {
+                Instruction::List(n, splice) => {
                     let args = take(&mut self.values, code.base, *n)?;
+                    let args = if *splice {
+                        super::guest::list_arguments(args)
+                    } else {
+                        args
+                    };
                     self.values.push(Expr::call(system_expr("List"), args));
                 }
                 Instruction::Plus(n) => {
                     let args = take(&mut self.values, code.base, *n)?;
+                    if session.has_up_value_definitions {
+                        if let Some(rhs) = super::guest::arithmetic_rule(session, "Plus", &args)? {
+                            self.push_expression(session, rhs, false)?;
+                            continue;
+                        }
+                        // Plus[x] is also the single-term reduction of a contraction.
+                        if let [term] = args.as_slice() {
+                            if let Err(denied) = admitted(session, "Plus")? {
+                                self.values.push(denied);
+                            } else {
+                                self.values.push(term.clone());
+                            }
+                            continue;
+                        }
+                    }
                     if !args
                         .iter()
                         .all(|arg| matches!(arg, Expr::Atom(Atom::Integer(_))))
@@ -161,8 +241,8 @@ impl Machine {
                         .push(dispatch(session, "SetDelayed", vec![lhs, rhs].into())?);
                 }
                 Instruction::ArmCleanup(template) => {
-                    if self.cleanup.is_some() {
-                        return Err(error("nested WithCleanup is outside the VM probe"));
+                    if self.cleanup.is_some() || !self.scopes.is_empty() {
+                        return Err(error("nested cleanup scopes are outside the VM probe"));
                     }
                     let cleanup = template.instantiate(&code.locals);
                     // The probe admits a synchronous store. More general cleanup
@@ -349,33 +429,20 @@ impl Machine {
         }
         pop(&mut self.values, 0)
     }
-
-    fn push_expression(
-        &mut self,
-        session: &Session,
-        expr: Expr,
-        top: bool,
-    ) -> Result<(), EvalError> {
-        let block = self.program.block(session, &expr, &[], top)?;
-        let source = self.program.tracing.then_some(expr);
-        self.frames.push(Frame::Code(Code::new(
-            block,
-            self.values.len(),
-            Vec::new(),
-            source,
-        )));
-        Ok(())
-    }
 }
 
-fn pop(values: &mut Vec<Expr>, base: usize) -> Result<Expr, EvalError> {
+pub(super) fn pop(values: &mut Vec<Expr>, base: usize) -> Result<Expr, EvalError> {
     if values.len() <= base {
         return Err(error("missing operand"));
     }
     values.pop().ok_or_else(|| error("missing operand"))
 }
 
-fn take(values: &mut Vec<Expr>, base: usize, count: usize) -> Result<Vec<Expr>, EvalError> {
+pub(super) fn take(
+    values: &mut Vec<Expr>,
+    base: usize,
+    count: usize,
+) -> Result<Vec<Expr>, EvalError> {
     let start = values
         .len()
         .checked_sub(count)

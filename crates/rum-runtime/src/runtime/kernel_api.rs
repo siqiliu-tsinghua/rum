@@ -5,6 +5,10 @@
 //! conversion at a time. Items exported here become semver-relevant when the
 //! crate split ships.
 
+#[doc(hidden)]
+#[cfg(any(test, feature = "suspension-vm"))]
+pub use super::vm::feedback as vm_feedback;
+
 // Dormant typed continuation construction; installation belongs to the driver.
 pub use super::suspension::{
     ContinueToken, FrameChain, ResumeStop, SlotFinalizer, SlotValue, SlotWitness, TypedAction,

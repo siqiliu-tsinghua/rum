@@ -39,19 +39,23 @@ impl Machine {
             visitor.visit_vm_capacity(v.capacity(), size_of::<T>());
         }
         vector(&self.values, visitor);
+        vector(&self.scopes, visitor);
         vector(&self.frames, visitor);
         for frame in &self.frames {
             match frame {
                 Frame::Code(code) => vector(&code.locals, visitor),
                 Frame::Each(each) => vector(&each.captures, visitor),
+                Frame::Feedback(f) => f.visit_capacity(visitor),
             }
         }
+        vector(&self.program.temporaries, visitor);
         vector(&self.program.definitions, visitor);
         vector(&self.program.blocks, visitor);
         for block in &self.program.blocks {
             vector(block, visitor);
             for instruction in block {
                 match instruction {
+                    Instruction::Guest(op) => op.visit_capacity(visitor),
                     Instruction::TracePass(path) | Instruction::Each(_, _, path) => {
                         vector(path, visitor)
                     }

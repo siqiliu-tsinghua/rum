@@ -23,34 +23,47 @@ impl SuspensionFrame for BoundaryFrame {
         session: &mut Session,
         outcome: Result<Expr, EvalError>,
     ) -> FrameAction {
-        let result = outcome.and_then(|value| {
-            let ParkedMachine(mut machine) = self
-                .machine
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .take()
-                .ok_or_else(|| error("VM continuation was already consumed"))?;
+        let parked = self
+            .machine
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        let Some(ParkedMachine(mut machine)) = parked else {
+            return FrameAction::complete(Err(error("VM continuation was already consumed")));
+        };
+        let wake = outcome.and_then(|value| {
             if session.tracing_enabled != machine.program.tracing {
                 return Err(error(
                     "changing tracing during a VM suspension is unsupported",
                 ));
             }
             poll_interrupt(session)?;
-            if self.input {
-                machine.values.push(value);
-            }
-            machine.drive(session)
+            Ok(value)
         });
+        let result = match wake {
+            Ok(value) => {
+                if self.input {
+                    machine.values.push(value);
+                }
+                machine.drive(session)
+            }
+            Err(error) => machine.unwind(session).and(Err(error)),
+        };
         FrameAction::complete(result)
     }
 }
 
 impl FrameAbandon for BoundaryFrame {
-    fn abandon(self: Arc<Self>, _context: &mut AbandonmentContext<'_>) -> FrameAbandonAction {
+    fn abandon(self: Arc<Self>, context: &mut AbandonmentContext<'_>) -> FrameAbandonAction {
         let mut parked = self
             .machine
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(machine) = parked.as_mut() {
+            while let Some((symbol, saved, depth)) = machine.0.scopes.pop() {
+                context.restore_single_block_scope(symbol, saved, depth);
+            }
+        }
         match parked.as_mut().and_then(|machine| machine.0.cleanup.take()) {
             Some(cleanup) => FrameAbandonAction::evaluate_cleanup(cleanup),
             None => FrameAbandonAction::Discard,

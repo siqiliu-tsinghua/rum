@@ -1,4 +1,4 @@
-//! Opt-in bytecode evaluator for the admitted stage-B language subset.
+//! Opt-in bytecode evaluator for the admitted language subset.
 #![forbid(unsafe_code)]
 
 #[cfg(any(test, feature = "suspension-vm"))]
@@ -14,7 +14,11 @@ mod control;
 #[cfg(any(test, feature = "suspension-vm"))]
 mod dispatch;
 #[cfg(any(test, feature = "suspension-vm"))]
+pub mod feedback;
+#[cfg(any(test, feature = "suspension-vm"))]
 pub(super) mod frames;
+#[cfg(any(test, feature = "suspension-vm"))]
+mod guest;
 #[cfg(any(test, feature = "suspension-vm"))]
 pub(super) mod machine;
 #[cfg(any(test, feature = "suspension-vm"))]
@@ -28,7 +32,7 @@ mod trace;
 pub use pause::VmPauseHandle;
 
 #[cfg(any(test, feature = "suspension-vm"))]
-const BUILTINS: [&str; 15] = [
+const BUILTINS: &[&str] = &[
     "CompoundExpression",
     "Map",
     "Scan",
@@ -42,8 +46,27 @@ const BUILTINS: [&str; 15] = [
     "Nand",
     "Nor",
     "Total",
-    "Fold",
     "WithCleanup",
+    "Input",
+    "Function",
+    "Switch",
+    "Set",
+    "Print",
+    "AppendTo",
+    "AddTo",
+    "Increment",
+    "Times",
+    "Equal",
+    "Less",
+    "Min",
+    "IntegerQ",
+    "OddQ",
+    "Throw",
+    "Block",
+    "TagSetDelayed",
+    "Sequence",
+    "Association",
+    "Rule",
 ];
 
 #[cfg(any(test, feature = "suspension-vm"))]
@@ -65,7 +88,9 @@ pub(in crate::runtime) struct Engine {
     #[cfg(any(test, feature = "suspension-vm"))]
     mode: Mode,
     #[cfg(any(test, feature = "suspension-vm"))]
-    bindings: [Binding; BUILTINS.len()],
+    bindings: [Binding; BUILTINS.len() + feedback::FAMILY.len()],
+    #[cfg(any(test, feature = "suspension-vm"))]
+    feedback: Option<feedback::Driver>,
 }
 
 #[cfg(not(any(test, feature = "suspension-vm")))]
@@ -76,7 +101,9 @@ impl Engine {
         #[cfg(any(test, feature = "suspension-vm"))]
         mode: Mode::Walker,
         #[cfg(any(test, feature = "suspension-vm"))]
-        bindings: [Binding::Core; BUILTINS.len()],
+        bindings: [Binding::Core; BUILTINS.len() + feedback::FAMILY.len()],
+        #[cfg(any(test, feature = "suspension-vm"))]
+        feedback: None,
     };
 
     #[cfg(any(test, feature = "suspension-vm"))]
@@ -92,7 +119,11 @@ impl Engine {
     pub(super) fn registering_builtin(&mut self, spec: &BuiltinSpec) -> Symbol {
         #[cfg(any(test, feature = "suspension-vm"))]
         if matches!(self.mode, Mode::Vm(_)) && spec.handler.is_some() {
-            if let Some(index) = BUILTINS.iter().position(|&name| name == spec.name) {
+            if let Some(index) = BUILTINS
+                .iter()
+                .chain(feedback::FAMILY)
+                .position(|&name| name == spec.name)
+            {
                 self.bindings[index] = Binding::Replaced;
             }
         }
@@ -103,6 +134,7 @@ impl Engine {
     fn supports(&self, name: &str) -> bool {
         BUILTINS
             .iter()
+            .chain(feedback::FAMILY)
             .zip(&self.bindings)
             .any(|(&builtin, binding)| builtin == name && matches!(binding, Binding::Core))
     }
@@ -118,13 +150,21 @@ impl Session {
         session
     }
 
+    #[doc(hidden)]
+    #[cfg(any(test, feature = "suspension-vm"))]
+    pub fn install_vm_feedback_driver(&mut self, driver: feedback::Driver) {
+        if self.engine.enabled() {
+            self.engine.feedback = Some(driver);
+        }
+    }
+
     /// The stdlib installer calls this after registering its canonical handlers.
     #[doc(hidden)]
     #[inline]
     pub fn bind_core_vm_builtins(&mut self) {
         #[cfg(any(test, feature = "suspension-vm"))]
         {
-            self.engine.bindings = [Binding::Core; BUILTINS.len()];
+            self.engine.bindings = [Binding::Core; BUILTINS.len() + feedback::FAMILY.len()];
         }
     }
 }

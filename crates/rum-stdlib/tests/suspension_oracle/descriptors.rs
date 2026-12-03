@@ -44,6 +44,7 @@ pub struct Fixture {
     pub files: Option<Vec<(String, String)>>,
     pub lifecycle_pauses: [usize; 2],
     pub configure: fn(&mut Session),
+    pub new_session: fn() -> Session,
     /// Native collection for the logical-profiler context, after setup only.
     pub logical_profile: bool,
     pub profile_trace: bool,
@@ -69,6 +70,7 @@ impl Fixture {
             files: None,
             lifecycle_pauses: [0, 1],
             configure: |_| {},
+            new_session: session::new,
             logical_profile: false,
             profile_trace: false,
         }
@@ -98,7 +100,7 @@ impl Fixture {
         Ok(())
     }
     pub fn session(&self) -> Session {
-        let mut s = session::new();
+        let mut s = (self.new_session)();
         (self.configure)(&mut s);
         if let Some(files) = &self.files {
             super::support::files::configure_memory(&mut s, files);
@@ -112,6 +114,8 @@ impl Fixture {
 
 #[derive(Debug)]
 pub struct ResultView {
+    #[cfg(feature = "suspension-vm")]
+    pub pauses: Vec<Observation>,
     pub observation: Observation,
     pub log: Expr,
     pub projections: Vec<Expr>,
@@ -209,6 +213,8 @@ pub fn run(f: &Fixture, queued: bool, checks: Checks) -> Result<ResultView, Reje
         .collect();
     session::fresh(&mut s)?;
     Ok(ResultView {
+        #[cfg(feature = "suspension-vm")]
+        pauses: r.pauses,
         observation,
         log,
         projections,
