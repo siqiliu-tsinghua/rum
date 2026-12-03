@@ -1,5 +1,5 @@
 use super::*;
-use crate::runtime::vm::scope::{Next, Phase, pattern, visit_vec};
+use crate::runtime::vm::scope::{Next, Phase, visit_vec};
 #[derive(rum_derive::FrameRootTrace)]
 pub(in crate::runtime) struct VmExceptions(HandlerPhase);
 impl VmExceptions {
@@ -38,6 +38,21 @@ impl VmExceptions {
     ) -> Result<Next, EvalError> {
         self.0.resume(s, result)
     }
+    pub(in crate::runtime) fn matched(
+        self,
+        s: &mut Session,
+        bindings: SymbolExprMap,
+        value: Expr,
+    ) -> Result<Next, EvalError> {
+        if let HandlerPhase::Match(d) = self.0 {
+            d.after_test(s, bindings, 0, value)
+        } else {
+            Err(EvalError::VmError(
+                "invalid exception match continuation".into(),
+            ))
+        }
+    }
+
     pub(in crate::runtime) fn visit_capacity(&self, v: &mut dyn FrameRootVisitor) {
         self.0.visit_capacity(v);
     }
@@ -50,7 +65,7 @@ impl HandlerPhase {
 #[derive(rum_derive::FrameRootTrace)]
 enum HandlerPhase {
     Body(Option<Vec<ExceptionHandler>>),
-    Match(Dispatch, SymbolExprMap),
+    Match(Dispatch),
     Guard(Dispatch, SymbolExprMap, usize),
 }
 #[derive(rum_derive::FrameRootTrace)]
@@ -85,13 +100,15 @@ impl HandlerPhase {
                 }
                 other => other.map(Next::Return),
             },
-            Self::Match(d, b) => d.after_test(s, b, 0, out?),
+            Self::Match(_) => Err(EvalError::VmError(
+                "exception match requires its bindings".into(),
+            )),
             Self::Guard(d, b, i) => d.after_test(s, b, i, out?),
         }
     }
 }
 impl Dispatch {
-    fn advance(mut self, s: &mut Session) -> Result<Next, EvalError> {
+    fn advance(mut self, _s: &mut Session) -> Result<Next, EvalError> {
         if self.ancestor == self.types.len() {
             self.handler += 1;
             self.ancestor = 0;
@@ -102,8 +119,11 @@ impl Dispatch {
             });
         };
         let candidate = exception_expr(&self.types[self.ancestor], self.payload.clone());
-        let (test, b) = pattern(s, &h.pattern, &candidate)?;
-        Ok(Next::Eval(test, HandlerPhase::Match(self, b).phase()))
+        Ok(Next::MatchException(
+            h.pattern.clone(),
+            candidate,
+            VmExceptions(HandlerPhase::Match(self)),
+        ))
     }
     fn after_test(
         mut self,
@@ -135,7 +155,14 @@ impl HandlerPhase {
         let handlers = match self {
             Self::Body(None) => return,
             Self::Body(Some(handlers)) => handlers,
-            Self::Match(d, b) | Self::Guard(d, b, _) => {
+            Self::Match(d) => {
+                visit_vec(v, &d.types);
+                for name in &d.types {
+                    v.visit_vm_capacity(name.capacity(), 1);
+                }
+                &d.handlers
+            }
+            Self::Guard(d, b, _) => {
                 visit_vec(v, &d.types);
                 for name in &d.types {
                     v.visit_vm_capacity(name.capacity(), 1);

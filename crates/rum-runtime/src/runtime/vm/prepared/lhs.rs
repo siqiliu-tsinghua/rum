@@ -13,6 +13,8 @@ impl Prepared {
         let Expr::Call { head, args } = expr else {
             if matches!(mode, Visit::Definition | Visit::Raw) {
                 values.push(expr);
+            } else if matches!(mode, Visit::Pattern) {
+                self.work.push(Work::Visit(expr, Visit::DefinitionOperand));
             } else {
                 self.eval(expr);
             }
@@ -48,7 +50,8 @@ impl Prepared {
                     }
                 } else {
                     self.work.push(Work::DefinitionArgs(args));
-                    self.eval(head.as_ref().clone());
+                    self.work
+                        .push(Work::Visit(head.into_owned(), Visit::DefinitionOperand));
                 }
             }
             Children::Structural {
@@ -84,6 +87,7 @@ impl Prepared {
                 {
                     Visit::Pattern
                 }
+                CallArgumentMode::Evaluate if definition => Visit::DefinitionOperand,
                 CallArgumentMode::Evaluate => Visit::Eval,
                 _ => Visit::Literal,
             };

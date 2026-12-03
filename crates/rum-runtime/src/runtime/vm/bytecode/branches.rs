@@ -21,9 +21,13 @@ impl Compiler<'_> {
     ) -> Result<(), EvalError> {
         let start = self.code.len();
         let ranges = self.profile_ranges.len();
+        let completions = self.code.completions.len();
+        let sources = self.code.sources.len();
         match self.child(expr, index, top) {
             Err(EvalError::VmError(message)) => {
                 self.code.truncate(start);
+                self.code.completions.truncate(completions);
+                self.code.sources.truncate(sources);
                 self.profile_ranges.truncate(ranges);
                 self.code.push(Instruction::Reject(message));
                 Ok(())
@@ -32,6 +36,8 @@ impl Compiler<'_> {
                 // Retry from the instruction loop if this operand is selected.
                 // By then the enclosing compiler frames have returned.
                 self.code.truncate(start);
+                self.code.completions.truncate(completions);
+                self.code.sources.truncate(sources);
                 self.profile_ranges.truncate(ranges);
                 self.code
                     .push(Instruction::EvaluateHeld(Held::new(expr, self.locals), top));
@@ -77,11 +83,9 @@ impl Compiler<'_> {
             self.code.push(Instruction::Discard);
             self.held_child(arg, 3, top)?;
         } else {
-            self.code.push(Instruction::Residual(
-                Held::new(expr, self.locals),
-                0,
-                self.code.len() + 1,
-            ));
+            let end = self.code.len() + 1;
+            self.code
+                .push(Instruction::Residual(Held::new(expr, self.locals), 0, end));
         }
         self.code[branch] = Instruction::Branch(Branch {
             when_false,
@@ -163,14 +167,18 @@ impl Program {
             program: self,
             session: s,
             locals: &[],
-            code: Vec::new(),
+            code: Block::default(),
             path: Vec::new(),
             profile_ranges: Vec::new(),
+            has_inline_arguments: false,
         };
         compiler.child(&args[0], 0, false)?;
         compiler.if_branches(&expr, &args, false)?;
         let ranges = compiler.profile_ranges;
-        let code = compiler.code;
+        let mut code = compiler.code;
+        if compiler.has_inline_arguments {
+            self.max_inline_depth = self.max_inline_depth.max(code.index_arguments());
+        }
         let id = self.blocks.len();
         self.blocks.push(code);
         if let Some(plan) = &mut self.profile {

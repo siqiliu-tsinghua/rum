@@ -104,7 +104,8 @@ pub(super) fn admits(symbol: &Symbol) -> bool {
 }
 
 pub(super) fn is_status(value: &Expr) -> bool {
-    crate::runtime::kernel_data::control_data::is_failure_expr(value)
+    use crate::runtime::kernel_data::control_data::{is_failure_expr, is_success_expr};
+    is_failure_expr(value) || is_success_expr(value)
 }
 
 pub(super) type Outcome = Result<Expr, EvalError>;
@@ -112,6 +113,11 @@ pub(in crate::runtime) enum Next {
     Eval(Expr, Phase),
     Load(loading::Request, Box<loading::Loader>),
     OwnValue(Symbol, Expr),
+    MatchException(
+        Expr,
+        Expr,
+        crate::runtime::kernel_data::control_data::VmExceptions,
+    ),
     MonitorEventDone,
     Return(Expr),
 }
@@ -131,6 +137,7 @@ pub(in crate::runtime) enum Phase {
     EmitMessage(MessageNameKey, SharedArgs),
     Status(Box<crate::runtime::kernel_data::control_data::VmStatus>),
     FunctionResult,
+    OwnGuard(Symbol, Expr, SharedArgs, usize),
     Monitor(Box<crate::runtime::debug_tools::VmMonitor>),
     Trial(Expr, super::retirement::Trial),
     #[cfg(any(test, feature = "test-continuation-slots"))]
@@ -342,6 +349,23 @@ impl Phase {
         }
         match self {
             Self::Tail => result.map(Next::Return),
+            Self::OwnGuard(name, body, guards, index) => {
+                let symbol = Expr::Atom(Atom::Symbol(name));
+                if !is_system_symbol_name(&result?, "True") {
+                    let binding = s.dynamic_own_value_binding(&name).flatten();
+                    return Ok(match binding {
+                        Some(value) if value != symbol => Next::OwnValue(name, value),
+                        _ => Next::Return(symbol),
+                    });
+                }
+                Ok(if let Some(guard) = guards.get(index) {
+                    Next::Eval(guard.clone(), Self::OwnGuard(name, body, guards, index + 1))
+                } else if body == symbol {
+                    Next::Return(symbol)
+                } else {
+                    Next::OwnValue(name, body)
+                })
+            }
             Self::FunctionResult => s.vm_finish_function_application(result).map(Next::Return),
             Self::AssertFunction(args) => s.vm_assert_test(args, result?),
             Self::AssertTest(args, function) => s.vm_assert_finish(args, function, result?),
@@ -499,6 +523,18 @@ impl Machine {
                 self.push_expression(s, expr, false)
             }
             Next::OwnValue(name, value) => self.push_own_value(s, name, value),
+            Next::MatchException(pattern, value, continuation) => {
+                self.frames.push(Frame::Reconstruct(Box::new(
+                    super::reconstruct::Reconstruction::exception(
+                        s,
+                        pattern,
+                        value,
+                        continuation,
+                        self.values.len(),
+                    ),
+                )));
+                Ok(())
+            }
             Next::MonitorEventDone => Ok(()),
             Next::Load(request, loader) => self.start_load(s, request, loader),
         }
@@ -531,11 +567,45 @@ impl Machine {
         profile: &mut super::profile::Active,
     ) -> Result<(), EvalError> {
         while let Some(frame) = self.frames.pop() {
+            self.active_evaluations.leave(self.frames.len());
             if self.program.profile.is_some() {
                 profile.returned(self.frames.len() + 1, Some(&err));
             }
             match frame {
-                Frame::Code(code) => self.program.release_block(code.block),
+                Frame::Code(code) => {
+                    if code.catch_return {
+                        if let EvalError::Return { value } = err {
+                            if self.program.tracing {
+                                if let Some((_, _, held)) =
+                                    self.program.blocks[code.block].completions.last()
+                                {
+                                    if expr_as_symbol(&held.expr).is_some() {
+                                        super::trace::pass(s, &held.expr, &value);
+                                    }
+                                }
+                            }
+                            self.program.release_block(code.block);
+                            self.values.truncate(code.base);
+                            self.values.push(value);
+                            return Ok(());
+                        }
+                    }
+                    self.program.release_block(code.block);
+                }
+                Frame::Prepared(mut target) => {
+                    if target.recover_cycle(&err, &mut self.values) {
+                        self.frames.push(Frame::Prepared(target));
+                        return Ok(());
+                    }
+                }
+                Frame::Reconstruct(cursor) => {
+                    if let (Some(base), EvalError::Return { value }) = (cursor.return_slot(), &err)
+                    {
+                        self.values.truncate(base);
+                        self.values.push(value.clone());
+                        return Ok(());
+                    }
+                }
                 Frame::Scope(f) => {
                     self.values.truncate(f.base);
                     match f

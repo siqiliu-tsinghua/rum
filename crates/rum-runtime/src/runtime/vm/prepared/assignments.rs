@@ -34,6 +34,11 @@ impl Prepared {
                 return Err(error("unsupported system Set target"));
             }
             values.push(s.resume_set_with_rhs(lhs, rhs)?);
+        } else if let Some((kind, target)) = s.normalize_value_table_target_expr(&lhs) {
+            self.table_step(
+                crate::runtime::definitions::VmValueTable::start(s, kind, target, rhs),
+                values,
+            );
         } else if s.normalize_options_target_expr(&lhs).is_some() {
             values.push(s.resume_set_with_rhs(lhs, rhs)?);
         } else if let Some(items) = call_items_with_head(&lhs, &system_expr("List")) {
@@ -70,6 +75,7 @@ impl Prepared {
             } else {
                 if expr_as_symbol(head).is_some_and(|h| h.is_system())
                     && !is_system_symbol_name(head, "MessageName")
+                    && !is_system_symbol_name(head, "Default")
                 {
                     return Err(error("unsupported special Set target"));
                 }
@@ -82,6 +88,21 @@ impl Prepared {
             return Err(error("unsupported Set target"));
         }
         Ok(())
+    }
+
+    fn table_step(
+        &mut self,
+        step: crate::runtime::definitions::VmTableStep,
+        values: &mut Vec<Expr>,
+    ) {
+        use crate::runtime::definitions::VmTableStep;
+        match step {
+            VmTableStep::Done(value) => values.push(value),
+            VmTableStep::Entry(state, lhs) => {
+                self.work.push(Work::TableEntry(state));
+                self.work.push(Work::Visit(lhs, Visit::Definition));
+            }
+        }
     }
 
     pub(super) fn association(
@@ -130,6 +151,10 @@ impl Prepared {
                 }
             }
             Work::Assign(lhs, rhs) => self.assign(s, values, lhs, rhs)?,
+            Work::TableEntry(state) => {
+                let lhs = pop(values, self.base)?;
+                self.table_step(state.resume(s, lhs)?, values);
+            }
             Work::Commit(op, args, tag) => {
                 let lhs = pop(values, self.base)?;
                 if matches!(

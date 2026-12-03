@@ -75,6 +75,7 @@ impl Machine {
                                 }
                                 _ => {
                                     let frame = Prepared {
+                                        apply: false,
                                         base: self.values.len(),
                                         work: vec![Work::StoreUpdate(store)],
                                         original: Some(call),

@@ -25,6 +25,7 @@ impl Compiler<'_> {
             }
         }
         self.code.push(Instruction::List(
+            name,
             args.len(),
             attrs.is_some_and(|a| !a.sequence_hold()),
         ));
@@ -153,6 +154,22 @@ impl Compiler<'_> {
                         self.locals,
                     ))));
                 }
+                ("Stack", []) => self.code.push(Instruction::Guest(Op::Stack)),
+                ("Default", _) => {
+                    let attrs = self.session.attribute_set_for_symbol(&name);
+                    for (i, raw) in args.iter().enumerate() {
+                        let plan = plan_call_argument_preparation(attrs, i, raw.clone());
+                        if matches!(plan.mode, CallArgumentMode::Evaluate) {
+                            self.held_child(&plan.expr, i, false)?;
+                        } else {
+                            self.code.push(Instruction::Guest(Op::Literal(Held::new(
+                                &plan.expr,
+                                self.locals,
+                            ))));
+                        }
+                    }
+                    self.code.push(Instruction::Guest(Op::Defaults(args.len())));
+                }
                 ("UpValues" | "DownValues" | "OwnValues", [target]) => {
                     self.code.push(Instruction::Guest(Op::Literal(Held::new(
                         target,
@@ -171,6 +188,7 @@ impl Compiler<'_> {
                     );
                 }
                 _ if super::super::scope::admits(&name)
+                    || self.session.vm_unregistered_head(&name)
                     || self.session.vm_witness_admitted(name)
                     || matches!(n, "If" | "Values" | "Association")
                     || (n == "Map" && self.session.engine.library.is_some()) =>

@@ -201,3 +201,25 @@ const _: fn() = || {
     fn assert_traces<T: FrameRootTrace>() {}
     assert_traces::<OrderlessCandidateChoice>();
 };
+
+#[cfg(any(test, feature = "suspension-vm"))]
+impl Session {
+    pub(in crate::runtime) fn vm_orderless_choices(
+        pattern: &MatcherArg,
+        rest: &[MatcherArg],
+        values: &[Expr],
+        flat: Option<&Expr>,
+        one_identity: bool,
+    ) -> Vec<(SharedArgs, SharedArgs)> {
+        orderless_candidate_choices(
+            pattern,
+            rest,
+            values,
+            flat.is_some(),
+            flat.filter(|_| !one_identity),
+        )
+        .into_iter()
+        .map(|p| (p.selected_values.into(), p.rest_values.into()))
+        .collect()
+    }
+}

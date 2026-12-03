@@ -9,6 +9,7 @@ use super::trace::TraversalTrace;
 #[derive(rum_derive::FrameRootTrace)]
 pub(in crate::runtime) enum Frame {
     Code(Code),
+    Literal(Option<Expr>),
     Each(Each),
     Feedback(Box<super::feedback::Feedback>),
     Prepared(Box<super::prepared::Prepared>),
@@ -21,6 +22,9 @@ pub(in crate::runtime) enum Frame {
 pub(in crate::runtime) struct Code {
     pub(super) block: usize,
     pub(super) pc: usize,
+    pub(super) catch_return: bool,
+    pub(super) last_pc: usize,
+    pub(super) next_completion: usize,
     pub(super) base: usize,
     pub(super) locals: Vec<Expr>,
     pub(super) trace_source: Option<Expr>,
@@ -36,6 +40,9 @@ impl Code {
         Self {
             block,
             pc: 0,
+            catch_return: false,
+            last_pc: 0,
+            next_completion: 0,
             base,
             locals,
             trace_source,

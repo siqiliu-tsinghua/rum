@@ -21,6 +21,17 @@ pub(super) fn require_stable_symbol(session: &mut Session, name: &Symbol) -> Res
 }
 
 impl Session {
+    /// A qualified, unregistered symbol is guest data even in the System
+    /// context. An installed or reserved head still requires VM admission.
+    pub(super) fn vm_unregistered_head(&self, name: &Symbol) -> bool {
+        name.is_system()
+            && name.identity().is_none()
+            && self.builtin_dispatch_spec_for_symbol(name).is_none()
+            && !crate::runtime::is_known_system_symbol(name)
+            && self.attribute_set_for_symbol(name).is_empty()
+            && self.definitions.get(name).is_none_or(|d| d.is_empty())
+    }
+
     pub(in crate::runtime) fn vm_inert_arithmetic_tag(&self, name: &Symbol) -> bool {
         self.engine.enabled()
             && !name.is_system()
@@ -41,7 +52,7 @@ impl Machine {
         arg: Expr,
     ) -> Result<(), EvalError> {
         if !session.symbol_is_atom_evaluation_stable(&name) {
-            if session.vm_loads_stub(&name) {
+            if session.vm_loads_stub(&name) || super::guest::has_own_guards(session, name) {
                 return self.apply_package_stub(session, name, vec![arg]);
             }
             if let Some(head) = super::guest::own_value(session, name)? {
@@ -61,7 +72,7 @@ impl Machine {
         arg: Expr,
     ) -> Result<(), EvalError> {
         if !session.attribute_set_for_symbol(&name).is_empty() {
-            return Err(error("unsupported attributes on user call"));
+            return self.general_call(session, name, vec![arg].into());
         }
         if matches!(&arg,Expr::Call { head,.. } if crate::runtime::is_system_symbol_name(head,"Sequence"))
         {
@@ -86,6 +97,12 @@ impl Machine {
                     .definition(session, &rule.lhs, &rule.rhs, param)?;
                 let block = self.program.definitions[id].body;
                 self.program.selected_rule(name, index);
+                self.active_evaluations.enter_unary(
+                    self.frames.len() + 1,
+                    session.evaluation_epoch,
+                    name,
+                    &arg,
+                )?;
                 let source = if self.program.tracing {
                     let mut bindings = SymbolExprMap::default();
                     if let Some(Parameter::Named(symbol)) = param {
@@ -113,12 +130,9 @@ impl Machine {
                 } else {
                     Vec::new()
                 };
-                self.frames.push(Frame::Code(Code::new(
-                    block,
-                    self.values.len(),
-                    locals,
-                    source,
-                )));
+                let mut code = Code::new(block, self.values.len(), locals, source);
+                code.catch_return = true;
+                self.frames.push(Frame::Code(code));
                 return Ok(());
             }
         }
@@ -133,16 +147,57 @@ impl Machine {
         name: Symbol,
         args: SharedArgs,
     ) -> Result<(), EvalError> {
+        let attrs = session.attribute_set_for_symbol(&name);
+        let head = Expr::Atom(Atom::Symbol(name));
+        let args = if attrs.is_empty() {
+            args
+        } else {
+            if !super::guest::supported_user_attributes(session, &name) {
+                return Err(error("unsupported attributes on user call"));
+            }
+            let args = session.normalize_call_args_shared(&head, args, attrs);
+            match session.dispatch_listable_stage(&head, &args, attrs)? {
+                crate::runtime::ThreadingDispatch::Threaded(call) => {
+                    return self.push_expression(session, call, false);
+                }
+                crate::runtime::ThreadingDispatch::Mismatch => {
+                    self.values.push(Expr::call_with_shared_args(head, args));
+                    return Ok(());
+                }
+                crate::runtime::ThreadingDispatch::NotApplicable => (),
+            }
+            args
+        };
         if self.scoped_options_call(session, name, &args)? {
             return Ok(());
         }
-        if let Some(body) = super::guest::user_rule(session, name, &args)? {
-            return self.push_expression(session, body, false);
+        if session.has_up_value_definitions
+            || session
+                .definitions
+                .get(&name)
+                .is_some_and(|d| !d.down_values.is_empty())
+        {
+            self.scan_definitions(session, head, args)?;
+        } else {
+            self.values.push(Expr::call_with_shared_args(head, args));
         }
-        self.values.push(Expr::call_with_shared_args(
-            Expr::Atom(Atom::Symbol(name)),
-            args,
-        ));
+        Ok(())
+    }
+
+    pub(super) fn scan_definitions(
+        &mut self,
+        s: &mut Session,
+        head: Expr,
+        args: SharedArgs,
+    ) -> Result<(), EvalError> {
+        self.active_evaluations.enter(
+            self.frames.len() + 1,
+            s.evaluation_epoch,
+            Expr::call_with_shared_args(head.clone(), args.clone()),
+        )?;
+        self.frames.push(Frame::Reconstruct(Box::new(
+            super::reconstruct::Reconstruction::definitions(s, head, args, self.values.len()),
+        )));
         Ok(())
     }
 }

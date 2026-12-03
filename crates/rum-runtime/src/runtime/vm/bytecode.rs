@@ -31,7 +31,7 @@ pub(in crate::runtime) enum Instruction {
     Guest(super::guest::Op),
     Local(usize),
     Discard,
-    List(usize, bool),
+    List(Symbol, usize, bool),
     Plus(Symbol, usize),
     Define(usize),
     Call(Symbol),
@@ -60,12 +60,43 @@ pub(super) struct Definition {
     traced: bool,
 }
 
+/// Several nested expressions can return at the same instruction offset.
+#[derive(Default, rum_derive::FrameRootTrace)]
+pub(in crate::runtime) struct Block {
+    pub(super) code: Vec<Instruction>,
+    pub(super) completions: Vec<(usize, usize, Held)>,
+    pub(super) root: Option<Expr>,
+    pub(super) sources: Vec<(usize, usize, Expr)>,
+    pub(super) parameters: Vec<Parameter>,
+    pub(super) operand_depths: Vec<usize>,
+}
+
+impl std::ops::Deref for Block {
+    type Target = Vec<Instruction>;
+    fn deref(&self) -> &Self::Target {
+        &self.code
+    }
+}
+impl std::ops::DerefMut for Block {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.code
+    }
+}
+impl<'a> IntoIterator for &'a Block {
+    type Item = &'a Instruction;
+    type IntoIter = std::slice::Iter<'a, Instruction>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.code.iter()
+    }
+}
+
 #[derive(Default, rum_derive::FrameRootTrace)]
 pub(in crate::runtime) struct Program {
-    pub blocks: Vec<Vec<Instruction>>,
+    pub blocks: Vec<Block>,
     pub(super) definitions: Vec<Definition>,
     pub(super) temporaries: Vec<(usize, usize, usize)>,
     pub entry: usize,
+    pub(super) max_inline_depth: usize,
     pub(super) tracing: bool,
     pub(super) profile: Option<Box<super::profile::Plan>>,
 }
@@ -106,13 +137,21 @@ impl Program {
             program: self,
             session,
             locals,
-            code: Vec::new(),
+            code: Block::default(),
             path: Vec::new(),
             profile_ranges: Vec::new(),
+            has_inline_arguments: false,
         };
-        block.emit(expr, top)?;
+        block.emit_inner(expr, top)?;
+        if matches!(expr, Expr::Call { .. }) {
+            block.code.root = Some(expr.clone());
+        }
         let ranges = block.profile_ranges;
-        let code = block.code;
+        let mut code = block.code;
+        if block.has_inline_arguments {
+            self.max_inline_depth = self.max_inline_depth.max(code.index_arguments());
+        }
+        code.parameters = locals.to_vec();
         let index = self.blocks.len();
         self.blocks.push(code);
         if let Some(plan) = &mut self.profile {
@@ -202,9 +241,10 @@ struct Compiler<'a> {
     program: &'a mut Program,
     session: &'a Session,
     locals: &'a [Parameter],
-    code: Vec<Instruction>,
+    code: Block,
     path: Vec<usize>,
     profile_ranges: Vec<super::profile::Range>,
+    has_inline_arguments: bool,
 }
 
 impl Compiler<'_> {
@@ -258,11 +298,23 @@ impl Compiler<'_> {
     }
 
     fn emit(&mut self, expr: &Expr, top: bool) -> Result<(), EvalError> {
+        let start = self.code.len();
+        self.emit_inner(expr, top)?;
+        if matches!(expr, Expr::Call { .. }) {
+            self.code
+                .sources
+                .push((start, self.code.code.len(), expr.clone()));
+        }
+        Ok(())
+    }
+
+    fn emit_inner(&mut self, expr: &Expr, top: bool) -> Result<(), EvalError> {
         if self.session.native_stack_budget_exhausted() {
             return Err(EvalError::StackLimitExceeded {
                 limit: self.session.resource_limits.native_stack_limit,
             });
         }
+        let start = self.code.len();
         let (name, args) = match expr {
             Expr::Atom(Atom::Symbol(name)) => {
                 let slot = self
@@ -333,11 +385,18 @@ impl Compiler<'_> {
                     Some(slot) => Instruction::Local(slot),
                     None => Instruction::Push(Expr::Atom(Atom::Symbol(*name))),
                 });
+                let check = self.code.len();
                 self.code
                     .push(Instruction::Guest(super::guest::Op::CheckHead));
                 self.argument_range(args)?;
                 self.code
                     .push(Instruction::Guest(super::guest::Op::Apply(args.len())));
+                let end = self.code.len();
+                self.has_inline_arguments = true;
+                self.code[check] = Instruction::Guest(super::guest::Op::PrepareArguments(
+                    Held::new(expr, self.locals),
+                    end,
+                ));
                 if self.program.tracing {
                     self.code.push(Instruction::TracePass(self.path.clone()));
                 }
@@ -372,13 +431,25 @@ impl Compiler<'_> {
                 }
                 ("CompoundExpression", _) => {
                     let guard = self.guard(*name);
+                    let mut emitted = false;
                     for (i, arg) in args.iter().enumerate() {
-                        self.held_child(arg, i, top)?;
-                        if i + 1 < args.len() {
-                            self.code.push(Instruction::Discard);
+                        if let Some(items) = canonical_call_args(arg, "Sequence")
+                            .filter(|_| !self.session.attribute_set_for_symbol(name).sequence_hold())
+                        {
+                            self.path.push(i);
+                            for (j, item) in items.iter().enumerate() {
+                                if emitted { self.code.push(Instruction::Discard); }
+                                self.held_child(item, j, top)?;
+                                emitted = true;
+                            }
+                            self.path.pop();
+                        } else {
+                            if emitted { self.code.push(Instruction::Discard); }
+                            self.held_child(arg, i, top)?;
+                            emitted = true;
                         }
                     }
-                    if args.is_empty() {
+                    if !emitted {
                         self.code.push(Instruction::Push(system_expr("Null")));
                     }
                     self.finish_guard(guard, *name);
@@ -467,7 +538,12 @@ impl Compiler<'_> {
                 }
             }
         }
-        if self.program.tracing {
+        if name.is_system() && matches!(name.name(), "List" | "CompoundExpression") {
+            let end = self.code.len();
+            self.code
+                .completions
+                .push((start, end, Held::new(expr, self.locals)));
+        } else if self.program.tracing {
             self.code.push(Instruction::TracePass(self.path.clone()));
         }
         Ok(())

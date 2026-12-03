@@ -1,7 +1,7 @@
 use super::*;
 
 impl Session {
-    pub(super) fn normalize_definition_candidate_for_matching(
+    pub(in crate::runtime) fn normalize_definition_candidate_for_matching(
         &mut self,
         candidate: &Expr,
         attributes: AttributeSet,

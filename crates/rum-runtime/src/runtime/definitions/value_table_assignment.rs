@@ -406,3 +406,72 @@ const _: fn() = || {
     assert_traces::<ValueTableAssignmentState>();
     assert_traces::<ValueTableKind>();
 };
+
+#[cfg(any(test, feature = "suspension-vm"))]
+#[derive(FrameRootTrace)]
+pub(in crate::runtime) struct VmValueTable(ValueTableAssignmentState);
+
+#[cfg(any(test, feature = "suspension-vm"))]
+pub(in crate::runtime) enum VmTableStep {
+    Entry(Box<VmValueTable>, Expr),
+    Done(Expr),
+}
+
+#[cfg(any(test, feature = "suspension-vm"))]
+impl VmValueTable {
+    pub(in crate::runtime) fn start(
+        s: &mut Session,
+        kind: ValueTableKind,
+        target: Symbol,
+        rhs: Expr,
+    ) -> VmTableStep {
+        if !s.ensure_symbol_not_protected_for_write("Set", &target) {
+            return VmTableStep::Done(rhs);
+        }
+        let rules = match parse_assigned_value_table(kind, target, &rhs) {
+            Ok(rules) => rules,
+            Err(message) => {
+                s.push_message(kind.inspector_name(), "setval", message);
+                return VmTableStep::Done(rhs);
+            }
+        };
+        let state = ValueTableAssignmentState {
+            kind,
+            target,
+            rhs,
+            rules: rules.into(),
+            cursor: 0,
+            prepared: PreparedValueTableRuleAccumulator::default(),
+        };
+        match state.rules.first().map(|r| r.lhs.clone()) {
+            Some(lhs) => VmTableStep::Entry(Box::new(Self(state)), lhs),
+            None => VmTableStep::Done(s.finish_prepared_value_table_assignment(state)),
+        }
+    }
+
+    pub(in crate::runtime) fn resume(
+        self,
+        s: &mut Session,
+        lhs: Expr,
+    ) -> Result<VmTableStep, EvalError> {
+        let lhs = s.vm_prepared_definition(lhs);
+        match s.resume_prepared_value_table_entry(self.0, lhs)? {
+            DefinitionLhsPreparationContinuationResult::Complete(value) => {
+                Ok(VmTableStep::Done(value))
+            }
+            DefinitionLhsPreparationContinuationResult::PrepareNext {
+                lhs,
+                continuation: DefinitionLhsPreparationContinuation::ValueTableEntry { state },
+            } => Ok(VmTableStep::Entry(Box::new(Self(state)), lhs)),
+            _ => Err(EvalError::VmError(
+                "invalid value table continuation".into(),
+            )),
+        }
+    }
+
+    pub(in crate::runtime) fn visit_capacity(&self, v: &mut dyn FrameRootVisitor) {
+        v.visit_vm_capacity(1, size_of::<Self>());
+        v.visit_vm_capacity(self.0.rules.len(), size_of::<AssignedValueTableRule>());
+        v.visit_vm_capacity(self.0.prepared.len, size_of::<PreparedValueTableRuleNode>());
+    }
+}

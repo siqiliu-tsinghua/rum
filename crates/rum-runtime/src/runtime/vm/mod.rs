@@ -341,3 +341,9 @@ impl Engine {
 
 #[cfg(any(test, feature = "suspension-vm"))]
 mod profile;
+
+#[cfg(any(test, feature = "suspension-vm"))]
+mod cycles;
+
+#[cfg(any(test, feature = "suspension-vm"))]
+mod stack;

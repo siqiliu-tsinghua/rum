@@ -31,6 +31,8 @@ pub(in crate::runtime) struct Machine {
     pub(in crate::runtime) program: Program,
     pub(in crate::runtime) frames: Vec<Frame>,
     pub(in crate::runtime) values: Vec<Expr>,
+    /// Active symbol evaluations retain their entry epoch through host pauses.
+    pub(super) active_evaluations: super::cycles::Active,
     pub(super) parked_profile: Option<Box<super::profile::Parked>>,
 }
 
@@ -47,6 +49,7 @@ impl Machine {
             program,
             frames: vec![Frame::Code(root)],
             values: Vec::new(),
+            active_evaluations: Default::default(),
             parked_profile: None,
         })
     }
@@ -223,6 +226,17 @@ impl Machine {
                 .last_mut()
                 .ok_or_else(|| error("missing current frame"))?;
             let code = match frame {
+                Frame::Literal(slot) => {
+                    if slot.is_some() && session.engine.pause_before_instruction() {
+                        return Err(EvalError::VmPaused);
+                    }
+                    if let Some(value) = slot.take() {
+                        self.values.push(value);
+                    } else {
+                        self.frames.pop();
+                    }
+                    continue;
+                }
                 Frame::Each(each) => {
                     if let Some(code) =
                         each.advance(session, &mut self.values, &mut self.program)?
@@ -257,9 +271,18 @@ impl Machine {
                         Step::Continue => (),
                         Step::Evaluate(expr) => self.push_expression(session, expr, false)?,
                         Step::Return(value) => {
+                            let apply = f.apply;
                             let original = f.original.take();
                             self.frames.pop();
-                            if let Some(call) = original {
+                            if apply {
+                                let Expr::Call { head, args } = value else {
+                                    return Err(error("invalid prepared application"));
+                                };
+                                let Some(&name) = expr_as_symbol(&head) else {
+                                    return Err(error("invalid prepared user head"));
+                                };
+                                self.general_call(session, name, args)?;
+                            } else if let Some(call) = original {
                                 self.finish_prepared_call(session, &call, value)?;
                             } else {
                                 self.values.push(value);
@@ -274,10 +297,27 @@ impl Machine {
                     }
                     match cursor.advance(session, &mut self.values)? {
                         Step::Continue => (),
-                        Step::Evaluate(expr) => self.push_expression(session, expr, false)?,
+                        Step::Evaluate(expr) => {
+                            if let Some(scope) = cursor.option_scope.take() {
+                                session.option_value_scopes.push(scope);
+                                session.refresh_memory_owner(crate::runtime::debug_tools::resources::MemoryOwner::OptionValueScopes);
+                                self.scope_step(
+                                    session,
+                                    super::scope::Next::Eval(expr, super::scope::Phase::PopOptions),
+                                )?;
+                            } else {
+                                self.push_expression(session, expr, false)?;
+                            }
+                        }
                         Step::Return(value) => {
+                            let next = cursor.finish_exception(session, &value);
                             self.frames.pop();
-                            self.values.push(value);
+                            self.active_evaluations.leave(self.frames.len());
+                            if let Some(next) = next {
+                                self.scope_step(session, next?)?;
+                            } else {
+                                self.values.push(value);
+                            }
                         }
                     }
                     continue;
@@ -311,6 +351,24 @@ impl Machine {
                 Frame::Code(code) => code,
             };
             let block = &self.program.blocks[code.block];
+            if let Some((start, end, source)) = block.completions.get(code.next_completion) {
+                if *end <= code.pc {
+                    code.next_completion += 1;
+                    if *end == code.pc && *start <= code.last_pc && code.last_pc < *end {
+                        let result = self
+                            .values
+                            .last()
+                            .ok_or_else(|| error("missing completed expression"))?;
+                        if self.program.tracing || !session.cached_expr_is_evaluation_stable(result)
+                        {
+                            let source = source.instantiate(&code.locals);
+                            let value = pop(&mut self.values, code.base)?;
+                            self.finish_call(session, &source, value)?;
+                        }
+                    }
+                    continue;
+                }
+            }
             let Some(instruction) = block.get(code.pc) else {
                 if self.values.len().checked_sub(code.base) != Some(1) {
                     return Err(error("code block must return exactly one value"));
@@ -320,6 +378,7 @@ impl Machine {
                 }
                 self.program.release_block(code.block);
                 self.frames.pop();
+                self.active_evaluations.leave(self.frames.len());
                 continue;
             };
             if session.engine.pause_before_instruction() {
@@ -328,6 +387,7 @@ impl Machine {
             if let Some(plan) = &mut self.program.profile {
                 profile.instruction(session, plan, code.block, block.len(), code.pc, depth);
             }
+            code.last_pc = code.pc;
             code.pc += 1;
             match instruction {
                 Instruction::Guest(super::guest::Op::FinishCall(_))
@@ -358,6 +418,10 @@ impl Machine {
                             continue;
                         }
                         if let Some(body) = super::guest::own_value(session, *name)? {
+                            if let Some(guard) = super::guest::own_guard(session, *name, &body) {
+                                self.scope_step(session, guard)?;
+                                continue;
+                            }
                             if &body != value {
                                 self.push_own_value(session, *name, body)?;
                                 continue;
@@ -378,20 +442,33 @@ impl Machine {
                 Instruction::Discard => {
                     pop(&mut self.values, code.base)?;
                 }
-                Instruction::List(n, splice) => {
+                Instruction::List(name, n, splice) => {
                     let args = take(&mut self.values, code.base, *n)?;
                     let args = if *splice {
                         super::guest::list_arguments(args)
                     } else {
                         args
                     };
-                    self.values.push(Expr::call(system_expr("List"), args));
+                    if session
+                        .definitions
+                        .get(name)
+                        .is_some_and(|d| !d.down_values.is_empty())
+                    {
+                        self.scan_definitions(
+                            session,
+                            Expr::Atom(Atom::Symbol(*name)),
+                            args.into(),
+                        )?;
+                    } else {
+                        self.values
+                            .push(Expr::call(Expr::Atom(Atom::Symbol(*name)), args));
+                    }
                 }
                 Instruction::Plus(name, n) => {
                     let args = take(&mut self.values, code.base, *n)?;
                     if session.has_up_value_definitions {
                         if let Some(rhs) = super::guest::arithmetic_rule(session, "Plus", &args)? {
-                            self.push_expression(session, rhs, false)?;
+                            self.push_rule_rhs(session, rhs)?;
                             continue;
                         }
                         // Plus[x] is also the single-term reduction of a contraction.

@@ -136,6 +136,7 @@ impl Machine {
         let Some(Frame::Scope(scope)) = self.frames.pop() else {
             return Err(super::error("missing child retirement boundary"));
         };
+        self.active_evaluations.leave(self.frames.len());
         self.values.truncate(scope.base);
         // ValueQ restores its policy and sink before its rollback drains cleanup.
         if reason != AbandonReason::CheckpointRollbackDiscard {

@@ -6,14 +6,30 @@ use crate::runtime::{
 
 pub(in crate::runtime) fn own_value(s: &Session, name: Symbol) -> Result<Option<Expr>, EvalError> {
     if let Some(def) = s.definitions.get(&name) {
-        if !def.own_value_guards().is_empty() {
-            return Err(error("unsupported guarded ownvalue"));
-        }
         if let Some(value) = def.own_value.as_ref().or(def.delayed_own_value.as_ref()) {
             return Ok(Some(value.clone()));
         }
     }
     Ok(s.dynamic_own_value_binding(&name).flatten())
+}
+
+pub(in crate::runtime::vm) fn own_guard(
+    s: &Session,
+    name: Symbol,
+    body: &Expr,
+) -> Option<super::super::scope::Next> {
+    let guards = s.definitions.get(&name)?.own_value_guards();
+    let first = guards.first()?.clone();
+    Some(super::super::scope::Next::Eval(
+        first,
+        super::super::scope::Phase::OwnGuard(name, body.clone(), guards.to_vec().into(), 1),
+    ))
+}
+
+pub(in crate::runtime::vm) fn has_own_guards(s: &Session, name: Symbol) -> bool {
+    s.definitions
+        .get(&name)
+        .is_some_and(|d| !d.own_value_guards().is_empty())
 }
 
 pub(in crate::runtime::vm) fn supported_upvalues(s: &Session) -> bool {
@@ -23,13 +39,17 @@ pub(in crate::runtime::vm) fn supported_upvalues(s: &Session) -> bool {
 }
 
 pub(in crate::runtime) fn supported_upvalue_target(lhs: &Expr) -> bool {
+    let lhs = match call_items_with_head(lhs, &system_expr("Condition")) {
+        Some([inner, _]) => inner,
+        _ => lhs,
+    };
     matches!(lhs, Expr::Call { head, .. } if expr_as_symbol(head).is_some_and(|h|
         !h.is_system() || matches!(h.name(), "Plus" | "Times" | "Subtract" | "Divide")))
 }
 
 // Only these matcher nodes are wholly structural. Guards, option defaults,
 // sequence patterns and pattern tests must wait for their own guest frames.
-fn simple_pattern(expr: &Expr, typed: bool) -> bool {
+fn simple_pattern(expr: &Expr, typed: bool, definitions: bool) -> bool {
     let mut pending = vec![expr];
     while let Some(node) = pending.pop() {
         let Expr::Call { head, args } = node else {
@@ -48,7 +68,21 @@ fn simple_pattern(expr: &Expr, typed: bool) -> bool {
             {
                 return false;
             }
-        } else if expr_as_symbol(head).is_some_and(|h| !h.is_system() || h.is_system_name("List")) {
+        } else if definitions && is_system_symbol_name(head, "OptionsPattern") && args.is_empty() {
+            continue;
+        } else if definitions
+            && is_system_symbol_name(head, "Optional")
+            && (1..=2).contains(&args.len())
+        {
+            pending.push(&args[0]);
+        } else if definitions && is_system_symbol_name(head, "Condition") && args.len() == 2 {
+            pending.push(&args[0]);
+        } else if definitions && matches!(head.as_ref(), Expr::Call { .. }) {
+            pending.push(head);
+            pending.extend(args.iter());
+        } else if expr_as_symbol(head).is_some_and(|h| {
+            !h.is_system() || h.name() == "List" || definitions && h.name() == "Default"
+        }) {
             pending.extend(args.iter());
         } else {
             return false;
@@ -59,7 +93,7 @@ fn simple_pattern(expr: &Expr, typed: bool) -> bool {
 
 pub(in crate::runtime::vm) fn supported_definition(lhs: &Expr) -> bool {
     options_definition(lhs)
-        || simple_pattern(lhs, false)
+        || simple_pattern(lhs, false, true)
         || call_items_with_head(lhs, &system_expr("MessageName")).is_some()
 }
 
@@ -106,7 +140,8 @@ fn upvalue(s: &mut Session, head: &Expr, args: &SharedArgs) -> Result<Option<Exp
             if rule_head.as_ref() != head {
                 continue;
             }
-            if !rule.guards.is_empty() || !slots.iter().all(|arg| simple_pattern(arg, true)) {
+            if !rule.guards.is_empty() || !slots.iter().all(|arg| simple_pattern(arg, true, false))
+            {
                 return Err(error("unsupported upvalue pattern"));
             }
             if let Some(body) = match_rhs(
@@ -163,7 +198,7 @@ pub(in crate::runtime::vm) fn user_rule(
     }
     let candidate = Expr::call_with_shared_args(head, args.clone());
     for rule in def.down_values.clone() {
-        if !rule.guards.is_empty() || !supported_definition(&rule.lhs) {
+        if !rule.guards.is_empty() || !simple_pattern(&rule.lhs, false, false) {
             return Err(error("unsupported session downvalue"));
         }
         if let Some(body) = match_rhs(

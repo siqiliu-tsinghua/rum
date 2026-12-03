@@ -39,11 +39,13 @@ impl Machine {
         fn vector<T>(v: &Vec<T>, visitor: &mut dyn FrameRootVisitor) {
             visitor.visit_vm_capacity(v.capacity(), size_of::<T>());
         }
+        self.active_evaluations.visit_capacity(visitor);
         vector(&self.values, visitor);
         vector(&self.frames, visitor);
         for frame in &self.frames {
             match frame {
                 Frame::Code(code) => vector(&code.locals, visitor),
+                Frame::Literal(_) => (),
                 Frame::Each(each) => vector(&each.captures, visitor),
                 Frame::Feedback(f) => f.visit_capacity(visitor),
                 Frame::Prepared(f) => f.visit_capacity(visitor),
@@ -56,7 +58,14 @@ impl Machine {
         vector(&self.program.definitions, visitor);
         vector(&self.program.blocks, visitor);
         for block in &self.program.blocks {
-            vector(block, visitor);
+            vector(&block.code, visitor);
+            vector(&block.completions, visitor);
+            vector(&block.sources, visitor);
+            vector(&block.operand_depths, visitor);
+            vector(&block.parameters, visitor);
+            for (_, _, source) in &block.completions {
+                vector(&source.parameters, visitor);
+            }
             for instruction in block {
                 match instruction {
                     Instruction::Guest(op) => op.visit_capacity(visitor),
@@ -106,7 +115,13 @@ impl Machine {
         {
             return Err(EvalError::StackLimitExceeded { limit });
         }
-        if depth >= session.resource_limits.recursion_limit {
+        let limit = session.resource_limits.recursion_limit;
+        let inline = self.program.max_inline_depth;
+        if depth >= limit
+            || (inline != 0
+                && depth.saturating_add(self.frames.len().saturating_mul(inline)) >= limit
+                && depth.saturating_add(self.inline_depth()) >= limit)
+        {
             return Err(EvalError::RecursionLimitExceeded {
                 limit: session.resource_limits.recursion_limit,
             });

@@ -1,6 +1,6 @@
 use super::*;
 
-#[derive(rum_derive::FrameRootTrace)]
+#[derive(Clone, rum_derive::FrameRootTrace)]
 pub(super) enum Test {
     Node(MatcherNode, Expr),
     Bind(Symbol, Expr),
@@ -8,6 +8,7 @@ pub(super) enum Test {
     Predicate(Expr, Expr),
     Answer,
     ArityMismatch,
+    Argument(Box<super::arguments::Argument>),
 }
 
 impl Reconstruction {
@@ -29,10 +30,9 @@ impl Reconstruction {
         test: Test,
         values: &mut Vec<Expr>,
     ) -> Result<(), EvalError> {
-        if !self.matched {
-            return Ok(());
-        }
         match test {
+            Test::Argument(arg) => return self.run_argument(s, *arg, values),
+            _ if !self.matched => return Ok(()),
             Test::ArityMismatch => self.matched = false,
             Test::Answer => self.matched = is_system_symbol_name(&pop(values, self.base)?, "True"),
             Test::Bind(name, value) => {
@@ -77,19 +77,9 @@ impl Reconstruction {
                     self.work.push(Work::Match(Test::Node(*inner, value)));
                 }
                 MatcherNode::Call { head, args } => {
-                    if [
-                        Attribute::Orderless,
-                        Attribute::Flat,
-                        Attribute::OneIdentity,
-                    ]
-                    .into_iter()
-                    .any(|attr| matcher_head_has_attribute(&head, s, attr))
-                    {
-                        return Err(error("unsupported attributed VM matcher head"));
-                    }
-                    if !args.iter().all(|arg| matches!(arg, MatcherArg::Single(_))) {
-                        return Err(error("unsupported sequence in VM matcher"));
-                    }
+                    let flat = matcher_head_has_attribute(&head, s, Attribute::Flat);
+                    let orderless = matcher_head_has_attribute(&head, s, Attribute::Orderless);
+                    let one_identity = matcher_head_has_attribute(&head, s, Attribute::OneIdentity);
                     let Expr::Call {
                         head: candidate_head,
                         args: parts,
@@ -98,6 +88,23 @@ impl Reconstruction {
                         self.matched = false;
                         return Ok(());
                     };
+                    if flat || orderless {
+                        let state = super::attributed::Head {
+                            flat: flat.then(|| candidate_head.as_ref().clone()),
+                            orderless,
+                            one_identity,
+                        };
+                        self.argument(super::arguments::Argument::Attributed(state, args, parts));
+                        self.work
+                            .push(Work::Match(Test::Node(*head, candidate_head.into_owned())));
+                        return Ok(());
+                    }
+                    if !args.iter().all(|arg| matches!(arg, MatcherArg::Single(_))) {
+                        self.argument(super::arguments::Argument::Ordered(args, parts));
+                        self.work
+                            .push(Work::Match(Test::Node(*head, candidate_head.into_owned())));
+                        return Ok(());
+                    }
                     if args.len() != parts.len() {
                         // The ordered matcher visits the common prefix before discovering
                         // a missing or surplus argument. Its guards can suspend.
@@ -111,7 +118,28 @@ impl Reconstruction {
                     self.work
                         .push(Work::Match(Test::Node(*head, candidate_head.into_owned())));
                 }
-                _ => return Err(error("unsupported compiled VM matcher")),
+                MatcherNode::Alternatives(nodes) => self.choices(
+                    nodes
+                        .into_iter()
+                        .map(|n| vec![Test::Node(n, value.clone())])
+                        .collect(),
+                ),
+                MatcherNode::Except { excluded, inner } => {
+                    self.argument(super::arguments::Argument::Except(
+                        *inner,
+                        value.clone(),
+                        self.bindings.clone(),
+                    ));
+                    self.work.push(Work::Match(Test::Node(*excluded, value)));
+                }
+                MatcherNode::KeyValuePattern(entries) => {
+                    match keyed_entry_forms_from_expr(&value) {
+                        Some(values) => {
+                            self.argument(super::arguments::Argument::Keys(entries, values))
+                        }
+                        None => self.matched = false,
+                    }
+                }
             },
         }
         Ok(())
@@ -119,12 +147,21 @@ impl Reconstruction {
 }
 
 pub(super) fn visit_capacity(node: &MatcherNode, v: &mut dyn FrameRootVisitor) {
-    enum Part<'a> {
-        Node(&'a MatcherNode),
-        Argument(&'a MatcherArg),
-    }
+    visit_parts(vec![Part::Node(node)], v);
+}
+
+pub(super) fn visit_args(args: &Vec<MatcherArg>, v: &mut dyn FrameRootVisitor) {
+    v.visit_vm_capacity(args.capacity(), size_of::<MatcherArg>());
+    visit_parts(args.iter().map(Part::Argument).collect(), v);
+}
+
+enum Part<'a> {
+    Node(&'a MatcherNode),
+    Argument(&'a MatcherArg),
+}
+
+fn visit_parts(mut pending: Vec<Part<'_>>, v: &mut dyn FrameRootVisitor) {
     use Part::{Argument, Node};
-    let mut pending = vec![Node(node)];
     while let Some(part) = pending.pop() {
         match part {
             Node(MatcherNode::Exact(_) | MatcherNode::Blank { .. }) => (),

@@ -29,17 +29,25 @@ impl Held {
     }
 
     pub fn instantiate(&self, locals: &[Expr]) -> Expr {
+        Self::instantiate_source(&self.expr, &self.parameters, locals)
+    }
+
+    pub(super) fn instantiate_source(
+        source: &Expr,
+        parameters: &[Parameter],
+        locals: &[Expr],
+    ) -> Expr {
         if locals.is_empty() {
-            return self.expr.clone();
+            return source.clone();
         }
         let mut names = SymbolExprMap::default();
-        for (parameter, value) in self.parameters.iter().zip(locals) {
+        for (parameter, value) in parameters.iter().zip(locals) {
             if let Parameter::Named(symbol) = parameter {
                 names.insert(*symbol, value.clone());
             }
         }
-        let expr = substitute_lexical_bindings(&self.expr, &names, &BTreeSet::new());
-        if let Some(Parameter::Slot(arity)) = self.parameters.last() {
+        let expr = substitute_lexical_bindings(source, &names, &BTreeSet::new());
+        if let Some(Parameter::Slot(arity)) = parameters.last() {
             substitute_slots(&expr, &locals[locals.len() - arity..])
         } else {
             expr

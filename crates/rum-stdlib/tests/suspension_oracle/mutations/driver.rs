@@ -90,5 +90,7 @@ pub fn install(s: &mut Session) {
             handler,
             MemoryGrowthContract::Delegated,
         ));
+        #[cfg(feature = "suspension-vm")]
+        s.test_vm_bind_oracle_witness(name, None);
     }
 }

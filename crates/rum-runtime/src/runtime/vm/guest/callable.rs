@@ -5,12 +5,12 @@ use crate::runtime::vm::bytecode::{Instruction, Program};
 
 pub(super) fn check_head(s: &Session, head: &Expr) -> Result<(), EvalError> {
     if let Some(name) = expr_as_symbol(head) {
-        if !name.is_system() && s.attribute_set_for_symbol(name).is_empty() {
+        if !name.is_system() && supported_user_attributes(s, name) {
             return Ok(());
         }
         return Err(error("unsupported attributes or symbolic call head"));
     }
-    if data_head(s, head) || super::super::scope::is_status(head) {
+    if data_head(s, head) || subvalue_head(s, head) || super::super::scope::is_status(head) {
         return Ok(());
     }
     let spec = parse_function(head).ok_or_else(|| error("unsupported computed head"))?;
@@ -18,6 +18,34 @@ pub(super) fn check_head(s: &Session, head: &Expr) -> Result<(), EvalError> {
         return Err(error("unsupported Function attributes"));
     }
     Ok(())
+}
+
+pub(in crate::runtime::vm) fn supported_user_attributes(s: &Session, name: &Symbol) -> bool {
+    let mut attrs = s.attribute_set_for_symbol(name);
+    for attr in [
+        Attribute::Listable,
+        Attribute::Flat,
+        Attribute::Orderless,
+        Attribute::OneIdentity,
+        Attribute::Protected,
+        Attribute::HoldFirst,
+        Attribute::HoldRest,
+        Attribute::HoldAll,
+        Attribute::HoldAllComplete,
+        Attribute::SequenceHold,
+    ] {
+        attrs.remove(attr);
+    }
+    attrs.is_empty()
+}
+
+fn subvalue_head(s: &Session, head: &Expr) -> bool {
+    crate::runtime::base_head_symbol_of_nested_call(head).is_some_and(|n| {
+        !n.is_system()
+            && s.definitions
+                .get(n)
+                .is_some_and(|d| !d.sub_values.is_empty())
+    })
 }
 
 // A compound user head can stay inert only when it has no subvalue machinery.
@@ -41,10 +69,18 @@ impl Program {
         value: Expr,
         base: usize,
     ) -> Result<Code, EvalError> {
-        let code = self.temporary_code(s, value, base, false)?;
-        if self.tracing {
-            self.blocks[code.block].push(Instruction::Guest(Op::TraceOwnValue(name)));
-        }
+        let mut code = self.temporary_code(s, value, base, false)?;
+        code.catch_return = s
+            .definitions
+            .get(&name)
+            .is_some_and(|d| d.delayed_own_value.is_some());
+        let block = &mut self.blocks[code.block];
+        let end = block.len();
+        block.completions.push((
+            0,
+            end,
+            super::super::control::Held::new(&Expr::Atom(Atom::Symbol(name)), &[]),
+        ));
         Ok(code)
     }
 }
@@ -67,6 +103,11 @@ impl Machine {
         {
             self.values.push(value);
         } else {
+            self.active_evaluations.enter(
+                self.frames.len() + 1,
+                s.evaluation_epoch,
+                Expr::Atom(Atom::Symbol(name)),
+            )?;
             let code = self
                 .program
                 .own_value_code(s, name, value, self.values.len())?;
@@ -143,6 +184,10 @@ impl Machine {
             let next = s.vm_status_call(function, args)?;
             return self.scope_step(s, next);
         }
+        if subvalue_head(s, &function) {
+            self.scan_definitions(s, function, user_arguments(args))?;
+            return Ok(());
+        }
         if data_head(s, &function) {
             self.values
                 .push(Expr::call_with_shared_args(function, user_arguments(args)));
@@ -172,6 +217,9 @@ impl Machine {
                 substitute_lexical_bindings(body, &bindings, &BTreeSet::new())
             }
         };
-        self.push_expression(s, body, false)
+        self.scope_step(
+            s,
+            super::super::scope::Next::Eval(body, super::super::scope::Phase::FunctionResult),
+        )
     }
 }

@@ -19,10 +19,12 @@ mod arithmetic;
 mod callable;
 pub(super) use arithmetic::algebraic_term;
 use callable::check_head;
+pub(super) use callable::supported_user_attributes;
 mod definitions;
 pub(in crate::runtime) use definitions::own_value;
 pub(super) use definitions::{
-    arithmetic_rule, supported_definition, supported_upvalue_target, supported_upvalues, user_rule,
+    arithmetic_rule, has_own_guards, own_guard, supported_definition, supported_upvalue_target,
+    supported_upvalues, user_rule,
 };
 
 #[derive(Clone, Debug, rum_derive::FrameRootTrace)]
@@ -33,11 +35,13 @@ pub(in crate::runtime) enum Op {
     LiteralFold(Held, usize),
     Prepared(Held),
     UserCall(Symbol, usize),
+    Defaults(usize),
+    Stack,
     Feedback(Symbol, usize, Option<usize>),
     Primitive(Symbol, usize),
     RuleAtKey(Expr),
-    TraceOwnValue(Symbol),
     CheckHead,
+    PrepareArguments(Held, usize),
     Apply(usize),
     Input(usize),
     ParseReply,
@@ -48,6 +52,7 @@ impl Op {
     pub(in crate::runtime::vm) fn visit_capacity(&self, visitor: &mut dyn FrameRootVisitor) {
         match self {
             Op::Literal(h)
+            | Op::PrepareArguments(h, _)
             | Op::Function(h)
             | Op::LiteralFold(h, _)
             | Op::FinishCall(h)
@@ -80,12 +85,31 @@ impl super::bytecode::Program {
 }
 
 impl Machine {
+    pub(super) fn push_rule_rhs(&mut self, s: &Session, rhs: Expr) -> Result<(), EvalError> {
+        let mut code = self
+            .program
+            .temporary_code(s, rhs, self.values.len(), false)?;
+        code.catch_return = true;
+        self.frames.push(Frame::Code(code));
+        Ok(())
+    }
+
     pub(super) fn push_expression(
         &mut self,
         session: &Session,
         expr: Expr,
         top: bool,
     ) -> Result<(), EvalError> {
+        // The two instruction-loop turns preserve the push and return boundaries
+        // of a literal block, including an externally requested single step.
+        if crate::runtime::expr_is_self_evaluating_atom(&expr)
+            && !self.program.tracing
+            && self.program.profile.is_none()
+            && session.current_memory_limit.is_none()
+        {
+            self.frames.push(Frame::Literal(Some(expr)));
+            return Ok(());
+        }
         let code = self
             .program
             .temporary_code(session, expr, self.values.len(), top)?;
@@ -180,7 +204,7 @@ impl Machine {
             Op::UserCall(name, n) => {
                 let args = user_arguments(take(&mut self.values, base, n)?);
                 if !s.symbol_is_atom_evaluation_stable(&name) {
-                    if s.vm_loads_stub(&name) {
+                    if s.vm_loads_stub(&name) || has_own_guards(s, name) {
                         return self.apply_package_stub(s, name, args.into_vec());
                     }
                     if let Some(head) = own_value(s, name)? {
@@ -189,6 +213,15 @@ impl Machine {
                     super::dispatch::require_stable_symbol(s, &name)?;
                 }
                 return self.general_call(s, name, args);
+            }
+            Op::Stack => match admitted(s, "Stack")? {
+                Ok(_) => self.guest_stack(s),
+                Err(denied) => denied,
+            },
+            Op::Defaults(n) => {
+                let args = user_arguments(take(&mut self.values, base, n)?);
+                self.scan_definitions(s, system_expr("Default"), args)?;
+                return Ok(());
             }
             Op::Primitive(name, n) => {
                 let args = take(&mut self.values, base, n)?;
@@ -204,7 +237,7 @@ impl Machine {
                     && s.has_up_value_definitions
                 {
                     if let Some(rhs) = arithmetic_rule(s, name.name(), &args)? {
-                        return self.push_expression(s, rhs, false);
+                        return self.push_rule_rhs(s, rhs);
                     }
                 }
                 if s.attribute_set_for_symbol(&name)
@@ -218,12 +251,10 @@ impl Machine {
                     }
                     return Err(error("unsupported listable primitive operands"));
                 }
-                if matches!(
-                    name.name(),
-                    "Subtract" | "Divide" | "Min" | "Less" | "Greater" | "Mod"
-                ) && !args
-                    .iter()
-                    .all(|e| matches!(e, Expr::Atom(Atom::Integer(_) | Atom::Rational(_))))
+                if matches!(name.name(), "Subtract" | "Divide" | "Min" | "Mod")
+                    && !args
+                        .iter()
+                        .all(|e| matches!(e, Expr::Atom(Atom::Integer(_) | Atom::Rational(_))))
                 {
                     return Err(error("unsupported noninteger comparison or arithmetic"));
                 }
@@ -249,12 +280,33 @@ impl Machine {
                 let function = pop(&mut self.values, base)?;
                 return self.apply_head(s, function, args);
             }
-            Op::TraceOwnValue(name) => {
-                let value = self
+            Op::PrepareArguments(source, end) => {
+                let head = self
                     .values
-                    .get(base)
-                    .ok_or_else(|| error("missing ownvalue result"))?;
-                super::trace::pass(s, &Expr::Atom(Atom::Symbol(name)), value);
+                    .last()
+                    .ok_or_else(|| error("missing call head"))?;
+                check_head(s, head)?;
+                let attrs = s.call_preparation_metadata(head).attributes();
+                if attrs.hold_attribute() != crate::runtime::HoldAttribute::None
+                    || attrs.sequence_hold()
+                {
+                    let Expr::Call { args, .. } = source.instantiate(&code.locals) else {
+                        return Err(error("invalid application source"));
+                    };
+                    let head = pop(&mut self.values, base)?;
+                    let Some(Frame::Code(code)) = self.frames.last_mut() else {
+                        return Err(error("missing application caller"));
+                    };
+                    code.pc = end;
+                    self.frames.push(Frame::Prepared(Box::new(
+                        super::prepared::Prepared::application(
+                            head,
+                            args,
+                            attrs,
+                            self.values.len(),
+                        ),
+                    )));
+                }
                 return Ok(());
             }
             Op::CheckHead => {
@@ -301,6 +353,9 @@ impl Machine {
                 } else {
                     args.into()
                 };
+                if s.vm_unregistered_head(&name) {
+                    return self.general_call(s, name, args);
+                }
                 if s.builtin_dispatch_spec_for_symbol(&name)
                     .is_none_or(|spec| spec.handler.is_none())
                     && matches!(

@@ -1,6 +1,7 @@
 //! The cursor retains the pattern bindings and unfinished work at a guest call.
 //! Intermediate values, including evaluated children of a pending rebuild,
 //! occupy the caller's operand stack.
+use self::choices::Branches;
 use super::error;
 use super::feedback::Step;
 use super::machine::{pop, take};
@@ -11,7 +12,12 @@ use rum_core::{Expr, SharedArgs, Symbol};
 use crate::runtime::kernel_data::rewrite_data::{DeleteStep, VmDelete};
 pub mod library;
 use crate::runtime::kernel_data::structure_data::vm_replace_part as part;
+mod all_matches;
+mod arguments;
+mod attributed;
+mod choices;
 mod collect;
+mod definitions;
 mod matching;
 mod rewrite;
 
@@ -53,11 +59,17 @@ pub(in crate::runtime) struct Reconstruction {
     bindings: SymbolExprMap,
     rewrite: Option<Box<rewrite::Rewrite>>,
     matched: bool,
+    collection: Option<Box<all_matches::Collection>>,
+    pub(super) option_scope: Option<OptionValueScope>,
+    exception: Option<Box<crate::runtime::kernel_data::control_data::VmExceptions>>,
 }
 
 #[derive(rum_derive::FrameRootTrace)]
 enum Work {
     Start(Symbol, SharedArgs),
+    Scan(Box<definitions::Scan>),
+    Matched(Box<definitions::Matched>),
+    DefinitionResult,
     Collect(collect::Collect),
     Rewrite(rewrite::Task),
     Delete(VmDelete),
@@ -79,23 +91,78 @@ enum Work {
 
 impl Reconstruction {
     pub(super) fn new(name: Symbol, args: SharedArgs, base: usize) -> Self {
+        Self::with_work(Work::Start(name, args), base)
+    }
+
+    fn with_work(work: Work, base: usize) -> Self {
         Self {
             base,
-            work: vec![Work::Start(name, args)],
+            work: vec![work],
             bindings: SymbolExprMap::default(),
             rewrite: None,
             matched: false,
+            collection: None,
+            option_scope: None,
+            exception: None,
         }
+    }
+
+    pub(super) fn exception(
+        s: &Session,
+        pattern: Expr,
+        value: Expr,
+        continuation: crate::runtime::kernel_data::control_data::VmExceptions,
+        base: usize,
+    ) -> Self {
+        let mut frame = Self {
+            base,
+            work: Vec::new(),
+            bindings: Default::default(),
+            rewrite: None,
+            matched: false,
+            collection: None,
+            option_scope: None,
+            exception: Some(Box::new(continuation)),
+        };
+        frame.begin_match(s, &pattern, value);
+        frame
+    }
+
+    pub(super) fn finish_exception(
+        &mut self,
+        s: &mut Session,
+        value: &Expr,
+    ) -> Option<Result<super::scope::Next, EvalError>> {
+        self.exception
+            .take()
+            .map(|c| c.matched(s, std::mem::take(&mut self.bindings), value.clone()))
     }
 
     pub(super) fn visit_capacity(&self, v: &mut dyn FrameRootVisitor) {
         v.visit_vm_capacity(1, size_of::<Self>());
         v.visit_vm_capacity(self.work.capacity(), size_of::<Work>());
         v.visit_vm_capacity(self.bindings.capacity(), size_of::<(Symbol, Expr)>());
+        if let Some(collection) = &self.collection {
+            collection.visit_capacity(v);
+        }
+        if let Some(scope) = &self.option_scope {
+            v.visit_vm_capacity(
+                scope.explicit().capacity(),
+                size_of::<crate::runtime::options::SymbolOptionEntry>(),
+            );
+        }
+        if let Some(e) = &self.exception {
+            e.visit_capacity(v);
+        }
         if let Some(r) = &self.rewrite {
             r.visit_capacity(v);
         }
         for work in &self.work {
+            match work {
+                Work::Scan(scan) => scan.visit_capacity(v),
+                Work::Matched(matched) => matched.visit_capacity(v),
+                _ => (),
+            }
             if let Work::Library(cursor, _) = work {
                 library::visit(cursor.as_ref(), v);
             }
@@ -111,8 +178,8 @@ impl Reconstruction {
             if let Work::Collect(c) = work {
                 c.visit_capacity(v);
             }
-            if let Work::Match(matching::Test::Node(node, _)) = work {
-                matching::visit_capacity(node, v);
+            if let Work::Match(test) = work {
+                test.visit_capacity(v);
             }
         }
     }
@@ -129,6 +196,9 @@ impl Reconstruction {
             return Ok(Step::Return(pop(values, self.base)?));
         };
         match work {
+            Work::Scan(scan) => self.scan(s, scan, values),
+            Work::Matched(matched) => return self.matched_definition(s, *matched, values),
+            Work::DefinitionResult => (),
             Work::Library(cursor, waiting) => {
                 let value = if waiting {
                     Some(pop(values, self.base)?)
@@ -166,9 +236,15 @@ impl Reconstruction {
             Work::Build(n) => {
                 let args = take(values, self.base, n)?;
                 let head = pop(values, self.base)?;
-                if expr_as_symbol(&head).is_none_or(|h| {
-                    !s.symbol_is_atom_evaluation_stable(h) || s.definitions.contains_key(h)
-                }) {
+                if is_system_symbol_name(&head, "CompoundExpression") {
+                    return Ok(Step::Evaluate(Expr::call(head, args)));
+                }
+                let pattern_head = matches!(&head, Expr::Call { head: inner, .. } if matcher_pattern_head(inner).is_some());
+                if !pattern_head
+                    && expr_as_symbol(&head).is_none_or(|h| {
+                        !s.symbol_is_atom_evaluation_stable(h) || s.definitions.contains_key(h)
+                    })
+                {
                     return Err(error(
                         "unsupported active head in matcher pattern preparation",
                     ));
@@ -181,7 +257,7 @@ impl Reconstruction {
                 self.begin_match(s, &pattern, value);
             }
             Work::Match(test) => self.test(s, test, values)?,
-            Work::Boolean => values.push(boolean(self.matched)),
+            Work::Boolean => self.finish_match(values),
             Work::ConfirmValue(args) => {
                 let value = pop(values, self.base)?;
                 let pattern = args[1].clone();

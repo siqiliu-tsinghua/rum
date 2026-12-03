@@ -409,7 +409,7 @@ fn baseline(source: &Source) {
                 && r.site.start == (320, 48)
                 && r.kind == Kind::RET002)
     );
-    for (file, line) in [("/vm/machine.rs", 22), ("/vm/bytecode.rs", 77)] {
+    for (file, line) in [("/vm/machine.rs", 22), ("/vm/bytecode.rs", 108)] {
         assert!(vm.rejected.iter().any(|r| r.site.file.ends_with(file)
             && r.site.start.0 == line
             && r.kind == Kind::RET002));
@@ -424,7 +424,7 @@ fn baseline(source: &Source) {
             .iter()
             .filter(|row| row.site.file.contains("/runtime/vm/"))
             .count(),
-        21
+        22
     );
     // C3b puts lexical restoration on the frame stack. Machine.scopes is gone.
     assert_eq!(
@@ -436,14 +436,14 @@ fn baseline(source: &Source) {
             .count(),
         2
     );
-    assert_eq!(vm.rejected.len(), 1257);
+    assert_eq!(vm.rejected.len(), 1258);
     let mut vm_kinds = BTreeMap::new();
     for row in &vm.rejected {
         *vm_kinds.entry(row.kind).or_insert(0) += 1;
     }
     assert_eq!(
         vm_kinds,
-        BTreeMap::from([(Kind::RET001, 16), (Kind::RET002, 1201), (Kind::RET003, 40)])
+        BTreeMap::from([(Kind::RET001, 16), (Kind::RET002, 1202), (Kind::RET003, 40)])
     );
 
     // Root dispatch now reaches the walker's scope, depth and profile sites
@@ -501,11 +501,11 @@ fn vm_prepared_target_retention_edges_are_inventoried() {
         }
     }
     println!("C2 prepared target retention bodies={bodies} rejected={rejected:?}");
-    assert_eq!(bodies, 28);
+    assert_eq!(bodies, 31);
     assert_eq!(
         rejected,
         // Literal updates retain the resolved operation head through dispatch.
-        BTreeMap::from([(Kind::RET001, 2), (Kind::RET002, 477), (Kind::RET003, 31)])
+        BTreeMap::from([(Kind::RET001, 3), (Kind::RET002, 508), (Kind::RET003, 33)])
     );
 }
 
@@ -518,6 +518,10 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
         let path = &f.site.file;
         path.contains("/runtime/vm/scope/")
             || path.ends_with("/vm/boundary.rs")
+            || path.ends_with("/vm/cycles.rs")
+            || path.ends_with("/vm/stack.rs")
+            || path.ends_with("/vm/guest/definitions.rs")
+            || path.ends_with("/vm/dispatch.rs")
             || path.ends_with("/vm/pause.rs")
             || path.ends_with("/vm/profile.rs")
             || path.ends_with("/vm/machine.rs")
@@ -575,10 +579,10 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
         }
     }
     println!("C3b dynamic scope retention bodies={bodies} rejected={rejected:?}");
-    assert_eq!(bodies, 153);
+    assert_eq!(bodies, 183);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 16), (Kind::RET002, 2028), (Kind::RET003, 61)])
+        BTreeMap::from([(Kind::RET001, 18), (Kind::RET002, 2484), (Kind::RET003, 81)])
     );
 }
 
@@ -591,6 +595,7 @@ fn vm_reconstruction_and_comparison_retention_edges_are_inventoried() {
         let path = &f.site.file;
         path.contains("/vm/reconstruct/")
             || path.ends_with("/vm/comparison.rs")
+            || f.id.ends_with("::vm_orderless_choices")
             || path.contains("/vm_cursors")
             || path.ends_with("/associations/vm.rs")
             || path.ends_with("/aggregate/vm.rs")
@@ -639,10 +644,10 @@ fn vm_reconstruction_and_comparison_retention_edges_are_inventoried() {
         }
     }
     println!("C4 cursor retention bodies={bodies} rejected={rejected:?}");
-    assert_eq!(bodies, 111);
+    assert_eq!(bodies, 143);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 35), (Kind::RET002, 1838), (Kind::RET003, 35)])
+        BTreeMap::from([(Kind::RET001, 42), (Kind::RET002, 2213), (Kind::RET003, 54)])
     );
     // The inherent-method census stops at trait dispatch. Discover the
     // implementations that a saved cursor and its ordered batch plan can call.
@@ -751,10 +756,10 @@ fn vm_loop_and_lazy_retention_edges_are_inventoried() {
         }
     }
     println!("C5 loop/lazy retention bodies={bodies} rejected={rejected:?}");
-    assert_eq!(bodies, 31);
+    assert_eq!(bodies, 33);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 4), (Kind::RET002, 343), (Kind::RET003, 19)])
+        BTreeMap::from([(Kind::RET001, 4), (Kind::RET002, 364), (Kind::RET003, 20)])
     );
 }
 
@@ -799,6 +804,6 @@ fn vm_package_and_retirement_edges_are_inventoried() {
     assert_eq!(bodies, 49);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET002, 332), (Kind::RET003, 7)])
+        BTreeMap::from([(Kind::RET002, 334), (Kind::RET003, 7)])
     );
 }

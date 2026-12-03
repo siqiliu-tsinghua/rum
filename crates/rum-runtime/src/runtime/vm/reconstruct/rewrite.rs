@@ -29,7 +29,8 @@ pub(super) enum Task {
     Build(Expr, Vec<bool>),
     At(Expr, usize),
     StoreAt(Expr, usize),
-    Append(Expr, usize),
+    EvaluateResult(Expr, Expr, Expr),
+    Append,
     Finish,
     Again(Expr, usize),
 }
@@ -300,8 +301,12 @@ impl Reconstruction {
                         return Ok(());
                     }
                     let node = rule.matcher.clone();
+                    let all = r.source == Source::ReplaceList;
                     self.task(Task::Matched(expr, level, index));
                     self.begin_compiled_match(node, candidate);
+                    if all {
+                        self.collection = Some(Default::default());
+                    }
                 } else if r.source == Source::ReplaceAt {
                     r.completed.push((expr, false));
                 } else {
@@ -309,7 +314,29 @@ impl Reconstruction {
                 }
             }
             Task::Matched(expr, level, index) => {
-                if is_system_symbol_name(&pop(values, self.base)?, "True") {
+                let matched = is_system_symbol_name(&pop(values, self.base)?, "True");
+                if let Some(mut collection) = self.collection.take() {
+                    let rule = &r.rules[index];
+                    collection
+                        .answers
+                        .truncate(r.limit.saturating_sub(r.completed.len()));
+                    let lhs = rule.lhs.clone();
+                    let rhs: Vec<_> = collection
+                        .answers
+                        .into_iter()
+                        .map(|bindings| {
+                            substitute_rule_bindings_for_rhs(
+                                &rule.rhs,
+                                &bindings,
+                                rule.rhs_may_splice_without_bindings,
+                            )
+                        })
+                        .collect();
+                    self.task(Task::Scan(expr.clone(), level, index + 1));
+                    for rhs in rhs.into_iter().rev() {
+                        self.task(Task::EvaluateResult(expr.clone(), lhs.clone(), rhs));
+                    }
+                } else if matched {
                     let rule = &r.rules[index];
                     let rhs = substitute_rule_bindings_for_rhs(
                         &rule.rhs,
@@ -317,19 +344,18 @@ impl Reconstruction {
                         rule.rhs_may_splice_without_bindings,
                     );
                     s.push_rule_applied_trace(r.source, &expr, &rule.lhs, &rhs);
-                    if r.source == Source::ReplaceList {
-                        self.task(Task::Append(expr, index + 1));
-                        self.work.push(Work::Eval(rhs));
-                    } else {
-                        r.completed.push((rhs, true));
-                    }
+                    r.completed.push((rhs, true));
                 } else {
                     self.task(Task::Scan(expr, level, index + 1));
                 }
             }
-            Task::Append(expr, index) => {
+            Task::EvaluateResult(expr, lhs, rhs) => {
+                s.push_rule_applied_trace(r.source, &expr, &lhs, &rhs);
+                self.task(Task::Append);
+                self.work.push(Work::Eval(rhs));
+            }
+            Task::Append => {
                 r.completed.push((pop(values, self.base)?, true));
-                self.task(Task::Scan(expr, 0, index));
             }
             Task::Build(original, mask) => r.build(s, original, mask)?,
             Task::At(expr, i) => {

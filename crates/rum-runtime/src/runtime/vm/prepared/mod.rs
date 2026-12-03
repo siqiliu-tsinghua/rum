@@ -59,6 +59,7 @@ pub type AssociationDriver =
 pub(in crate::runtime) enum Visit {
     Literal,
     Eval,
+    DefinitionOperand,
     Definition,
     Pattern,
     Raw,
@@ -78,12 +79,14 @@ enum Work {
     Visit(Expr, Visit),
     /// Evaluate a definition's head before inspecting its attributes.
     DefinitionArgs(SharedArgs),
+    RecoverCycle(Symbol, usize),
     Build(usize),
     Normalize(Expr, SharedArgs, AttributeSet, bool),
     Dispatch(Symbol),
     Run(Symbol, SharedArgs),
     Set(Expr),
     Assign(Expr, Expr),
+    TableEntry(Box<crate::runtime::definitions::VmValueTable>),
     Discard,
     Commit(Symbol, SharedArgs, Option<Symbol>),
     FinishRule(Symbol, Expr),
@@ -102,6 +105,7 @@ pub(in crate::runtime) struct Prepared {
     base: usize,
     work: Vec<Work>,
     pub(super) original: Option<Expr>,
+    pub(super) apply: bool,
 }
 
 impl Prepared {
@@ -115,6 +119,7 @@ impl Prepared {
             base,
             work: Vec::new(),
             original: None,
+            apply: false,
         };
         if s.builtin_dispatch_spec_for_symbol(&name)
             .is_some_and(|spec| spec.dispatch == BuiltinDispatch::Ordinary)
@@ -132,10 +137,29 @@ impl Prepared {
         frame
     }
 
+    pub(in crate::runtime::vm) fn application(
+        head: Expr,
+        args: SharedArgs,
+        attrs: AttributeSet,
+        base: usize,
+    ) -> Self {
+        let mut frame = Self {
+            base,
+            work: Vec::new(),
+            original: None,
+            apply: true,
+        };
+        frame.arguments(head, args, attrs, false);
+        frame
+    }
+
     pub(super) fn visit_capacity(&self, visitor: &mut dyn FrameRootVisitor) {
         visitor.visit_vm_capacity(1, size_of::<Self>());
         visitor.visit_vm_capacity(self.work.capacity(), size_of::<Work>());
         for work in &self.work {
+            if let Work::TableEntry(table) = work {
+                table.visit_capacity(visitor);
+            }
             if let Work::StoreUpdate(store) = work {
                 store.visit_capacity(visitor);
             }
@@ -154,13 +178,19 @@ impl Prepared {
             return Ok(Step::Return(pop(values, self.base)?));
         };
         match work {
-            Work::Visit(expr, Visit::Eval) => {
+            Work::RecoverCycle(..) => (),
+            Work::Visit(expr, mode @ (Visit::Eval | Visit::DefinitionOperand)) => {
                 if crate::runtime::expr_is_self_evaluating_atom(&expr)
                     || expr_as_symbol(&expr)
                         .is_some_and(|sym| s.symbol_is_atom_evaluation_stable(sym))
                 {
                     values.push(expr);
                 } else {
+                    if matches!(mode, Visit::DefinitionOperand) {
+                        if let Some(&name) = expr_as_symbol(&expr) {
+                            self.work.push(Work::RecoverCycle(name, values.len()));
+                        }
+                    }
                     return Ok(Step::Evaluate(expr));
                 }
             }
@@ -215,6 +245,26 @@ impl Prepared {
             other => return self.finish(s, values, other),
         }
         Ok(Step::Continue)
+    }
+
+    pub(in crate::runtime::vm) fn recover_cycle(
+        &mut self,
+        err: &EvalError,
+        values: &mut Vec<Expr>,
+    ) -> bool {
+        let (Some(Work::RecoverCycle(name, slot)), EvalError::EvaluationCycleDetected { expr }) =
+            (self.work.last(), err)
+        else {
+            return false;
+        };
+        let source = Expr::Atom(Atom::Symbol(*name));
+        if &source.to_string() != expr {
+            return false;
+        }
+        values.truncate(*slot);
+        values.push(source);
+        self.work.pop();
+        true
     }
 
     fn eval(&mut self, expr: Expr) {
