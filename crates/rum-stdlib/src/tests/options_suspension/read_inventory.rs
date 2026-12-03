@@ -271,6 +271,32 @@ const BOOLEAN: &[(&str, &str)] = &[
     ("rum-stdlib/src/structure_ops/surface.rs", "eval_depth"),
 ];
 const RAW_SITES: &[(&str, &str, &str, usize)] = &[
+    // Each opt-in scope schedules delayed values as child bytecode.
+    (
+        "rum-runtime/src/runtime/debug_tools/trace/vm.rs",
+        "vm_trace_start",
+        "raw_option_value_for_symbol",
+        1,
+    ),
+    (
+        "rum-runtime/src/runtime/debug_tools/test_report/vm.rs",
+        "options",
+        "raw_option_value_for_symbol",
+        1,
+    ),
+    (
+        "rum-runtime/src/runtime/kernel_data/control_data/abort_cleanup.rs",
+        "vm_check_abort",
+        "raw_option_value_for_symbol",
+        1,
+    ),
+    // The VM Names helper rejects any option needing guest evaluation.
+    (
+        "rum-runtime/src/runtime/namespace_tools/names.rs",
+        "vm_names",
+        "raw_option_value_for_symbol",
+        1,
+    ),
     // Certified merged machinery is separate from this typed protocol.
     (
         "rum-runtime/src/runtime/accounting_mode/options/driver.rs",

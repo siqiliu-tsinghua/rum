@@ -167,3 +167,32 @@ impl crate::runtime::suspension::SuspensionFrame for EvalMessageSuspensionFrame 
         crate::runtime::suspension::FrameAction::complete(resumed)
     }
 }
+
+#[cfg(any(test, feature = "suspension-vm"))]
+impl Session {
+    pub(in crate::runtime) fn vm_message(
+        &mut self,
+        target: &Expr,
+        args: &[Expr],
+    ) -> Result<crate::runtime::vm::scope::Next, EvalError> {
+        let key = match self.normalize_message_emit_target(target) {
+            Ok(key) => key,
+            Err(e) => {
+                return Ok(crate::runtime::vm::scope::Next::Return(
+                    self.invalid_call_with_arg_form("Message", args, e.message()),
+                ));
+            }
+        };
+        if self
+            .message_definitions
+            .get(&key)
+            .is_some_and(|v| v.delayed.is_some())
+        {
+            return Err(EvalError::VmError(
+                "unsupported delayed message template".into(),
+            ));
+        }
+        self.eval_message(args)
+            .map(crate::runtime::vm::scope::Next::Return)
+    }
+}

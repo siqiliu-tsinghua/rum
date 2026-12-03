@@ -12,7 +12,7 @@ mod builder;
 use builder::{StructuredTraceBuilder, trace_expr_path_depth};
 
 #[derive(Clone, FrameRootTrace)]
-struct TraceEvalState {
+pub(in crate::runtime) struct TraceEvalState {
     original: Expr,
     pattern: Option<Expr>,
     levels: Option<CasesLevelSpec>,
@@ -437,3 +437,8 @@ const _: fn() = || {
     assert_traces::<TraceEvalState>();
     assert_traces::<TraceOutput>();
 };
+
+#[cfg(any(test, feature = "suspension-vm"))]
+mod vm;
+#[cfg(any(test, feature = "suspension-vm"))]
+pub(in crate::runtime) use vm::VmTrace;

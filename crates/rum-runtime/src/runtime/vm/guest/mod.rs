@@ -35,9 +35,7 @@ pub(in crate::runtime) enum Op {
     Input(usize),
     ParseReply,
     Switch(Held, bool),
-    EnterScope(Symbol),
-    InitializeScope(Symbol),
-    ExitScope,
+    Scope(Symbol, Vec<bool>, bool),
 }
 
 impl Op {
@@ -52,6 +50,9 @@ impl Op {
                 h.parameters.capacity(),
                 size_of::<super::bytecode::Parameter>(),
             ),
+            Op::Scope(_, splice, _) => {
+                visitor.visit_vm_capacity(splice.capacity(), size_of::<bool>())
+            }
             _ => (),
         }
     }
@@ -173,10 +174,7 @@ impl Machine {
             }
             Op::UserCall(name, n) => {
                 let args = user_arguments(take(&mut self.values, base, n)?);
-                if let Some(body) = user_rule(s, name, &args)? {
-                    return self.push_expression(s, body, false);
-                }
-                Expr::call_with_shared_args(Expr::Atom(Atom::Symbol(name)), args)
+                return self.general_call(s, name, args);
             }
             Op::Primitive(name, n) => {
                 let args = take(&mut self.values, base, n)?;
@@ -205,7 +203,7 @@ impl Machine {
                 }
                 if matches!(
                     name.name(),
-                    "Times" | "Subtract" | "Divide" | "Min" | "Less" | "Equal"
+                    "Times" | "Subtract" | "Divide" | "Min" | "Less"
                 ) && !args
                     .iter()
                     .all(|e| matches!(e, Expr::Atom(Atom::Integer(_) | Atom::Rational(_))))
@@ -223,6 +221,10 @@ impl Machine {
             Op::Apply(n) => {
                 let args = take(&mut self.values, base, n)?;
                 let function = pop(&mut self.values, base)?;
+                if let Some(value) = s.apply_association_to_args(&function, &args) {
+                    self.values.push(value);
+                    return Ok(());
+                }
                 let body = match parse_function(&function)
                     .ok_or_else(|| error("unsupported computed head"))?
                 {
@@ -297,33 +299,48 @@ impl Machine {
                     Err(denied) => denied,
                 }
             }
-            Op::EnterScope(name) => {
-                if self.cleanup.is_some() {
-                    return Err(error("nested cleanup and Block are unsupported"));
+            Op::Scope(name, splice, ordinary) => {
+                let args = take(&mut self.values, base, splice.len())?;
+                let args = if ordinary {
+                    let attrs = s.attribute_set_for_symbol(&name);
+                    let mut prepared = Vec::with_capacity(args.len());
+                    for (arg, splice) in args.into_iter().zip(splice) {
+                        crate::runtime::append_prepared_argument(
+                            &mut prepared,
+                            arg,
+                            splice,
+                            attrs.sequence_hold(),
+                        );
+                    }
+                    s.normalize_call_args_shared(&system_expr(name.name()), prepared.into(), attrs)
+                } else {
+                    args.into()
+                };
+                if s.builtin_dispatch_spec_for_symbol(&name)
+                    .is_none_or(|spec| spec.handler.is_none())
+                    && matches!(
+                        name.name(),
+                        "Blank"
+                            | "Pattern"
+                            | "PatternTest"
+                            | "Condition"
+                            | "Exception"
+                            | "OptionsPattern"
+                            | "Hold"
+                            | "HoldComplete"
+                    )
+                {
+                    self.values
+                        .push(Expr::call_with_shared_args(system_expr(name.name()), args));
+                    return Ok(());
                 }
-                let saved = s.capture_single_block_symbol_state(&name);
-                s.clear_single_block_symbol_state(&name, &saved);
-                let depth = s.push_dynamic_own_value_binding(name, None);
-                self.scopes.push((name, saved, depth));
-                return Ok(());
-            }
-            Op::InitializeScope(name) => {
-                let value = pop(&mut self.values, base)?;
-                s.definitions.entry(name).or_default().store_own_value(
-                    value,
-                    Box::default(),
-                    false,
-                );
-                s.bump_evaluation_epoch_for_symbol(&name);
-                return Ok(());
-            }
-            Op::ExitScope => {
-                let (name, saved, depth) = self
-                    .scopes
-                    .pop()
-                    .ok_or_else(|| error("missing Block scope"))?;
-                s.abandon_single_block_scope(name, saved, depth);
-                return Ok(());
+                match admitted(s, name.name())? {
+                    Err(denied) => denied,
+                    Ok(handler) => {
+                        let step = super::scope::start(s, name, args, handler)?;
+                        return self.scope_step(s, step);
+                    }
+                }
             }
         };
         self.values.push(value);

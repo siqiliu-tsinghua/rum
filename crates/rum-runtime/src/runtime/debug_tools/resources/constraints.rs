@@ -293,7 +293,7 @@ impl Session {
     }
 }
 
-fn parse_time_constraint_duration(expr: &Expr) -> Option<Duration> {
+pub(in crate::runtime) fn parse_time_constraint_duration(expr: &Expr) -> Option<Duration> {
     let rational = expr_as_exact_rational(expr)?;
     if rational.numerator() < &BigInt::from(0) {
         return None;
@@ -309,7 +309,10 @@ fn parse_time_constraint_duration(expr: &Expr) -> Option<Duration> {
     Some(Duration::from_nanos(nanos))
 }
 
-fn combine_time_deadlines(prior: Option<Instant>, limit: Duration) -> Instant {
+pub(in crate::runtime) fn combine_time_deadlines(
+    prior: Option<Instant>,
+    limit: Duration,
+) -> Instant {
     let candidate = Instant::now()
         .checked_add(limit)
         .unwrap_or_else(Instant::now);

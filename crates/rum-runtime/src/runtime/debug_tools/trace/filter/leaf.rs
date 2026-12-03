@@ -103,7 +103,7 @@ impl LeafWork {
         false
     }
 
-    fn next_field(&mut self, work: &FilterWork) -> bool {
+    pub(super) fn next_field(&mut self, work: &FilterWork) -> bool {
         if work.mode != TraceOutput::Detail {
             return false;
         }

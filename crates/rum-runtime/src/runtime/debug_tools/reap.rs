@@ -287,7 +287,7 @@ impl crate::runtime::suspension::PureFrameFinalizer for FinishReapBucketsFinaliz
     }
 }
 
-fn normalize_reap_patterns(expr: Option<&Expr>) -> (Vec<Expr>, bool) {
+pub(in crate::runtime) fn normalize_reap_patterns(expr: Option<&Expr>) -> (Vec<Expr>, bool) {
     match expr {
         None => (vec![Expr::call(system_expr("Blank"), vec![])], false),
         Some(Expr::Call { head, args }) if is_system_symbol_name(head, "List") => {
@@ -299,7 +299,11 @@ fn normalize_reap_patterns(expr: Option<&Expr>) -> (Vec<Expr>, bool) {
 
 const REAP_BUCKET_INDEX_THRESHOLD: usize = 16;
 
-fn record_sown_value(group: &mut ReapBucketGroup, tag: Expr, value: Expr) -> bool {
+pub(in crate::runtime) fn record_sown_value(
+    group: &mut ReapBucketGroup,
+    tag: Expr,
+    value: Expr,
+) -> bool {
     if group.tag_positions.is_none() && group.buckets.len() > REAP_BUCKET_INDEX_THRESHOLD {
         group.tag_positions = Some(reap_tag_positions(&group.buckets));
     }

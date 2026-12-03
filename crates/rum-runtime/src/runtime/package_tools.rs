@@ -740,3 +740,67 @@ fn is_module_gensym_name(name: &str) -> bool {
         .enumerate()
         .any(|(index, pair)| index > 0 && pair[0] == b'$' && pair[1].is_ascii_digit())
 }
+
+#[cfg(any(test, feature = "suspension-vm"))]
+impl Session {
+    pub(in crate::runtime) fn vm_once(
+        &mut self,
+        args: &[Expr],
+    ) -> Result<crate::runtime::vm::scope::Next, EvalError> {
+        use crate::runtime::vm::scope::{Next, Phase};
+        let (expr, location, options) = match args {
+            [expr] => (expr.clone(), None, None),
+            [expr, second] => {
+                if let Some(options) = self.try_compile_package_tool_options(second) {
+                    (expr.clone(), None, Some(options))
+                } else {
+                    (expr.clone(), Some(second.clone()), None)
+                }
+            }
+            [expr, location, options_expr] => {
+                let options = match self.compile_assigned_options_from_resolved(options_expr) {
+                    Ok(options) => options,
+                    Err(error) => {
+                        return Ok(Next::Return(self.invalid_call_with_arg_form(
+                            "Once",
+                            args,
+                            error.message(),
+                        )));
+                    }
+                };
+                (expr.clone(), Some(location.clone()), Some(options))
+            }
+            _ => {
+                return Ok(Next::Return(
+                    self.invalid_call_with_arg_range("Once", args, 1, 3),
+                ));
+            }
+        };
+
+        self.report_unknown_package_tool_options("Once", &options);
+        let should_cache = match self.once_should_cache(options.as_ref()) {
+            Ok(should_cache) => should_cache,
+            Err((option, value)) => {
+                self.push_message(
+                    "Once",
+                    "pers",
+                    format!(
+                        "Unsupported value {value} for option {option} in Once; supported values are ExpirationDate -> None and PersistenceTime -> None or 0."
+                    ),
+                );
+                return Ok(Next::Return(Expr::call(system_expr("Once"), args.to_vec())));
+            }
+        };
+        if !should_cache {
+            return Ok(Next::Eval(expr, Phase::Tail));
+        }
+
+        let cache_key = self.once_cache_key(&expr, location.as_ref());
+
+        if let Some(value) = self.once_values.get(&cache_key).cloned() {
+            return Ok(Next::Return(value));
+        }
+
+        Ok(Next::Eval(expr, Phase::Once(cache_key)))
+    }
+}

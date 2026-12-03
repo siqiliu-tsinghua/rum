@@ -13,3 +13,6 @@ mod feedback_vm;
 mod prepared_vm;
 #[cfg(feature = "suspension-vm")]
 mod vm_family;
+
+#[cfg(feature = "suspension-vm")]
+mod scope_vm;

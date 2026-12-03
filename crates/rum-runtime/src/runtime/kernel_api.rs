@@ -165,3 +165,6 @@ pub use super::kernel_data::text_rendering::{
 #[doc(hidden)]
 #[cfg(any(test, feature = "suspension-vm"))]
 pub use super::vm::prepared as vm_prepared;
+
+#[cfg(any(test, feature = "suspension-vm"))]
+pub use super::vm::scope as vm_scope;

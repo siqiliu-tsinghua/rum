@@ -109,26 +109,34 @@ impl Compiler<'_> {
                         top,
                     )));
                 }
-                ("Block", [spec, body]) => {
-                    let Some([item]) = call_items_with_head(spec, &system_expr("List")) else {
-                        return Err(error("expected one Block variable"));
-                    };
-                    let (symbol, init) = match call_items_with_head(item, &system_expr("Set")) {
-                        Some([sym, init]) => (binder(sym)?, Some(init)),
-                        _ => (binder(item)?, None),
-                    };
-                    let guard = self.guard(name);
-                    self.code.push(Instruction::Guest(Op::EnterScope(symbol)));
-                    if let Some(init) = init {
-                        self.path.extend([0, 0]);
-                        self.held_child(init, 1, false)?;
-                        self.path.truncate(self.path.len() - 2);
-                        self.code
-                            .push(Instruction::Guest(Op::InitializeScope(symbol)));
+                _ if super::super::scope::admits(n) => {
+                    let attrs = self.session.attribute_set_for_symbol(&name);
+                    let ordinary = self
+                        .session
+                        .builtin_dispatch_spec_for_symbol(&name)
+                        .is_some_and(|spec| {
+                            spec.dispatch == crate::runtime::BuiltinDispatch::Ordinary
+                        });
+                    let mut splice = Vec::with_capacity(args.len());
+                    for (i, raw) in args.iter().enumerate() {
+                        let plan = plan_call_argument_preparation(attrs, i, raw.clone());
+                        if ordinary && matches!(plan.mode, CallArgumentMode::Evaluate) {
+                            self.held_child(&plan.expr, i, false)?;
+                        } else {
+                            let held = if ordinary { &plan.expr } else { raw };
+                            self.code.push(Instruction::Guest(Op::Literal(Held::new(
+                                held,
+                                self.locals,
+                            ))));
+                        }
+                        splice.push(ordinary && plan.allow_sequence_splice);
                     }
-                    self.held_child(body, 1, top)?;
-                    self.code.push(Instruction::Guest(Op::ExitScope));
-                    self.finish_guard(guard, name);
+                    self.code
+                        .push(Instruction::Guest(Op::Scope(name, splice, ordinary)));
+                    self.code.push(Instruction::Guest(Op::FinishCall(Held::new(
+                        expr,
+                        self.locals,
+                    ))));
                 }
                 _ => return Ok(false),
             }

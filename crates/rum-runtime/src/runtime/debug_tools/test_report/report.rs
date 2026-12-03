@@ -539,7 +539,7 @@ impl Session {
         )
     }
 
-    fn merge_test_report_objects(&self, expr: &Expr) -> Option<Expr> {
+    pub(super) fn merge_test_report_objects(&self, expr: &Expr) -> Option<Expr> {
         let reports = parse_test_report_objects(expr)?;
         let mut tests_run = 0usize;
         let mut tests_succeeded = 0usize;
@@ -575,7 +575,7 @@ impl Session {
     }
 }
 
-fn render_test_case_result(
+pub(super) fn render_test_case_result(
     test_case: TestCaseSpec,
     expected_messages: Option<Vec<Expr>>,
     evaluation: EvalCapturedOutcome,
@@ -658,7 +658,7 @@ fn render_test_case_result(
     (success, render_association(entries))
 }
 
-fn render_test_report_summary(
+pub(super) fn render_test_report_summary(
     successes: usize,
     failures: usize,
     rendered_results: Vec<Expr>,

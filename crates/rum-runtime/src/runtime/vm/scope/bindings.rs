@@ -1,0 +1,190 @@
+use super::*;
+use crate::runtime::debug_tools::resources::MemoryOwner;
+use std::collections::BTreeSet;
+
+#[derive(Clone, rum_derive::FrameRootTrace)]
+pub(in crate::runtime) enum Restore {
+    Lexical,
+    Block(Arc<Vec<(Symbol, BlockSymbolState, usize)>>),
+    Module(usize),
+}
+
+impl Restore {
+    pub(super) fn abandon(&self, c: &mut AbandonmentContext<'_>) {
+        match self {
+            Self::Lexical => (),
+            Self::Block(saved) => {
+                for (name, state, depth) in saved.iter().rev() {
+                    c.restore_single_block_scope(*name, state.clone(), *depth);
+                }
+            }
+            Self::Module(depth) => c.finish_module_activation(*depth),
+        }
+    }
+    pub(super) fn finish(&self, s: &mut Session, result: Outcome) -> Outcome {
+        match self {
+            Self::Lexical => result,
+            Self::Module(depth) => s.finish_module_scope(*depth, result),
+            Self::Block(saved) => {
+                for (name, state, depth) in saved.iter().rev() {
+                    s.abandon_single_block_scope(*name, state.clone(), *depth);
+                }
+                result
+            }
+        }
+    }
+}
+
+#[derive(rum_derive::FrameRootTrace)]
+pub(in crate::runtime) struct Bindings {
+    pub(super) restore: Restore,
+    items: Vec<(Symbol, Option<Expr>)>,
+    cursor: usize,
+    locals: SymbolExprMap,
+    body: Expr,
+}
+
+pub(super) fn start(s: &mut Session, name: Symbol, args: &[Expr]) -> Result<Next, EvalError> {
+    let with = name.is_system_name("With");
+    if with && args.len() > 2 {
+        let mut body = args[args.len() - 1].clone();
+        for decl in args[..args.len() - 1].iter().rev() {
+            if parse_with_binding_list(decl).is_none() {
+                return Ok(Next::Return(s.invalid_call_with_arg_form(
+                    "With",
+                    args,
+                    "expected a list of symbol assignments or rules as the first argument",
+                )));
+            }
+            body = Expr::call(system_expr("With"), vec![decl.clone(), body]);
+        }
+        return Ok(Next::Eval(body, Phase::Tail));
+    }
+    let [spec, body] = args else {
+        return Ok(Next::Return(s.invalid_call_with_exact_arg_count(
+            name.name(),
+            args,
+            2,
+        )));
+    };
+    let items = if with {
+        let Some(bindings) = parse_with_binding_list(spec) else {
+            return Ok(Next::Return(s.invalid_call_with_arg_form(
+                "With",
+                args,
+                "expected a list of symbol assignments or rules as the first argument",
+            )));
+        };
+        bindings
+            .into_iter()
+            .map(|(name, rhs)| (name, Some(rhs)))
+            .collect()
+    } else {
+        let Some(bindings) = parse_module_binding_list(spec) else {
+            return Ok(Next::Return(s.invalid_call_with_arg_form(
+                name.name(),
+                args,
+                "expected a list of symbols or symbol initializers as the first argument",
+            )));
+        };
+        bindings
+    };
+    let mut locals = SymbolExprMap::default();
+    let restore = if with {
+        Restore::Lexical
+    } else if name.is_system_name("Block") {
+        let mut saved = Vec::new();
+        for (symbol, _) in &items {
+            let state = s.capture_single_block_symbol_state(symbol);
+            s.clear_single_block_symbol_state(symbol, &state);
+            let depth = s.push_dynamic_own_value_binding(*symbol, None);
+            saved.push((*symbol, state, depth));
+        }
+        Restore::Block(Arc::new(saved))
+    } else {
+        for (symbol, _) in &items {
+            locals.insert(
+                *symbol,
+                Expr::Atom(Atom::Symbol(s.allocate_fresh_symbol(symbol))),
+            );
+        }
+        let depth = s.module_activations.len();
+        s.module_activations.push(ModuleActivation {
+            gensyms: locals
+                .values()
+                .filter_map(expr_as_symbol)
+                .copied()
+                .collect(),
+            escaped: false,
+            side_table_stamp: s.current_side_table_stamp(),
+        });
+        s.refresh_memory_owner(MemoryOwner::ModuleActivations);
+        Restore::Module(depth)
+    };
+    Bindings {
+        restore,
+        items,
+        cursor: 0,
+        locals,
+        body: body.clone(),
+    }
+    .advance(s, None)
+}
+
+impl Bindings {
+    pub(super) fn visit_capacity(&self, v: &mut dyn FrameRootVisitor) {
+        v.visit_vm_capacity(self.items.capacity(), size_of::<(Symbol, Option<Expr>)>());
+        v.visit_vm_capacity(self.locals.capacity(), size_of::<(Symbol, Expr)>());
+        self.restore.visit_capacity(v);
+    }
+}
+impl Restore {
+    pub(super) fn visit_capacity(&self, v: &mut dyn FrameRootVisitor) {
+        if let Restore::Block(saved) = self {
+            v.visit_vm_capacity(
+                saved.capacity(),
+                size_of::<(Symbol, BlockSymbolState, usize)>(),
+            );
+        }
+    }
+}
+impl Bindings {
+    pub(super) fn advance(
+        mut self,
+        s: &mut Session,
+        result: Option<Outcome>,
+    ) -> Result<Next, EvalError> {
+        if let Some(result) = result {
+            let value = match result {
+                Ok(value) => value,
+                Err(e) => return self.restore.finish(s, Err(e)).map(Next::Return),
+            };
+            let symbol = self.items[self.cursor - 1].0;
+            match self.restore {
+                Restore::Lexical => {
+                    self.locals.insert(symbol, value);
+                }
+                Restore::Block(_) => {
+                    s.definitions.entry(symbol).or_default().store_own_value(
+                        value,
+                        Box::default(),
+                        false,
+                    );
+                    s.bump_evaluation_epoch_for_symbol(&symbol);
+                }
+                Restore::Module(_) => {
+                    s.store_module_initializer_value(&self.locals, &symbol, value)
+                }
+            }
+        }
+        while let Some((_, init)) = self.items.get(self.cursor) {
+            self.cursor += 1;
+            if let Some(init) = init {
+                let expr = substitute_lexical_bindings(init, &self.locals, &BTreeSet::new());
+                return Ok(Next::Eval(expr, Phase::Bindings(self)));
+            }
+        }
+        let body = substitute_lexical_bindings(&self.body, &self.locals, &BTreeSet::new());
+        Ok(Next::Eval(body, Phase::Bound(self.restore)))
+    }
+}

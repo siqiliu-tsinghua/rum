@@ -108,6 +108,10 @@ pub trait SuspensionFrame: FrameRootTrace + FrameAbandon + Send + Sync + 'static
         outcome: Result<Expr, EvalError>,
     ) -> FrameAction;
 
+    #[cfg(any(test, feature = "suspension-vm"))]
+    fn vm_retirement_marker(&self) -> bool {
+        false
+    }
     /// Buffered output owned until this frame's capture settles. Metadata only.
     fn output_boundary(&self) -> OutputBoundary {
         OutputBoundary::default()
@@ -534,7 +538,10 @@ impl Session {
         else {
             return Err(EvalError::VmError("expected a VM continuation".into()));
         };
-        if !owner.is_empty() {
+        while let Some(cell) = owner.take_front() {
+            if matches!(cell.payload, Entry::Legacy(ref guard) if guard.vm_retirement_marker()) {
+                continue;
+            }
             return Err(EvalError::VmError(
                 "unexpected caller on VM continuation".into(),
             ));
@@ -806,4 +813,14 @@ macro_rules! resume_or_suspend {
 #[cfg(test)]
 mod occurrence_memory {
     crate::runtime::debug_tools::resources::occurrence::suspension::define_oracle!();
+}
+
+#[cfg(any(test, feature = "suspension-vm"))]
+impl<'a> AbandonmentContext<'a> {
+    pub(in crate::runtime) fn vm_fault(session: &'a mut Session) -> Self {
+        Self {
+            session,
+            reason: AbandonReason::HelperBestEffortDiscard,
+        }
+    }
 }

@@ -406,9 +406,9 @@ fn baseline(source: &Source) {
             .iter()
             .filter(|row| row.site.file.contains("/runtime/vm/"))
             .count(),
-        14
+        13
     );
-    // C1 adds Machine.scopes, a third unmodeled Vec::new in the VM constructor.
+    // C3b puts lexical restoration on the frame stack. Machine.scopes is gone.
     assert_eq!(
         vm.rejected
             .iter()
@@ -416,16 +416,16 @@ fn baseline(source: &Source) {
                 && r.site.file.ends_with("/runtime/vm/machine.rs")
                 && r.target.as_deref() == Some("std::vec::Vec::new"))
             .count(),
-        3
+        2
     );
-    assert_eq!(vm.rejected.len(), 1248);
+    assert_eq!(vm.rejected.len(), 1247);
     let mut vm_kinds = BTreeMap::new();
     for row in &vm.rejected {
         *vm_kinds.entry(row.kind).or_insert(0) += 1;
     }
     assert_eq!(
         vm_kinds,
-        BTreeMap::from([(Kind::RET001, 17), (Kind::RET002, 1191), (Kind::RET003, 40)])
+        BTreeMap::from([(Kind::RET001, 16), (Kind::RET002, 1191), (Kind::RET003, 40)])
     );
 
     // Root dispatch now reaches the walker's scope, depth and profile sites
@@ -486,6 +486,59 @@ fn vm_prepared_target_retention_edges_are_inventoried() {
     assert_eq!(bodies, 28);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 2), (Kind::RET002, 466), (Kind::RET003, 31)])
+        BTreeMap::from([(Kind::RET001, 2), (Kind::RET002, 470), (Kind::RET003, 31)])
+    );
+}
+
+#[test]
+fn vm_dynamic_scope_retention_edges_are_inventoried() {
+    let source = source::vm_production();
+    let mut rejected = BTreeMap::new();
+    let mut bodies = 0;
+    for f in source.functions.values().flatten().filter(|f| {
+        let path = &f.site.file;
+        path.contains("/runtime/vm/scope/")
+            || path.ends_with("/vm/boundary.rs")
+            || path.ends_with("/vm/machine.rs")
+            || path.ends_with("/vm/bytecode/feedback.rs")
+            || path.ends_with("/vm/guest/mod.rs")
+            || path.ends_with("/test_report/vm.rs")
+            || path.ends_with("/trace/vm.rs")
+            || path.ends_with("/trace/filter/vm.rs")
+            || path.ends_with("/confirmation/vm.rs")
+            || path.ends_with("/exceptions/vm.rs")
+            || path.ends_with("/options/vm.rs")
+            || [
+                "::eval_define_package",
+                "::vm_define_package",
+                "::vm_fault",
+                "::call_unary",
+                "::general_call",
+                "::scoped_options_call",
+                "::options_definition",
+                "::vm_package_form",
+                "::vm_once",
+                "::vm_dialog_body",
+                "::vm_names",
+                "::vm_message",
+                "::vm_finish_data",
+                "::vm_set_options",
+                "::vm_check_abort",
+                "::vm_check_abort_body",
+                "::vm_check_abort_explicit",
+            ]
+            .iter()
+            .any(|suffix| f.id.ends_with(suffix))
+    }) {
+        bodies += 1;
+        for edge in regions::definition_edges(source, f).rejected {
+            *rejected.entry(edge.kind).or_insert(0) += 1;
+        }
+    }
+    println!("C3b dynamic scope retention bodies={bodies} rejected={rejected:?}");
+    assert_eq!(bodies, 98);
+    assert_eq!(
+        rejected,
+        BTreeMap::from([(Kind::RET001, 16), (Kind::RET002, 1604), (Kind::RET003, 58)])
     );
 }

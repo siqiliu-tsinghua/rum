@@ -229,56 +229,52 @@ fn every_guest_callback_row_has_a_sizing_disposition() {
     );
 }
 
-#[test]
-fn stage_c1_ports_every_feedback_row_and_phase_in_the_projection() {
+fn assert_ported_family(reason: &str, inventory: &str, count: usize) {
     let effects: BTreeMap<_, _> = rows(EFFECTS).map(|e| (e[0], (e[2], e[5]))).collect();
     let mut expected = BTreeMap::new();
     for r in rows(CATALOG).filter(|r| r[8] == "GuestEntries") {
         let name = r[0].strip_prefix("System`").unwrap();
         let phases: Vec<_> = r[9].split(',').map(|p| effects[p]).collect();
-        if project(name, &phases)
-            == Some((
-                Route::NewFrame,
-                "previous answer controls the next call or early exit",
-            ))
-        {
+        if project(name, &phases) == Some((Route::NewFrame, reason)) {
             expected.insert(name, r[9]);
         }
     }
     let mut ported = BTreeMap::new();
-    for row in rows(include_str!(
-        "../../crates/rum-stdlib/tests/suspension_oracle/inventory/vm-feedback-c1.tsv"
-    )) {
+    for row in rows(inventory) {
         assert_eq!(row.len(), 2);
         assert!(ported.insert(row[0], row[1]).is_none());
     }
     assert_eq!(ported, expected);
-    assert_eq!(ported.len(), 25);
+    assert_eq!(ported.len(), count);
+}
+
+#[test]
+fn stage_c1_ports_every_feedback_row_and_phase_in_the_projection() {
+    assert_ported_family(
+        "previous answer controls the next call or early exit",
+        include_str!(
+            "../../crates/rum-stdlib/tests/suspension_oracle/inventory/vm-feedback-c1.tsv"
+        ),
+        25,
+    );
 }
 
 #[test]
 fn stage_c2_ports_every_prepared_target_row_and_phase_in_the_projection() {
-    let effects: BTreeMap<_, _> = rows(EFFECTS).map(|e| (e[0], (e[2], e[5]))).collect();
-    let mut expected = BTreeMap::new();
-    for r in rows(CATALOG).filter(|r| r[8] == "GuestEntries") {
-        let name = r[0].strip_prefix("System`").unwrap();
-        let phases: Vec<_> = r[9].split(',').map(|p| effects[p]).collect();
-        if project(name, &phases)
-            == Some((
-                Route::NewFrame,
-                "prepared target, bindings and pending store or rule",
-            ))
-        {
-            expected.insert(name, r[9]);
-        }
-    }
-    let mut ported = BTreeMap::new();
-    for row in rows(include_str!(
-        "../../crates/rum-stdlib/tests/suspension_oracle/inventory/vm-prepared-c2.tsv"
-    )) {
-        assert_eq!(row.len(), 2);
-        assert!(ported.insert(row[0], row[1]).is_none());
-    }
-    assert_eq!(ported, expected);
-    assert_eq!(ported.len(), 24);
+    assert_ported_family(
+        "prepared target, bindings and pending store or rule",
+        include_str!(
+            "../../crates/rum-stdlib/tests/suspension_oracle/inventory/vm-prepared-c2.tsv"
+        ),
+        24,
+    );
+}
+
+#[test]
+fn stage_c3b_ports_every_dynamic_scope_row_and_phase_in_the_projection() {
+    assert_ported_family(
+        "dynamic scope, observation or nonlocal exit",
+        include_str!("../../crates/rum-stdlib/tests/suspension_oracle/inventory/vm-scope-c3b.tsv"),
+        29,
+    );
 }

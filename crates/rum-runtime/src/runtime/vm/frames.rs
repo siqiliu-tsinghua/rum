@@ -12,6 +12,7 @@ pub(in crate::runtime) enum Frame {
     Each(Each),
     Feedback(Box<super::feedback::Feedback>),
     Prepared(Box<super::prepared::Prepared>),
+    Scope(Box<super::scope::Scope>),
 }
 
 #[derive(rum_derive::FrameRootTrace)]

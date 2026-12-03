@@ -13,7 +13,7 @@ pub(super) fn debug_bool_expr(value: bool) -> Expr {
         system_expr("False")
     }
 }
-pub(super) fn elapsed_duration_expr(duration: Duration) -> Expr {
+pub(in crate::runtime) fn elapsed_duration_expr(duration: Duration) -> Expr {
     let numerator = BigInt::from(duration.as_nanos());
     let denominator = BigInt::from(1_000_000_000_u64);
     let rational = Rational::new(numerator, denominator)

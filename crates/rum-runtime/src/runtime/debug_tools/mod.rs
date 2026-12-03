@@ -20,3 +20,12 @@ use self::properties::association_property_by_name;
 use self::shared::{
     debug_bool_expr, elapsed_duration_expr, render_echo_fragment, runtime_message_emit_expr,
 };
+
+#[cfg(any(test, feature = "suspension-vm"))]
+pub(in crate::runtime) use shared::elapsed_duration_expr as vm_duration;
+
+#[cfg(any(test, feature = "suspension-vm"))]
+pub(in crate::runtime) use reap::{normalize_reap_patterns, record_sown_value};
+
+#[cfg(any(test, feature = "suspension-vm"))]
+pub(in crate::runtime) use trace::VmTrace;

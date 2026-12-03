@@ -333,3 +333,33 @@ fn prepared_target_retains_its_prefix_and_commits_once_after_the_last_child() {
         Expr::small_integer(7)
     );
 }
+
+#[test]
+fn nested_scopes_park_on_the_vm_and_disarm_in_return_order() {
+    let _entry = NativeStackEntry::enter();
+    let mut session = vm_session();
+    test_builtins::register_test_control_builtins(&mut session);
+    session.bind_core_vm_builtins();
+    let expr=session.lower_text(r#"WithCleanup[WithCleanup[InputString["body"], InputString["inner"]], InputString["outer"]]"#).unwrap();
+    let mut machine = Machine::new(&session, expr).unwrap();
+    for (prompt, arms) in [("body", 2), ("inner", 1), ("outer", 0)] {
+        assert!(
+            matches!(machine.run_until_input(&mut session), Err(EvalError::InputRequired{request}) if request.prompt==prompt)
+        );
+        assert_eq!(
+            machine
+                .frames
+                .iter()
+                .filter(|f| matches!(f,Frame::Scope(scope) if scope.armed_cleanup()))
+                .count(),
+            arms
+        );
+        machine
+            .values
+            .push(session.resume_suspended_evaluation("answer").unwrap());
+    }
+    assert_eq!(
+        machine.run_until_input(&mut session).unwrap(),
+        Expr::string("answer")
+    );
+}

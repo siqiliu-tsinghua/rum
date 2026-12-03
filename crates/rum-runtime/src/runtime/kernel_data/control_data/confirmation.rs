@@ -11,7 +11,7 @@ enum ConfirmQuietSelectors {
 }
 
 #[derive(Clone, FrameRootTrace)]
-enum SuspendedConfirmQuietSelectors {
+pub(in crate::runtime) enum SuspendedConfirmQuietSelectors {
     All,
     Exact(Arc<[MessageSelector]>),
 }
@@ -388,3 +388,8 @@ fn rewrite_untagged_confirms(expr: Expr, tag: &Expr) -> Expr {
         other => other,
     }
 }
+
+#[cfg(any(test, feature = "suspension-vm"))]
+mod vm;
+#[cfg(any(test, feature = "suspension-vm"))]
+pub(in crate::runtime) use vm::VmConfirmation;

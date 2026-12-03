@@ -407,7 +407,11 @@ pub(in crate::runtime) fn builtin_define_package(
     args: &SharedArgs,
 ) -> Result<Expr, EvalError> {
     let args = args.as_ref();
-    session.eval_define_package(args)
+    session.eval_define_package(
+        args,
+        #[cfg(any(test, feature = "suspension-vm"))]
+        None,
+    )
 }
 
 pub(in crate::runtime) fn builtin_restore_sealed_references(

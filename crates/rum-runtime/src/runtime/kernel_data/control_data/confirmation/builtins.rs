@@ -293,7 +293,7 @@ impl Session {
         )
     }
 
-    fn finish_confirm_failure(
+    pub(super) fn finish_confirm_failure(
         &mut self,
         raw_expr: Expr,
         value: Expr,

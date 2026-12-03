@@ -118,3 +118,14 @@ impl Session {
         }
     }
 }
+
+#[cfg(any(test, feature = "suspension-vm"))]
+pub(in crate::runtime) use cleanup::finish_with_cleanup_outcomes;
+
+#[cfg(any(test, feature = "suspension-vm"))]
+pub(in crate::runtime) use abort_cleanup::PropagateAbortsMode;
+#[cfg(any(test, feature = "suspension-vm"))]
+pub(in crate::runtime) use confirmation::VmConfirmation;
+
+#[cfg(any(test, feature = "suspension-vm"))]
+pub(in crate::runtime) use exceptions::VmExceptions;

@@ -61,7 +61,9 @@ fn simple_pattern(expr: &Expr, typed: bool) -> bool {
 }
 
 pub(in crate::runtime::vm) fn supported_definition(lhs: &Expr) -> bool {
-    simple_pattern(lhs, false) || call_items_with_head(lhs, &system_expr("MessageName")).is_some()
+    options_definition(lhs)
+        || simple_pattern(lhs, false)
+        || call_items_with_head(lhs, &system_expr("MessageName")).is_some()
 }
 
 /// Apply only a checked structural matcher. The caller schedules the selected
@@ -181,4 +183,52 @@ pub(in crate::runtime::vm) fn user_rule(
         }
     }
     Ok(None)
+}
+
+fn options_definition(lhs: &Expr) -> bool {
+    matches!(lhs,Expr::Call{head,args} if expr_as_symbol(head).is_some_and(|s|!s.is_system())
+        && matches!(args.as_ref(),[p] if matches!(call_items_with_head(p,&system_expr("OptionsPattern")),Some([]))))
+}
+
+impl Machine {
+    pub(in crate::runtime::vm) fn scoped_options_call(
+        &mut self,
+        s: &mut Session,
+        name: Symbol,
+        args: &SharedArgs,
+    ) -> Result<bool, EvalError> {
+        let Some(def) = s.definitions.get(&name) else {
+            return Ok(false);
+        };
+        let Some(rule) = def
+            .down_values
+            .first()
+            .filter(|rule| options_definition(&rule.lhs))
+        else {
+            return Ok(false);
+        };
+        if !rule.guards.is_empty() {
+            return Err(error("unsupported guarded OptionsPattern definition"));
+        }
+        let call = Expr::call_with_shared_args(Expr::Atom(Atom::Symbol(name)), args.clone());
+        let Some(scope) = s.option_value_scope_for_definition(&rule.lhs, &call) else {
+            return Ok(false);
+        };
+        let body = rule.rhs.clone();
+        s.push_rule_applied_trace(
+            RuleApplicationSource::DownValue,
+            &call,
+            &rule.lhs.clone(),
+            &body,
+        );
+        s.option_value_scopes.push(scope);
+        s.refresh_memory_owner(
+            crate::runtime::debug_tools::resources::MemoryOwner::OptionValueScopes,
+        );
+        self.scope_step(
+            s,
+            super::super::scope::Next::Eval(body, super::super::scope::Phase::PopOptions),
+        )?;
+        Ok(true)
+    }
 }

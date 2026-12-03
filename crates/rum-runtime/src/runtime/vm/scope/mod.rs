@@ -1,0 +1,431 @@
+//! A scope owns the pending operation after one guest return. Both a normal
+//! value and a nonlocal exit arrive at the same phase. Only the machine enters
+//! child bytecode, so the scope's locals survive input and instruction pauses.
+use super::{error, frames::Frame, machine::Machine};
+use crate::runtime::kernel_api::{AbandonmentContext, FrameRootTrace, FrameRootVisitor};
+use crate::runtime::model::OutputMark;
+use crate::runtime::suspension::OutputBoundary;
+use crate::runtime::*;
+use rum_core::{Expr, SharedArgs, Symbol};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+mod bindings;
+mod control;
+mod matches;
+mod observe;
+pub(in crate::runtime) use matches::pattern;
+
+pub const FAMILY: &[&str] = &[
+    "AbortProtect",
+    "AbsoluteTiming",
+    "Block",
+    "BlockRandom",
+    "Catch",
+    "CatchExceptions",
+    "Check",
+    "CheckAbort",
+    "ConfirmQuiet",
+    "DefinePackage",
+    "Dialog",
+    "Enclose",
+    "EvaluationData",
+    "MemoryConstrained",
+    "Module",
+    "Once",
+    "OptionValue",
+    "Quiet",
+    "Reap",
+    "RepeatedTiming",
+    "Sow",
+    "TestReport",
+    "TimeConstrained",
+    "Timing",
+    "Trace",
+    "TraceDetail",
+    "TracePrint",
+    "With",
+    "WithCleanup",
+];
+
+pub(super) const SUPPORT: &[&str] = &[
+    "Abort",
+    "Return",
+    "Message",
+    "MessageName",
+    "SeedRandom",
+    "RandomInteger",
+    "Table",
+    "While",
+    "Pause",
+    "Exit",
+    "Hold",
+    "Begin",
+    "Names",
+    "Confirm",
+    "TestCreate",
+    "Failure",
+    "Blank",
+    "Pattern",
+    "PatternTest",
+    "Condition",
+    "Exception",
+    "OptionsPattern",
+    "ThrowException",
+    "HoldComplete",
+    "FailureQ",
+    "Unprotect",
+    "SetOptions",
+];
+
+pub(super) fn admits(name: &str) -> bool {
+    FAMILY.contains(&name) || SUPPORT.contains(&name)
+}
+
+pub(super) type Outcome = Result<Expr, EvalError>;
+pub(in crate::runtime) enum Next {
+    Eval(Expr, Phase),
+    Return(Expr),
+}
+
+#[derive(rum_derive::FrameRootTrace)]
+pub(in crate::runtime) struct Scope {
+    pub(super) base: usize,
+    pub(super) phase: Phase,
+}
+
+#[derive(rum_derive::FrameRootTrace)]
+pub(in crate::runtime) enum Phase {
+    Tail,
+    SetOptions(Vec<Symbol>, bool, SharedArgs),
+    CleanupInit(Expr, Expr),
+    CleanupPrimary(Expr),
+    CleanupFinish(Outcome),
+    AbortProtect(usize),
+    Random(PrngState),
+    Dialog,
+    Report(crate::runtime::debug_tools::test_report::ReportPhase),
+    Data(Expr, Option<Expr>, OutputMark, bool, Instant),
+    Trace(crate::runtime::debug_tools::VmTrace),
+    Options(crate::runtime::options::VmOptions),
+    PopOptions,
+    Catch(Option<Expr>, Option<Expr>),
+    CatchForm(EvalError, Option<Expr>),
+    CatchMatch(EvalError, Option<Expr>),
+    CheckAbortDefault(SharedArgs),
+    CheckAbortOption(SharedArgs),
+    CheckAbortBody(
+        Expr,
+        crate::runtime::kernel_data::control_data::PropagateAbortsMode,
+        usize,
+    ),
+    CheckAbortFallback(
+        crate::runtime::kernel_data::control_data::PropagateAbortsMode,
+        bool,
+        usize,
+    ),
+    Confirmation(crate::runtime::kernel_data::control_data::VmConfirmation),
+    Exceptions(crate::runtime::kernel_data::control_data::VmExceptions),
+    Reap,
+    ReapGroups(Expr),
+    Sow(matches::Sow),
+    Package(
+        Arc<crate::runtime::scoping::packages::PackageInstallPlan>,
+        usize,
+    ),
+    Once(String),
+    Timing(Expr, usize, Instant, Option<Duration>),
+    Limit(Symbol, SharedArgs),
+    Time(Option<Instant>, Option<Expr>),
+    Memory(Option<usize>, Option<Expr>),
+    Bindings(bindings::Bindings),
+    Bound(bindings::Restore),
+    Message(
+        Symbol,
+        Option<Vec<MessageSelector>>,
+        OutputMark,
+        Option<Expr>,
+    ),
+    WhileTest(Expr, Expr),
+    WhileBody(Expr, Expr),
+    Table(Expr, usize, Vec<Expr>),
+}
+
+#[derive(rum_derive::FrameRootTrace)]
+pub(super) enum Retirement {
+    Cleanup(Expr),
+    Random(PrngState),
+    Abort(usize),
+    Time(Option<Instant>),
+    Memory(Option<usize>),
+    Bindings(bindings::Restore),
+    Messages(OutputMark),
+    Data(OutputMark, bool),
+    Trace(OutputMark, bool),
+    Stream(OutputMark),
+    OptionScope,
+    AbortCheckpoint(usize),
+    Reap,
+    Package(Arc<crate::runtime::scoping::packages::PackageInstallPlan>),
+}
+
+impl Retirement {
+    pub(super) fn output_boundary(&self) -> OutputBoundary {
+        match self {
+            Self::Data(mark, _) => OutputBoundary::all(*mark, *mark, *mark),
+            Self::Trace(mark, _) => OutputBoundary::trace(*mark),
+            Self::Stream(mark) => OutputBoundary::all(*mark, *mark, *mark),
+            Self::Messages(mark) => OutputBoundary::messages(*mark),
+            _ => OutputBoundary::default(),
+        }
+    }
+
+    pub(super) fn restore(&self, c: &mut AbandonmentContext<'_>) {
+        match self {
+            Self::AbortCheckpoint(depth) => c.restore_abort_checkpoint(*depth),
+            Self::Reap => c.pop_reap_scope(),
+            Self::Package(plan) => c.rollback_package_install(plan),
+            Self::OptionScope => c.pop_option_value_scope(),
+            Self::Data(mark, prior) => c.restore_evaluation_data_capture(*mark, *prior),
+            Self::Trace(_, prior) => c.restore_trace_capture(*prior),
+            Self::Stream(mark) => c.restore_stream_capture(*mark),
+            Self::Cleanup(_) => (),
+            Self::Random(state) => c.restore_prng_state(*state),
+            Self::Abort(checkpoint) => c.restore_abort_protect_scope(*checkpoint),
+            Self::Time(prior) => c.restore_time_deadline(*prior),
+            Self::Memory(prior) => c.restore_memory_limit(*prior),
+            Self::Bindings(restore) => restore.abandon(c),
+            Self::Messages(mark) => c.restore_message_capture(*mark),
+        }
+    }
+}
+
+impl Scope {
+    pub(super) fn visit_capacity(&self, v: &mut dyn FrameRootVisitor) {
+        v.visit_vm_capacity(1, size_of::<Self>());
+        match &self.phase {
+            Phase::Bindings(b) => b.visit_capacity(v),
+            Phase::Bound(r) => r.visit_capacity(v),
+            Phase::Options(options) => options.visit_capacity(v),
+            Phase::Report(report) => report.visit_capacity(v),
+            Phase::Trace(trace) => trace.visit_capacity(v),
+            Phase::Exceptions(exceptions) => exceptions.visit_capacity(v),
+            Phase::Sow(sow) => sow.visit_capacity(v),
+            Phase::SetOptions(targets, ..) => visit_vec(v, targets),
+            Phase::Message(_, Some(selectors), ..) => {
+                visit_selectors(v, selectors, selectors.capacity())
+            }
+            Phase::Confirmation(confirmation) => confirmation.visit_capacity(v),
+            Phase::Package(plan, _) => plan.visit_capacity(v),
+            Phase::Table(_, _, items) => v.visit_vm_capacity(items.capacity(), size_of::<Expr>()),
+            Phase::Once(key) => v.visit_vm_capacity(key.capacity(), 1),
+            _ => (),
+        }
+    }
+}
+
+impl Phase {
+    pub(super) fn retirement(&self) -> Option<Retirement> {
+        Some(match self {
+            Self::CleanupInit(_, cleanup) | Self::CleanupPrimary(cleanup) => {
+                Retirement::Cleanup(cleanup.clone())
+            }
+            Self::Random(state) => Retirement::Random(*state),
+            Self::AbortProtect(mark) => Retirement::Abort(*mark),
+            Self::Time(prior, _) => Retirement::Time(*prior),
+            Self::Memory(prior, _) => Retirement::Memory(*prior),
+            Self::Bindings(b) => Retirement::Bindings(b.restore.clone()),
+            Self::Bound(r) => Retirement::Bindings(r.clone()),
+            Self::CheckAbortFallback(_, true, mark) => Retirement::AbortCheckpoint(*mark),
+            Self::Confirmation(c) => return c.retirement_mark().map(Retirement::Messages),
+            Self::Reap => Retirement::Reap,
+            Self::Report(r) => return r.mark().map(Retirement::Stream),
+            Self::Trace(t) => return t.mark().map(|(m, p)| Retirement::Trace(m, p)),
+            Self::Data(_, _, mark, prior, _) => Retirement::Data(*mark, *prior),
+            Self::PopOptions => Retirement::OptionScope,
+            Self::Package(plan, _) => Retirement::Package(plan.clone()),
+            Self::Message(_, _, mark, _) => Retirement::Messages(*mark),
+            _ => return None,
+        })
+    }
+
+    pub(super) fn resume(self, s: &mut Session, result: Outcome) -> Result<Next, EvalError> {
+        if matches!(result, Err(EvalError::VmError(_)))
+            && !matches!(
+                self,
+                Self::CleanupInit(..) | Self::CleanupPrimary(_) | Self::CleanupFinish(_)
+            )
+        {
+            if let Some(guard) = self.retirement() {
+                s.rollback_capture_output(guard.output_boundary());
+                guard.restore(&mut AbandonmentContext::vm_fault(s));
+            }
+            return result.map(Next::Return);
+        }
+        match self {
+            Self::Tail => result.map(Next::Return),
+            Self::Report(r) => r.resume(s, result),
+            Self::Options(o) => o.resume(s, result?),
+            Self::PopOptions => {
+                s.option_value_scopes.pop();
+                s.refresh_memory_owner(
+                    crate::runtime::debug_tools::resources::MemoryOwner::OptionValueScopes,
+                );
+                result.map(Next::Return)
+            }
+            Self::Data(input, props, mark, prior, started) => s
+                .vm_finish_data(input, props, mark, prior, started, result)
+                .map(Next::Return),
+            Self::Trace(t) => t.resume(s, result),
+            Self::Catch(..)
+            | Self::CatchForm(..)
+            | Self::CatchMatch(..)
+            | Self::Exceptions(..)
+            | Self::Reap
+            | Self::ReapGroups(_)
+            | Self::Sow(..) => matches::resume(s, self, result),
+            Self::CheckAbortOption(args) => s.vm_check_abort_body(&args, result?),
+            Self::CheckAbortDefault(args) => s.vm_check_abort_explicit(&args, result?),
+            Self::CheckAbortBody(fallback, mode, mark) => {
+                let protected = match &result {
+                    Ok(_) if s.abort_protect_pending > mark => true,
+                    Err(EvalError::Abort) => false,
+                    Err(EvalError::ProtectedAbort) => true,
+                    _ => return result.map(Next::Return),
+                };
+                Ok(Next::Eval(
+                    fallback,
+                    Self::CheckAbortFallback(mode, protected, mark),
+                ))
+            }
+            Self::CheckAbortFallback(mode, protected, mark) => s
+                .resume_check_abort_after_fallback(mode, protected, mark, result)
+                .map(Next::Return),
+            Self::Confirmation(c) => c.resume(s, result),
+            Self::Package(plan, i) => s.vm_package_form(plan, i, result),
+            Self::Bindings(b) => b.advance(s, Some(result)),
+            Self::Bound(restore) => restore.finish(s, result).map(Next::Return),
+            Self::Timing(..)
+            | Self::Limit(..)
+            | Self::Time(..)
+            | Self::Memory(..)
+            | Self::Message(..) => observe::resume(s, self, result),
+            _ => control::resume(s, self, result),
+        }
+    }
+}
+
+pub(super) fn start(
+    s: &mut Session,
+    name: Symbol,
+    args: SharedArgs,
+    handler: BuiltinFn,
+) -> Result<Next, EvalError> {
+    match name.name() {
+        "Catch" | "CatchExceptions" | "Reap" | "Sow" => matches::start(s, name, args),
+        "Confirm" | "ConfirmQuiet" | "Enclose" => s.vm_confirm_start(name, &args),
+        "TestReport" => s.vm_report(args),
+        "OptionValue" => s.vm_options(args),
+        "Trace" | "TracePrint" | "TraceDetail" => s.vm_trace_start(name, args),
+        "EvaluationData" => match args.as_ref() {
+            [body] | [body, _] => {
+                let prior = s.tracing_enabled;
+                let mark = s.output_mark();
+                s.tracing_enabled = true;
+                Ok(Next::Eval(
+                    body.clone(),
+                    Phase::Data(
+                        body.clone(),
+                        args.get(1).cloned(),
+                        mark,
+                        prior,
+                        Instant::now(),
+                    ),
+                ))
+            }
+            _ => Ok(Next::Return(s.invalid_call_with_arg_range(
+                "EvaluationData",
+                &args,
+                1,
+                2,
+            ))),
+        },
+        "DefinePackage" => s.vm_define_package(&args),
+        "CheckAbort" => s.vm_check_abort(&args),
+        "Block" | "Module" | "With" => bindings::start(s, name, &args),
+        "Timing" | "AbsoluteTiming" | "RepeatedTiming" | "MemoryConstrained"
+        | "TimeConstrained" | "Check" | "Quiet" => observe::start(s, name, args),
+        _ => control::start(s, name, args, handler),
+    }
+}
+
+impl Machine {
+    pub(super) fn scope_step(&mut self, s: &mut Session, next: Next) -> Result<(), EvalError> {
+        self.program.tracing = s.tracing_enabled;
+        match next {
+            Next::Return(value) => {
+                self.values.push(value);
+                Ok(())
+            }
+            Next::Eval(expr, phase) => {
+                let base = self.values.len();
+                self.frames
+                    .push(Frame::Scope(Box::new(Scope { base, phase })));
+                self.push_expression(s, expr, false)
+            }
+        }
+    }
+
+    pub(super) fn raise(&mut self, s: &mut Session, mut err: EvalError) -> Result<(), EvalError> {
+        while let Some(frame) = self.frames.pop() {
+            match frame {
+                Frame::Code(code) => {
+                    if let Some(&(entry, blocks, definitions)) = self.program.temporaries.last() {
+                        if entry == code.block {
+                            self.program.temporaries.pop();
+                            self.program.blocks.truncate(blocks);
+                            self.program.definitions.truncate(definitions);
+                        }
+                    }
+                }
+                Frame::Scope(f) => {
+                    self.values.truncate(f.base);
+                    match f
+                        .phase
+                        .resume(s, Err(err))
+                        .and_then(|next| self.scope_step(s, next))
+                    {
+                        Ok(()) => return Ok(()),
+                        Err(next) => err = next,
+                    }
+                }
+                _ => (),
+            }
+        }
+        Err(err)
+    }
+}
+
+pub(in crate::runtime) fn visit_vec<T>(v: &mut dyn FrameRootVisitor, items: &Vec<T>) {
+    v.visit_vm_capacity(items.capacity(), size_of::<T>());
+}
+pub(in crate::runtime) fn visit_selectors(
+    v: &mut dyn FrameRootVisitor,
+    items: &[MessageSelector],
+    capacity: usize,
+) {
+    v.visit_vm_capacity(capacity, size_of::<MessageSelector>());
+    for item in items {
+        v.visit_vm_capacity(
+            item.symbol.capacity() + item.tag.as_ref().map_or(0, String::capacity),
+            1,
+        );
+    }
+}
+
+#[cfg(test)]
+impl Scope {
+    pub(in crate::runtime) fn armed_cleanup(&self) -> bool {
+        matches!(self.phase.retirement(), Some(Retirement::Cleanup(_)))
+    }
+}

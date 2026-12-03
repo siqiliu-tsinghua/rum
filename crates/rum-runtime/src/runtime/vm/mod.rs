@@ -30,6 +30,8 @@ pub mod prepared;
 #[cfg(any(test, feature = "suspension-vm"))]
 mod resources;
 #[cfg(any(test, feature = "suspension-vm"))]
+pub mod scope;
+#[cfg(any(test, feature = "suspension-vm"))]
 mod trace;
 
 #[cfg(any(test, feature = "suspension-vm"))]
@@ -49,7 +51,6 @@ const BUILTINS: &[&str] = &[
     "Nand",
     "Nor",
     "Total",
-    "WithCleanup",
     "Input",
     "Function",
     "Switch",
@@ -61,7 +62,6 @@ const BUILTINS: &[&str] = &[
     "IntegerQ",
     "OddQ",
     "Throw",
-    "Block",
     "Sequence",
     "Association",
     "Subtract",
@@ -74,6 +74,13 @@ const BUILTINS: &[&str] = &[
     "Part",
     "Identity",
 ];
+
+#[cfg(any(test, feature = "suspension-vm"))]
+const BINDING_COUNT: usize = BUILTINS.len()
+    + feedback::FAMILY.len()
+    + prepared::FAMILY.len()
+    + scope::FAMILY.len()
+    + scope::SUPPORT.len();
 
 #[cfg(any(test, feature = "suspension-vm"))]
 enum Mode {
@@ -99,6 +106,8 @@ fn binding_index(symbol: &Symbol) -> Option<usize> {
                 .iter()
                 .chain(feedback::FAMILY)
                 .chain(prepared::FAMILY)
+                .chain(scope::FAMILY)
+                .chain(scope::SUPPORT)
                 .enumerate()
                 .map(|(i, &name)| (Symbol::system(name), i))
                 .collect()
@@ -113,7 +122,7 @@ pub(in crate::runtime) struct Engine {
     #[cfg(any(test, feature = "suspension-vm"))]
     mode: Mode,
     #[cfg(any(test, feature = "suspension-vm"))]
-    bindings: [Binding; BUILTINS.len() + feedback::FAMILY.len() + prepared::FAMILY.len()],
+    bindings: [Binding; BINDING_COUNT],
     #[cfg(any(test, feature = "suspension-vm"))]
     feedback: Option<feedback::Driver>,
     #[cfg(any(test, feature = "suspension-vm"))]
@@ -128,7 +137,7 @@ impl Engine {
         #[cfg(any(test, feature = "suspension-vm"))]
         mode: Mode::Walker,
         #[cfg(any(test, feature = "suspension-vm"))]
-        bindings: [Binding::Core; BUILTINS.len() + feedback::FAMILY.len() + prepared::FAMILY.len()],
+        bindings: [Binding::Core; BINDING_COUNT],
         #[cfg(any(test, feature = "suspension-vm"))]
         feedback: None,
         #[cfg(any(test, feature = "suspension-vm"))]
@@ -193,8 +202,7 @@ impl Session {
     pub fn bind_core_vm_builtins(&mut self) {
         #[cfg(any(test, feature = "suspension-vm"))]
         {
-            self.engine.bindings =
-                [Binding::Core; BUILTINS.len() + feedback::FAMILY.len() + prepared::FAMILY.len()];
+            self.engine.bindings = [Binding::Core; BINDING_COUNT];
         }
     }
 }

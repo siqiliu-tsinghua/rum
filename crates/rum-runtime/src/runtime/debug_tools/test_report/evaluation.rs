@@ -214,7 +214,7 @@ impl Session {
         }
     }
 
-    fn finish_eval_expr_with_stream_capture(
+    pub(super) fn finish_eval_expr_with_stream_capture(
         &mut self,
         started: Instant,
         mark: OutputMark,
@@ -321,7 +321,7 @@ fn failure_type_from_string(value: &str) -> &'static str {
     }
 }
 
-fn wrap_test_case_with_constraints(input: Expr, options: &TestReportOptions) -> Expr {
+pub(super) fn wrap_test_case_with_constraints(input: Expr, options: &TestReportOptions) -> Expr {
     let mut wrapped = input;
 
     if let Some(limit) = options.time_constraint.clone() {
@@ -341,7 +341,7 @@ fn wrap_test_case_with_constraints(input: Expr, options: &TestReportOptions) -> 
     wrapped
 }
 
-fn finish_test_case_input_outcome(
+pub(super) fn finish_test_case_input_outcome(
     started: Instant,
     outcome: EvalCapturedOutcome,
 ) -> EvalCapturedOutcome {

@@ -148,3 +148,6 @@ pub(super) fn resume_trace_filter(
     };
     session.drive_trace_filter(work, pending)
 }
+
+#[cfg(any(test, feature = "suspension-vm"))]
+mod vm;

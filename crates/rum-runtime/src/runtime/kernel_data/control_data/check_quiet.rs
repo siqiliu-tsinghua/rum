@@ -112,7 +112,7 @@ impl Session {
         }
     }
 
-    fn resume_quiet_after_primary(
+    pub(in crate::runtime) fn resume_quiet_after_primary(
         &mut self,
         selectors: Option<&[MessageSelector]>,
         mark: OutputMark,

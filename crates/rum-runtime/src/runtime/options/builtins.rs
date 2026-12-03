@@ -157,7 +157,7 @@ impl Session {
         }
     }
 
-    fn finish_set_options_from_resolved(
+    pub(in crate::runtime) fn finish_set_options_from_resolved(
         &mut self,
         targets: &[Symbol],
         preserve_target_list_shape: bool,
@@ -584,3 +584,31 @@ impl crate::runtime::suspension::SuspensionFrame for OptionValuesSuspensionFrame
         crate::runtime::suspension::FrameAction::complete(resumed)
     }
 }
+
+#[cfg(any(test, feature = "suspension-vm"))]
+impl Session {
+    pub(in crate::runtime) fn vm_set_options(
+        &mut self,
+        args: &SharedArgs,
+    ) -> Result<crate::runtime::vm::scope::Next, EvalError> {
+        use crate::runtime::vm::scope::{Next, Phase};
+        let Some(targets) = self.normalize_symbol_target_exprs(&args[0], true) else {
+            return Ok(Next::Return(self.invalid_call_with_arg_form(
+                "SetOptions",
+                args,
+                OptionsNormalizationError::InvalidTarget.message(),
+            )));
+        };
+        let list = matches!(&args[0],Expr::Call{head,..} if is_system_symbol_name(head,"List"));
+        Ok(Next::Eval(
+            Expr::call(system_expr("List"), args[1..].to_vec()),
+            Phase::SetOptions(targets, list, args.clone()),
+        ))
+    }
+}
+
+#[cfg(any(test, feature = "suspension-vm"))]
+#[path = "vm.rs"]
+mod vm;
+#[cfg(any(test, feature = "suspension-vm"))]
+pub(in crate::runtime) use vm::VmOptions;

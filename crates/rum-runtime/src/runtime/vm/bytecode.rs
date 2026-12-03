@@ -34,8 +34,6 @@ pub(in crate::runtime) enum Instruction {
     List(usize, bool),
     Plus(usize),
     Define(usize),
-    ArmCleanup(Held),
-    DisarmCleanup,
     Call(Symbol),
     Each(Traversal, usize, Vec<usize>),
     InputString(usize),
@@ -59,6 +57,7 @@ pub(super) struct Definition {
     pub lhs: Expr,
     pub rhs: Expr,
     pub body: usize,
+    traced: bool,
 }
 
 #[derive(Default, rum_derive::FrameRootTrace)]
@@ -113,7 +112,7 @@ impl Program {
         if let Some(id) = self
             .definitions
             .iter()
-            .position(|d| &d.lhs == lhs && &d.rhs == rhs)
+            .position(|d| d.traced == self.tracing && &d.lhs == lhs && &d.rhs == rhs)
         {
             return Ok(id);
         }
@@ -123,6 +122,7 @@ impl Program {
             lhs: lhs.clone(),
             rhs: rhs.clone(),
             body,
+            traced: self.tracing,
         });
         Ok(id)
     }
@@ -231,6 +231,16 @@ impl Compiler<'_> {
                 return Ok(());
             }
             Expr::Call { head, args } if expr_as_symbol(head).is_none() => {
+                if matches!(head.as_ref(),Expr::Call{head,..} if crate::runtime::is_system_symbol_name(head,"Association"))
+                {
+                    self.held_child(head, 0, false)?;
+                    for (i, arg) in args.iter().enumerate() {
+                        self.held_child(arg, i, false)?;
+                    }
+                    self.code
+                        .push(Instruction::Guest(super::guest::Op::Apply(args.len())));
+                    return Ok(());
+                }
                 let Some(function) = crate::runtime::parse_function(head) else {
                     return Err(error("unsupported computed head"));
                 };
@@ -259,7 +269,18 @@ impl Compiler<'_> {
         };
         if !name.is_system() {
             if self.locals.contains(&Parameter::Named(*name)) {
-                return Err(error("unsupported computed head"));
+                let slot = self
+                    .locals
+                    .iter()
+                    .rposition(|slot| *slot == Parameter::Named(*name))
+                    .ok_or_else(|| error("missing callable local"))?;
+                self.code.push(Instruction::Local(slot));
+                for (i, arg) in args.iter().enumerate() {
+                    self.held_child(arg, i, false)?;
+                }
+                self.code
+                    .push(Instruction::Guest(super::guest::Op::Apply(args.len())));
+                return Ok(());
             }
             for (i, arg) in args.iter().enumerate() {
                 self.held_child(arg, i, false)?;
@@ -332,16 +353,6 @@ impl Compiler<'_> {
                 }
                 ("SetDelayed", [lhs, rhs])
                     if top && self.locals.is_empty() && self.literal_definition(lhs, rhs) => {}
-                ("WithCleanup", [primary, cleanup]) if top => {
-                    let guard = self.guard(*name);
-                    self.code
-                        .push(Instruction::ArmCleanup(Held::new(cleanup, self.locals)));
-                    self.held_child(primary, 0, top)?;
-                    self.code.push(Instruction::DisarmCleanup);
-                    self.held_child(cleanup, 1, top)?;
-                    self.code.push(Instruction::Discard);
-                    self.finish_guard(guard, *name);
-                }
                 ("Map" | "Scan", [function, source]) => {
                     let mode = if name.is_system_name("Map") {
                         Traversal::Map
@@ -364,7 +375,9 @@ impl Compiler<'_> {
                 _ if self.extended(*name, expr, args, top)? => {
                     if matches!(
                         self.code.last(),
-                        Some(Instruction::Guest(super::guest::Op::Prepared(_)))
+                        Some(Instruction::Guest(
+                            super::guest::Op::Prepared(_) | super::guest::Op::FinishCall(_)
+                        ))
                     ) {
                         return Ok(());
                     }

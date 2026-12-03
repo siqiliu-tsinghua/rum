@@ -93,7 +93,7 @@ impl Session {
     }
 }
 
-fn finish_with_cleanup_outcomes(
+pub(in crate::runtime) fn finish_with_cleanup_outcomes(
     primary_outcome: Result<Expr, EvalError>,
     cleanup_outcome: Result<Expr, EvalError>,
 ) -> Result<Expr, EvalError> {

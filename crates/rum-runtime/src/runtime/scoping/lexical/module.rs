@@ -287,7 +287,7 @@ impl Session {
         }
     }
 
-    fn store_module_initializer_value(
+    pub(in crate::runtime) fn store_module_initializer_value(
         &mut self,
         renames: &SymbolExprMap,
         symbol: &Symbol,
@@ -305,7 +305,7 @@ impl Session {
         self.bump_evaluation_epoch_for_symbol(&fresh_symbol);
     }
 
-    fn finish_module_scope(
+    pub(in crate::runtime) fn finish_module_scope(
         &mut self,
         activation_depth: usize,
         outcome: Result<Expr, EvalError>,

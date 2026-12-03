@@ -259,3 +259,26 @@ impl crate::runtime::suspension::FrameAbandon for EvalEvaluationDataSuspensionFr
         crate::runtime::suspension::FrameAbandonAction::Discard
     }
 }
+
+#[cfg(any(test, feature = "suspension-vm"))]
+impl Session {
+    pub(in crate::runtime) fn vm_finish_data(
+        &mut self,
+        input: Expr,
+        props: Option<Expr>,
+        mark: OutputMark,
+        prior: bool,
+        started: Instant,
+        result: Result<Expr, EvalError>,
+    ) -> Result<Expr, EvalError> {
+        self.finish_evaluation_data_capture(
+            DebugCaptureCheckpoint { mark },
+            prior,
+            started,
+            &input,
+            &input.to_string(),
+            result,
+            props,
+        )
+    }
+}

@@ -1,7 +1,8 @@
 //! Resolve calls against this session's installed catalog and downvalues.
-use super::bytecode::{Parameter, Program, unary_pattern};
+use super::bytecode::{Parameter, unary_pattern};
 use super::error;
-use super::frames::Code;
+use super::frames::{Code, Frame};
+use super::machine::Machine;
 use crate::runtime::{
     BuiltinFn, EvalError, RuleApplicationSource, Session, SymbolExprMap,
     substitute_rule_bindings_for_rhs,
@@ -32,72 +33,110 @@ impl Session {
     }
 }
 
-pub(super) fn callee(
-    session: &mut Session,
-    program: &mut Program,
-    name: Symbol,
-    arg: &Expr,
-    base: usize,
-) -> Result<Option<Code>, EvalError> {
-    require_stable_symbol(session, &name)?;
-    if !session.attribute_set_for_symbol(&name).is_empty() {
-        return Err(error("unsupported attributes on user call"));
-    }
-    if session.has_up_value_definitions {
-        return general_callee(session, program, name, arg, base);
-    }
-    let Some(def) = session.definitions.get(&name) else {
-        return Ok(None);
-    };
-    for rule in &def.down_values {
-        let Ok((literal, param)) = unary_pattern(&rule.lhs) else {
-            return general_callee(session, program, name, arg, base);
-        };
-        if !rule.delayed || !rule.guards.is_empty() {
-            return general_callee(session, program, name, arg, base);
-        }
-        if param.is_none() && literal != arg {
-            continue;
-        }
-        let id = program.definition(session, &rule.lhs, &rule.rhs, param)?;
-        let block = program.definitions[id].body;
-        let source = if program.tracing {
-            let mut bindings = SymbolExprMap::default();
-            if let Some(Parameter::Named(symbol)) = param {
-                bindings.insert(symbol, arg.clone());
+impl Machine {
+    pub(super) fn call_unary(
+        &mut self,
+        session: &mut Session,
+        name: Symbol,
+        arg: Expr,
+    ) -> Result<(), EvalError> {
+        if !session.symbol_is_atom_evaluation_stable(&name) {
+            if let Some(head) = super::guest::own_value(session, name)? {
+                if let Some(value) =
+                    session.apply_association_to_args(&head, std::slice::from_ref(&arg))
+                {
+                    self.values.push(value);
+                    return Ok(());
+                }
             }
-            let rhs = substitute_rule_bindings_for_rhs(
-                &rule.rhs,
-                &bindings,
-                rule.rhs_may_splice_without_bindings,
-            );
-            let lhs = rule.lhs.clone();
-            let input = Expr::call(Expr::Atom(Atom::Symbol(name)), vec![arg.clone()]);
-            session.push_rule_applied_trace(RuleApplicationSource::DownValue, &input, &lhs, &rhs);
-            Some(rhs)
-        } else {
-            None
-        };
-        let locals = if param.is_some() {
-            vec![arg.clone()]
-        } else {
-            Vec::new()
-        };
-        return Ok(Some(Code::new(block, base, locals, source)));
+            if !session.vm_inert_arithmetic_tag(&name) {
+                return Err(error(&format!("unsupported symbol evaluation for {name}")));
+            }
+        }
+        if !session.attribute_set_for_symbol(&name).is_empty() {
+            return Err(error("unsupported attributes on user call"));
+        }
+        if matches!(&arg,Expr::Call { head,.. } if crate::runtime::is_system_symbol_name(head,"Sequence"))
+        {
+            return self.general_call(session, name, super::guest::user_arguments(vec![arg]));
+        }
+        if session.has_up_value_definitions {
+            return self.general_call(session, name, vec![arg].into());
+        }
+        if let Some(def) = session.definitions.get(&name) {
+            for rule in &def.down_values {
+                let Ok((literal, param)) = unary_pattern(&rule.lhs) else {
+                    return self.general_call(session, name, vec![arg].into());
+                };
+                if !rule.delayed || !rule.guards.is_empty() {
+                    return self.general_call(session, name, vec![arg].into());
+                }
+                if param.is_none() && literal != &arg {
+                    continue;
+                }
+                let id = self
+                    .program
+                    .definition(session, &rule.lhs, &rule.rhs, param)?;
+                let block = self.program.definitions[id].body;
+                let source = if self.program.tracing {
+                    let mut bindings = SymbolExprMap::default();
+                    if let Some(Parameter::Named(symbol)) = param {
+                        bindings.insert(symbol, arg.clone());
+                    }
+                    let rhs = substitute_rule_bindings_for_rhs(
+                        &rule.rhs,
+                        &bindings,
+                        rule.rhs_may_splice_without_bindings,
+                    );
+                    let lhs = rule.lhs.clone();
+                    let input = Expr::call(Expr::Atom(Atom::Symbol(name)), vec![arg.clone()]);
+                    session.push_rule_applied_trace(
+                        RuleApplicationSource::DownValue,
+                        &input,
+                        &lhs,
+                        &rhs,
+                    );
+                    Some(rhs)
+                } else {
+                    None
+                };
+                let locals = if param.is_some() {
+                    vec![arg]
+                } else {
+                    Vec::new()
+                };
+                self.frames.push(Frame::Code(Code::new(
+                    block,
+                    self.values.len(),
+                    locals,
+                    source,
+                )));
+                return Ok(());
+            }
+        }
+        self.values
+            .push(Expr::call(Expr::Atom(Atom::Symbol(name)), vec![arg]));
+        Ok(())
     }
-    Ok(None)
-}
 
-fn general_callee(
-    session: &mut Session,
-    program: &mut Program,
-    name: Symbol,
-    arg: &Expr,
-    base: usize,
-) -> Result<Option<Code>, EvalError> {
-    super::guest::user_rule(session, name, &vec![arg.clone()].into())?
-        .map(|body| program.temporary_code(session, body, base, false))
-        .transpose()
+    pub(super) fn general_call(
+        &mut self,
+        session: &mut Session,
+        name: Symbol,
+        args: SharedArgs,
+    ) -> Result<(), EvalError> {
+        if self.scoped_options_call(session, name, &args)? {
+            return Ok(());
+        }
+        if let Some(body) = super::guest::user_rule(session, name, &args)? {
+            return self.push_expression(session, body, false);
+        }
+        self.values.push(Expr::call_with_shared_args(
+            Expr::Atom(Atom::Symbol(name)),
+            args,
+        ));
+        Ok(())
+    }
 }
 
 /// Sandbox denial produces a guest value. Unsupported dispatch is a VM error.
@@ -126,13 +165,17 @@ pub(super) fn admitted_symbol(
     let handler = spec
         .handler
         .ok_or_else(|| error(&format!("builtin {name} has no handler")))?;
-    let attributes = if spec.attributes.is_empty() {
+    let mut attributes = if spec.attributes.is_empty() {
         crate::runtime::default_system_attribute_set(&symbol)
     } else {
         spec.attributes
     };
-    if !session.engine.supports(&symbol) || session.attribute_set_for_symbol(&symbol) != attributes
-    {
+    let mut actual = session.attribute_set_for_symbol(&symbol);
+    if actual != attributes && super::scope::admits(name) {
+        actual.remove(crate::runtime::Attribute::Protected);
+        attributes.remove(crate::runtime::Attribute::Protected);
+    }
+    if !session.engine.supports(&symbol) || actual != attributes {
         return Err(error(&format!(
             "unsupported handler or attributes for {name}"
         )));

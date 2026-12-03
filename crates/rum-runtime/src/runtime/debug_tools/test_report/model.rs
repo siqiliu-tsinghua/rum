@@ -2,7 +2,7 @@ use super::*;
 use crate::runtime::kernel_api::{FrameRootTrace, FrameRootVisitor};
 
 #[derive(Clone, Debug, PartialEq, Eq, FrameRootTrace)]
-pub(in crate::runtime::debug_tools::test_report) struct TestCaseSpec {
+pub(in crate::runtime) struct TestCaseSpec {
     pub(in crate::runtime::debug_tools::test_report) input: Expr,
     pub(in crate::runtime::debug_tools::test_report) expected: Expr,
     pub(in crate::runtime::debug_tools::test_report) test_id: Option<Expr>,

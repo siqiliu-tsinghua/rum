@@ -2,9 +2,9 @@
 //! traversal callbacks run in a loop over the machine's two stacks.
 use std::sync::Mutex;
 
-use super::boundary::BoundaryFrame;
+use super::boundary::{Boundary, BoundaryFrame};
 use super::bytecode::{Instruction, Program, Traversal};
-use super::dispatch::{admitted, callee, dispatch, require_stable_symbol};
+use super::dispatch::{admitted, admitted_symbol, dispatch, require_stable_symbol};
 use super::error;
 use super::feedback::Step;
 use super::frames::{Code, Each, Frame};
@@ -28,8 +28,6 @@ pub(in crate::runtime) struct Machine {
     pub(in crate::runtime) program: Program,
     pub(in crate::runtime) frames: Vec<Frame>,
     pub(in crate::runtime) values: Vec<Expr>,
-    pub(super) cleanup: Option<Expr>,
-    pub(super) scopes: Vec<(Symbol, crate::runtime::BlockSymbolState, usize)>,
 }
 
 impl Machine {
@@ -45,8 +43,6 @@ impl Machine {
             program,
             frames: vec![Frame::Code(root)],
             values: Vec::new(),
-            cleanup: None,
-            scopes: Vec::new(),
         })
     }
 
@@ -58,24 +54,35 @@ impl Machine {
             if !input {
                 session.begin_vm_pause();
             }
-            crate::resume_or_suspend!(insert session, BoundaryFrame { machine: Mutex::new(Some(ParkedMachine(self))), input });
+            let guards = self
+                .frames
+                .iter()
+                .rev()
+                .filter_map(|frame| match frame {
+                    Frame::Scope(f) => f.phase.retirement(),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            // A nested cleanup can itself wait for input. The retirement driver
+            // compares the leaf depth with its caller before requeueing it.
+            let caller = session.evaluation_depth;
+            let leaf_depth = caller.get().saturating_add(self.frames.len());
+            let boundary = Boundary::Machine {
+                machine: Mutex::new(Some(ParkedMachine(self))),
+                input,
+            };
+            let scopes = guards
+                .into_iter()
+                .map(|guard| (caller.get(), Boundary::Scope(guard)));
+            for (depth, payload) in std::iter::once((leaf_depth, boundary)).chain(scopes) {
+                session.evaluation_depth.restore(depth);
+                crate::resume_or_suspend!(insert session, BoundaryFrame { payload });
+            }
+            session.evaluation_depth = caller;
             return outcome;
         }
         session.engine.resume_step(false);
-        if outcome.is_err() {
-            self.unwind(session)?;
-        }
         outcome
-    }
-
-    pub(super) fn unwind(&mut self, session: &mut Session) -> Result<(), EvalError> {
-        while let Some((name, saved, depth)) = self.scopes.pop() {
-            session.abandon_single_block_scope(name, saved, depth);
-        }
-        if let Some(cleanup) = self.cleanup.take() {
-            evaluate(session, cleanup)?;
-        }
-        Ok(())
     }
 
     pub(in crate::runtime) fn run_until_input(
@@ -83,7 +90,20 @@ impl Machine {
         session: &mut Session,
     ) -> Result<Expr, EvalError> {
         let active = session.engine.active_bytes();
-        let result = self.run(session, active);
+        let mut result = self.run(session, active);
+        while let Err(err) = result {
+            if matches!(err, crate::suspended_request_error!(EvalError)) {
+                result = Err(err);
+                break;
+            }
+            match self.raise(session, err) {
+                Ok(()) => result = self.run(session, active),
+                Err(err) => {
+                    result = Err(err);
+                    break;
+                }
+            }
+        }
         session.set_vm_active_bytes(active);
         result
     }
@@ -94,6 +114,7 @@ impl Machine {
         }
         while !self.frames.is_empty() {
             poll_interrupt(session)?;
+            session.enforce_active_time_limit()?;
             self.check_stack(session)?;
             if session.current_memory_limit.is_some() {
                 self.charge_active(session, active)?;
@@ -146,6 +167,18 @@ impl Machine {
                             }
                         }
                     }
+                    continue;
+                }
+                Frame::Scope(_) => {
+                    let Some(Frame::Scope(f)) = self.frames.pop() else {
+                        return Err(error("missing scope frame"));
+                    };
+                    let value = pop(&mut self.values, f.base)?;
+                    if self.values.len() != f.base {
+                        return Err(error("invalid scope return slot"));
+                    }
+                    let step = f.phase.resume(session, Ok(value))?;
+                    self.scope_step(session, step)?;
                     continue;
                 }
                 Frame::Code(code) => code,
@@ -270,50 +303,10 @@ impl Machine {
                         )));
                     }
                 }
-                Instruction::ArmCleanup(template) => {
-                    if self.cleanup.is_some() || !self.scopes.is_empty() {
-                        return Err(error("nested cleanup scopes are outside the VM probe"));
-                    }
-                    let cleanup = template.instantiate(&code.locals);
-                    // The probe admits a synchronous store. More general cleanup
-                    // bodies require their own unwind and re-suspension phases.
-                    let Some([lhs, _]) =
-                        crate::runtime::call_items_with_head(&cleanup, &system_expr("SetDelayed"))
-                    else {
-                        return Err(error(
-                            "the WithCleanup probe requires a synchronous SetDelayed cleanup",
-                        ));
-                    };
-                    super::bytecode::unary_pattern(lhs)?;
-                    self.cleanup = Some(cleanup);
-                }
-                Instruction::DisarmCleanup => {
-                    self.cleanup.take();
-                }
                 Instruction::Call(name) => {
-                    let arg = pop(&mut self.values, code.base)?;
                     let name = *name;
-                    if matches!(&arg,Expr::Call { head,.. } if is_system_symbol_name(head,"Sequence"))
-                    {
-                        let args = super::guest::user_arguments(vec![arg]);
-                        if let Some(body) = super::guest::user_rule(session, name, &args)? {
-                            self.push_expression(session, body, false)?;
-                        } else {
-                            self.values.push(Expr::call_with_shared_args(
-                                Expr::Atom(Atom::Symbol(name)),
-                                args,
-                            ));
-                        }
-                        continue;
-                    }
-                    if let Some(callee) =
-                        callee(session, &mut self.program, name, &arg, self.values.len())?
-                    {
-                        self.frames.push(Frame::Code(callee));
-                    } else {
-                        self.values
-                            .push(Expr::call(Expr::Atom(Atom::Symbol(name)), vec![arg]));
-                    }
+                    let arg = pop(&mut self.values, code.base)?;
+                    self.call_unary(session, name, arg)?;
                 }
                 Instruction::Each(mode, body, path) => {
                     let name = match mode {
@@ -362,7 +355,7 @@ impl Machine {
                         .push(dispatch(session, "InputString", args.into())?);
                 }
                 Instruction::Guard(name, end) => {
-                    if let Err(denied) = admitted(session, name.name())? {
+                    if let Err(denied) = admitted_symbol(session, *name)? {
                         if name.is_system_name("If") {
                             pop(&mut self.values, code.base)?;
                         }

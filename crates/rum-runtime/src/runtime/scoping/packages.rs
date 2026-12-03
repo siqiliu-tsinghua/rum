@@ -235,6 +235,9 @@ impl Session {
     pub(in crate::runtime) fn eval_define_package(
         &mut self,
         args: &[Expr],
+        #[cfg(any(test, feature = "suspension-vm"))] prepared: Option<
+            &mut Option<PackageInstallPlan>,
+        >,
     ) -> Result<Expr, EvalError> {
         let Some(package_context) = args.first().and_then(valid_package_context_expr) else {
             return Ok(self.invalid_call_with_arg_form(
@@ -326,6 +329,8 @@ impl Session {
                 minted_sealed,
             },
             0,
+            #[cfg(any(test, feature = "suspension-vm"))]
+            prepared,
         )
     }
 
@@ -433,7 +438,15 @@ impl Session {
         &mut self,
         plan: PackageInstallPlan,
         mut index: usize,
+        #[cfg(any(test, feature = "suspension-vm"))] prepared: Option<
+            &mut Option<PackageInstallPlan>,
+        >,
     ) -> Result<Expr, EvalError> {
+        #[cfg(any(test, feature = "suspension-vm"))]
+        if let Some(prepared) = prepared {
+            *prepared = Some(plan);
+            return Ok(system_expr("Null"));
+        }
         loop {
             let Some(form) = plan.forms.get(index) else {
                 return Ok(self.finish_package_install(plan));
@@ -744,3 +757,53 @@ const _: fn() = || {
     assert_traces::<PackageInstallPlan>();
     assert_traces::<SourceUnit>();
 };
+
+#[cfg(any(test, feature = "suspension-vm"))]
+impl Session {
+    pub(in crate::runtime) fn vm_define_package(
+        &mut self,
+        args: &[Expr],
+    ) -> Result<crate::runtime::vm::scope::Next, EvalError> {
+        use crate::runtime::vm::scope::Next;
+        let mut plan = None;
+        let value = self.eval_define_package(args, Some(&mut plan))?;
+        match plan {
+            Some(plan) => self.vm_package_form(Arc::new(plan), 0, Ok(value)),
+            None => Ok(Next::Return(value)),
+        }
+    }
+    pub(in crate::runtime) fn vm_package_form(
+        &mut self,
+        plan: Arc<PackageInstallPlan>,
+        i: usize,
+        result: Result<Expr, EvalError>,
+    ) -> Result<crate::runtime::vm::scope::Next, EvalError> {
+        use crate::runtime::vm::scope::{Next, Phase};
+        if let Err(e) = result {
+            return Ok(Next::Return(self.fail_package_install(&plan, e)));
+        }
+        if let Some(form) = plan.forms.get(i) {
+            return Ok(Next::Eval(form.clone(), Phase::Package(plan, i + 1)));
+        }
+        Ok(Next::Return(
+            self.finish_package_install(Arc::unwrap_or_clone(plan)),
+        ))
+    }
+}
+
+#[cfg(any(test, feature = "suspension-vm"))]
+impl PackageInstallPlan {
+    pub(in crate::runtime) fn visit_capacity(&self, v: &mut dyn FrameRootVisitor) {
+        use crate::runtime::vm::scope::visit_vec;
+        let unit = &self.source_unit;
+        visit_vec(v, &self.forms);
+        visit_vec(v, &self.minted_sealed);
+        visit_vec(v, &unit.public);
+        visit_vec(v, &unit.package_scope);
+        v.visit_vm_capacity(unit.package_context.capacity(), 1);
+        v.visit_vm_capacity(unit.private_index.len(), size_of::<(String, Symbol)>());
+        for name in unit.private_index.keys() {
+            v.visit_vm_capacity(name.capacity(), 1);
+        }
+    }
+}

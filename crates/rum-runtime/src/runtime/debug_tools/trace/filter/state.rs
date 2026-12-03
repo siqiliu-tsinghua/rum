@@ -3,7 +3,7 @@ use std::vec::IntoIter;
 
 // Only remaining tails are frozen. Ordinals never index these shortened tails.
 #[derive(Clone, rum_derive::FrameRootTrace)]
-pub(in super::super) struct TraceFilterState {
+pub(in crate::runtime) struct TraceFilterState {
     pub(super) mode: TraceOutput,
     pub(super) original_value: Expr,
     pub(super) pattern: Option<Expr>,
@@ -187,5 +187,24 @@ impl TraceFilterState {
             selected: self.pending.selected.clone(),
         };
         (work, leaf)
+    }
+}
+
+#[cfg(any(test, feature = "suspension-vm"))]
+impl TraceFilterState {
+    pub(in crate::runtime) fn visit_capacity(&self, v: &mut dyn FrameRootVisitor) {
+        use crate::runtime::vm::scope::visit_vec;
+        visit_vec(v, &self.parents);
+        for level in std::iter::once(&self.current).chain(&self.parents) {
+            visit_vec(v, &level.remaining);
+            visit_vec(v, &level.emitted);
+        }
+        let leaf = &self.pending;
+        for items in [&leaf.underlying, &leaf.patterns, &leaf.selected] {
+            visit_vec(v, items);
+        }
+        if let TraceFilterCandidates::Parts(items) = &leaf.candidates {
+            visit_vec(v, items);
+        }
     }
 }

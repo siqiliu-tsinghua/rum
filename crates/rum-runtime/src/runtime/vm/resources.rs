@@ -39,7 +39,6 @@ impl Machine {
             visitor.visit_vm_capacity(v.capacity(), size_of::<T>());
         }
         vector(&self.values, visitor);
-        vector(&self.scopes, visitor);
         vector(&self.frames, visitor);
         for frame in &self.frames {
             match frame {
@@ -47,6 +46,7 @@ impl Machine {
                 Frame::Each(each) => vector(&each.captures, visitor),
                 Frame::Feedback(f) => f.visit_capacity(visitor),
                 Frame::Prepared(f) => f.visit_capacity(visitor),
+                Frame::Scope(f) => f.visit_capacity(visitor),
             }
         }
         vector(&self.program.temporaries, visitor);
@@ -62,7 +62,6 @@ impl Machine {
                     }
                     Instruction::Residual(held, _, _)
                     | Instruction::EvaluateHeld(held, _)
-                    | Instruction::ArmCleanup(held)
                     | Instruction::InvalidConditional(_, held) => vector(&held.parameters, visitor),
                     Instruction::Reject(message) => {
                         visitor.visit_vm_capacity(message.capacity(), 1)

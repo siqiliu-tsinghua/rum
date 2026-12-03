@@ -310,3 +310,6 @@ const _: fn() = || {
     assert_traces::<SymbolOptionEntry>();
     assert_traces::<SymbolOptions>();
 };
+
+#[cfg(any(test, feature = "suspension-vm"))]
+pub(in crate::runtime) use builtins::VmOptions;

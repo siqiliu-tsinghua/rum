@@ -512,3 +512,32 @@ impl crate::runtime::suspension::SuspensionFrame for ResumeInputAfterTextSuspens
         crate::runtime::suspension::FrameAction::complete(resumed)
     }
 }
+
+#[cfg(any(test, feature = "suspension-vm"))]
+impl Session {
+    pub(in crate::runtime) fn vm_dialog_body(&mut self, args: &[Expr]) -> Result<Expr, Expr> {
+        let config = match self.compile_dialog_call(args) {
+            Ok(config) => config,
+            Err(error) => {
+                return Err(self.invalid_call_with_arg_form("Dialog", args, error.message()));
+            }
+        };
+
+        let body = self.dialog_body_expr(config.body);
+        let body = if is_system_symbol_name(&config.prolog, "Null") {
+            body
+        } else {
+            Expr::call(system_expr("CompoundExpression"), vec![config.prolog, body])
+        };
+        let body = if config.symbols.is_empty() {
+            body
+        } else {
+            Expr::call(
+                system_expr("Block"),
+                vec![render_dialog_symbols_bindings(&config.symbols), body],
+            )
+        };
+
+        Ok(body)
+    }
+}

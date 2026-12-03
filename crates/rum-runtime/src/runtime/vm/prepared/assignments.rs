@@ -34,6 +34,8 @@ impl Prepared {
                 return Err(error("unsupported system Set target"));
             }
             values.push(s.resume_set_with_rhs(lhs, rhs)?);
+        } else if s.normalize_options_target_expr(&lhs).is_some() {
+            values.push(s.resume_set_with_rhs(lhs, rhs)?);
         } else if let Some(items) = call_items_with_head(&lhs, &system_expr("List")) {
             let Expr::Call { args, .. } = &rhs else {
                 return Err(error("invalid destructuring shape"));

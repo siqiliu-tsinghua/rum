@@ -26,13 +26,36 @@ UnknownConstruct	crates/rum-runtime/src/runtime/accounting_mode/retained.rs	15	2
 UnknownConstruct	crates/rum-runtime/src/runtime/accounting_mode/retained.rs	22	25	rum_runtime::runtime::accounting_mode::retained::RetainedResult.receipt/std::option::Option[Own]/arg0: unresolved/ambiguous type (): M :: Receipt
 UnknownConstruct	crates/rum-runtime/src/runtime/builtins_context_loader/file_names_glob.rs	7	22	rum_runtime::runtime::builtins_context_loader::file_names_glob::FileNamesConfig.dirs/std::vec::Vec[Own]/arg0: foreign representation std::path::PathBuf: PathBuf
 UnknownConstruct	crates/rum-runtime/src/runtime/debug_tools/evaluation_data.rs	208	25	rum_runtime::runtime::debug_tools::evaluation_data::EvalEvaluationDataSuspensionFrame.started: foreign representation std::time::Instant: std :: time :: Instant
-UnknownConstruct	crates/rum-runtime/src/runtime/debug_tools/resources/constraints.rs	355	21	rum_runtime::runtime::debug_tools::resources::constraints::ResumeTimeConstrainedWithLimitSuspensionFrame.prior_deadline/std::option::Option[Own]/arg0: foreign representation std::time::Instant: std :: time :: Instant
+UnknownConstruct	crates/rum-runtime/src/runtime/debug_tools/resources/constraints.rs	358	21	rum_runtime::runtime::debug_tools::resources::constraints::ResumeTimeConstrainedWithLimitSuspensionFrame.prior_deadline/std::option::Option[Own]/arg0: foreign representation std::time::Instant: std :: time :: Instant
 UnknownConstruct	crates/rum-runtime/src/runtime/debug_tools/test_report/evaluation.rs	418	14	rum_runtime::runtime::debug_tools::test_report::evaluation::EvaluateTestCaseInputSuspensionFrame.started: foreign representation std::time::Instant: std :: time :: Instant
 UnknownConstruct	crates/rum-runtime/src/runtime/debug_tools/test_report/evaluation.rs	443	14	rum_runtime::runtime::debug_tools::test_report::evaluation::EvalExprWithStreamCaptureSuspensionFrame.started: foreign representation std::time::Instant: std :: time :: Instant
+UnknownConstruct	crates/rum-runtime/src/runtime/debug_tools/test_report/vm.rs	11	11	rum_runtime::runtime::debug_tools::test_report::vm::Report.args: unresolved conditional storage: SharedArgs
+UnknownConstruct	crates/rum-runtime/src/runtime/debug_tools/test_report/vm.rs	12	17	rum_runtime::runtime::debug_tools::test_report::vm::Report.properties: unresolved conditional storage: Option < Expr >
+UnknownConstruct	crates/rum-runtime/src/runtime/debug_tools/test_report/vm.rs	13	14	rum_runtime::runtime::debug_tools::test_report::vm::Report.options: unresolved conditional storage: TestReportOptions
+UnknownConstruct	crates/rum-runtime/src/runtime/debug_tools/test_report/vm.rs	14	12	rum_runtime::runtime::debug_tools::test_report::vm::Report.tests: unresolved conditional storage: Vec < Expr >
+UnknownConstruct	crates/rum-runtime/src/runtime/debug_tools/test_report/vm.rs	15	15	rum_runtime::runtime::debug_tools::test_report::vm::Report.rendered: unresolved conditional storage: Vec < Expr >
+UnknownConstruct	crates/rum-runtime/src/runtime/debug_tools/test_report/vm.rs	16	16	rum_runtime::runtime::debug_tools::test_report::vm::Report.successes: unresolved conditional storage: usize
+UnknownConstruct	crates/rum-runtime/src/runtime/debug_tools/test_report/vm.rs	21	12	rum_runtime::runtime::debug_tools::test_report::vm::ReportPhase.Option.0: unresolved conditional storage: Report
+UnknownConstruct	crates/rum-runtime/src/runtime/debug_tools/test_report/vm.rs	21	20	rum_runtime::runtime::debug_tools::test_report::vm::ReportPhase.Option.1: unresolved conditional storage: SymbolOptions
+UnknownConstruct	crates/rum-runtime/src/runtime/debug_tools/test_report/vm.rs	21	35	rum_runtime::runtime::debug_tools::test_report::vm::ReportPhase.Option.2: unresolved conditional storage: usize
+UnknownConstruct	crates/rum-runtime/src/runtime/debug_tools/test_report/vm.rs	22	11	rum_runtime::runtime::debug_tools::test_report::vm::ReportPhase.Input.0: unresolved conditional storage: Report
+UnknownConstruct	crates/rum-runtime/src/runtime/debug_tools/test_report/vm.rs	22	19	rum_runtime::runtime::debug_tools::test_report::vm::ReportPhase.Input.1: unresolved conditional storage: TestCaseSpec
+UnknownConstruct	crates/rum-runtime/src/runtime/debug_tools/test_report/vm.rs	22	33	rum_runtime::runtime::debug_tools::test_report::vm::ReportPhase.Input.2: unresolved conditional storage: Option < Vec < Expr > >
+UnknownConstruct	crates/rum-runtime/src/runtime/debug_tools/test_report/vm.rs	22	52	rum_runtime::runtime::debug_tools::test_report::vm::ReportPhase.Input.3: unresolved conditional storage: Instant
+UnknownConstruct	crates/rum-runtime/src/runtime/debug_tools/test_report/vm.rs	22	61	rum_runtime::runtime::debug_tools::test_report::vm::ReportPhase.Input.4: unresolved conditional storage: OutputMark
+UnknownConstruct	crates/rum-runtime/src/runtime/debug_tools/test_report/vm.rs	23	13	rum_runtime::runtime::debug_tools::test_report::vm::ReportPhase.Compare.0: unresolved conditional storage: Report
+UnknownConstruct	crates/rum-runtime/src/runtime/debug_tools/test_report/vm.rs	23	21	rum_runtime::runtime::debug_tools::test_report::vm::ReportPhase.Compare.1: unresolved conditional storage: TestCaseSpec
+UnknownConstruct	crates/rum-runtime/src/runtime/debug_tools/test_report/vm.rs	23	35	rum_runtime::runtime::debug_tools::test_report::vm::ReportPhase.Compare.2: unresolved conditional storage: Option < Vec < Expr > >
+UnknownConstruct	crates/rum-runtime/src/runtime/debug_tools/test_report/vm.rs	23	54	rum_runtime::runtime::debug_tools::test_report::vm::ReportPhase.Compare.3: unresolved conditional storage: EvalCapturedOutcome
 UnknownConstruct	crates/rum-runtime/src/runtime/debug_tools/timing.rs	159	14	rum_runtime::runtime::debug_tools::timing::EvalTimingLikeSuspensionFrame.started: foreign representation std::time::Instant: std :: time :: Instant
 UnknownConstruct	crates/rum-runtime/src/runtime/debug_tools/timing.rs	184	30	rum_runtime::runtime::debug_tools::timing::ResumeRepeatedTimingFromSampleSuspensionFrame.best_elapsed/std::option::Option[Own]/arg0: foreign representation std::time::Duration: std :: time :: Duration
 UnknownConstruct	crates/rum-runtime/src/runtime/debug_tools/timing.rs	185	25	rum_runtime::runtime::debug_tools::timing::ResumeRepeatedTimingFromSampleSuspensionFrame.started: foreign representation std::time::Instant: std :: time :: Instant
-UnknownConstruct	crates/rum-runtime/src/runtime/debug_tools/trace/resume_frames.rs	53	23	rum_runtime::runtime::debug_tools::trace::resume_frames::TraceFilterSuspensionFrame.state: unresolved/ambiguous type (): filter :: TraceFilterState
+UnknownConstruct	crates/rum-runtime/src/runtime/debug_tools/trace/vm.rs	7	13	rum_runtime::runtime::debug_tools::trace::vm::VmTrace.Default.0: unresolved conditional storage: Symbol
+UnknownConstruct	crates/rum-runtime/src/runtime/debug_tools/trace/vm.rs	7	21	rum_runtime::runtime::debug_tools::trace::vm::VmTrace.Default.1: unresolved conditional storage: SharedArgs
+UnknownConstruct	crates/rum-runtime/src/runtime/debug_tools/trace/vm.rs	8	10	rum_runtime::runtime::debug_tools::trace::vm::VmTrace.Body.0: unresolved conditional storage: TraceEvalState
+UnknownConstruct	crates/rum-runtime/src/runtime/debug_tools/trace/vm.rs	8	26	rum_runtime::runtime::debug_tools::trace::vm::VmTrace.Body.1: unresolved conditional storage: OutputMark
+UnknownConstruct	crates/rum-runtime/src/runtime/debug_tools/trace/vm.rs	8	38	rum_runtime::runtime::debug_tools::trace::vm::VmTrace.Body.2: unresolved conditional storage: bool
+UnknownConstruct	crates/rum-runtime/src/runtime/debug_tools/trace/vm.rs	9	12	rum_runtime::runtime::debug_tools::trace::vm::VmTrace.Filter.0: unresolved conditional storage: TraceFilterState
 UnknownConstruct	crates/rum-runtime/src/runtime/definitions/application/replace_all/plan.rs	18	28	rum_runtime::runtime::definitions::application::replace_all::plan::RewriteRuleExactIndex.first_rule_by_pattern/std::collections::HashMap[Own]/arg2: foreign default hasher representation std::collections::hash_map::RandomState
 UnknownConstruct	crates/rum-runtime/src/runtime/definitions/definition_updates/vm.rs	7	16	rum_runtime::runtime::definitions::definition_updates::vm::VmHeldUpdate.operation: unresolved conditional storage: HeldUpdateOperation
 UnknownConstruct	crates/rum-runtime/src/runtime/definitions/definition_updates/vm.rs	8	13	rum_runtime::runtime::definitions::definition_updates::vm::VmHeldUpdate.target: unresolved conditional storage: HeldUpdateTarget
@@ -44,6 +67,32 @@ UnknownConstruct	crates/rum-runtime/src/runtime/evaluation_cache/profile/mod.rs	
 UnknownConstruct	crates/rum-runtime/src/runtime/evaluation_cache/profile/source.rs	8	1	module brief713_timing_cleanup has 0 source candidates
 UnknownConstruct	crates/rum-runtime/src/runtime/evaluation_cache/profile/source.rs	21	12	rum_runtime::runtime::evaluation_cache::profile::source::CallStabilityTimingFrame.start: foreign representation std::time::Instant: Instant
 UnknownConstruct	crates/rum-runtime/src/runtime/file_io.rs	36	24	rum_runtime::runtime::file_io::FileProbe.resolved_path/std::option::Option[Own]/arg0: foreign representation std::path::PathBuf: PathBuf
+UnknownConstruct	crates/rum-runtime/src/runtime/kernel_data/control_data/confirmation/vm.rs	8	13	rum_runtime::runtime::kernel_data::control_data::confirmation::vm::VmConfirmation.Enclose.0: unresolved conditional storage: Option < Expr >
+UnknownConstruct	crates/rum-runtime/src/runtime/kernel_data/control_data/confirmation/vm.rs	8	27	rum_runtime::runtime::kernel_data::control_data::confirmation::vm::VmConfirmation.Enclose.1: unresolved conditional storage: Option < Expr >
+UnknownConstruct	crates/rum-runtime/src/runtime/kernel_data/control_data/confirmation/vm.rs	8	41	rum_runtime::runtime::kernel_data::control_data::confirmation::vm::VmConfirmation.Enclose.2: unresolved conditional storage: Option < Expr >
+UnknownConstruct	crates/rum-runtime/src/runtime/kernel_data/control_data/confirmation/vm.rs	9	11	rum_runtime::runtime::kernel_data::control_data::confirmation::vm::VmConfirmation.Match.0: unresolved conditional storage: Option < Expr >
+UnknownConstruct	crates/rum-runtime/src/runtime/kernel_data/control_data/confirmation/vm.rs	9	25	rum_runtime::runtime::kernel_data::control_data::confirmation::vm::VmConfirmation.Match.1: unresolved conditional storage: EvalError
+UnknownConstruct	crates/rum-runtime/src/runtime/kernel_data/control_data/confirmation/vm.rs	10	11	rum_runtime::runtime::kernel_data::control_data::confirmation::vm::VmConfirmation.Value.0: unresolved conditional storage: SharedArgs
+UnknownConstruct	crates/rum-runtime/src/runtime/kernel_data/control_data/confirmation/vm.rs	11	11	rum_runtime::runtime::kernel_data::control_data::confirmation::vm::VmConfirmation.Quiet.0: unresolved conditional storage: SharedArgs
+UnknownConstruct	crates/rum-runtime/src/runtime/kernel_data/control_data/confirmation/vm.rs	11	23	rum_runtime::runtime::kernel_data::control_data::confirmation::vm::VmConfirmation.Quiet.1: unresolved conditional storage: SuspendedConfirmQuietSelectors
+UnknownConstruct	crates/rum-runtime/src/runtime/kernel_data/control_data/confirmation/vm.rs	11	55	rum_runtime::runtime::kernel_data::control_data::confirmation::vm::VmConfirmation.Quiet.2: unresolved conditional storage: OutputMark
+UnknownConstruct	crates/rum-runtime/src/runtime/kernel_data/control_data/confirmation/vm.rs	12	10	rum_runtime::runtime::kernel_data::control_data::confirmation::vm::VmConfirmation.Info.0: unresolved conditional storage: Expr
+UnknownConstruct	crates/rum-runtime/src/runtime/kernel_data/control_data/confirmation/vm.rs	12	16	rum_runtime::runtime::kernel_data::control_data::confirmation::vm::VmConfirmation.Info.1: unresolved conditional storage: Expr
+UnknownConstruct	crates/rum-runtime/src/runtime/kernel_data/control_data/confirmation/vm.rs	12	22	rum_runtime::runtime::kernel_data::control_data::confirmation::vm::VmConfirmation.Info.2: unresolved conditional storage: Expr
+UnknownConstruct	crates/rum-runtime/src/runtime/kernel_data/control_data/confirmation/vm.rs	12	28	rum_runtime::runtime::kernel_data::control_data::confirmation::vm::VmConfirmation.Info.3: unresolved conditional storage: Option < RuntimeMessage >
+UnknownConstruct	crates/rum-runtime/src/runtime/kernel_data/control_data/exceptions/vm.rs	4	44	rum_runtime::runtime::kernel_data::control_data::exceptions::vm::VmExceptions.0: unresolved conditional storage: HandlerPhase
+UnknownConstruct	crates/rum-runtime/src/runtime/kernel_data/control_data/exceptions/vm.rs	52	10	rum_runtime::runtime::kernel_data::control_data::exceptions::vm::HandlerPhase.Body.0: unresolved conditional storage: Option < Vec < ExceptionHandler > >
+UnknownConstruct	crates/rum-runtime/src/runtime/kernel_data/control_data/exceptions/vm.rs	53	11	rum_runtime::runtime::kernel_data::control_data::exceptions::vm::HandlerPhase.Match.0: unresolved conditional storage: Dispatch
+UnknownConstruct	crates/rum-runtime/src/runtime/kernel_data/control_data/exceptions/vm.rs	53	21	rum_runtime::runtime::kernel_data::control_data::exceptions::vm::HandlerPhase.Match.1: unresolved conditional storage: SymbolExprMap
+UnknownConstruct	crates/rum-runtime/src/runtime/kernel_data/control_data/exceptions/vm.rs	54	11	rum_runtime::runtime::kernel_data::control_data::exceptions::vm::HandlerPhase.Guard.0: unresolved conditional storage: Dispatch
+UnknownConstruct	crates/rum-runtime/src/runtime/kernel_data/control_data/exceptions/vm.rs	54	21	rum_runtime::runtime::kernel_data::control_data::exceptions::vm::HandlerPhase.Guard.1: unresolved conditional storage: SymbolExprMap
+UnknownConstruct	crates/rum-runtime/src/runtime/kernel_data/control_data/exceptions/vm.rs	54	36	rum_runtime::runtime::kernel_data::control_data::exceptions::vm::HandlerPhase.Guard.2: unresolved conditional storage: usize
+UnknownConstruct	crates/rum-runtime/src/runtime/kernel_data/control_data/exceptions/vm.rs	58	16	rum_runtime::runtime::kernel_data::control_data::exceptions::vm::Dispatch.exception: unresolved conditional storage: Expr
+UnknownConstruct	crates/rum-runtime/src/runtime/kernel_data/control_data/exceptions/vm.rs	59	14	rum_runtime::runtime::kernel_data::control_data::exceptions::vm::Dispatch.payload: unresolved conditional storage: Expr
+UnknownConstruct	crates/rum-runtime/src/runtime/kernel_data/control_data/exceptions/vm.rs	60	12	rum_runtime::runtime::kernel_data::control_data::exceptions::vm::Dispatch.types: unresolved conditional storage: Vec < String >
+UnknownConstruct	crates/rum-runtime/src/runtime/kernel_data/control_data/exceptions/vm.rs	61	15	rum_runtime::runtime::kernel_data::control_data::exceptions::vm::Dispatch.handlers: unresolved conditional storage: Vec < ExceptionHandler >
+UnknownConstruct	crates/rum-runtime/src/runtime/kernel_data/control_data/exceptions/vm.rs	62	14	rum_runtime::runtime::kernel_data::control_data::exceptions::vm::Dispatch.handler: unresolved conditional storage: usize
+UnknownConstruct	crates/rum-runtime/src/runtime/kernel_data/control_data/exceptions/vm.rs	63	15	rum_runtime::runtime::kernel_data::control_data::exceptions::vm::Dispatch.ancestor: unresolved conditional storage: usize
 UnknownConstruct	crates/rum-runtime/src/runtime/kernel_data/rewrite_data/replace/once/depth.rs	64	13	rum_runtime::runtime::kernel_data::rewrite_data::replace::once::depth::ReplaceDepthStack.inline/array[unresolved length]: unresolved array length: [Option < ReplaceDepthFrame > ; INLINE_REPLACE_DEPTH_FRAMES]
 UnknownConstruct	crates/rum-runtime/src/runtime/model/cache.rs	125	19	rum_runtime::runtime::model::cache::AssociationKeyIndex.hash_builder: foreign representation std::collections::hash_map::RandomState: std :: collections :: hash_map :: RandomState
 UnknownConstruct	crates/rum-runtime/src/runtime/model/cache.rs	126	14	rum_runtime::runtime::model::cache::AssociationKeyIndex.buckets/std::collections::HashMap[Own]/arg2: foreign default hasher representation std::collections::hash_map::RandomState
@@ -63,6 +112,14 @@ UnknownConstruct	crates/rum-runtime/src/runtime/model/session.rs	107	51	rum_runt
 UnknownConstruct	crates/rum-runtime/src/runtime/model/session.rs	123	42	rum_runtime::runtime::model::session::Session.eval_timeout/std::option::Option[Own]/arg0: foreign representation std::time::Duration: Duration
 UnknownConstruct	crates/rum-runtime/src/runtime/model/session.rs	124	43	rum_runtime::runtime::model::session::Session.eval_deadline/std::option::Option[Own]/arg0: foreign representation std::time::Instant: Instant
 UnknownConstruct	crates/rum-runtime/src/runtime/options/tests/resume.rs	1	1	source file is not reachable from a production or test module declaration
+UnknownConstruct	crates/rum-runtime/src/runtime/options/vm.rs	7	14	rum_runtime::runtime::options::builtins::vm::VmOptions.Explicit.0: unresolved conditional storage: Query
+UnknownConstruct	crates/rum-runtime/src/runtime/options/vm.rs	7	21	rum_runtime::runtime::options::builtins::vm::VmOptions.Explicit.1: unresolved conditional storage: SharedArgs
+UnknownConstruct	crates/rum-runtime/src/runtime/options/vm.rs	8	11	rum_runtime::runtime::options::builtins::vm::VmOptions.Value.0: unresolved conditional storage: Query
+UnknownConstruct	crates/rum-runtime/src/runtime/options/vm.rs	13	13	rum_runtime::runtime::options::builtins::vm::Query.target: unresolved conditional storage: Symbol
+UnknownConstruct	crates/rum-runtime/src/runtime/options/vm.rs	14	15	rum_runtime::runtime::options::builtins::vm::Query.explicit: unresolved conditional storage: Option < SymbolOptions >
+UnknownConstruct	crates/rum-runtime/src/runtime/options/vm.rs	15	12	rum_runtime::runtime::options::builtins::vm::Query.items: unresolved conditional storage: Vec < (Expr , Symbol) >
+UnknownConstruct	crates/rum-runtime/src/runtime/options/vm.rs	16	13	rum_runtime::runtime::options::builtins::vm::Query.values: unresolved conditional storage: Vec < Expr >
+UnknownConstruct	crates/rum-runtime/src/runtime/options/vm.rs	17	11	rum_runtime::runtime::options::builtins::vm::Query.many: unresolved conditional storage: bool
 UnknownConstruct	crates/rum-runtime/src/runtime/profiling/lease.rs	27	13	rum_runtime::runtime::profiling::lease::TestLease._guard: unresolved conditional storage: MutexGuard < 'static , () >
 UnknownConstruct	crates/rum-runtime/src/runtime/profiling/lease.rs	28	17	rum_runtime::runtime::profiling::lease::TestLease.generation: unresolved conditional storage: u64
 UnknownConstruct	crates/rum-runtime/src/runtime/profiling/lease.rs	63	12	rum_runtime::runtime::profiling::lease::Admitted._gate: unresolved conditional storage: AdmittedGate
@@ -163,8 +220,10 @@ UnknownConstruct	crates/rum-runtime/src/runtime/session/session_state.rs	586	13	
 UnknownConstruct	crates/rum-runtime/src/runtime/suspension/core.rs	52	18	rum_runtime::runtime::suspension::core::SuspensionSlot.fault_probe: unresolved conditional storage: fault :: FaultProbe
 UnknownConstruct	crates/rum-runtime/src/runtime/suspension/core/fault.rs	48	18	rum_runtime::runtime::suspension::core::fault::FaultProbe.occurrences: unresolved conditional storage: Arc < std :: sync :: atomic :: AtomicU64 >
 UnknownConstruct	crates/rum-runtime/src/runtime/suspension/core/fault.rs	53	9	conditional public input signature occurrences
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/boundary.rs	16	25	rum_runtime::runtime::vm::boundary::BoundaryFrame.machine: unresolved conditional storage: Mutex < Option < ParkedMachine > >
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/boundary.rs	17	23	rum_runtime::runtime::vm::boundary::BoundaryFrame.input: unresolved conditional storage: bool
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/boundary.rs	20	25	rum_runtime::runtime::vm::boundary::BoundaryFrame.payload: unresolved conditional storage: Boundary
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/boundary.rs	26	18	rum_runtime::runtime::vm::boundary::Boundary.Machine.machine: unresolved conditional storage: Mutex < Option < ParkedMachine > >
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/boundary.rs	27	16	rum_runtime::runtime::vm::boundary::Boundary.Machine.input: unresolved conditional storage: bool
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/boundary.rs	29	11	rum_runtime::runtime::vm::boundary::Boundary.Scope.0: unresolved conditional storage: Retirement
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	17	11	rum_runtime::runtime::vm::bytecode::Parameter.Named.0: unresolved conditional storage: Symbol
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	18	10	rum_runtime::runtime::vm::bytecode::Parameter.Slot.0: unresolved conditional storage: usize
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	30	10	rum_runtime::runtime::vm::bytecode::Instruction.Push.0: unresolved conditional storage: Expr
@@ -174,39 +233,39 @@ UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	34	10	rum_runtime
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	34	17	rum_runtime::runtime::vm::bytecode::Instruction.List.1: unresolved conditional storage: bool
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	35	10	rum_runtime::runtime::vm::bytecode::Instruction.Plus.0: unresolved conditional storage: usize
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	36	12	rum_runtime::runtime::vm::bytecode::Instruction.Define.0: unresolved conditional storage: usize
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	37	16	rum_runtime::runtime::vm::bytecode::Instruction.ArmCleanup.0: unresolved conditional storage: Held
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	39	10	rum_runtime::runtime::vm::bytecode::Instruction.Call.0: unresolved conditional storage: Symbol
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	40	10	rum_runtime::runtime::vm::bytecode::Instruction.Each.0: unresolved conditional storage: Traversal
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	40	21	rum_runtime::runtime::vm::bytecode::Instruction.Each.1: unresolved conditional storage: usize
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	40	28	rum_runtime::runtime::vm::bytecode::Instruction.Each.2: unresolved conditional storage: Vec < usize >
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	41	17	rum_runtime::runtime::vm::bytecode::Instruction.InputString.0: unresolved conditional storage: usize
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	43	11	rum_runtime::runtime::vm::bytecode::Instruction.Guard.0: unresolved conditional storage: Symbol
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	43	19	rum_runtime::runtime::vm::bytecode::Instruction.Guard.1: unresolved conditional storage: usize
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	44	10	rum_runtime::runtime::vm::bytecode::Instruction.Jump.0: unresolved conditional storage: usize
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	45	12	rum_runtime::runtime::vm::bytecode::Instruction.Branch.0: unresolved conditional storage: Branch
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	46	14	rum_runtime::runtime::vm::bytecode::Instruction.Residual.0: unresolved conditional storage: Held
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	46	20	rum_runtime::runtime::vm::bytecode::Instruction.Residual.1: unresolved conditional storage: usize
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	46	27	rum_runtime::runtime::vm::bytecode::Instruction.Residual.2: unresolved conditional storage: usize
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	47	24	rum_runtime::runtime::vm::bytecode::Instruction.InvalidConditional.0: unresolved conditional storage: Symbol
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	47	32	rum_runtime::runtime::vm::bytecode::Instruction.InvalidConditional.1: unresolved conditional storage: Held
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	48	18	rum_runtime::runtime::vm::bytecode::Instruction.EvaluateHeld.0: unresolved conditional storage: Held
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	48	24	rum_runtime::runtime::vm::bytecode::Instruction.EvaluateHeld.1: unresolved conditional storage: bool
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	49	18	rum_runtime::runtime::vm::bytecode::Instruction.LogicOperand.0: unresolved conditional storage: Logic
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	49	25	rum_runtime::runtime::vm::bytecode::Instruction.LogicOperand.1: unresolved conditional storage: usize
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	49	32	rum_runtime::runtime::vm::bytecode::Instruction.LogicOperand.2: unresolved conditional storage: usize
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	50	17	rum_runtime::runtime::vm::bytecode::Instruction.LogicResult.0: unresolved conditional storage: Logic
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	50	24	rum_runtime::runtime::vm::bytecode::Instruction.LogicResult.1: unresolved conditional storage: usize
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	51	11	rum_runtime::runtime::vm::bytecode::Instruction.Total.0: unresolved conditional storage: usize
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	52	12	rum_runtime::runtime::vm::bytecode::Instruction.Reject.0: unresolved conditional storage: String
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	54	15	rum_runtime::runtime::vm::bytecode::Instruction.TracePass.0: unresolved conditional storage: Vec < usize >
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	59	14	rum_runtime::runtime::vm::bytecode::Definition.lhs: unresolved conditional storage: Expr
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	60	14	rum_runtime::runtime::vm::bytecode::Definition.rhs: unresolved conditional storage: Expr
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	61	15	rum_runtime::runtime::vm::bytecode::Definition.body: unresolved conditional storage: usize
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	66	17	rum_runtime::runtime::vm::bytecode::Program.blocks: unresolved conditional storage: Vec < Vec < Instruction > >
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	67	29	rum_runtime::runtime::vm::bytecode::Program.definitions: unresolved conditional storage: Vec < Definition >
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	68	29	rum_runtime::runtime::vm::bytecode::Program.temporaries: unresolved conditional storage: Vec < (usize , usize , usize) >
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	69	16	rum_runtime::runtime::vm::bytecode::Program.entry: unresolved conditional storage: usize
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	70	25	rum_runtime::runtime::vm::bytecode::Program.tracing: unresolved conditional storage: bool
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	37	10	rum_runtime::runtime::vm::bytecode::Instruction.Call.0: unresolved conditional storage: Symbol
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	38	10	rum_runtime::runtime::vm::bytecode::Instruction.Each.0: unresolved conditional storage: Traversal
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	38	21	rum_runtime::runtime::vm::bytecode::Instruction.Each.1: unresolved conditional storage: usize
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	38	28	rum_runtime::runtime::vm::bytecode::Instruction.Each.2: unresolved conditional storage: Vec < usize >
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	39	17	rum_runtime::runtime::vm::bytecode::Instruction.InputString.0: unresolved conditional storage: usize
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	41	11	rum_runtime::runtime::vm::bytecode::Instruction.Guard.0: unresolved conditional storage: Symbol
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	41	19	rum_runtime::runtime::vm::bytecode::Instruction.Guard.1: unresolved conditional storage: usize
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	42	10	rum_runtime::runtime::vm::bytecode::Instruction.Jump.0: unresolved conditional storage: usize
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	43	12	rum_runtime::runtime::vm::bytecode::Instruction.Branch.0: unresolved conditional storage: Branch
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	44	14	rum_runtime::runtime::vm::bytecode::Instruction.Residual.0: unresolved conditional storage: Held
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	44	20	rum_runtime::runtime::vm::bytecode::Instruction.Residual.1: unresolved conditional storage: usize
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	44	27	rum_runtime::runtime::vm::bytecode::Instruction.Residual.2: unresolved conditional storage: usize
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	45	24	rum_runtime::runtime::vm::bytecode::Instruction.InvalidConditional.0: unresolved conditional storage: Symbol
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	45	32	rum_runtime::runtime::vm::bytecode::Instruction.InvalidConditional.1: unresolved conditional storage: Held
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	46	18	rum_runtime::runtime::vm::bytecode::Instruction.EvaluateHeld.0: unresolved conditional storage: Held
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	46	24	rum_runtime::runtime::vm::bytecode::Instruction.EvaluateHeld.1: unresolved conditional storage: bool
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	47	18	rum_runtime::runtime::vm::bytecode::Instruction.LogicOperand.0: unresolved conditional storage: Logic
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	47	25	rum_runtime::runtime::vm::bytecode::Instruction.LogicOperand.1: unresolved conditional storage: usize
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	47	32	rum_runtime::runtime::vm::bytecode::Instruction.LogicOperand.2: unresolved conditional storage: usize
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	48	17	rum_runtime::runtime::vm::bytecode::Instruction.LogicResult.0: unresolved conditional storage: Logic
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	48	24	rum_runtime::runtime::vm::bytecode::Instruction.LogicResult.1: unresolved conditional storage: usize
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	49	11	rum_runtime::runtime::vm::bytecode::Instruction.Total.0: unresolved conditional storage: usize
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	50	12	rum_runtime::runtime::vm::bytecode::Instruction.Reject.0: unresolved conditional storage: String
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	52	15	rum_runtime::runtime::vm::bytecode::Instruction.TracePass.0: unresolved conditional storage: Vec < usize >
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	57	14	rum_runtime::runtime::vm::bytecode::Definition.lhs: unresolved conditional storage: Expr
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	58	14	rum_runtime::runtime::vm::bytecode::Definition.rhs: unresolved conditional storage: Expr
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	59	15	rum_runtime::runtime::vm::bytecode::Definition.body: unresolved conditional storage: usize
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	60	13	rum_runtime::runtime::vm::bytecode::Definition.traced: unresolved conditional storage: bool
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	65	17	rum_runtime::runtime::vm::bytecode::Program.blocks: unresolved conditional storage: Vec < Vec < Instruction > >
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	66	29	rum_runtime::runtime::vm::bytecode::Program.definitions: unresolved conditional storage: Vec < Definition >
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	67	29	rum_runtime::runtime::vm::bytecode::Program.temporaries: unresolved conditional storage: Vec < (usize , usize , usize) >
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	68	16	rum_runtime::runtime::vm::bytecode::Program.entry: unresolved conditional storage: usize
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	69	25	rum_runtime::runtime::vm::bytecode::Program.tracing: unresolved conditional storage: bool
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	172	14	rum_runtime::runtime::vm::bytecode::Compiler.program: unresolved conditional storage: & 'a mut Program
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	173	14	rum_runtime::runtime::vm::bytecode::Compiler.session: unresolved conditional storage: & 'a Session
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	174	13	rum_runtime::runtime::vm::bytecode::Compiler.locals: unresolved conditional storage: & 'a [Parameter]
@@ -270,20 +329,21 @@ UnknownConstruct	crates/rum-runtime/src/runtime/vm/frames.rs	11	10	rum_runtime::
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/frames.rs	12	10	rum_runtime::runtime::vm::frames::Frame.Each.0: unresolved conditional storage: Each
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/frames.rs	13	14	rum_runtime::runtime::vm::frames::Frame.Feedback.0: unresolved conditional storage: Box < super :: feedback :: Feedback >
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/frames.rs	14	14	rum_runtime::runtime::vm::frames::Frame.Prepared.0: unresolved conditional storage: Box < super :: prepared :: Prepared >
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/frames.rs	19	23	rum_runtime::runtime::vm::frames::Code.block: unresolved conditional storage: usize
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/frames.rs	20	20	rum_runtime::runtime::vm::frames::Code.pc: unresolved conditional storage: usize
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/frames.rs	21	22	rum_runtime::runtime::vm::frames::Code.base: unresolved conditional storage: usize
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/frames.rs	22	24	rum_runtime::runtime::vm::frames::Code.locals: unresolved conditional storage: Vec < Expr >
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/frames.rs	23	30	rum_runtime::runtime::vm::frames::Code.trace_source: unresolved conditional storage: Option < Expr >
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/frames.rs	46	12	rum_runtime::runtime::vm::frames::Callback.Traced.0: unresolved conditional storage: TraversalTrace
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/frames.rs	47	18	rum_runtime::runtime::vm::frames::Callback.PreparedFold.0: unresolved conditional storage: Expr
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/frames.rs	54	11	rum_runtime::runtime::vm::frames::Each.mode: unresolved conditional storage: Traversal
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/frames.rs	55	11	rum_runtime::runtime::vm::frames::Each.body: unresolved conditional storage: usize
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/frames.rs	56	15	rum_runtime::runtime::vm::frames::Each.elements: unresolved conditional storage: SharedArgs
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/frames.rs	57	11	rum_runtime::runtime::vm::frames::Each.next: unresolved conditional storage: usize
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/frames.rs	58	11	rum_runtime::runtime::vm::frames::Each.base: unresolved conditional storage: usize
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/frames.rs	59	26	rum_runtime::runtime::vm::frames::Each.captures: unresolved conditional storage: Vec < Expr >
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/frames.rs	60	15	rum_runtime::runtime::vm::frames::Each.callback: unresolved conditional storage: Callback
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/frames.rs	15	11	rum_runtime::runtime::vm::frames::Frame.Scope.0: unresolved conditional storage: Box < super :: scope :: Scope >
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/frames.rs	20	23	rum_runtime::runtime::vm::frames::Code.block: unresolved conditional storage: usize
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/frames.rs	21	20	rum_runtime::runtime::vm::frames::Code.pc: unresolved conditional storage: usize
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/frames.rs	22	22	rum_runtime::runtime::vm::frames::Code.base: unresolved conditional storage: usize
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/frames.rs	23	24	rum_runtime::runtime::vm::frames::Code.locals: unresolved conditional storage: Vec < Expr >
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/frames.rs	24	30	rum_runtime::runtime::vm::frames::Code.trace_source: unresolved conditional storage: Option < Expr >
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/frames.rs	47	12	rum_runtime::runtime::vm::frames::Callback.Traced.0: unresolved conditional storage: TraversalTrace
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/frames.rs	48	18	rum_runtime::runtime::vm::frames::Callback.PreparedFold.0: unresolved conditional storage: Expr
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/frames.rs	55	11	rum_runtime::runtime::vm::frames::Each.mode: unresolved conditional storage: Traversal
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/frames.rs	56	11	rum_runtime::runtime::vm::frames::Each.body: unresolved conditional storage: usize
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/frames.rs	57	15	rum_runtime::runtime::vm::frames::Each.elements: unresolved conditional storage: SharedArgs
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/frames.rs	58	11	rum_runtime::runtime::vm::frames::Each.next: unresolved conditional storage: usize
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/frames.rs	59	11	rum_runtime::runtime::vm::frames::Each.base: unresolved conditional storage: usize
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/frames.rs	60	26	rum_runtime::runtime::vm::frames::Each.captures: unresolved conditional storage: Vec < Expr >
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/frames.rs	61	15	rum_runtime::runtime::vm::frames::Each.callback: unresolved conditional storage: Callback
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/guest/mod.rs	26	13	rum_runtime::runtime::vm::guest::Op.Literal.0: unresolved conditional storage: Held
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/guest/mod.rs	27	14	rum_runtime::runtime::vm::guest::Op.Function.0: unresolved conditional storage: Held
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/guest/mod.rs	28	16	rum_runtime::runtime::vm::guest::Op.FinishCall.0: unresolved conditional storage: Held
@@ -301,18 +361,17 @@ UnknownConstruct	crates/rum-runtime/src/runtime/vm/guest/mod.rs	34	11	rum_runtim
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/guest/mod.rs	35	11	rum_runtime::runtime::vm::guest::Op.Input.0: unresolved conditional storage: usize
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/guest/mod.rs	37	12	rum_runtime::runtime::vm::guest::Op.Switch.0: unresolved conditional storage: Held
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/guest/mod.rs	37	18	rum_runtime::runtime::vm::guest::Op.Switch.1: unresolved conditional storage: bool
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/guest/mod.rs	38	16	rum_runtime::runtime::vm::guest::Op.EnterScope.0: unresolved conditional storage: Symbol
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/guest/mod.rs	39	21	rum_runtime::runtime::vm::guest::Op.InitializeScope.0: unresolved conditional storage: Symbol
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/guest/mod.rs	38	11	rum_runtime::runtime::vm::guest::Op.Scope.0: unresolved conditional storage: Symbol
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/guest/mod.rs	38	19	rum_runtime::runtime::vm::guest::Op.Scope.1: unresolved conditional storage: Vec < bool >
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/guest/mod.rs	38	30	rum_runtime::runtime::vm::guest::Op.Scope.2: unresolved conditional storage: bool
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/machine.rs	28	37	rum_runtime::runtime::vm::machine::Machine.program: unresolved conditional storage: Program
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/machine.rs	29	36	rum_runtime::runtime::vm::machine::Machine.frames: unresolved conditional storage: Vec < Frame >
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/machine.rs	30	36	rum_runtime::runtime::vm::machine::Machine.values: unresolved conditional storage: Vec < Expr >
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/machine.rs	31	25	rum_runtime::runtime::vm::machine::Machine.cleanup: unresolved conditional storage: Option < Expr >
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/machine.rs	32	24	rum_runtime::runtime::vm::machine::Machine.scopes: unresolved conditional storage: Vec < (Symbol , crate :: runtime :: BlockSymbolState , usize) >
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/mod.rs	81	8	rum_runtime::runtime::vm::Mode.Vm.0: unresolved conditional storage: pause :: DebugControl
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/mod.rs	114	11	rum_runtime::runtime::vm::Engine.mode: unresolved conditional storage: Mode
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/mod.rs	116	15	rum_runtime::runtime::vm::Engine.bindings: unresolved conditional storage: [Binding ; BUILTINS . len () + feedback :: FAMILY . len () + prepared :: FAMILY . len ()]
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/mod.rs	118	15	rum_runtime::runtime::vm::Engine.feedback: unresolved conditional storage: Option < feedback :: Driver >
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/mod.rs	120	18	rum_runtime::runtime::vm::Engine.association: unresolved conditional storage: Option < prepared :: AssociationDriver >
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/mod.rs	88	8	rum_runtime::runtime::vm::Mode.Vm.0: unresolved conditional storage: pause :: DebugControl
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/mod.rs	123	11	rum_runtime::runtime::vm::Engine.mode: unresolved conditional storage: Mode
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/mod.rs	125	15	rum_runtime::runtime::vm::Engine.bindings: unresolved conditional storage: [Binding ; BINDING_COUNT]
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/mod.rs	127	15	rum_runtime::runtime::vm::Engine.feedback: unresolved conditional storage: Option < feedback :: Driver >
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/mod.rs	129	18	rum_runtime::runtime::vm::Engine.association: unresolved conditional storage: Option < prepared :: AssociationDriver >
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/pause.rs	11	26	rum_runtime::runtime::vm::pause::VmPauseHandle.0: unresolved conditional storage: Arc < AtomicBool >
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/pause.rs	15	9	conditional public input signature request_pause
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/pause.rs	22	13	rum_runtime::runtime::vm::pause::DebugControl.handle: unresolved conditional storage: VmPauseHandle
@@ -370,6 +429,98 @@ UnknownConstruct	crates/rum-runtime/src/runtime/vm/prepared/mod.rs	102	11	rum_ru
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/prepared/mod.rs	103	11	rum_runtime::runtime::vm::prepared::Prepared.work: unresolved conditional storage: Vec < Work >
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/prepared/mod.rs	104	26	rum_runtime::runtime::vm::prepared::Prepared.original: unresolved conditional storage: Option < Expr >
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/resources.rs	27	37	rum_runtime::runtime::vm::resources::ParkedMachine.0: unresolved conditional storage: Machine
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/bindings.rs	8	11	rum_runtime::runtime::vm::scope::bindings::Restore.Block.0: unresolved conditional storage: Arc < Vec < (Symbol , BlockSymbolState , usize) > >
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/bindings.rs	9	12	rum_runtime::runtime::vm::scope::bindings::Restore.Module.0: unresolved conditional storage: usize
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/bindings.rs	40	25	rum_runtime::runtime::vm::scope::bindings::Bindings.restore: unresolved conditional storage: Restore
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/bindings.rs	41	12	rum_runtime::runtime::vm::scope::bindings::Bindings.items: unresolved conditional storage: Vec < (Symbol , Option < Expr >) >
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/bindings.rs	42	13	rum_runtime::runtime::vm::scope::bindings::Bindings.cursor: unresolved conditional storage: usize
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/bindings.rs	43	13	rum_runtime::runtime::vm::scope::bindings::Bindings.locals: unresolved conditional storage: SymbolExprMap
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/bindings.rs	44	11	rum_runtime::runtime::vm::scope::bindings::Bindings.body: unresolved conditional storage: Expr
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/matches.rs	208	12	rum_runtime::runtime::vm::scope::matches::Sow.value: unresolved conditional storage: Expr
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/matches.rs	209	10	rum_runtime::runtime::vm::scope::matches::Sow.tag: unresolved conditional storage: Expr
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/matches.rs	210	12	rum_runtime::runtime::vm::scope::matches::Sow.scope: unresolved conditional storage: usize
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/matches.rs	211	14	rum_runtime::runtime::vm::scope::matches::Sow.pattern: unresolved conditional storage: usize
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/matches.rs	212	14	rum_runtime::runtime::vm::scope::matches::Sow.matched: unresolved conditional storage: Vec < (usize , usize) >
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	87	10	rum_runtime::runtime::vm::scope::Next.Eval.0: unresolved conditional storage: Expr
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	87	16	rum_runtime::runtime::vm::scope::Next.Eval.1: unresolved conditional storage: Phase
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	88	12	rum_runtime::runtime::vm::scope::Next.Return.0: unresolved conditional storage: Expr
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	93	22	rum_runtime::runtime::vm::scope::Scope.base: unresolved conditional storage: usize
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	94	23	rum_runtime::runtime::vm::scope::Scope.phase: unresolved conditional storage: Phase
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	100	16	rum_runtime::runtime::vm::scope::Phase.SetOptions.0: unresolved conditional storage: Vec < Symbol >
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	100	29	rum_runtime::runtime::vm::scope::Phase.SetOptions.1: unresolved conditional storage: bool
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	100	35	rum_runtime::runtime::vm::scope::Phase.SetOptions.2: unresolved conditional storage: SharedArgs
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	101	17	rum_runtime::runtime::vm::scope::Phase.CleanupInit.0: unresolved conditional storage: Expr
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	101	23	rum_runtime::runtime::vm::scope::Phase.CleanupInit.1: unresolved conditional storage: Expr
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	102	20	rum_runtime::runtime::vm::scope::Phase.CleanupPrimary.0: unresolved conditional storage: Expr
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	103	19	rum_runtime::runtime::vm::scope::Phase.CleanupFinish.0: unresolved conditional storage: Outcome
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	104	18	rum_runtime::runtime::vm::scope::Phase.AbortProtect.0: unresolved conditional storage: usize
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	105	12	rum_runtime::runtime::vm::scope::Phase.Random.0: unresolved conditional storage: PrngState
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	107	12	rum_runtime::runtime::vm::scope::Phase.Report.0: unresolved conditional storage: crate :: runtime :: debug_tools :: test_report :: ReportPhase
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	108	10	rum_runtime::runtime::vm::scope::Phase.Data.0: unresolved conditional storage: Expr
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	108	16	rum_runtime::runtime::vm::scope::Phase.Data.1: unresolved conditional storage: Option < Expr >
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	108	30	rum_runtime::runtime::vm::scope::Phase.Data.2: unresolved conditional storage: OutputMark
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	108	42	rum_runtime::runtime::vm::scope::Phase.Data.3: unresolved conditional storage: bool
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	108	48	rum_runtime::runtime::vm::scope::Phase.Data.4: unresolved conditional storage: Instant
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	109	11	rum_runtime::runtime::vm::scope::Phase.Trace.0: unresolved conditional storage: crate :: runtime :: debug_tools :: VmTrace
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	110	13	rum_runtime::runtime::vm::scope::Phase.Options.0: unresolved conditional storage: crate :: runtime :: options :: VmOptions
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	112	11	rum_runtime::runtime::vm::scope::Phase.Catch.0: unresolved conditional storage: Option < Expr >
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	112	25	rum_runtime::runtime::vm::scope::Phase.Catch.1: unresolved conditional storage: Option < Expr >
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	113	15	rum_runtime::runtime::vm::scope::Phase.CatchForm.0: unresolved conditional storage: EvalError
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	113	26	rum_runtime::runtime::vm::scope::Phase.CatchForm.1: unresolved conditional storage: Option < Expr >
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	114	16	rum_runtime::runtime::vm::scope::Phase.CatchMatch.0: unresolved conditional storage: EvalError
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	114	27	rum_runtime::runtime::vm::scope::Phase.CatchMatch.1: unresolved conditional storage: Option < Expr >
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	115	23	rum_runtime::runtime::vm::scope::Phase.CheckAbortDefault.0: unresolved conditional storage: SharedArgs
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	116	22	rum_runtime::runtime::vm::scope::Phase.CheckAbortOption.0: unresolved conditional storage: SharedArgs
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	118	9	rum_runtime::runtime::vm::scope::Phase.CheckAbortBody.0: unresolved conditional storage: Expr
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	119	9	rum_runtime::runtime::vm::scope::Phase.CheckAbortBody.1: unresolved conditional storage: crate :: runtime :: kernel_data :: control_data :: PropagateAbortsMode
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	120	9	rum_runtime::runtime::vm::scope::Phase.CheckAbortBody.2: unresolved conditional storage: usize
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	123	9	rum_runtime::runtime::vm::scope::Phase.CheckAbortFallback.0: unresolved conditional storage: crate :: runtime :: kernel_data :: control_data :: PropagateAbortsMode
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	124	9	rum_runtime::runtime::vm::scope::Phase.CheckAbortFallback.1: unresolved conditional storage: bool
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	125	9	rum_runtime::runtime::vm::scope::Phase.CheckAbortFallback.2: unresolved conditional storage: usize
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	127	18	rum_runtime::runtime::vm::scope::Phase.Confirmation.0: unresolved conditional storage: crate :: runtime :: kernel_data :: control_data :: VmConfirmation
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	128	16	rum_runtime::runtime::vm::scope::Phase.Exceptions.0: unresolved conditional storage: crate :: runtime :: kernel_data :: control_data :: VmExceptions
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	130	16	rum_runtime::runtime::vm::scope::Phase.ReapGroups.0: unresolved conditional storage: Expr
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	131	9	rum_runtime::runtime::vm::scope::Phase.Sow.0: unresolved conditional storage: matches :: Sow
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	133	9	rum_runtime::runtime::vm::scope::Phase.Package.0: unresolved conditional storage: Arc < crate :: runtime :: scoping :: packages :: PackageInstallPlan >
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	134	9	rum_runtime::runtime::vm::scope::Phase.Package.1: unresolved conditional storage: usize
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	136	10	rum_runtime::runtime::vm::scope::Phase.Once.0: unresolved conditional storage: String
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	137	12	rum_runtime::runtime::vm::scope::Phase.Timing.0: unresolved conditional storage: Expr
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	137	18	rum_runtime::runtime::vm::scope::Phase.Timing.1: unresolved conditional storage: usize
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	137	25	rum_runtime::runtime::vm::scope::Phase.Timing.2: unresolved conditional storage: Instant
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	137	34	rum_runtime::runtime::vm::scope::Phase.Timing.3: unresolved conditional storage: Option < Duration >
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	138	11	rum_runtime::runtime::vm::scope::Phase.Limit.0: unresolved conditional storage: Symbol
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	138	19	rum_runtime::runtime::vm::scope::Phase.Limit.1: unresolved conditional storage: SharedArgs
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	139	10	rum_runtime::runtime::vm::scope::Phase.Time.0: unresolved conditional storage: Option < Instant >
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	139	27	rum_runtime::runtime::vm::scope::Phase.Time.1: unresolved conditional storage: Option < Expr >
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	140	12	rum_runtime::runtime::vm::scope::Phase.Memory.0: unresolved conditional storage: Option < usize >
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	140	27	rum_runtime::runtime::vm::scope::Phase.Memory.1: unresolved conditional storage: Option < Expr >
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	141	14	rum_runtime::runtime::vm::scope::Phase.Bindings.0: unresolved conditional storage: bindings :: Bindings
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	142	11	rum_runtime::runtime::vm::scope::Phase.Bound.0: unresolved conditional storage: bindings :: Restore
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	144	9	rum_runtime::runtime::vm::scope::Phase.Message.0: unresolved conditional storage: Symbol
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	145	9	rum_runtime::runtime::vm::scope::Phase.Message.1: unresolved conditional storage: Option < Vec < MessageSelector > >
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	146	9	rum_runtime::runtime::vm::scope::Phase.Message.2: unresolved conditional storage: OutputMark
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	147	9	rum_runtime::runtime::vm::scope::Phase.Message.3: unresolved conditional storage: Option < Expr >
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	149	15	rum_runtime::runtime::vm::scope::Phase.WhileTest.0: unresolved conditional storage: Expr
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	149	21	rum_runtime::runtime::vm::scope::Phase.WhileTest.1: unresolved conditional storage: Expr
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	150	15	rum_runtime::runtime::vm::scope::Phase.WhileBody.0: unresolved conditional storage: Expr
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	150	21	rum_runtime::runtime::vm::scope::Phase.WhileBody.1: unresolved conditional storage: Expr
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	151	11	rum_runtime::runtime::vm::scope::Phase.Table.0: unresolved conditional storage: Expr
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	151	17	rum_runtime::runtime::vm::scope::Phase.Table.1: unresolved conditional storage: usize
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	151	24	rum_runtime::runtime::vm::scope::Phase.Table.2: unresolved conditional storage: Vec < Expr >
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	156	13	rum_runtime::runtime::vm::scope::Retirement.Cleanup.0: unresolved conditional storage: Expr
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	157	12	rum_runtime::runtime::vm::scope::Retirement.Random.0: unresolved conditional storage: PrngState
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	158	11	rum_runtime::runtime::vm::scope::Retirement.Abort.0: unresolved conditional storage: usize
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	159	10	rum_runtime::runtime::vm::scope::Retirement.Time.0: unresolved conditional storage: Option < Instant >
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	160	12	rum_runtime::runtime::vm::scope::Retirement.Memory.0: unresolved conditional storage: Option < usize >
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	161	14	rum_runtime::runtime::vm::scope::Retirement.Bindings.0: unresolved conditional storage: bindings :: Restore
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	162	14	rum_runtime::runtime::vm::scope::Retirement.Messages.0: unresolved conditional storage: OutputMark
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	163	10	rum_runtime::runtime::vm::scope::Retirement.Data.0: unresolved conditional storage: OutputMark
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	163	22	rum_runtime::runtime::vm::scope::Retirement.Data.1: unresolved conditional storage: bool
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	164	11	rum_runtime::runtime::vm::scope::Retirement.Trace.0: unresolved conditional storage: OutputMark
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	164	23	rum_runtime::runtime::vm::scope::Retirement.Trace.1: unresolved conditional storage: bool
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	165	12	rum_runtime::runtime::vm::scope::Retirement.Stream.0: unresolved conditional storage: OutputMark
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	167	21	rum_runtime::runtime::vm::scope::Retirement.AbortCheckpoint.0: unresolved conditional storage: usize
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	169	13	rum_runtime::runtime::vm::scope::Retirement.Package.0: unresolved conditional storage: Arc < crate :: runtime :: scoping :: packages :: PackageInstallPlan >
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/trace.rs	33	15	rum_runtime::runtime::vm::trace::TraversalTrace.function: unresolved conditional storage: Expr
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/trace.rs	34	20	rum_runtime::runtime::vm::trace::TraversalTrace.before_finish: unresolved conditional storage: Expr
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/trace.rs	35	19	rum_runtime::runtime::vm::trace::TraversalTrace.pending_call: unresolved conditional storage: Option < Expr >

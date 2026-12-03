@@ -1,30 +1,55 @@
 use super::{
     error,
     resources::{ParkedMachine, poll_interrupt},
+    scope::Retirement,
 };
 use crate::runtime::kernel_api::{
     AbandonmentContext, FrameAbandon, FrameAbandonAction, FrameAction, FrameRootTrace,
     FrameRootVisitor, SuspensionFrame,
 };
+use crate::runtime::suspension::OutputBoundary;
 use crate::runtime::{EvalError, Session};
 use rum_core::Expr;
 use std::sync::{Arc, Mutex};
 
-/// Move the parked machine out once and release the lock before any guest work.
+/// One machine handles normal wakeups. The following markers give the existing
+/// retirement drain each active scope in unwind order, including a distinct
+/// interrupt poll and skipped-cleanup count for every armed cleanup.
 #[derive(rum_derive::FrameRootTrace)]
 pub(super) struct BoundaryFrame {
-    pub(super) machine: Mutex<Option<ParkedMachine>>,
-    pub(super) input: bool,
+    pub(super) payload: Boundary,
+}
+
+#[derive(rum_derive::FrameRootTrace)]
+pub(super) enum Boundary {
+    Machine {
+        machine: Mutex<Option<ParkedMachine>>,
+        input: bool,
+    },
+    Scope(Retirement),
 }
 
 impl SuspensionFrame for BoundaryFrame {
+    fn vm_retirement_marker(&self) -> bool {
+        matches!(self.payload, Boundary::Scope(_))
+    }
+
+    fn output_boundary(&self) -> OutputBoundary {
+        match &self.payload {
+            Boundary::Scope(guard) => guard.output_boundary(),
+            Boundary::Machine { .. } => OutputBoundary::default(),
+        }
+    }
+
     fn resume(
         self: Arc<Self>,
         session: &mut Session,
         outcome: Result<Expr, EvalError>,
     ) -> FrameAction {
-        let parked = self
-            .machine
+        let Boundary::Machine { machine, input } = &self.payload else {
+            return FrameAction::complete(Err(error("unexpected VM scope wakeup")));
+        };
+        let parked = machine
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take();
@@ -42,12 +67,14 @@ impl SuspensionFrame for BoundaryFrame {
         });
         let result = match wake {
             Ok(value) => {
-                if self.input {
+                if *input {
                     machine.values.push(value);
                 }
                 machine.drive(session)
             }
-            Err(error) => machine.unwind(session).and(Err(error)),
+            Err(error) => machine
+                .raise(session, error)
+                .and_then(|()| machine.drive(session)),
         };
         FrameAction::complete(result)
     }
@@ -55,18 +82,15 @@ impl SuspensionFrame for BoundaryFrame {
 
 impl FrameAbandon for BoundaryFrame {
     fn abandon(self: Arc<Self>, context: &mut AbandonmentContext<'_>) -> FrameAbandonAction {
-        let mut parked = self
-            .machine
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(machine) = parked.as_mut() {
-            while let Some((symbol, saved, depth)) = machine.0.scopes.pop() {
-                context.restore_single_block_scope(symbol, saved, depth);
+        match &self.payload {
+            Boundary::Scope(Retirement::Cleanup(cleanup)) => {
+                FrameAbandonAction::evaluate_cleanup(cleanup.clone())
             }
-        }
-        match parked.as_mut().and_then(|machine| machine.0.cleanup.take()) {
-            Some(cleanup) => FrameAbandonAction::evaluate_cleanup(cleanup),
-            None => FrameAbandonAction::Discard,
+            Boundary::Scope(guard) => {
+                guard.restore(context);
+                FrameAbandonAction::Discard
+            }
+            Boundary::Machine { .. } => FrameAbandonAction::Discard,
         }
     }
 }

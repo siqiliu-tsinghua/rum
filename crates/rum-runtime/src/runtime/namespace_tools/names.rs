@@ -452,3 +452,32 @@ fn wildcard_chars_match(pattern: char, candidate: char, ignore_case: bool) -> bo
         pattern == candidate
     }
 }
+
+#[cfg(any(test, feature = "suspension-vm"))]
+impl Session {
+    pub(in crate::runtime) fn vm_names(&mut self, args: &[Expr]) -> Result<Expr, EvalError> {
+        let invocation = match self.compile_names_invocation(args) {
+            Ok(i) => i,
+            Err(e) => return Ok(self.invalid_call_with_arg_form("Names", args, e)),
+        };
+        for (key, expected) in [
+            ("SpellingCorrection", "False"),
+            ("ResolveContextAliases", "True"),
+            ("IgnoreCase", "False"),
+        ] {
+            if self
+                .raw_option_value_for_symbol(None, &Symbol::system("Names"), key)
+                .is_some_and(|(v, _)| !is_system_symbol_name(&v, expected))
+            {
+                return Err(EvalError::VmError(
+                    "unsupported guest option in Names".into(),
+                ));
+            }
+        }
+        Ok(string_list_expr(self.names_matching_patterns(
+            &invocation.patterns,
+            invocation.explicit_context,
+            false,
+        )))
+    }
+}

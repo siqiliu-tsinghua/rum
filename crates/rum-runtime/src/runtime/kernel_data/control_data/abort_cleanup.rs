@@ -7,7 +7,7 @@ use resume_frames::*;
 use super::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, rum_derive::FrameRootTrace)]
-enum PropagateAbortsMode {
+pub(in crate::runtime) enum PropagateAbortsMode {
     Automatic,
     False,
     True,
@@ -227,7 +227,7 @@ impl Session {
         }
     }
 
-    fn resume_check_abort_after_fallback(
+    pub(in crate::runtime) fn resume_check_abort_after_fallback(
         &mut self,
         propagate: PropagateAbortsMode,
         protected: bool,
@@ -267,7 +267,7 @@ impl Session {
         }
     }
 
-    fn resume_abort_protect_after_body(
+    pub(in crate::runtime) fn resume_abort_protect_after_body(
         &mut self,
         pending_checkpoint: usize,
         outcome: Result<Expr, EvalError>,
@@ -431,5 +431,60 @@ fn check_abort_option_name(expr: &Expr) -> Option<Symbol> {
         Expr::Atom(Atom::Symbol(symbol)) => Some(symbol.clone()),
         Expr::Atom(Atom::String(name)) => resolve_unqualified_symbol(name),
         _ => None,
+    }
+}
+
+#[cfg(any(test, feature = "suspension-vm"))]
+impl Session {
+    pub(in crate::runtime) fn vm_check_abort(
+        &mut self,
+        args: &SharedArgs,
+    ) -> Result<crate::runtime::vm::scope::Next, EvalError> {
+        use crate::runtime::vm::scope::{Next, Phase};
+        if args.len() < 2 {
+            return self.eval_check_abort(args).map(Next::Return);
+        }
+        let Some((value, delayed)) = self.raw_option_value_for_symbol(
+            None,
+            &Symbol::system("CheckAbort"),
+            "PropagateAborts",
+        ) else {
+            return self.vm_check_abort_explicit(args, system_expr("Automatic"));
+        };
+        if delayed {
+            Ok(Next::Eval(value, Phase::CheckAbortDefault(args.clone())))
+        } else {
+            self.vm_check_abort_explicit(args, value)
+        }
+    }
+    pub(in crate::runtime) fn vm_check_abort_explicit(
+        &mut self,
+        args: &SharedArgs,
+        default: Expr,
+    ) -> Result<crate::runtime::vm::scope::Next, EvalError> {
+        use crate::runtime::vm::scope::{Next, Phase};
+        match parse_check_abort_propagation_source(&args[2..], true) {
+            Err(e) => Ok(Next::Return(self.invalid_check_abort_option_call(args, e))),
+            Ok(Some(source)) if source.evaluate_rhs => Ok(Next::Eval(
+                source.value,
+                Phase::CheckAbortOption(args.clone()),
+            )),
+            Ok(source) => self.vm_check_abort_body(args, source.map_or(default, |s| s.value)),
+        }
+    }
+    pub(in crate::runtime) fn vm_check_abort_body(
+        &mut self,
+        args: &SharedArgs,
+        value: Expr,
+    ) -> Result<crate::runtime::vm::scope::Next, EvalError> {
+        use crate::runtime::vm::scope::{Next, Phase};
+        let p = check_abort_propagation_from_value(value);
+        if let Some(v) = p.invalid_value {
+            self.push_message("CheckAbort","opttfa",format!("The value of the option PropagateAborts -> {v} should be True, False or Automatic."));
+        }
+        Ok(Next::Eval(
+            args[0].clone(),
+            Phase::CheckAbortBody(args[1].clone(), p.mode, self.abort_protect_pending),
+        ))
     }
 }
