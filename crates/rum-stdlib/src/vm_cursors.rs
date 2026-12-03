@@ -2,11 +2,24 @@
 use rum_core::{SharedArgs, Symbol};
 use rum_runtime::kernel_api::{EvalError, Session, vm_reconstruct::library};
 
+pub(crate) mod batch;
+mod block_map;
 pub(crate) mod options;
 
 pub(crate) fn start(s: &mut Session, name: Symbol, args: SharedArgs) -> library::Result {
     use crate::option_consumers::OptionConsumer;
     match name.name() {
+        "Array" | "Outer" | "ArrayReduce" | "ArrayFilter" => {
+            crate::functional_ops::vm_array(s, name, args)
+        }
+        "StringApply" | "ToExpression" | "Uncompress" => crate::strings::vm::start(s, name, args),
+        "BlockMap" => block_map::start(s, args),
+        "Association" | "AssociationMap" | "Counts" | "CountsBy" | "Catenate" | "Merge"
+        | "KeyGroupBy" | "KeySelect" | "KeyUnion" => crate::associations::vm::start(s, name, args),
+        "MaxBy" | "MinBy" | "MaximalBy" | "MinimalBy" | "TakeLargestBy" | "TakeSmallestBy"
+        | "ReverseSortBy" | "GatherBy" | "DeleteDuplicatesBy" => {
+            crate::structure_ops::vm_keys(s, name, args)
+        }
         "First" | "Normal" | "Take" | "LazyTable" => crate::lazy::vm::start(s, name, args),
         "DeleteDuplicates" | "Tally" => crate::structure_ops::vm_count::start(s, name, args),
         "Union" => {

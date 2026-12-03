@@ -186,3 +186,10 @@ impl Session {
         self.check_option_resume::<R>(generation)
     }
 }
+
+impl Session {
+    #[doc(hidden)]
+    pub fn vm_array_filter_padding(&self) -> Option<(Expr, bool)> {
+        self.raw_option_value_for_symbol(None, &Symbol::system("ArrayFilter"), "Padding")
+    }
+}

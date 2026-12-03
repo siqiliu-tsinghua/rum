@@ -31,9 +31,6 @@ pub(super) fn start(
         ("Once", _) => s.vm_once(&args),
         ("Message", [target, ..]) => s.vm_message(target, &args),
         ("SetOptions", [_, _, ..]) => s.vm_set_options(&args),
-        ("Names", [pattern]) if expr_as_string(pattern).is_some() => {
-            s.vm_names(&args).map(Next::Return)
-        }
         ("SetAttributes" | "ClearAttributes", _) => s.vm_update_attributes(name, args),
         ("Evaluate", [body]) => Ok(Next::Eval(body.clone(), Phase::Tail)),
         ("ReleaseHold", [body]) => Ok(Next::Eval(

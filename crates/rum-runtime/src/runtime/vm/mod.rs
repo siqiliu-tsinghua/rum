@@ -10,6 +10,8 @@ mod boundary;
 #[cfg(any(test, feature = "suspension-vm"))]
 pub(super) mod bytecode;
 #[cfg(any(test, feature = "suspension-vm"))]
+mod catalog;
+#[cfg(any(test, feature = "suspension-vm"))]
 pub mod comparison;
 #[cfg(any(test, feature = "suspension-vm"))]
 mod control;
@@ -87,7 +89,6 @@ const BUILTINS: &[&str] = &[
     "DownValues",
     "OwnValues",
     "UpValues",
-    "Part",
     "Identity",
     "Reverse",
     "Unequal",
@@ -110,7 +111,9 @@ const BINDING_COUNT: usize = FIRST_SCOPE_BINDING
     + lazy::FAMILY.len()
     + lazy::SUPPORT.len()
     + super::builtins_context_loader::vm::FAMILY.len()
-    + retirement::FAMILY.len();
+    + retirement::FAMILY.len()
+    + catalog::NATIVE.len()
+    + catalog::CURSORS.len();
 
 #[cfg(any(test, feature = "suspension-vm"))]
 enum Mode {
@@ -151,6 +154,8 @@ fn binding_index(symbol: &Symbol) -> Option<usize> {
             .chain(lazy::SUPPORT)
             .chain(super::builtins_context_loader::vm::FAMILY)
             .chain(retirement::FAMILY)
+            .chain(catalog::NATIVE)
+            .chain(catalog::CURSORS)
             .enumerate()
         {
             let id = Symbol::system(name).interned_id();

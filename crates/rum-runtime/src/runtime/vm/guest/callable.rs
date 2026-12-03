@@ -10,7 +10,7 @@ pub(super) fn check_head(s: &Session, head: &Expr) -> Result<(), EvalError> {
         }
         return Err(error("unsupported attributes or symbolic call head"));
     }
-    if call_items_with_head(head, &system_expr("Association")).is_some() {
+    if data_head(s, head) || super::super::scope::is_status(head) {
         return Ok(());
     }
     let spec = parse_function(head).ok_or_else(|| error("unsupported computed head"))?;
@@ -18,6 +18,19 @@ pub(super) fn check_head(s: &Session, head: &Expr) -> Result<(), EvalError> {
         return Err(error("unsupported Function attributes"));
     }
     Ok(())
+}
+
+// A compound user head can stay inert only when it has no subvalue machinery.
+fn data_head(s: &Session, expr: &Expr) -> bool {
+    let Expr::Call { head, .. } = expr else {
+        return false;
+    };
+    expr_as_symbol(head).is_some_and(|h| {
+        matches!(h.name(), "Association" | "List") && h.is_system()
+            || !h.is_system()
+                && s.attribute_set_for_symbol(h).is_empty()
+                && s.definitions.get(h).is_none_or(|d| d.sub_values.is_empty())
+    })
 }
 
 impl Program {
@@ -117,7 +130,22 @@ impl Machine {
             };
         }
         if let Some(value) = s.apply_association_to_args(&function, &args) {
-            self.values.push(value);
+            if s.cached_expr_is_evaluation_stable(&value) {
+                self.values.push(value);
+                return Ok(());
+            }
+            return self.scope_step(
+                s,
+                super::super::scope::Next::Eval(value, super::super::scope::Phase::FunctionResult),
+            );
+        }
+        if super::super::scope::is_status(&function) {
+            let next = s.vm_status_call(function, args)?;
+            return self.scope_step(s, next);
+        }
+        if data_head(s, &function) {
+            self.values
+                .push(Expr::call_with_shared_args(function, user_arguments(args)));
             return Ok(());
         }
         let spec = parse_function(&function).ok_or_else(|| error("unsupported computed head"))?;

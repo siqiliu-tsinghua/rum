@@ -222,3 +222,6 @@ pub(crate) fn eval_array_reduce(
 
     apply_array_reduce(session, operator, &shape, &flat, &spec)
 }
+
+#[cfg(any(test, feature = "suspension-vm"))]
+pub(super) mod vm;

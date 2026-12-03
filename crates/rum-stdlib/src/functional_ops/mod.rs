@@ -177,3 +177,11 @@ const _: fn() = || {
     fn assert_traces<T: FrameRootTrace>() {}
     assert_traces::<NestWhileTestArity>();
 };
+
+#[cfg(any(test, feature = "suspension-vm"))]
+pub(crate) use arrays::vm::start as vm_array;
+
+#[cfg(any(test, feature = "suspension-vm"))]
+pub(crate) fn vm_positive_usize(expr: &Expr) -> Option<usize> {
+    expr_as_positive_usize(expr)
+}

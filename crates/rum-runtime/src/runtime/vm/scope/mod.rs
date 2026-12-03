@@ -52,6 +52,10 @@ pub const FAMILY: &[&str] = &[
 ];
 
 pub(super) const SUPPORT: &[&str] = &[
+    "Assert",
+    "ConfirmAssert",
+    "ConfirmBy",
+    "Style",
     "Abort",
     "Return",
     "Message",
@@ -64,7 +68,6 @@ pub(super) const SUPPORT: &[&str] = &[
     "Exit",
     "Hold",
     "Begin",
-    "Names",
     "Confirm",
     "TestCreate",
     "Failure",
@@ -100,6 +103,10 @@ pub(super) fn admits(symbol: &Symbol) -> bool {
     super::binding_index(symbol).is_some_and(|index| index >= super::FIRST_SCOPE_BINDING)
 }
 
+pub(super) fn is_status(value: &Expr) -> bool {
+    crate::runtime::kernel_data::control_data::is_failure_expr(value)
+}
+
 pub(super) type Outcome = Result<Expr, EvalError>;
 pub(in crate::runtime) enum Next {
     Eval(Expr, Phase),
@@ -119,6 +126,11 @@ pub(in crate::runtime) struct Scope {
 pub(in crate::runtime) enum Phase {
     Tail,
     RestoredReference,
+    AssertFunction(SharedArgs),
+    AssertTest(SharedArgs, Option<Expr>),
+    EmitMessage(MessageNameKey, SharedArgs),
+    Status(Box<crate::runtime::kernel_data::control_data::VmStatus>),
+    FunctionResult,
     Monitor(Box<crate::runtime::debug_tools::VmMonitor>),
     Trial(Expr, super::retirement::Trial),
     #[cfg(any(test, feature = "test-continuation-slots"))]
@@ -252,6 +264,8 @@ impl Scope {
     pub(super) fn visit_capacity(&self, v: &mut dyn FrameRootVisitor) {
         v.visit_vm_capacity(1, size_of::<Self>());
         match &self.phase {
+            Phase::EmitMessage(key, _) => v.visit_vm_capacity(key.tag.capacity(), 1),
+            Phase::Status(status) => status.visit_capacity(v),
             Phase::Bindings(b) => b.visit_capacity(v),
             Phase::File(cursor) => cursor.visit_capacity(v),
             Phase::Monitor(monitor) => monitor.visit_capacity(v),
@@ -328,6 +342,15 @@ impl Phase {
         }
         match self {
             Self::Tail => result.map(Next::Return),
+            Self::FunctionResult => s.vm_finish_function_application(result).map(Next::Return),
+            Self::AssertFunction(args) => s.vm_assert_test(args, result?),
+            Self::AssertTest(args, function) => s.vm_assert_finish(args, function, result?),
+            Self::EmitMessage(key, args) => {
+                let text = s.vm_finish_render_message_text(result?, &key, &args[1..], &[]);
+                s.push_message_unchecked(&key.symbol.to_string(), &key.tag, text);
+                Ok(Next::Return(system_expr("Null")))
+            }
+            Self::Status(status) => status.resume(s, result?),
             Self::RestoredReference => result.map(|_| Next::Return(system_expr("Null"))),
             Self::Monitor(monitor) => monitor.resume(s, result),
             Self::Trial(original, trial) => {
@@ -413,7 +436,13 @@ pub(super) fn start(
     match name.name() {
         n if super::loops::FAMILY.contains(&n) => super::loops::start(s, name, args),
         "Catch" | "CatchExceptions" | "Reap" | "Sow" => matches::start(s, name, args),
-        "Confirm" | "ConfirmQuiet" | "Enclose" => s.vm_confirm_start(name, &args),
+        "Confirm" | "ConfirmAssert" | "ConfirmBy" | "ConfirmQuiet" | "Enclose" => {
+            s.vm_confirm_start(name, &args)
+        }
+        "Assert" => Ok(Next::Eval(
+            system_expr("$AssertFunction"),
+            Phase::AssertFunction(args),
+        )),
         "TestReport" => s.vm_report(args),
         "OptionValue" => s.vm_options(args),
         "Trace" | "TracePrint" | "TraceDetail" => s.vm_trace_start(name, args),

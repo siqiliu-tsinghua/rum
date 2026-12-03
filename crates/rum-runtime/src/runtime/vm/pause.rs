@@ -17,12 +17,24 @@ impl VmPauseHandle {
     }
 }
 
+// A synchronous Rust instruction can re-enter the VM to read an option.
+// Its Rust caller can freeze at input. Until then the host steps the whole
+// native instruction. Interrupt and deadline checks still run in the child.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum Segment {
+    #[default]
+    Idle,
+    Guest,
+    Native,
+}
+
 #[derive(Default)]
 pub(super) struct DebugControl {
     handle: VmPauseHandle,
     step: Option<u8>,
     pub(super) active_bytes: usize,
     paused: bool,
+    segment: Segment,
     monitor_events: std::collections::VecDeque<bool>,
     #[cfg(any(test, feature = "test-continuation-slots"))]
     pub(super) observers: Vec<super::oracle::Observer>,
@@ -47,14 +59,37 @@ impl Engine {
         }
     }
 
+    pub(super) fn enter_segment(&mut self, native_resume: bool) -> Segment {
+        let Mode::Vm(debug) = &mut self.mode else {
+            return Segment::Idle;
+        };
+        let parent = debug.segment;
+        debug.segment = if native_resume || parent != Segment::Idle {
+            Segment::Native
+        } else {
+            Segment::Guest
+        };
+        parent
+    }
+
+    pub(super) fn leave_segment(&mut self, parent: Segment) {
+        if let Mode::Vm(debug) = &mut self.mode {
+            debug.segment = parent;
+        }
+    }
+
     pub(super) fn pause_before_instruction(&mut self) -> bool {
         if let Mode::Vm(debug) = &mut self.mode {
             if debug.handle.0.load(Ordering::Acquire)
+                && debug.segment != Segment::Native
                 && debug.handle.0.swap(false, Ordering::AcqRel)
             {
                 return true;
             }
             if let Some(remaining) = &mut debug.step {
+                if debug.segment == Segment::Native {
+                    return false;
+                }
                 if *remaining == 0 {
                     return true;
                 }

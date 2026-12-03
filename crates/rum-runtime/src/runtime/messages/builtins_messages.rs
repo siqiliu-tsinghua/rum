@@ -173,7 +173,7 @@ impl Session {
     pub(in crate::runtime) fn vm_message(
         &mut self,
         target: &Expr,
-        args: &[Expr],
+        args: &SharedArgs,
     ) -> Result<crate::runtime::vm::scope::Next, EvalError> {
         let key = match self.normalize_message_emit_target(target) {
             Ok(key) => key,
@@ -183,13 +183,14 @@ impl Session {
                 ));
             }
         };
-        if self
+        if let Some(body) = self
             .message_definitions
             .get(&key)
-            .is_some_and(|v| v.delayed.is_some())
+            .and_then(|d| d.delayed.clone())
         {
-            return Err(EvalError::VmError(
-                "unsupported delayed message template".into(),
+            return Ok(crate::runtime::vm::scope::Next::Eval(
+                body,
+                crate::runtime::vm::scope::Phase::EmitMessage(key, args.clone()),
             ));
         }
         self.eval_message(args)

@@ -174,9 +174,14 @@ fn cursor_frames_survive_instruction_steps_between_input_and_rebuild() {
         r#"Take[LazySelect[OddQ,LazyMap[Function[x,(If[x==2,InputString["pause"]];x)],LazyRange[]]],3]"#,
         #[cfg(feature = "suspension-vm")]
         r#"Sort[{3,1,2}, Function[{x,y},(Print[x];If[y==3,InputString["pause"]];x<y)]]"#,
+        #[cfg(feature = "suspension-vm")]
+        r#"Array[Function[i, (InputString["pause"]; i)], 3]"#,
+        #[cfg(feature = "suspension-vm")]
+        r#"StringIndent["x", ">", "BlankLines" :> (InputString["pause"]; True)]"#,
     ] {
         let mut vm = session(true);
         vm.enable_tracing(false);
+        vm.vm_pause_handle().unwrap().request_pause();
         let mut at = vm.eval_request(source);
         let mut steps = 0;
         let mut prompts = 0;

@@ -71,7 +71,8 @@ pub(crate) fn advance(
             "Nest" | "NestList" | "FixedPoint" | "FixedPointList" | "NestWhile"
             | "NestWhileList" => iteration::start(s, name, args)?,
             "Dot" | "Inner" | "Differences" => arithmetic::start(s, name, args)?,
-            _ => predicates::start(s, name, args)?,
+            n if FAMILY.contains(&n) => predicates::start(s, name, args)?,
+            _ => return batch_step(cursor, crate::vm_cursors::start(s, name, args.clone())?),
         };
         match start {
             Start::Run(state) => *cursor = state,
@@ -86,6 +87,15 @@ pub(crate) fn advance(
         Cursor::Predicate(p) => predicates::advance(s, name, args, p, answer),
         Cursor::Differences(d) => arithmetic::difference(s, d, answer),
         Cursor::Dot(d) => arithmetic::dot(s, name, args, d, answer),
+        Cursor::Batch(batch) => {
+            let batch = batch
+                .take()
+                .ok_or_else(|| unsupported("missing ordered batch"))?;
+            batch_step(cursor, batch.advance(s, answer)?)
+        }
+        Cursor::Tail => answer
+            .map(Step::Return)
+            .ok_or_else(|| unsupported("missing batch tail")),
         Cursor::Start => Err(unsupported("feedback cursor was not initialized")),
     }
 }
@@ -100,4 +110,26 @@ fn width(expr: Option<&Expr>) -> Option<usize> {
 
 fn recent(history: &[Expr], width: usize) -> Vec<Expr> {
     history[history.len().saturating_sub(width)..].to_vec()
+}
+
+fn batch_step(
+    cursor: &mut Cursor,
+    next: rum_runtime::kernel_api::vm_reconstruct::library::Next,
+) -> Transition {
+    use rum_runtime::kernel_api::vm_reconstruct::library::Next;
+    Ok(match next {
+        Next::Done(value) => Step::Return(value),
+        Next::Tail(call) => {
+            *cursor = Cursor::Tail;
+            Step::Evaluate(call)
+        }
+        Next::Run(batch) => {
+            *cursor = Cursor::Batch(Some(batch));
+            Step::Continue
+        }
+        Next::Call(call, batch) => {
+            *cursor = Cursor::Batch(Some(batch));
+            Step::Evaluate(call)
+        }
+    })
 }

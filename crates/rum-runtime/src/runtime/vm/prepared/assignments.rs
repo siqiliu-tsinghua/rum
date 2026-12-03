@@ -30,7 +30,7 @@ impl Prepared {
     ) -> Result<(), EvalError> {
         let set = Symbol::system("Set");
         if let Some(sym) = expr_as_symbol(&lhs) {
-            if sym.is_system() {
+            if sym.is_system() && !sym.is_system_name("$AssertFunction") {
                 return Err(error("unsupported system Set target"));
             }
             values.push(s.resume_set_with_rhs(lhs, rhs)?);

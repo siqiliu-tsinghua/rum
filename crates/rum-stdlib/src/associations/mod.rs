@@ -56,3 +56,6 @@ pub(crate) use mutation::vm_association_stage;
 
 #[cfg(any(test, feature = "suspension-vm"))]
 pub(crate) use resumable::vm_key_precedes;
+
+#[cfg(any(test, feature = "suspension-vm"))]
+pub(crate) mod vm;

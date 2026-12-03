@@ -206,3 +206,6 @@ pub(crate) mod vm_count;
 
 #[cfg(any(test, feature = "suspension-vm"))]
 pub(crate) use sequence::vm_lazy_take_limit;
+
+#[cfg(any(test, feature = "suspension-vm"))]
+pub(crate) use collection_stats::vm::start as vm_keys;

@@ -594,3 +594,6 @@ fn success_tag_supports_projection(status: &Expr) -> bool {
 
     association_entries_from_expr(details).is_some() && matches!(tag, Expr::Atom(Atom::String(_)))
 }
+
+#[cfg(any(test, feature = "suspension-vm"))]
+pub(super) mod vm;

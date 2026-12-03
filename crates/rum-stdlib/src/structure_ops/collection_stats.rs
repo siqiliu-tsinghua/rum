@@ -1044,3 +1044,6 @@ const _: fn() = || {
     assert_traces::<ReverseSortCompletion>();
     assert_traces::<TallyTestState>();
 };
+
+#[cfg(any(test, feature = "suspension-vm"))]
+pub(super) mod vm;

@@ -569,3 +569,6 @@ const _: fn() = || {
     fn assert_traces<T: FrameRootTrace>() {}
     assert_traces::<KeyUnionPlan>();
 };
+
+#[cfg(any(test, feature = "suspension-vm"))]
+pub(super) mod vm;

@@ -654,3 +654,6 @@ const _: fn() = || {
     assert_traces::<SuspendedArrayEvalState>();
     assert_traces::<SuspendedOuterEvalState>();
 };
+
+#[cfg(any(test, feature = "suspension-vm"))]
+pub(super) mod vm;

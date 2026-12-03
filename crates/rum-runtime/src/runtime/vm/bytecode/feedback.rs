@@ -102,15 +102,31 @@ impl Compiler<'_> {
                     ))));
                 }
                 (
-                    "Association" | "Sequence" | "Print" | "Times" | "Min" | "Equal" | "Less"
-                    | "LessEqual" | "EvenQ" | "OddQ" | "IntegerQ" | "Throw" | "Subtract" | "Divide"
-                    | "Length" | "SameQ" | "Part" | "Reverse" | "Unequal" | "ToUpperCase" | "Power"
-                    | "Greater" | "Mod" | "Identity",
+                    "Sequence" | "Print" | "Times" | "Min" | "Equal" | "Less" | "LessEqual"
+                    | "EvenQ" | "OddQ" | "IntegerQ" | "Throw" | "Subtract" | "Divide" | "Length"
+                    | "SameQ" | "Reverse" | "Unequal" | "ToUpperCase" | "Power" | "Greater" | "Mod"
+                    | "Identity",
                     _,
                 ) => {
                     for (i, arg) in args.iter().enumerate() {
                         self.held_child(arg, i, false)?;
                     }
+                    self.code
+                        .push(Instruction::Guest(Op::Primitive(name, args.len())));
+                }
+                ("Association", _)
+                    if args.iter().all(|arg| {
+                        canonical_call_args(arg, "Rule").is_some_and(|a| a.len() == 2)
+                            || canonical_call_args(arg, "RuleDelayed").is_some_and(|a| a.len() == 2)
+                    }) && self
+                        .session
+                        .attribute_set_for_symbol(&name)
+                        .hold_attribute()
+                        == crate::runtime::HoldAttribute::None =>
+                {
+                    // A literal rule always produces one operand. A computed entry
+                    // can produce Sequence and needs ordinary argument preparation.
+                    self.argument_range(args)?;
                     self.code
                         .push(Instruction::Guest(Op::Primitive(name, args.len())));
                 }
@@ -156,7 +172,7 @@ impl Compiler<'_> {
                 }
                 _ if super::super::scope::admits(&name)
                     || self.session.vm_witness_admitted(name)
-                    || matches!(n, "If" | "Values")
+                    || matches!(n, "If" | "Values" | "Association")
                     || (n == "Map" && self.session.engine.library.is_some()) =>
                 {
                     let attrs = self.session.attribute_set_for_symbol(&name);

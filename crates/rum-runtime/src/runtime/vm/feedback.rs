@@ -44,6 +44,8 @@ pub type Driver =
 #[derive(rum_derive::FrameRootTrace)]
 pub enum Cursor {
     Start,
+    Batch(Option<Box<dyn super::reconstruct::library::Cursor>>),
+    Tail,
     Fold(Fold),
     Predicate(Predicate),
     Differences(Differences),
@@ -144,7 +146,11 @@ impl Feedback {
         }
         visitor.visit_vm_capacity(1, size_of::<Self>());
         match &self.cursor {
-            Cursor::Start => (),
+            Cursor::Start | Cursor::Tail => (),
+            Cursor::Batch(Some(cursor)) => {
+                super::reconstruct::library::visit(cursor.as_ref(), visitor)
+            }
+            Cursor::Batch(None) => (),
             Cursor::Fold(f) => vector(&f.history, visitor),
             Cursor::Predicate(p) => vector(&p.selected, visitor),
             Cursor::Differences(d) => {

@@ -52,6 +52,9 @@ impl Cursor for Options {
         }
         let Some(opt) = self.pending.pop() else {
             return match self.owner {
+                OptionConsumer::Uncompress => {
+                    crate::strings::vm_uncompress_options(s, self.args, &self.resolved)
+                }
                 OptionConsumer::StringCases | OptionConsumer::StringReplace => {
                     crate::strings::patterns::vm::finish_options(
                         s,

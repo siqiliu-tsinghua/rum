@@ -154,3 +154,13 @@ impl crate::runtime::suspension::SuspensionFrame for TryApplyFunctionSuspensionF
         crate::runtime::suspension::FrameAction::complete(resumed)
     }
 }
+
+#[cfg(any(test, feature = "suspension-vm"))]
+impl Session {
+    pub(in crate::runtime) fn vm_finish_function_application(
+        &mut self,
+        outcome: Result<Expr, EvalError>,
+    ) -> Result<Expr, EvalError> {
+        self.finish_function_application(outcome)
+    }
+}

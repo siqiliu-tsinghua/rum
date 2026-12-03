@@ -22,6 +22,7 @@ const RAW: &[&str] = &[
     "resolve_option_entry_value",
     "raw_option_value_for_symbol",
     "evaluate_runtime_option_expr",
+    "vm_array_filter_padding",
 ];
 
 #[derive(Default)]
@@ -312,9 +313,15 @@ const RAW_SITES: &[(&str, &str, &str, usize)] = &[
     ),
     // The VM Names helper rejects any option needing guest evaluation.
     (
-        "rum-runtime/src/runtime/namespace_tools/names.rs",
-        "vm_names",
+        "rum-runtime/src/runtime/options/vm.rs",
+        "vm_array_filter_padding",
         "raw_option_value_for_symbol",
+        1,
+    ),
+    (
+        "rum-stdlib/src/functional_ops/arrays/vm.rs",
+        "start",
+        "vm_array_filter_padding",
         1,
     ),
     // Certified merged machinery is separate from this typed protocol.

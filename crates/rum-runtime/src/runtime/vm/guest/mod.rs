@@ -194,7 +194,7 @@ impl Machine {
                 let args = take(&mut self.values, base, n)?;
                 if name.is_system_name("Association") {
                     let value = match admitted(s, "Association")? {
-                        Ok(_) => association(s, args)?,
+                        Ok(_) => return self.association(s, name, args.into()),
                         Err(denied) => denied,
                     };
                     self.values.push(value);
@@ -241,12 +241,6 @@ impl Machine {
                     )
                 {
                     return Err(error("unsupported Power operands"));
-                }
-                if name.is_system_name("Part")
-                    && !matches!(args.as_slice(), [Expr::Call {head,..}, selectors @ ..]
-                    if is_system_symbol_name(head,"List") && selectors.iter().all(|e| matches!(e,Expr::Atom(Atom::Integer(_)))))
-                {
-                    return Err(error("unsupported Part read"));
                 }
                 dispatch(s, name, args.into())?
             }
@@ -320,6 +314,7 @@ impl Machine {
                             | "Hold"
                             | "HoldComplete"
                             | "LazyList"
+                            | "Style"
                             | "UpTo"
                             | "File"
                     )
@@ -343,10 +338,31 @@ impl Machine {
                         )));
                         return Ok(());
                     }
+                    Ok(_) if name.is_system_name("Association") => {
+                        return self.association(s, name, args);
+                    }
+                    Ok(handler) if super::catalog::NATIVE.contains(&name.name()) => {
+                        let head = Expr::Atom(Atom::Symbol(name));
+                        let attrs = s.attribute_set_for_symbol(&name);
+                        match s.dispatch_listable_stage(&head, &args, attrs)? {
+                            crate::runtime::ThreadingDispatch::Threaded(call) => {
+                                return self.push_expression(s, call, false);
+                            }
+                            crate::runtime::ThreadingDispatch::Mismatch => {
+                                Expr::call_with_shared_args(head, args)
+                            }
+                            crate::runtime::ThreadingDispatch::NotApplicable => {
+                                s.run_builtin_handler(handler, &head, &args)?
+                            }
+                        }
+                    }
                     Ok(handler) if super::lazy::admits(name.name()) => {
                         s.run_builtin_handler(handler, &system_expr(name.name()), &args)?
                     }
-                    Ok(_) if name.is_system_name("Inner") => {
+                    Ok(_)
+                        if name.is_system_name("Inner")
+                            || super::catalog::CURSORS.contains(&name.name()) =>
+                    {
                         self.frames.push(Frame::Feedback(Box::new(Feedback {
                             name,
                             args,
@@ -403,21 +419,41 @@ impl Machine {
 
 /// Closed association keys need only the same data canonicalization as the
 /// native handler. A key changed by a later argument needs a guest revisit.
-fn association(s: &mut Session, args: Vec<Expr>) -> Result<Expr, EvalError> {
-    let items = match args.as_slice() {
-        [one] => call_items_with_head(one, &system_expr("List")).unwrap_or(&args),
-        many => many,
-    };
-    let Some(entries) = crate::runtime::parse_association_entry_forms_deep(items) else {
-        return Ok(Expr::call(system_expr("Association"), args));
-    };
-    if entries
-        .iter()
-        .any(|entry| !s.cached_expr_is_evaluation_stable(&entry.key))
-    {
-        return Err(error("unsupported association key requiring reevaluation"));
+impl Machine {
+    fn association(
+        &mut self,
+        s: &mut Session,
+        name: Symbol,
+        args: SharedArgs,
+    ) -> Result<(), EvalError> {
+        let items = match args.as_ref() {
+            [one] => call_items_with_head(one, &system_expr("List")).unwrap_or(&args),
+            many => many,
+        };
+        let Some(entries) = crate::runtime::parse_association_entry_forms_deep(items) else {
+            self.values.push(Expr::call_with_shared_args(
+                system_expr("Association"),
+                args,
+            ));
+            return Ok(());
+        };
+        if entries
+            .iter()
+            .all(|e| s.cached_expr_is_evaluation_stable(&e.key))
+        {
+            self.values
+                .push(crate::runtime::render_association_entry_forms_preserving_heads(entries));
+        } else {
+            self.frames.push(Frame::Feedback(Box::new(Feedback {
+                name,
+                args,
+                base: self.values.len(),
+                cursor: Cursor::Start,
+                awaiting_answer: false,
+            })));
+        }
+        Ok(())
     }
-    Ok(crate::runtime::render_association_entry_forms_preserving_heads(entries))
 }
 
 pub(super) fn list_arguments(args: Vec<Expr>) -> Vec<Expr> {

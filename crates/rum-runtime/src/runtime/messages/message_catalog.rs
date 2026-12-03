@@ -471,3 +471,16 @@ impl Session {
         Expr::call(system_expr("List"), items)
     }
 }
+
+#[cfg(any(test, feature = "suspension-vm"))]
+impl Session {
+    pub(in crate::runtime) fn vm_finish_render_message_text(
+        &self,
+        rendered: Expr,
+        key: &MessageNameKey,
+        args: &[Expr],
+        named_args: &[(String, Expr)],
+    ) -> String {
+        self.finish_render_message_text(rendered, key, args, named_args)
+    }
+}

@@ -255,3 +255,55 @@ fn suspend_assert_after_function(
         },
     )
 }
+
+#[cfg(any(test, feature = "suspension-vm"))]
+impl Session {
+    pub(in crate::runtime) fn vm_assert_test(
+        &mut self,
+        args: SharedArgs,
+        function: Expr,
+    ) -> Result<crate::runtime::vm::scope::Next, EvalError> {
+        use crate::runtime::vm::scope::{Next, Phase};
+        let function = (!is_system_symbol_name(&function, "$AssertFunction")
+            && !is_system_symbol_name(&function, "None"))
+        .then_some(function);
+        if (!self.asserts_enabled && function.is_none()) || args.is_empty() {
+            return self
+                .resume_assert_after_function(
+                    None,
+                    &args,
+                    function.unwrap_or_else(|| system_expr("None")),
+                )
+                .map(Next::Return);
+        }
+        Ok(Next::Eval(
+            args[0].clone(),
+            Phase::AssertTest(args, function),
+        ))
+    }
+
+    pub(in crate::runtime) fn vm_assert_finish(
+        &mut self,
+        args: SharedArgs,
+        function: Option<Expr>,
+        value: Expr,
+    ) -> Result<crate::runtime::vm::scope::Next, EvalError> {
+        use crate::runtime::vm::scope::{Next, Phase};
+        let test = &args[0];
+        if let Some(function) = function.filter(|_| !is_system_symbol_name(&value, "True")) {
+            for (tag, text) in assert_test_value_messages(test, &value) {
+                self.push_message("Assert", tag, text);
+            }
+            let held = Expr::call(
+                system_expr("HoldComplete"),
+                vec![Expr::call_with_shared_args(system_expr("Assert"), args)],
+            );
+            return Ok(Next::Eval(
+                Expr::call(function, vec![held]),
+                Phase::RestoredReference,
+            ));
+        }
+        self.resume_assert_after_test(test.clone(), &args, None, Ok(value))
+            .map(Next::Return)
+    }
+}

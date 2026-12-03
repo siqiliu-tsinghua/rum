@@ -280,27 +280,29 @@ impl Compiler<'_> {
                 return Ok(());
             }
             Expr::Call { head, args } if expr_as_symbol(head).is_none() => {
-                if matches!(head.as_ref(),Expr::Call{head,..} if crate::runtime::is_system_symbol_name(head,"Association"))
-                {
-                    self.held_child(head, 0, false)?;
-                    for (i, arg) in args.iter().enumerate() {
-                        self.held_child(arg, i, false)?;
+                if let Some(function) = crate::runtime::parse_function(head) {
+                    if !function.attributes().is_empty() {
+                        return Err(error("unsupported Function attributes"));
                     }
                     self.code
-                        .push(Instruction::Guest(super::guest::Op::Apply(args.len())));
-                    return Ok(());
+                        .push(Instruction::Guest(super::guest::Op::Function(Held::new(
+                            head,
+                            self.locals,
+                        ))));
+                } else {
+                    if self.program.tracing {
+                        // Argument paths are relative to the call. The computed head
+                        // needs its own trace source, including for a zero-argument call.
+                        self.code.push(Instruction::EvaluateHeld(
+                            Held::new(head, self.locals),
+                            false,
+                        ));
+                    } else {
+                        self.held_child(head, 0, false)?;
+                    }
+                    self.code
+                        .push(Instruction::Guest(super::guest::Op::CheckHead));
                 }
-                let Some(function) = crate::runtime::parse_function(head) else {
-                    return Err(error("unsupported computed head"));
-                };
-                if !function.attributes().is_empty() {
-                    return Err(error("unsupported Function attributes"));
-                }
-                self.code
-                    .push(Instruction::Guest(super::guest::Op::Function(Held::new(
-                        head,
-                        self.locals,
-                    ))));
                 self.argument_range(args)?;
                 self.code
                     .push(Instruction::Guest(super::guest::Op::Apply(args.len())));

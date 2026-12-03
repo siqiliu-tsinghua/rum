@@ -8,6 +8,10 @@ pub(in crate::runtime) enum VmConfirmation {
     Enclose(Option<Expr>, Option<Expr>, Option<Expr>),
     Match(Option<Expr>, EvalError),
     Value(SharedArgs),
+    Predicate(SharedArgs),
+    PredicateResult(SharedArgs, Expr),
+    Assert(SharedArgs),
+    FailureInfo(SharedArgs, bool),
     Quiet(SharedArgs, SuspendedConfirmQuietSelectors, OutputMark),
     Info(Expr, Expr, Expr, Option<RuntimeMessage>),
 }
@@ -33,6 +37,10 @@ impl Session {
                     Phase::Confirmation(VmConfirmation::Enclose(args.get(1).cloned(), form, tag)),
                 ));
             }
+            "ConfirmBy" if (2..=4).contains(&args.len()) => VmConfirmation::Predicate(args.clone()),
+            "ConfirmAssert" if (1..=3).contains(&args.len()) => {
+                VmConfirmation::Assert(args.clone())
+            }
             "Confirm" if (1..=3).contains(&args.len()) => VmConfirmation::Value(args.clone()),
             "ConfirmQuiet" if (1..=4).contains(&args.len()) => {
                 let selectors = match normalize_confirm_quiet_selectors(args.get(1)) {
@@ -51,8 +59,12 @@ impl Session {
                 return Ok(Next::Return(self.invalid_call_with_arg_range(
                     name.name(),
                     args,
-                    1,
-                    if name.is_system_name("ConfirmQuiet") {
+                    if name.is_system_name("ConfirmBy") {
+                        2
+                    } else {
+                        1
+                    },
+                    if matches!(name.name(), "ConfirmQuiet" | "ConfirmBy") {
                         4
                     } else {
                         3
@@ -120,6 +132,26 @@ impl VmConfirmation {
                     Some(f) => Ok(Next::Eval(Expr::call(f, vec![value]), Phase::Tail)),
                 }
             }
+            Self::Predicate(args) => {
+                let value = result?;
+                Ok(Next::Eval(
+                    Expr::call(args[1].clone(), vec![value.clone()]),
+                    Phase::Confirmation(Self::PredicateResult(args, value)),
+                ))
+            }
+            Self::PredicateResult(args, value) => {
+                if is_system_symbol_name(&result?, "True") {
+                    return Ok(Next::Return(value));
+                }
+                Self::predicate_failure(args, true)
+            }
+            Self::Assert(args) => {
+                if is_system_symbol_name(&result?, "True") {
+                    return Ok(Next::Return(system_expr("Null")));
+                }
+                Self::predicate_failure(args, false)
+            }
+            Self::FailureInfo(args, by) => Self::finish_predicate(&args, by, Some(result?)),
             Self::Value(args) => {
                 let value = result?;
                 if !is_confirmation_failure_like(&value) {
@@ -140,6 +172,35 @@ impl VmConfirmation {
                 Self::finish(s, raw, value, tag, message, Some(result?))
             }
         }
+    }
+    fn predicate_failure(args: SharedArgs, by: bool) -> Result<Next, EvalError> {
+        if let Some(info) = args
+            .get(1 + usize::from(by))
+            .filter(|e| !is_internal_confirmation_auto_info(e))
+        {
+            return Ok(Next::Eval(
+                info.clone(),
+                Phase::Confirmation(Self::FailureInfo(args, by)),
+            ));
+        }
+        Self::finish_predicate(&args, by, None)
+    }
+
+    fn finish_predicate(
+        args: &SharedArgs,
+        by: bool,
+        info: Option<Expr>,
+    ) -> Result<Next, EvalError> {
+        let value = if by {
+            build_confirm_by_failure(args[0].clone(), args[1].clone(), info)
+        } else {
+            build_confirm_assert_failure(args[0].clone(), info)
+        };
+        Err(EvalError::Thrown {
+            value,
+            tag: confirmation_tag_from_args(args, 2 + usize::from(by)),
+            explicit_tag: true,
+        })
     }
     fn failure(
         s: &mut Session,

@@ -21,7 +21,9 @@ pub(in crate::runtime) fn evaluate(session: &mut Session, expr: Expr) -> Result<
     poll_interrupt(session)?;
     let _execution = crate::runtime::profiling::logical::ExecutionScope::enter(session);
     let machine = Machine::new(session, expr)?;
-    machine.drive(session)
+    // Resuming a native return slot can itself read another guest option.
+    let native_resume = session.resuming_suspension.is_some();
+    machine.drive_segment(session, None, native_resume)
 }
 
 #[derive(rum_derive::FrameRootTrace)]
@@ -54,14 +56,25 @@ impl Machine {
     }
 
     pub(super) fn drive_after_wake(
-        mut self,
+        self,
         session: &mut Session,
         wake_error: Option<EvalError>,
     ) -> Result<Expr, EvalError> {
+        self.drive_segment(session, wake_error, false)
+    }
+
+    fn drive_segment(
+        mut self,
+        session: &mut Session,
+        wake_error: Option<EvalError>,
+        native_resume: bool,
+    ) -> Result<Expr, EvalError> {
+        let parent = session.engine.enter_segment(native_resume);
         let active = session.engine.active_bytes();
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             self.run_after_wake(session, wake_error)
         }));
+        session.engine.leave_segment(parent);
         let outcome = match outcome {
             Ok(result) => result,
             Err(payload) => {
@@ -117,7 +130,9 @@ impl Machine {
             session.evaluation_depth = caller;
             return outcome;
         }
-        session.engine.resume_step(false);
+        if parent == super::pause::Segment::Idle && !native_resume {
+            session.engine.resume_step(false);
+        }
         outcome
     }
 

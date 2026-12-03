@@ -411,3 +411,46 @@ impl rum_runtime::kernel_api::SuspensionFrame for EvalUncompressSuspensionFrame 
         rum_runtime::kernel_api::FrameAction::complete(resumed)
     }
 }
+
+#[cfg(any(test, feature = "suspension-vm"))]
+pub(super) fn vm_uncompress(
+    s: &mut Session,
+    args: SharedArgs,
+) -> rum_runtime::kernel_api::vm_reconstruct::library::Result {
+    use rum_runtime::kernel_api::vm_reconstruct::library::Next;
+    if args.first().and_then(expr_as_string).is_none() {
+        return eval_uncompress(s, &system_expr("Uncompress"), &args).map(Next::Done);
+    }
+    let (_, explicit) = uncompress_wrapper_and_options(&args[1..]);
+    crate::vm_cursors::options::read(s, OptionConsumer::Uncompress, args.clone(), explicit)
+}
+#[cfg(any(test, feature = "suspension-vm"))]
+pub(crate) fn vm_uncompress_options(
+    s: &mut Session,
+    args: SharedArgs,
+    options: &[Expr],
+) -> rum_runtime::kernel_api::vm_reconstruct::library::Result {
+    use rum_runtime::kernel_api::vm_reconstruct::library::Next;
+    let head = system_expr("Uncompress");
+    let Some(strict) = vm::strict_option_value(options) else {
+        return Ok(Next::Done(s.invalid_call_with_arg_range(
+            "Uncompress",
+            &args,
+            1,
+            2,
+        )));
+    };
+    let (wrapper, _) = uncompress_wrapper_and_options(&args[1..]);
+    let restored = expr_as_string(&args[0])
+        .and_then(parse_compress_envelope)
+        .and_then(|(payload, form)| s.restore_transport_expr(&payload, form));
+    let Some(value) = restored else {
+        return Ok(Next::Done(invalid_uncompress_envelope(
+            s, &head, &args, strict,
+        )));
+    };
+    Ok(match wrapper {
+        Some(wrapper) => Next::Tail(Expr::call(wrapper.clone(), vec![value])),
+        None => Next::Done(value),
+    })
+}

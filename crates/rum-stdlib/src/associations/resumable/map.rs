@@ -420,3 +420,13 @@ impl rum_runtime::kernel_api::SuspensionFrame
         rum_runtime::kernel_api::FrameAction::complete(resumed)
     }
 }
+
+#[cfg(any(test, feature = "suspension-vm"))]
+pub(in crate::associations) fn vm_report_invalid_association_map_value(
+    session: &mut Session,
+    function: &Expr,
+    item: &Expr,
+    value: &Expr,
+) {
+    report_invalid_association_map_value(session, function, item, value);
+}
