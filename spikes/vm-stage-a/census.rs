@@ -328,3 +328,19 @@ fn stage_c5_ports_every_loop_and_lazy_row_and_phase() {
         10,
     );
 }
+
+#[test]
+fn stage_c6_ports_every_package_and_retirement_row_and_phase() {
+    assert_ported_family(
+        "source form cursor and package context",
+        include_str!("../../crates/rum-stdlib/tests/suspension_oracle/inventory/vm-package-c6.tsv"),
+        4,
+    );
+    assert_ported_family(
+        "retire input at a nested evaluation boundary",
+        include_str!(
+            "../../crates/rum-stdlib/tests/suspension_oracle/inventory/vm-retirement-c6.tsv"
+        ),
+        3,
+    );
+}

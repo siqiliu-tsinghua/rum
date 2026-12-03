@@ -42,7 +42,7 @@ impl Machine {
                 "AddTo" | "SubtractFrom" | "TimesBy" | "DivideBy" | "ApplyTo" | "AppendTo"
                 | "PrependTo",
                 [lhs, _],
-            ) if !s.tracing_enabled
+            ) if !s.vm_trace_passes()
                 && expr_as_symbol(lhs).is_some_and(|sym| !sym.is_system())
                 && args.get(1).is_none_or(expr_is_self_evaluating_atom) =>
             {
@@ -104,7 +104,7 @@ impl Machine {
         call: &Expr,
         result: Expr,
     ) -> Result<(), EvalError> {
-        if !s.tracing_enabled && literal_value(&result) {
+        if !s.vm_trace_passes() && literal_value(&result) {
             self.values.push(result);
             return Ok(());
         }

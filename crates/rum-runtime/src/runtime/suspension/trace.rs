@@ -445,6 +445,7 @@ pub(in crate::runtime) const MANUAL_FRAME_ROOT_TRACE_IMPLS: &[&str] = &[
     "BigInt",
     "Box<T>",
     "BuiltinFn",
+    "Checkpoint",
     "Duration",
     "Expr",
     "FrozenComplement",
@@ -485,6 +486,7 @@ pub(in crate::runtime) const MANUAL_FRAME_ROOT_TRACE_IMPLS: &[&str] = &[
     "i64",
     "i8",
     "isize",
+    "std::num::NonZeroU64",
     "std::path::PathBuf",
     "std::vec::IntoIter<T>",
     "str",
@@ -495,3 +497,7 @@ pub(in crate::runtime) const MANUAL_FRAME_ROOT_TRACE_IMPLS: &[&str] = &[
     "u8",
     "usize",
 ];
+
+impl FrameRootTrace for std::num::NonZeroU64 {
+    fn trace_roots(&self, _: &mut dyn FrameRootVisitor) {}
+}

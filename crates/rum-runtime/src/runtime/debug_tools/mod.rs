@@ -29,3 +29,6 @@ pub(in crate::runtime) use reap::{normalize_reap_patterns, record_sown_value};
 
 #[cfg(any(test, feature = "suspension-vm"))]
 pub(in crate::runtime) use trace::VmTrace;
+
+#[cfg(any(test, feature = "suspension-vm"))]
+pub(in crate::runtime) use monitor::vm::{EventCursor as VmMonitorEvent, Monitor as VmMonitor};

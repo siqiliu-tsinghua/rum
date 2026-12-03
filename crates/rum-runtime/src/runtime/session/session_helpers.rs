@@ -4,6 +4,10 @@ use rum_syntax::SourceText;
 use std::num::NonZeroU64;
 use std::time::Instant;
 
+#[cfg_attr(
+    any(test, feature = "suspension-vm"),
+    derive(rum_derive::FrameRootTrace)
+)]
 pub(in crate::runtime) struct EvaluationRollbackSnapshot {
     loader: LoaderSnapshot,
     option_value_scopes: Vec<OptionValueScope>,
@@ -765,3 +769,6 @@ fn uncaught_throw_message_expr(value: &Expr, tag: &Expr, explicit_tag: bool) -> 
         format!("Throw[{value}, {tag}]")
     }
 }
+
+#[cfg(any(test, feature = "suspension-vm"))]
+use crate::runtime::kernel_api::{FrameRootTrace, FrameRootVisitor};

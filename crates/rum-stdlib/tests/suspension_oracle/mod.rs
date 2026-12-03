@@ -22,3 +22,6 @@ mod cursor_vm;
 
 #[cfg(feature = "suspension-vm")]
 mod iteration_vm;
+
+#[cfg(feature = "suspension-vm")]
+mod package_vm;

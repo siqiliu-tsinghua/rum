@@ -1,7 +1,7 @@
 //! Compile lowered expressions. Blocks refer to one another by index so guest
 //! recursion and nested callbacks never recurse through the Rust interpreter.
 use crate::runtime::kernel_api::{FrameRootTrace, FrameRootVisitor};
-use crate::runtime::{EvalError, Session, call_items_with_head, expr_as_symbol, system_expr};
+use crate::runtime::{EvalError, Session, expr_as_symbol, system_expr};
 use rum_core::{Atom, Expr, Symbol};
 
 use super::control::{Branch, Held, Logic};
@@ -72,11 +72,22 @@ pub(in crate::runtime) struct Program {
 impl Program {
     pub(in crate::runtime) fn compile(session: &Session, expr: &Expr) -> Result<Self, EvalError> {
         let mut program = Self {
-            tracing: session.tracing_enabled,
+            tracing: session.vm_trace_passes(),
             ..Self::default()
         };
         program.entry = program.block(session, expr, &[], true)?;
         Ok(program)
+    }
+
+    #[inline(always)]
+    pub(in crate::runtime::vm) fn release_block(&mut self, block: usize) {
+        if let Some(&(entry, blocks, definitions)) = self.temporaries.last() {
+            if entry == block {
+                self.temporaries.pop();
+                self.blocks.truncate(blocks);
+                self.definitions.truncate(definitions);
+            }
+        }
     }
 
     pub(super) fn block(
@@ -143,12 +154,21 @@ pub(super) fn unary_pattern(lhs: &Expr) -> Result<(&Expr, Option<Parameter>), Ev
     ) {
         return Ok((arg, None));
     }
-    if let Some([param, blank]) = call_items_with_head(arg, &system_expr("Pattern")) {
-        if matches!(call_items_with_head(blank, &system_expr("Blank")), Some([])) {
+    if let Some([param, blank]) = canonical_call_args(arg, "Pattern") {
+        if matches!(canonical_call_args(blank, "Blank"), Some([])) {
             return Ok((arg, Some(Parameter::Named(binder(param)?))));
         }
     }
     Err(error("expected a literal or a named, untyped single blank"))
+}
+
+/// Recognize a canonical system head without interning its name again.
+fn canonical_call_args<'a>(expr: &'a Expr, name: &str) -> Option<&'a [Expr]> {
+    let Expr::Call { head, args } = expr else {
+        return None;
+    };
+    let symbol = expr_as_symbol(head)?;
+    (symbol.identity().is_none() && symbol.is_system_name(name)).then_some(args)
 }
 
 fn scalar_literals(args: &[Expr]) -> bool {
@@ -318,15 +338,12 @@ impl Compiler<'_> {
                     self.code.push(Instruction::Local(slot));
                     return Ok(());
                 }
-                ("Plus" | "List", _) => {
+                ("List", _) => self.emit_list(*name, args)?,
+                ("Plus", _) => {
                     for (i, arg) in args.iter().enumerate() {
                         self.child(arg, i, false)?;
                     }
-                    self.code.push(if name.is_system_name("List") {
-                        Instruction::List(args.len(), !scalar_literals(args))
-                    } else {
-                        Instruction::Plus(*name, args.len())
-                    });
+                    self.code.push(Instruction::Plus(*name, args.len()));
                 }
                 ("CompoundExpression", _) => {
                     let guard = self.guard(*name);

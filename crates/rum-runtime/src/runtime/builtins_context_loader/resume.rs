@@ -28,7 +28,7 @@ pub(in crate::runtime) struct BeginPackageRollback {
 }
 
 #[derive(Clone, rum_derive::FrameRootTrace)]
-pub(super) struct BeginPackageDependencyFrame {
+pub(in crate::runtime) struct BeginPackageDependencyFrame {
     pub(super) config: Arc<BeginPackageConfig>,
     pub(super) dependency: usize,
     pub(super) begin_result: Expr,
@@ -113,7 +113,7 @@ impl Session {
         Ok(state.begin_result)
     }
 
-    fn finish_begin_package_dependency(
+    pub(super) fn finish_begin_package_dependency(
         &mut self,
         state: &mut BeginPackageDependencyFrame,
         outcome: Result<Expr, EvalError>,

@@ -2,9 +2,11 @@
 //! value and a nonlocal exit arrive at the same phase. Only the machine enters
 //! child bytecode, so the scope's locals survive input and instruction pauses.
 use super::{error, frames::Frame, machine::Machine};
+use crate::runtime::builtins_context_loader::{BeginPackageRollback, vm as loading};
 use crate::runtime::kernel_api::{AbandonmentContext, FrameRootTrace, FrameRootVisitor};
 use crate::runtime::kernel_data::control_data::vm_iteration;
 use crate::runtime::model::OutputMark;
+use crate::runtime::session::guest_loading::{FileCursor, GuestFileTransaction, GuestFormScope};
 use crate::runtime::suspension::OutputBoundary;
 use crate::runtime::*;
 use rum_core::{Expr, SharedArgs, Symbol};
@@ -77,15 +79,24 @@ pub(super) const SUPPORT: &[&str] = &[
     "FailureQ",
     "Unprotect",
     "SetOptions",
+    "SetAttributes",
+    "File",
+    "End",
+    "EndPackage",
 ];
 
-pub(super) fn admits(name: &str) -> bool {
-    FAMILY.contains(&name) || SUPPORT.contains(&name)
+pub(super) fn admits(symbol: &Symbol) -> bool {
+    // These families share the Scoped opcode and occupy the suffix of the
+    // installed binding index. Registration and attribute checks still run at dispatch.
+    super::binding_index(symbol).is_some_and(|index| index >= super::FIRST_SCOPE_BINDING)
 }
 
 pub(super) type Outcome = Result<Expr, EvalError>;
 pub(in crate::runtime) enum Next {
     Eval(Expr, Phase),
+    Load(loading::Request, Box<loading::Loader>),
+    OwnValue(Symbol, Expr),
+    MonitorEventDone,
     Return(Expr),
 }
 
@@ -98,6 +109,13 @@ pub(in crate::runtime) struct Scope {
 #[derive(rum_derive::FrameRootTrace)]
 pub(in crate::runtime) enum Phase {
     Tail,
+    RestoredReference,
+    Monitor(Box<crate::runtime::debug_tools::VmMonitor>),
+    Trial(Expr, super::retirement::Trial),
+    #[cfg(any(test, feature = "test-continuation-slots"))]
+    ObserveInput(Symbol),
+    File(Box<FileCursor>),
+    Loader(Box<loading::Loader>),
     SetOptions(Vec<Symbol>, bool, SharedArgs),
     CleanupInit(Expr, Expr),
     CleanupPrimary(Expr),
@@ -105,9 +123,9 @@ pub(in crate::runtime) enum Phase {
     AbortProtect(usize),
     Random(PrngState),
     Dialog,
-    Report(crate::runtime::debug_tools::test_report::ReportPhase),
+    Report(Box<crate::runtime::debug_tools::test_report::ReportPhase>),
     Data(Expr, Option<Expr>, OutputMark, bool, Instant),
-    Trace(crate::runtime::debug_tools::VmTrace),
+    Trace(Box<crate::runtime::debug_tools::VmTrace>),
     Options(crate::runtime::options::VmOptions),
     PopOptions,
     Catch(Option<Expr>, Option<Expr>),
@@ -153,6 +171,11 @@ pub(in crate::runtime) enum Phase {
 
 #[derive(rum_derive::FrameRootTrace)]
 pub(in crate::runtime) enum Retirement {
+    Monitor,
+    MonitorCallbacks,
+    Trial(super::retirement::Trial),
+    File(GuestFormScope, Arc<GuestFileTransaction>),
+    BeginPackage(BeginPackageRollback),
     Iterator((usize, u8), Option<vm_iteration::Binding>),
     Cleanup(Expr),
     Random(PrngState),
@@ -185,8 +208,16 @@ impl Retirement {
         match self {
             Self::AbortCheckpoint(depth) => c.restore_abort_checkpoint(*depth),
             Self::Reap => c.pop_reap_scope(),
+            Self::Trial(trial) => c.restore_vm_trial(trial),
+            Self::Monitor => c.pop_monitor_scope(),
+            Self::MonitorCallbacks => c.enable_vm_monitor_callbacks(),
             Self::Package(plan) => c.rollback_package_install(plan),
             Self::OptionScope => c.pop_option_value_scope(),
+            Self::BeginPackage(rollback) => c.rollback_begin_package_dependency(rollback),
+            Self::File(scope, transaction) => {
+                c.restore_guest_form_scope(scope);
+                c.rollback_guest_file(transaction);
+            }
             Self::Data(mark, prior) => c.restore_evaluation_data_capture(*mark, *prior),
             Self::Trace(_, prior) => c.restore_trace_capture(*prior),
             Self::Stream(mark) => c.restore_stream_capture(*mark),
@@ -212,10 +243,19 @@ impl Scope {
         v.visit_vm_capacity(1, size_of::<Self>());
         match &self.phase {
             Phase::Bindings(b) => b.visit_capacity(v),
+            Phase::File(cursor) => cursor.visit_capacity(v),
+            Phase::Monitor(monitor) => monitor.visit_capacity(v),
+            Phase::Loader(loader) => loader.visit_capacity(v),
             Phase::Bound(r) => r.visit_capacity(v),
             Phase::Options(options) => options.visit_capacity(v),
-            Phase::Report(report) => report.visit_capacity(v),
-            Phase::Trace(trace) => trace.visit_capacity(v),
+            Phase::Report(report) => {
+                v.visit_vm_capacity(1, std::mem::size_of_val(report.as_ref()));
+                report.visit_capacity(v);
+            }
+            Phase::Trace(trace) => {
+                v.visit_vm_capacity(1, std::mem::size_of_val(trace.as_ref()));
+                trace.visit_capacity(v);
+            }
             Phase::Exceptions(exceptions) => exceptions.visit_capacity(v),
             Phase::Sow(sow) => sow.visit_capacity(v),
             Phase::SetOptions(targets, ..) => visit_vec(v, targets),
@@ -238,6 +278,10 @@ impl Phase {
                 Retirement::Cleanup(cleanup.clone())
             }
             Self::Iterator(iter) => iter.retirement(),
+            Self::File(cursor) => cursor.retirement(),
+            Self::Trial(_, trial) => Retirement::Trial(trial.clone()),
+            Self::Monitor(monitor) => return monitor.retirement(),
+            Self::Loader(loader) => return loader.retirement(),
             Self::Random(state) => Retirement::Random(*state),
             Self::AbortProtect(mark) => Retirement::Abort(*mark),
             Self::Time(prior, _) => Retirement::Time(*prior),
@@ -272,6 +316,25 @@ impl Phase {
         }
         match self {
             Self::Tail => result.map(Next::Return),
+            Self::RestoredReference => result.map(|_| Next::Return(system_expr("Null"))),
+            Self::Monitor(monitor) => monitor.resume(s, result),
+            Self::Trial(original, trial) => {
+                trial.restore(s);
+                let has_value = match result {
+                    Ok(value) => value != original,
+                    Err(EvalError::InputRequired { .. }) => true,
+                    Err(_) => false,
+                };
+                Ok(Next::Return(system_expr(if has_value {
+                    "True"
+                } else {
+                    "False"
+                })))
+            }
+            #[cfg(any(test, feature = "test-continuation-slots"))]
+            Self::ObserveInput(_) => result.map(Next::Return),
+            Self::File(cursor) => cursor.resume(s, result),
+            Self::Loader(loader) => loader.resume(s, result),
             Self::Iterator(iter) => iter.resume(s, result),
             Self::Loop(state) => state.resume(result),
             Self::Report(r) => r.resume(s, result),
@@ -331,6 +394,10 @@ pub(super) fn start(
     args: SharedArgs,
     handler: BuiltinFn,
 ) -> Result<Next, EvalError> {
+    #[cfg(any(test, feature = "test-continuation-slots"))]
+    if s.vm_is_witness(name) {
+        return s.vm_run_witness(name, &args);
+    }
     match name.name() {
         n if super::loops::FAMILY.contains(&n) => super::loops::start(s, name, args),
         "Catch" | "CatchExceptions" | "Reap" | "Sow" => matches::start(s, name, args),
@@ -361,6 +428,12 @@ pub(super) fn start(
                 2,
             ))),
         },
+        "Monitor" => crate::runtime::debug_tools::VmMonitor::start(s, args),
+        "ValueQ" => super::retirement::Trial::start(s, &args),
+        "RestoreSealedReferences" => s.vm_restore_references(&args),
+        "Get" => s.vm_get(&args),
+        "Needs" => s.vm_needs(&args),
+        "BeginPackage" => s.vm_begin_package(&args),
         "DefinePackage" => s.vm_define_package(&args),
         "CheckAbort" => s.vm_check_abort(&args),
         "Block" | "Module" | "With" => bindings::start(s, name, &args),
@@ -372,7 +445,7 @@ pub(super) fn start(
 
 impl Machine {
     pub(super) fn scope_step(&mut self, s: &mut Session, next: Next) -> Result<(), EvalError> {
-        self.program.tracing = s.tracing_enabled;
+        self.program.tracing = s.vm_trace_passes();
         match next {
             Next::Return(value) => {
                 self.values.push(value);
@@ -384,21 +457,36 @@ impl Machine {
                     .push(Frame::Scope(Box::new(Scope { base, phase })));
                 self.push_expression(s, expr, false)
             }
+            Next::OwnValue(name, value) => self.push_own_value(s, name, value),
+            Next::MonitorEventDone => Ok(()),
+            Next::Load(request, loader) => self.start_load(s, request, loader),
+        }
+    }
+
+    #[cold]
+    fn start_load(
+        &mut self,
+        s: &mut Session,
+        mut request: loading::Request,
+        mut loader: Box<loading::Loader>,
+    ) -> Result<(), EvalError> {
+        loop {
+            let base = self.values.len();
+            self.frames.push(Frame::Scope(Box::new(Scope {
+                base,
+                phase: Phase::Loader(loader),
+            })));
+            match request.start(s)? {
+                Next::Load(child, parent) => (request, loader) = (child, parent),
+                ready => return self.scope_step(s, ready),
+            }
         }
     }
 
     pub(super) fn raise(&mut self, s: &mut Session, mut err: EvalError) -> Result<(), EvalError> {
         while let Some(frame) = self.frames.pop() {
             match frame {
-                Frame::Code(code) => {
-                    if let Some(&(entry, blocks, definitions)) = self.program.temporaries.last() {
-                        if entry == code.block {
-                            self.program.temporaries.pop();
-                            self.program.blocks.truncate(blocks);
-                            self.program.definitions.truncate(definitions);
-                        }
-                    }
-                }
+                Frame::Code(code) => self.program.release_block(code.block),
                 Frame::Scope(f) => {
                     self.values.truncate(f.base);
                     match f

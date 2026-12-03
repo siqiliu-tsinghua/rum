@@ -370,6 +370,10 @@ impl<'a> IntoIterator for &'a ReapBucketGroup {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(
+    any(test, feature = "suspension-vm"),
+    derive(rum_derive::FrameRootTrace)
+)]
 pub(in crate::runtime) struct ReapScope {
     pub(in crate::runtime) patterns: Vec<Expr>,
     pub(in crate::runtime) pattern_list_form: bool,
@@ -378,6 +382,10 @@ pub(in crate::runtime) struct ReapScope {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(
+    any(test, feature = "suspension-vm"),
+    derive(rum_derive::FrameRootTrace)
+)]
 pub(in crate::runtime) struct MonitorScope {
     pub(in crate::runtime) display_expr: Expr,
     pub(in crate::runtime) evaluation_monitor: Option<Expr>,

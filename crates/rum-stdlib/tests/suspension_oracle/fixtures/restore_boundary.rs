@@ -14,10 +14,13 @@ std::thread_local! {
 fn attempt(s: &mut Session, _: &Expr, args: &SharedArgs) -> Result<Expr, EvalError> {
     let output = s.evaluate(args[0].clone());
     if let Err(EvalError::InputRequired { request }) = &output {
-        ATTEMPTS.with(|rows| rows.borrow_mut().push(request.clone()));
-        OWNER.with(|owner| *owner.borrow_mut() = Some(s.request_cancel_handle()));
+        observed(s, request);
     }
     output
+}
+fn observed(s: &mut Session, request: &RuntimeInputRequest) {
+    ATTEMPTS.with(|rows| rows.borrow_mut().push(request.clone()));
+    OWNER.with(|owner| *owner.borrow_mut() = Some(s.request_cancel_handle()));
 }
 fn install_observer(s: &mut Session) {
     ATTEMPTS.with(|rows| rows.borrow_mut().clear());
@@ -29,6 +32,8 @@ fn install_observer(s: &mut Session) {
         attempt,
         MemoryGrowthContract::Delegated,
     ));
+    #[cfg(feature = "suspension-vm")]
+    s.test_vm_bind_oracle_witness("OracleRestoreAttempt", Some(observed));
 }
 fn value(s: &mut HostSession, source: &str, expected: &str) {
     match s.eval(source) {
@@ -54,11 +59,32 @@ RestoreSealedReferences["OracleRestore`",HoldComplete[WithCleanup[WithCleanup[(A
 Global`after=99"#
     )
 }
-fn restore(_: &mut Session, _: &Expr, args: &SharedArgs) -> Result<Expr, EvalError> {
+fn restore(caller: &mut Session, _: &Expr, args: &SharedArgs) -> Result<Expr, EvalError> {
     let twice = args[0].to_string() == "2";
-    let mut s = HostSession::builder()
-        .with_builtin_installer(install_observer)
-        .build();
+    let builder = HostSession::builder();
+    #[cfg(feature = "suspension-vm")]
+    let builder = {
+        let vm = caller.vm_pause_handle().is_some();
+        // restore_from_bytes rebuilds its session and reruns the installer.
+        // Pin the fresh inner session before installing its typed observer.
+        let providers = crate::HostConfig::default();
+        builder
+            .with_config(providers.clone())
+            .with_builtin_installer(move |s| {
+                if vm {
+                    let config = s.configuration();
+                    *s = Session::new_suspension_vm();
+                    s.apply_config(config);
+                    s.set_file_io(providers.file_io.clone());
+                    s.set_entropy_source(providers.entropy_source.clone());
+                    rum_stdlib::install_core(s);
+                }
+                assert_eq!(s.vm_pause_handle().is_some(), vm);
+            })
+    };
+    #[cfg(not(feature = "suspension-vm"))]
+    let _ = caller;
+    let mut s = builder.with_builtin_installer(install_observer).build();
     value(&mut s, "Global`old=9", "9");
     let old = s.cancel_handle();
     let failure = s
@@ -135,6 +161,8 @@ fn configure(s: &mut Session) {
         restore,
         MemoryGrowthContract::Delegated,
     ));
+    #[cfg(feature = "suspension-vm")]
+    s.test_vm_bind_oracle_witness("OracleRestoreBoundary", None);
 }
 pub fn fixture(entry: &str, v: Variant) -> Fixture {
     let mut f = Fixture::new(
@@ -164,4 +192,9 @@ pub fn descriptor() -> Descriptor {
         boundary: true,
         lifecycle: |_| 0,
     }
+}
+
+#[test]
+fn resumed_caller_enters_public_restore_and_retires_its_child() {
+    super::boundaries::paired_caller(fixture("RestoreSealedReferences.body", Variant::Twice));
 }

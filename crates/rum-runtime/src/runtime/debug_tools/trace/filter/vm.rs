@@ -98,9 +98,9 @@ impl Session {
                     } else {
                         return Ok(Next::Eval(
                             predicate,
-                            Phase::Trace(super::super::vm::VmTrace::Filter(
+                            Phase::Trace(Box::new(super::super::vm::VmTrace::Filter(
                                 work.freeze_filter(leaf),
-                            )),
+                            ))),
                         ));
                     }
                 };

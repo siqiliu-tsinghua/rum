@@ -23,6 +23,9 @@ pub(super) struct DebugControl {
     step: Option<u8>,
     pub(super) active_bytes: usize,
     paused: bool,
+    monitor_events: std::collections::VecDeque<bool>,
+    #[cfg(any(test, feature = "test-continuation-slots"))]
+    pub(super) observers: Vec<super::oracle::Observer>,
 }
 
 impl Engine {
@@ -34,11 +37,12 @@ impl Engine {
     }
 
     pub(in crate::runtime) fn memory_bytes(&self) -> usize {
-        // One Arc<AtomicBool> in the debugger control.
+        // One Arc<AtomicBool> and the monitor's retained event queue.
         match &self.mode {
             Mode::Vm(debug) => debug
                 .active_bytes
-                .saturating_add(std::mem::size_of::<[usize; 3]>()),
+                .saturating_add(std::mem::size_of::<[usize; 3]>())
+                .saturating_add(debug.monitor_events.capacity()),
             Mode::Walker => 0,
         }
     }
@@ -89,6 +93,66 @@ impl Session {
     pub fn vm_paused(&self) -> bool {
         if let Mode::Vm(debug) = &self.engine.mode {
             return debug.paused && self.pending_suspension_generation().is_some();
+        }
+        false
+    }
+}
+
+impl super::machine::Machine {
+    #[cold]
+    pub(super) fn dispatch_monitor_event(
+        &mut self,
+        session: &mut Session,
+    ) -> Result<bool, super::EvalError> {
+        if !session.monitor_callbacks_enabled || session.monitor_scopes.is_empty() {
+            return Ok(false);
+        }
+        let Mode::Vm(debug) = &mut session.engine.mode else {
+            return Ok(false);
+        };
+        let Some(event) = debug.monitor_events.pop_front() else {
+            return Ok(false);
+        };
+        let Some(next) = crate::runtime::debug_tools::VmMonitorEvent::start(session, event) else {
+            return Ok(false);
+        };
+        self.scope_step(session, next)?;
+        Ok(true)
+    }
+}
+
+impl Session {
+    pub(in crate::runtime) fn clear_vm_monitor_events(&mut self) {
+        if let Mode::Vm(debug) = &mut self.engine.mode {
+            debug.monitor_events.clear();
+        }
+    }
+
+    pub(in crate::runtime) fn vm_trace_passes(&self) -> bool {
+        self.tracing_enabled || (!self.monitor_scopes.is_empty() && self.monitor_callbacks_enabled)
+    }
+
+    pub(in crate::runtime) fn vm_monitor_event(
+        &mut self,
+        event: &crate::runtime::TraceEvent,
+    ) -> bool {
+        if let Mode::Vm(debug) = &mut self.engine.mode {
+            if !self.monitor_scopes.is_empty()
+                && self.monitor_callbacks_enabled
+                && !self.abandonment_active
+            {
+                let capacity = debug.monitor_events.capacity();
+                debug.monitor_events.push_back(matches!(
+                    event,
+                    crate::runtime::TraceEvent::EvaluationPass { .. }
+                ));
+                if debug.monitor_events.capacity() != capacity {
+                    self.refresh_memory_owner(
+                        crate::runtime::debug_tools::resources::MemoryOwner::VmExecution,
+                    );
+                }
+            }
+            return true;
         }
         false
     }

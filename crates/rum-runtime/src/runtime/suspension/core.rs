@@ -31,6 +31,10 @@ use storage::FrameStorage;
 type DynSuspensionFrame = dyn SuspensionFrame;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[cfg_attr(
+    any(test, feature = "suspension-vm"),
+    derive(rum_derive::FrameRootTrace)
+)]
 pub(in crate::runtime) struct SuspensionGeneration(u64);
 
 pub(in crate::runtime) struct SuspendedEvaluation {
@@ -517,7 +521,12 @@ impl Session {
     /// The VM owns one continuation at a host breakpoint, with no guest input request.
     #[cfg(any(test, feature = "suspension-vm"))]
     pub(in crate::runtime) fn begin_vm_pause(&mut self) {
+        let environment = self.capture_guest_form_environment();
         self.suspension_access().pending_owner.install(Vec::new());
+        self.pending_suspension
+            .as_mut()
+            .expect("just installed VM pause owner")
+            .guest_form_environment = environment;
     }
 
     /// The B-stage VM parks exactly one machine. Take its owner before running
@@ -546,6 +555,10 @@ impl Session {
                 "unexpected caller on VM continuation".into(),
             ));
         }
+        let displaced = owner
+            .guest_form_environment
+            .take()
+            .map(|env| env.install_for_resume(self));
         drop(owner);
         // The legacy return slot has type Expr. At a breakpoint its unit
         // acknowledgement is discarded by the VM before touching the operands.
@@ -553,7 +566,14 @@ impl Session {
             .poll_resumed_native_stack()
             .map(|()| reply.map_or_else(|| system_expr("Null"), Expr::string));
         match frame.resume(self, wake) {
-            FrameAction::Complete(outcome) => outcome,
+            FrameAction::Complete(outcome) => {
+                if matches!(outcome, Err(crate::suspended_request_error!(EvalError))) {
+                    if let Some(env) = displaced {
+                        env.restore(self);
+                    }
+                }
+                outcome
+            }
             _ => Err(EvalError::VmError(
                 "unexpected native VM continuation action".into(),
             )),
@@ -822,5 +842,18 @@ impl<'a> AbandonmentContext<'a> {
             session,
             reason: AbandonReason::HelperBestEffortDiscard,
         }
+    }
+}
+
+#[cfg(any(test, feature = "suspension-vm"))]
+impl AbandonmentContext<'_> {
+    pub(in crate::runtime) fn restore_vm_trial(
+        &mut self,
+        trial: &crate::runtime::vm::retirement::Trial,
+    ) {
+        trial.restore(self.session);
+    }
+    pub(in crate::runtime) fn enable_vm_monitor_callbacks(&mut self) {
+        self.session.monitor_callbacks_enabled = true;
     }
 }

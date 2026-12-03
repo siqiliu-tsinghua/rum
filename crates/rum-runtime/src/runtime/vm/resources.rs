@@ -7,6 +7,7 @@ use crate::runtime::kernel_api::{FrameRootTrace, FrameRootVisitor};
 use crate::runtime::{EvalError, NATIVE_STACK_DEPTH_POLL_STRIDE, Session};
 use std::time::Instant;
 
+#[inline(always)]
 pub(super) fn poll_interrupt(session: &Session) -> Result<(), EvalError> {
     if session.interrupt_armed {
         if session.active_accepted_request_is_cancelled() {

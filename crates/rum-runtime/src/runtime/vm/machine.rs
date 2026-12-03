@@ -47,7 +47,18 @@ impl Machine {
     }
 
     pub(super) fn drive(mut self, session: &mut Session) -> Result<Expr, EvalError> {
-        let outcome = self.run_until_input(session);
+        let active = session.engine.active_bytes();
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            self.run_until_input(session)
+        }));
+        let outcome = match outcome {
+            Ok(result) => result,
+            Err(payload) => {
+                self.restore_panicked_trials(session);
+                session.set_vm_active_bytes(active);
+                std::panic::resume_unwind(payload)
+            }
+        };
         if matches!(outcome, Err(crate::suspended_request_error!(EvalError))) {
             let input = matches!(outcome, Err(EvalError::InputRequired { .. }));
             session.engine.parked(input);
@@ -65,6 +76,19 @@ impl Machine {
                 .collect::<Vec<_>>();
             // A nested cleanup can itself wait for input. The retirement driver
             // compares the leaf depth with its caller before requeueing it.
+            for frame in self.frames.iter().rev() {
+                if let Frame::Scope(scope) = frame {
+                    #[cfg(any(test, feature = "test-continuation-slots"))]
+                    if input {
+                        if let super::scope::Phase::Monitor(m) = &scope.phase {
+                            m.count_parked_option();
+                        }
+                    }
+                    if let super::scope::Phase::File(cursor) = &scope.phase {
+                        cursor.leave_segment(session);
+                    }
+                }
+            }
             let caller = session.evaluation_depth;
             let leaf_depth = caller.get().saturating_add(self.frames.len());
             let boundary = Boundary::Machine {
@@ -92,6 +116,19 @@ impl Machine {
         let active = session.engine.active_bytes();
         let mut result = self.run(session, active);
         while let Err(err) = result {
+            if let EvalError::InputRequired { request } = &err {
+                match self.retire_child(session, request) {
+                    Ok(true) => {
+                        result = self.run(session, active);
+                        continue;
+                    }
+                    Err(e) => {
+                        result = Err(e);
+                        continue;
+                    }
+                    Ok(false) => (),
+                }
+            }
             if matches!(err, crate::suspended_request_error!(EvalError)) {
                 result = Err(err);
                 break;
@@ -118,6 +155,9 @@ impl Machine {
             self.check_stack(session)?;
             if session.current_memory_limit.is_some() {
                 self.charge_active(session, active)?;
+            }
+            if self.program.tracing && self.dispatch_monitor_event(session)? {
+                continue;
             }
             let frame = self
                 .frames
@@ -216,13 +256,7 @@ impl Machine {
                 if self.values.len().checked_sub(code.base) != Some(1) {
                     return Err(error("code block must return exactly one value"));
                 }
-                if let Some(&(entry, blocks, definitions)) = self.program.temporaries.last() {
-                    if entry == code.block {
-                        self.program.temporaries.pop();
-                        self.program.blocks.truncate(blocks);
-                        self.program.definitions.truncate(definitions);
-                    }
-                }
+                self.program.release_block(code.block);
                 self.frames.pop();
                 continue;
             };
@@ -246,6 +280,16 @@ impl Machine {
                     if let Some(name) = expr_as_symbol(value) {
                         if session.symbol_is_atom_evaluation_stable(name) {
                             self.values.push(value.clone());
+                            continue;
+                        }
+                        if session.vm_loads_stub(name) {
+                            self.scope_step(session, Session::vm_autoload(*name))?;
+                            continue;
+                        }
+                        if let Some(result) = session.vm_context_symbol(*name) {
+                            let result = result?;
+                            super::trace::pass(session, value, &result);
+                            self.values.push(result);
                             continue;
                         }
                         if let Some(body) = super::guest::own_value(session, *name)? {

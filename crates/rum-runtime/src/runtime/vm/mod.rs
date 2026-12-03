@@ -22,13 +22,18 @@ pub mod feedback;
 #[cfg(any(test, feature = "suspension-vm"))]
 pub(super) mod frames;
 #[cfg(any(test, feature = "suspension-vm"))]
-mod guest;
+pub(in crate::runtime) mod guest;
 #[cfg(any(test, feature = "suspension-vm"))]
 pub mod lazy;
 #[cfg(any(test, feature = "suspension-vm"))]
 pub mod loops;
 #[cfg(any(test, feature = "suspension-vm"))]
 pub(super) mod machine;
+#[cfg(all(
+    any(test, feature = "suspension-vm"),
+    any(test, feature = "test-continuation-slots")
+))]
+mod oracle;
 #[cfg(any(test, feature = "suspension-vm"))]
 mod pause;
 #[cfg(any(test, feature = "suspension-vm"))]
@@ -37,6 +42,8 @@ pub mod prepared;
 pub mod reconstruct;
 #[cfg(any(test, feature = "suspension-vm"))]
 mod resources;
+#[cfg(any(test, feature = "suspension-vm"))]
+pub(in crate::runtime) mod retirement;
 #[cfg(any(test, feature = "suspension-vm"))]
 pub mod scope;
 #[cfg(any(test, feature = "suspension-vm"))]
@@ -92,16 +99,18 @@ const BUILTINS: &[&str] = &[
 ];
 
 #[cfg(any(test, feature = "suspension-vm"))]
-const BINDING_COUNT: usize = BUILTINS.len()
-    + feedback::FAMILY.len()
-    + prepared::FAMILY.len()
+const FIRST_SCOPE_BINDING: usize = BUILTINS.len() + feedback::FAMILY.len() + prepared::FAMILY.len();
+#[cfg(any(test, feature = "suspension-vm"))]
+const BINDING_COUNT: usize = FIRST_SCOPE_BINDING
     + scope::FAMILY.len()
     + scope::SUPPORT.len()
     + reconstruct::FAMILY.len()
     + comparison::FAMILY.len()
     + loops::FAMILY.len()
     + lazy::FAMILY.len()
-    + lazy::SUPPORT.len();
+    + lazy::SUPPORT.len()
+    + super::builtins_context_loader::vm::FAMILY.len()
+    + retirement::FAMILY.len();
 
 #[cfg(any(test, feature = "suspension-vm"))]
 enum Mode {
@@ -140,6 +149,8 @@ fn binding_index(symbol: &Symbol) -> Option<usize> {
             .chain(loops::FAMILY)
             .chain(lazy::FAMILY)
             .chain(lazy::SUPPORT)
+            .chain(super::builtins_context_loader::vm::FAMILY)
+            .chain(retirement::FAMILY)
             .enumerate()
         {
             let id = Symbol::system(name).interned_id();
@@ -262,7 +273,7 @@ impl Session {
 }
 
 #[cfg(any(test, feature = "suspension-vm"))]
-fn error(message: &str) -> EvalError {
+pub(in crate::runtime) fn error(message: &str) -> EvalError {
     EvalError::VmError(message.to_owned())
 }
 
@@ -278,6 +289,39 @@ impl Session {
     pub fn install_vm_array_plan(&mut self, plan: reconstruct::ArrayPlan) {
         if self.engine.enabled() {
             self.engine.array_plan = Some(plan);
+        }
+    }
+}
+
+#[cfg(any(test, feature = "suspension-vm"))]
+impl Session {
+    fn vm_witness_admitted(&self, name: Symbol) -> bool {
+        #[cfg(any(test, feature = "test-continuation-slots"))]
+        {
+            self.vm_is_witness(name)
+        }
+        #[cfg(not(any(test, feature = "test-continuation-slots")))]
+        {
+            let _ = name;
+            false
+        }
+    }
+}
+
+impl Session {
+    #[inline(always)]
+    pub(in crate::runtime) fn schedule_vm_monitor_event(
+        &mut self,
+        event: &super::TraceEvent,
+    ) -> bool {
+        #[cfg(any(test, feature = "suspension-vm"))]
+        {
+            self.vm_monitor_event(event)
+        }
+        #[cfg(not(any(test, feature = "suspension-vm")))]
+        {
+            let _ = event;
+            false
         }
     }
 }

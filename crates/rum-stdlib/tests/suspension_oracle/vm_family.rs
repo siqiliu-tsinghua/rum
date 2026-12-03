@@ -14,6 +14,7 @@ pub(super) fn cancel_at(
     f: &Fixture,
     index: usize,
 ) -> (Vec<Observation>, Observation, Vec<rum_core::Expr>) {
+    assert!(index < f.pauses.len(), "missing pause {index} for {}", f.id);
     let mut s = f.session();
     let mut output = s.eval_request(&f.source);
     let mut pauses = Vec::new();
@@ -64,6 +65,7 @@ pub(super) fn compare_family(
     let expected_phases: BTreeSet<_> = ledger.iter().flat_map(|r| r.1.split(',')).collect();
     let mut descriptors = 0;
     let mut variants = 0;
+    let mut abandonments = 0;
     for &name in family {
         let mut row_variants = 0;
         for d in registry.iter().filter(|d| {
@@ -93,8 +95,14 @@ pub(super) fn compare_family(
                 );
                 row_variants += 1;
             }
+            let twice = (d.factory)(d.entry, Variant::Twice);
+            if d.boundary {
+                assert!(twice.pauses.is_empty(), "retired child escaped {}", d.id);
+                continue;
+            }
             for index in [0, 1] {
-                let mut f = (d.factory)(d.entry, Variant::Twice);
+                let mut f = twice.clone();
+                abandonments += 2;
                 let walker = cancel_at(&f, index);
                 f.new_session = forced;
                 assert_eq!(walker, cancel_at(&f, index), "abandon {} at {index}", d.id);
@@ -114,6 +122,6 @@ pub(super) fn compare_family(
         family.len(),
         phase_count.len(),
         variants * 4,
-        descriptors * 4
+        abandonments
     );
 }

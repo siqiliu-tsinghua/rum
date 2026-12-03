@@ -20,9 +20,9 @@ mod callable;
 pub(super) use arithmetic::algebraic_term;
 use callable::check_head;
 mod definitions;
+pub(in crate::runtime) use definitions::own_value;
 pub(super) use definitions::{
-    arithmetic_rule, own_value, supported_definition, supported_upvalue_target, supported_upvalues,
-    user_rule,
+    arithmetic_rule, supported_definition, supported_upvalue_target, supported_upvalues, user_rule,
 };
 
 #[derive(Clone, Debug, rum_derive::FrameRootTrace)]
@@ -180,6 +180,9 @@ impl Machine {
             Op::UserCall(name, n) => {
                 let args = user_arguments(take(&mut self.values, base, n)?);
                 if !s.symbol_is_atom_evaluation_stable(&name) {
+                    if s.vm_loads_stub(&name) {
+                        return self.apply_package_stub(s, name, args.into_vec());
+                    }
                     if let Some(head) = own_value(s, name)? {
                         return self.apply_named_value(s, name, head, args.into_vec());
                     }
@@ -318,6 +321,7 @@ impl Machine {
                             | "HoldComplete"
                             | "LazyList"
                             | "UpTo"
+                            | "File"
                     )
                 {
                     self.values

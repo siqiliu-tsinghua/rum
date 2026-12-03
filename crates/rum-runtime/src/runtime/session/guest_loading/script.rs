@@ -149,3 +149,7 @@ impl Session {
         Ok(())
     }
 }
+
+#[cfg(any(test, feature = "suspension-vm"))]
+#[path = "vm.rs"]
+pub(in crate::runtime) mod vm;

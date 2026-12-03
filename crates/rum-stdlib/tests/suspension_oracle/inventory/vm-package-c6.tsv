@@ -1,0 +1,5 @@
+# Builtin	ported phases
+BeginPackage	BeginPackage.dependency,BeginPackage.fileForms
+DeclarePackage	DeclarePackage.fileForms
+Get	Get.fileForms
+Needs	Needs.fileForms

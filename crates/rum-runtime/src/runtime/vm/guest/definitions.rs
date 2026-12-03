@@ -4,10 +4,7 @@ use crate::runtime::{
     substitute_rule_bindings_for_rhs,
 };
 
-pub(in crate::runtime::vm) fn own_value(
-    s: &Session,
-    name: Symbol,
-) -> Result<Option<Expr>, EvalError> {
+pub(in crate::runtime) fn own_value(s: &Session, name: Symbol) -> Result<Option<Expr>, EvalError> {
     if let Some(def) = s.definitions.get(&name) {
         if !def.own_value_guards().is_empty() {
             return Err(error("unsupported guarded ownvalue"));

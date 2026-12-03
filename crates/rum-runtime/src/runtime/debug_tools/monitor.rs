@@ -105,24 +105,7 @@ impl Session {
 
         match self.evaluate(display_expr) {
             Ok(value) => {
-                let rendered = render_echo_fragment(&value);
-                let should_emit = self
-                    .monitor_scopes
-                    .get(index)
-                    .and_then(|current| current.last_display.as_ref())
-                    .map_or(true, |current| current != &rendered);
-
-                if should_emit {
-                    self.push_print(rendered.clone());
-                }
-
-                if let Some(current) = self.monitor_scopes.get_mut(index) {
-                    let before = current.last_display.as_ref().map_or(0, String::capacity);
-                    let after = rendered.capacity();
-                    current.last_display = Some(rendered);
-                    self.release_memory_owner(super::resources::MemoryOwner::MonitorScopes, before);
-                    self.charge_memory_owner(super::resources::MemoryOwner::MonitorScopes, after);
-                }
+                self.emit_monitor_display(index, &value);
             }
             Err(EvalError::InputRequired { .. }) => {
                 self.abandon_pending_suspension(AbandonReason::HelperBestEffortDiscard);
@@ -155,3 +138,30 @@ impl crate::runtime::suspension::FrameAbandon for EvalMonitorSuspensionFrame {
         crate::runtime::suspension::FrameAbandonAction::Discard
     }
 }
+
+impl Session {
+    #[inline(always)]
+    fn emit_monitor_display(&mut self, index: usize, value: &Expr) {
+        let rendered = render_echo_fragment(value);
+        let should_emit = self
+            .monitor_scopes
+            .get(index)
+            .and_then(|current| current.last_display.as_ref())
+            .map_or(true, |current| current != &rendered);
+
+        if should_emit {
+            self.push_print(rendered.clone());
+        }
+
+        if let Some(current) = self.monitor_scopes.get_mut(index) {
+            let before = current.last_display.as_ref().map_or(0, String::capacity);
+            let after = rendered.capacity();
+            current.last_display = Some(rendered);
+            self.release_memory_owner(super::resources::MemoryOwner::MonitorScopes, before);
+            self.charge_memory_owner(super::resources::MemoryOwner::MonitorScopes, after);
+        }
+    }
+}
+
+#[cfg(any(test, feature = "suspension-vm"))]
+pub(in crate::runtime) mod vm;

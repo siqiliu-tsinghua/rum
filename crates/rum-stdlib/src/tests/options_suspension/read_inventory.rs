@@ -284,6 +284,13 @@ const RAW_SITES: &[(&str, &str, &str, usize)] = &[
         "raw_option_value_for_symbol",
         1,
     ),
+    // Monitor holds the explicit snapshot while its immediate value runs on the VM.
+    (
+        "rum-runtime/src/runtime/debug_tools/monitor/vm.rs",
+        "read",
+        "raw_option_value_for_symbol",
+        1,
+    ),
     // Each opt-in scope schedules delayed values as child bytecode.
     (
         "rum-runtime/src/runtime/debug_tools/trace/vm.rs",

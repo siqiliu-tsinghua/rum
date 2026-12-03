@@ -159,3 +159,36 @@ impl Session {
         }
     }
 }
+
+#[cfg(any(test, feature = "suspension-vm"))]
+impl GuestFileTransaction {
+    pub(super) fn start_vm(s: &mut Session, source: &Arc<GuestFileSource>) -> Arc<Self> {
+        let transaction = Self {
+            source: source.clone(),
+            snapshot: Arc::new(s.capture_loader_snapshot()),
+            depth: s.load_stack.len(),
+        };
+        s.load_stack.push(source.path.clone());
+        s.refresh_memory_owner(crate::runtime::debug_tools::resources::MemoryOwner::LoadStack);
+        Arc::new(transaction)
+    }
+
+    pub(super) fn finish_vm(
+        &self,
+        s: &mut Session,
+        start: OutputMark,
+        result: Result<Expr, EvalError>,
+    ) -> Result<Expr, EvalError> {
+        s.close_guest_file(self, result.is_err());
+        if matches!(result, Err(EvalError::VmError(_))) {
+            return result;
+        }
+        s.finish_guest_get(
+            &GetCompleteFrame {
+                source: self.source.clone(),
+                start,
+            },
+            result,
+        )
+    }
+}

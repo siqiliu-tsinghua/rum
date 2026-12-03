@@ -67,7 +67,7 @@ impl Report {
                 Some((v, false)) => {
                     return Ok(Next::Eval(
                         v,
-                        Phase::Report(ReportPhase::Option(self, explicit, i)),
+                        Phase::Report(Box::new(ReportPhase::Option(self, explicit, i))),
                     ));
                 }
                 other => self.set(i, other.map(|(v, _)| v)),
@@ -132,13 +132,13 @@ impl Report {
             evaluation::wrap_test_case_with_constraints(case.input.clone(), &self.options);
         Ok(Next::Eval(
             wrapped,
-            Phase::Report(ReportPhase::Input(
+            Phase::Report(Box::new(ReportPhase::Input(
                 self,
                 case,
                 expected,
                 Instant::now(),
                 s.output_mark(),
-            )),
+            ))),
         ))
     }
 }
@@ -173,7 +173,7 @@ impl ReportPhase {
                 let compare = Expr::call(f, vec![actual.value.clone(), case.expected.clone()]);
                 Ok(Next::Eval(
                     compare,
-                    Phase::Report(Self::Compare(r, case, expected, actual)),
+                    Phase::Report(Box::new(Self::Compare(r, case, expected, actual))),
                 ))
             }
             Self::Compare(mut r, case, expected, actual) => {

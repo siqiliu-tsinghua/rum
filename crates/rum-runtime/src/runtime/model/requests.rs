@@ -265,6 +265,10 @@ pub struct SessionRequestFailure {
 /// One published mark per channel. An input pause can settle the channels at
 /// different clocks, so the marks advance independently.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(
+    any(test, feature = "suspension-vm"),
+    derive(rum_derive::FrameRootTrace)
+)]
 pub(in crate::runtime) struct ChannelMarks {
     pub(in crate::runtime) messages: OutputMark,
     pub(in crate::runtime) prints: OutputMark,
@@ -275,6 +279,10 @@ pub(in crate::runtime) struct ChannelMarks {
 /// rollback: publication copies session items, then the session lists may lose
 /// them.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(
+    any(test, feature = "suspension-vm"),
+    derive(rum_derive::FrameRootTrace)
+)]
 pub(in crate::runtime) struct ReportedOutput {
     pub(in crate::runtime) messages: Vec<RuntimeMessage>,
     pub(in crate::runtime) prints: Vec<String>,
@@ -352,7 +360,7 @@ impl ReportedOutput {
 /// pauses while a foreign active ticket is running. The private field keeps
 /// the token inside the ticket domain: outside this module a value can only
 /// be minted by an admission or read from a parked report.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, rum_derive::FrameRootTrace)]
 pub(in crate::runtime) struct ReportOwner(Option<NonZeroU64>);
 
 impl ReportOwner {
@@ -377,6 +385,10 @@ impl ReportOwner {
 /// The request a pending suspension belongs to: its admission mark, the ticket
 /// it speaks for, and what the host has already been shown.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(
+    any(test, feature = "suspension-vm"),
+    derive(rum_derive::FrameRootTrace)
+)]
 pub(in crate::runtime) struct PendingReport {
     pub(in crate::runtime) mark: OutputMark,
     pub(in crate::runtime) owner: ReportOwner,
@@ -385,6 +397,10 @@ pub(in crate::runtime) struct PendingReport {
 
 /// What a request left waiting when it returned `InputRequired`.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(
+    any(test, feature = "suspension-vm"),
+    derive(rum_derive::FrameRootTrace)
+)]
 pub(in crate::runtime) enum PendingRequest {
     /// `eval`, `eval_expr` and `call`. Only this variant can be resumed.
     Resumable(PendingReport),

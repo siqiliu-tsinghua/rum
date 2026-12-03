@@ -420,7 +420,11 @@ pub(in crate::runtime) fn builtin_restore_sealed_references(
     args: &SharedArgs,
 ) -> Result<Expr, EvalError> {
     let args = args.as_ref();
-    session.eval_restore_sealed_references(args)
+    session.eval_restore_sealed_references(
+        args,
+        #[cfg(any(test, feature = "suspension-vm"))]
+        None,
+    )
 }
 
 pub(in crate::runtime) fn builtin_public(

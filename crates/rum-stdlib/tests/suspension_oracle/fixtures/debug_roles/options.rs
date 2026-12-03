@@ -106,3 +106,58 @@ pub fn option(entry: &str, v: Variant, phase: &str) -> Fixture {
     };
     finish(f, v, &expected)
 }
+
+#[test]
+fn local_monitor_explicit_snapshot_freezes_for_each_option() {
+    use super::super::super::descriptors::{Checks, Pause};
+    use rum_runtime::{RuntimeInputKind, Session};
+    for (index, key) in ["EvaluationMonitor", "StepMonitor"].into_iter().enumerate() {
+        for held in [false, true] {
+            let mut f = Fixture::new(
+                "Monitor.explicitOption",
+                &format!(
+                    r#"Monitor[(AppendTo[Global`log,2];73),"display",{key}->(Print["option"];Input["read"])]"#
+                ),
+            );
+            if held {
+                // Hold the syntax list in this fresh session. Its ordinary rule
+                // reaches Monitor's option reader with the RHS still unevaluated.
+                f.setup = "Unprotect[List];SetAttributes[List,HoldAll]".into();
+            }
+            f.pauses.push(Pause {
+                kind: RuntimeInputKind::Input,
+                prompt: "read".into(),
+                answer: "None".into(),
+            });
+            f.expected_value = Some("73".into());
+            f.expected_log = Some("List[2]".into());
+            f.expected_prints = Some(vec!["option".into(), "display".into()]);
+            f.pause_prints = Some(vec![vec!["option".into()]]);
+            f.pause_messages = Some(vec![vec![]]);
+            f.expected_messages = Some(vec![]);
+            let mut views = Vec::new();
+            let engines: &[fn() -> Session] = &[
+                super::super::super::support::session::new,
+                #[cfg(feature = "suspension-vm")]
+                super::super::super::vm_family::forced,
+            ];
+            for &new in engines {
+                f.new_session = new;
+                Session::test_take_monitor_snapshot_freezes();
+                let pair = super::super::super::descriptors::accept(&f, Checks::ALL)
+                    .unwrap_or_else(|e| panic!("{key} held={held}: {e:?}"));
+                let freezes = Session::test_take_monitor_snapshot_freezes();
+                let mut expected = [0; 2];
+                expected[index] = usize::from(held);
+                assert_eq!(freezes, expected, "{key} held={held}");
+                println!("C6 {key} held={held} explicit_snapshot_freezes={freezes:?} PASS");
+                #[cfg(feature = "suspension-vm")]
+                let pauses = pair.pauses;
+                #[cfg(not(feature = "suspension-vm"))]
+                let pauses = ();
+                views.push((pair.observation, pair.log, pair.projections, pauses));
+            }
+            assert!(views.windows(2).all(|v| v[0] == v[1]));
+        }
+    }
+}

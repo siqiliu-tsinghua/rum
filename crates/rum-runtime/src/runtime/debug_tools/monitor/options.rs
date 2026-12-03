@@ -39,7 +39,11 @@ impl<'a> MonitorOptionWorking<'a> {
     fn freeze_read(self) -> MonitorOptionRead {
         MonitorOptionRead {
             args: SharedArgs::new(self.args.to_vec()),
-            explicit: self.explicit.map(|options| Arc::new(options.clone())),
+            explicit: self.explicit.map(|options| {
+                #[cfg(any(test, feature = "test-continuation-slots"))]
+                count_snapshot(matches!(self.stage, MonitorOptionStage::Step));
+                Arc::new(options.clone())
+            }),
             stage: self.stage,
             evaluation_monitor: self.evaluation_monitor,
         }
@@ -143,5 +147,27 @@ fn monitor_option_expr(resolved: Option<Expr>) -> Option<Expr> {
     match resolved {
         Some(expr) if is_system_symbol_name(&expr, "None") => None,
         other => other,
+    }
+}
+
+#[cfg(any(test, feature = "test-continuation-slots"))]
+std::thread_local! {
+    static SNAPSHOT_FREEZES: std::cell::Cell<[usize;2]> = const { std::cell::Cell::new([0;2]) };
+}
+
+#[cfg(any(test, feature = "test-continuation-slots"))]
+pub(super) fn count_snapshot(step: bool) {
+    SNAPSHOT_FREEZES.with(|counter| {
+        let mut pair = counter.get();
+        pair[usize::from(step)] += 1;
+        counter.set(pair);
+    });
+}
+
+#[cfg(any(test, feature = "test-continuation-slots"))]
+impl Session {
+    #[doc(hidden)]
+    pub fn test_take_monitor_snapshot_freezes() -> [usize; 2] {
+        SNAPSHOT_FREEZES.with(|counter| counter.replace([0; 2]))
     }
 }

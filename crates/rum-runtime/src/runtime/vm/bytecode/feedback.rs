@@ -3,6 +3,34 @@ use crate::runtime::vm::{feedback::FAMILY, guest::Op};
 use crate::runtime::{CallArgumentMode, parse_function, plan_call_argument_preparation};
 
 impl Compiler<'_> {
+    pub(super) fn emit_list(&mut self, name: Symbol, args: &[Expr]) -> Result<(), EvalError> {
+        // An integer or string gives the same operand under every hold mode.
+        let attrs = (!scalar_literals(args)).then(|| self.session.attribute_set_for_symbol(&name));
+        if let Some(held) =
+            attrs.filter(|a| a.hold_attribute() != crate::runtime::HoldAttribute::None)
+        {
+            for (i, arg) in args.iter().enumerate() {
+                let plan = plan_call_argument_preparation(held, i, arg.clone());
+                if matches!(plan.mode, CallArgumentMode::Evaluate) {
+                    self.held_child(&plan.expr, i, false)?;
+                } else {
+                    // An inert List retains an unspliced Unevaluated wrapper.
+                    self.code
+                        .push(Instruction::Guest(Op::Literal(Held::new(arg, self.locals))));
+                }
+            }
+        } else {
+            for (i, arg) in args.iter().enumerate() {
+                self.child(arg, i, false)?;
+            }
+        }
+        self.code.push(Instruction::List(
+            args.len(),
+            attrs.is_some_and(|a| !a.sequence_hold()),
+        ));
+        Ok(())
+    }
+
     pub(super) fn extended(
         &mut self,
         name: Symbol,
@@ -120,11 +148,8 @@ impl Compiler<'_> {
                     self.code.push(Instruction::Guest(Op::Input(args.len())));
                     self.code.push(Instruction::Guest(Op::ParseReply));
                 }
-                _ if super::super::scope::admits(n)
-                    || super::super::comparison::FAMILY.contains(&n)
-                    || super::super::reconstruct::FAMILY.contains(&n)
-                    || super::super::loops::FAMILY.contains(&n)
-                    || super::super::lazy::admits(n)
+                _ if super::super::scope::admits(&name)
+                    || self.session.vm_witness_admitted(name)
                     || n == "If" =>
                 {
                     let attrs = self.session.attribute_set_for_symbol(&name);

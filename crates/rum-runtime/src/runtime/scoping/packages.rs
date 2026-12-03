@@ -337,6 +337,7 @@ impl Session {
     pub(in crate::runtime) fn eval_restore_sealed_references(
         &mut self,
         args: &[Expr],
+        #[cfg(any(test, feature = "suspension-vm"))] prepared: Option<&mut Option<Expr>>,
     ) -> Result<Expr, EvalError> {
         if !self.restoring_snapshot {
             self.push_message(
@@ -404,6 +405,11 @@ impl Session {
         }
 
         let rewritten = substitute_lexical_bindings(&held_args[0], &rewrites, &BTreeSet::new());
+        #[cfg(any(test, feature = "suspension-vm"))]
+        if let Some(prepared) = prepared {
+            *prepared = Some(rewritten);
+            return Ok(system_expr("Null"));
+        }
         let result = self.evaluate(rewritten);
         crate::resume_or_suspend!(
             self,
@@ -805,5 +811,21 @@ impl PackageInstallPlan {
         for name in unit.private_index.keys() {
             v.visit_vm_capacity(name.capacity(), 1);
         }
+    }
+}
+
+#[cfg(any(test, feature = "suspension-vm"))]
+impl Session {
+    pub(in crate::runtime) fn vm_restore_references(
+        &mut self,
+        args: &[Expr],
+    ) -> Result<crate::runtime::vm::scope::Next, EvalError> {
+        use crate::runtime::vm::scope::{Next, Phase};
+        let mut body = None;
+        let value = self.eval_restore_sealed_references(args, Some(&mut body))?;
+        Ok(match body {
+            Some(body) => Next::Eval(body, Phase::RestoredReference),
+            None => Next::Return(value),
+        })
     }
 }

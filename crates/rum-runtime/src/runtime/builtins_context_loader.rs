@@ -20,7 +20,7 @@ pub(in crate::runtime) fn builtin_file_names(
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, rum_derive::FrameRootTrace)]
-struct NeedsLoadConfig {
+pub(in crate::runtime) struct NeedsLoadConfig {
     context: String,
     load_spec: String,
 }
@@ -504,3 +504,6 @@ fn begin_package_context_path(target_context: &str, dependencies: &[String]) -> 
 
     path
 }
+
+#[cfg(any(test, feature = "suspension-vm"))]
+pub(in crate::runtime) mod vm;

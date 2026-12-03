@@ -14,13 +14,13 @@ impl Compiler<'_> {
         arity: usize,
     ) -> Result<usize, EvalError> {
         let mut locals = self.locals.to_vec();
-        let body = match call_items_with_head(function, &system_expr("Function")) {
+        let body = match canonical_call_args(function, "Function") {
             Some([body]) => {
                 locals.extend((1..=arity).map(Parameter::Slot));
                 body
             }
             Some([params, body]) => {
-                let names = call_items_with_head(params, &system_expr("List"))
+                let names = canonical_call_args(params, "List")
                     .unwrap_or_else(|| std::slice::from_ref(params));
                 if names.len() != arity {
                     return Err(error("unexpected Function parameter count"));

@@ -176,3 +176,9 @@ pub use super::vm::reconstruct as vm_reconstruct;
 
 #[cfg(any(test, feature = "suspension-vm"))]
 pub use super::vm::{lazy as vm_lazy, loops as vm_loops};
+
+#[cfg(any(test, feature = "suspension-vm"))]
+pub use super::builtins_context_loader::vm::FAMILY as VM_PACKAGE_FAMILY;
+
+#[cfg(any(test, feature = "suspension-vm"))]
+pub use super::vm::retirement::FAMILY as VM_RETIREMENT_FAMILY;

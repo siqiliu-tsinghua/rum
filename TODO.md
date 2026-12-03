@@ -113,15 +113,13 @@ failures by name) are the gate. The annotated `v0.3.0` tag was created on
   `docs/dev/suspension-vm-staged-plan-2026-12-02.md`; stage A `01d97ae0`,
   B1 `25fff031`, B2 `4e5f1e8d` (workspace 4,271/0/67; oracle 500×2); the
   default build has no VM/pause code and no 8/8 label regression vs pre-VM.
-  Stage 0 was ruled skipped; the interim gap (a handler that omits a frame can
-  resume to a wrong value) stays until D. C0: 229/235 guest rows paired (231
-  with retirement); gaps `ArrayQ.rankPattern`, `Switch.test`, `If.test`,
-  Monitor's four phases, `RestoreSealedReferences.body`, `ValueQ.trial`
-  (5 files / 7 tests / 14 steps, 3x stop). C1-C5 ported: feedback (25),
-  prepared target (24), dynamic scope (29), match/comparison (48), loop/lazy
-  (17), the three C0 gaps now paired; cross-engine 193/205/422/1,069/161
-  variants; default CLI unchanged. C6 (package/input retirement) next. Then D →
-  delete the 568-frame layer only after the oracle passes.
+  Stage 0 was ruled skipped; the interim gap stays until D. C0: 229/235 paired
+  (231 with retirement); all gaps now closed (232/235 strict, 235/235
+  retirement-contract). C1-C6 ported: feedback (25), prepared target (24),
+  dynamic scope (29), match/comparison (48), loop/lazy (17), package/
+  retirement (7); cross-engine 193/205/422/1,069/161/65 variants; default CLI
+  unchanged. C7 (the other 85 rows + full-oracle forced VM) next; then D.
+  Delete the 568-frame layer only after the oracle passes.
 - The trusted-leaf fingerprint in `retention_closure/inventory/leaves.tsv`
   includes `Cargo.lock`; a workspace version bump refreshes five rows.
   Consider hashing only the external dependency set when the retention line

@@ -72,16 +72,36 @@ impl Machine {
     ) -> Result<(), EvalError> {
         // A delayed head can itself pause. Save its already evaluated operands
         // as locals and apply them only when head evaluation returns.
-        let mut code = self
+        let code = self
             .program
             .own_value_code(s, name, head, self.values.len())?;
+        self.apply_after_head(code, args);
+        Ok(())
+    }
+
+    pub(in crate::runtime::vm) fn apply_package_stub(
+        &mut self,
+        s: &Session,
+        name: Symbol,
+        args: Vec<Expr>,
+    ) -> Result<(), EvalError> {
+        let code = self.program.temporary_code(
+            s,
+            Expr::Atom(Atom::Symbol(name)),
+            self.values.len(),
+            false,
+        )?;
+        self.apply_after_head(code, args);
+        Ok(())
+    }
+
+    fn apply_after_head(&mut self, mut code: Code, args: Vec<Expr>) {
         let block = &mut self.program.blocks[code.block];
         block.push(Instruction::Guest(Op::CheckHead));
         block.extend((0..args.len()).map(Instruction::Local));
         block.push(Instruction::Guest(Op::Apply(args.len())));
         code.locals = args;
         self.frames.push(Frame::Code(code));
-        Ok(())
     }
 
     pub(super) fn apply_head(

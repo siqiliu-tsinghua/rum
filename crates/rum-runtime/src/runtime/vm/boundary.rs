@@ -57,7 +57,7 @@ impl SuspensionFrame for BoundaryFrame {
             return FrameAction::complete(Err(error("VM continuation was already consumed")));
         };
         let wake = outcome.and_then(|value| {
-            if session.tracing_enabled != machine.program.tracing {
+            if session.vm_trace_passes() != machine.program.tracing {
                 return Err(error(
                     "changing tracing during a VM suspension is unsupported",
                 ));

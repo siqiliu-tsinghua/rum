@@ -804,12 +804,15 @@ fn derived_frame_root_trace_types(workspace: &Path, path: &Path) -> Vec<String> 
 
     for line in source.lines() {
         let trimmed = line.trim();
-        if !reading_derive && trimmed.starts_with("#[derive(") {
+        if !reading_derive
+            && (trimmed.starts_with("#[derive(") || trimmed.starts_with("#[cfg_attr("))
+        {
             derive_attribute.clear();
             derive_attribute.push_str(trimmed);
             reading_derive = !trimmed.ends_with(")]");
             if !reading_derive {
-                derives_frame_root_trace = derive_attribute.contains("FrameRootTrace");
+                derives_frame_root_trace |= derive_attribute.contains("derive(")
+                    && derive_attribute.contains("FrameRootTrace");
             }
             continue;
         }
@@ -818,7 +821,8 @@ fn derived_frame_root_trace_types(workspace: &Path, path: &Path) -> Vec<String> 
             derive_attribute.push_str(trimmed);
             if trimmed.ends_with(")]") {
                 reading_derive = false;
-                derives_frame_root_trace = derive_attribute.contains("FrameRootTrace");
+                derives_frame_root_trace |= derive_attribute.contains("derive(")
+                    && derive_attribute.contains("FrameRootTrace");
             }
             continue;
         }

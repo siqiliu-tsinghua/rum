@@ -19,3 +19,6 @@ pub(in crate::runtime) use scope::{GuestFormEnvironment, GuestFormIdentity, Gues
 
 #[cfg(test)]
 pub(in crate::runtime) mod tests;
+
+#[cfg(any(test, feature = "suspension-vm"))]
+pub(in crate::runtime) use script::vm::FileCursor;

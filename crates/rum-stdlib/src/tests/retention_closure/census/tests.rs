@@ -396,17 +396,19 @@ fn baseline(source: &Source) {
     // rejection, classification change, retention mark or promotion.
     // Module selection stays unresolved in the unconditional census. Pin the
     // opt-in frontier separately so its VM bodies retain their rejection rows.
-    assert_eq!(options.rejected.len(), 1233);
+    // The VM monitor event hook adds one unresolved edge to the common
+    // frontier and its event queue contributes four more opt-in edges.
+    assert_eq!(options.rejected.len(), 1234);
     assert_eq!(
         kinds,
-        BTreeMap::from([(Kind::RET001, 14), (Kind::RET002, 1180), (Kind::RET003, 39)])
+        BTreeMap::from([(Kind::RET001, 14), (Kind::RET002, 1181), (Kind::RET003, 39)])
     );
     assert_eq!(
         vm.rejected
             .iter()
             .filter(|row| row.site.file.contains("/runtime/vm/"))
             .count(),
-        13
+        18
     );
     // C3b puts lexical restoration on the frame stack. Machine.scopes is gone.
     assert_eq!(
@@ -418,14 +420,14 @@ fn baseline(source: &Source) {
             .count(),
         2
     );
-    assert_eq!(vm.rejected.len(), 1247);
+    assert_eq!(vm.rejected.len(), 1252);
     let mut vm_kinds = BTreeMap::new();
     for row in &vm.rejected {
         *vm_kinds.entry(row.kind).or_insert(0) += 1;
     }
     assert_eq!(
         vm_kinds,
-        BTreeMap::from([(Kind::RET001, 16), (Kind::RET002, 1191), (Kind::RET003, 40)])
+        BTreeMap::from([(Kind::RET001, 16), (Kind::RET002, 1196), (Kind::RET003, 40)])
     );
 
     // Root dispatch now reaches the walker's scope, depth and profile sites
@@ -487,7 +489,7 @@ fn vm_prepared_target_retention_edges_are_inventoried() {
     assert_eq!(
         rejected,
         // Literal updates retain the resolved operation head through dispatch.
-        BTreeMap::from([(Kind::RET001, 2), (Kind::RET002, 472), (Kind::RET003, 31)])
+        BTreeMap::from([(Kind::RET001, 2), (Kind::RET002, 474), (Kind::RET003, 31)])
     );
 }
 
@@ -537,12 +539,10 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
         }
     }
     println!("C3b dynamic scope retention bodies={bodies} rejected={rejected:?}");
-    assert_eq!(bodies, 98);
+    assert_eq!(bodies, 100);
     assert_eq!(
         rejected,
-        // C5 moves conditional loops, arithmetic and computed-call handling
-        // out of these bodies. Their new owners are counted below.
-        BTreeMap::from([(Kind::RET001, 15), (Kind::RET002, 1592), (Kind::RET003, 49)])
+        BTreeMap::from([(Kind::RET001, 15), (Kind::RET002, 1681), (Kind::RET003, 51)])
     );
 }
 
@@ -672,9 +672,54 @@ fn vm_loop_and_lazy_retention_edges_are_inventoried() {
         }
     }
     println!("C5 loop/lazy retention bodies={bodies} rejected={rejected:?}");
-    assert_eq!(bodies, 28);
+    assert_eq!(bodies, 30);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 4), (Kind::RET002, 330), (Kind::RET003, 19)])
+        BTreeMap::from([(Kind::RET001, 4), (Kind::RET002, 335), (Kind::RET003, 19)])
+    );
+}
+
+#[test]
+fn vm_package_and_retirement_edges_are_inventoried() {
+    let source = source::vm_production();
+    let mut bodies = 0;
+    let mut rejected = BTreeMap::new();
+    for f in source.functions.values().flatten().filter(|f| {
+        let path = &f.site.file;
+        path.ends_with("/builtins_context_loader/vm.rs")
+            || path.ends_with("/session/guest_loading/vm.rs")
+            || path.ends_with("/debug_tools/monitor/vm.rs")
+            || path.ends_with("/vm/retirement.rs")
+            || [
+                "::start_vm",
+                "::finish_vm",
+                "::vm_restore_references",
+                "::restore_vm_trial",
+                "::enable_vm_monitor_callbacks",
+                "::dispatch_monitor_event",
+                "::clear_vm_monitor_events",
+                "::canonical_call_args",
+                "::emit_list",
+                "::start_load",
+                "::vm_monitor_event",
+                "::schedule_vm_monitor_event",
+                "::vm_trace_passes",
+                "::vm_context_symbol",
+                "::release_block",
+                "::vm_witness_admitted",
+            ]
+            .iter()
+            .any(|suffix| f.id.ends_with(suffix))
+    }) {
+        bodies += 1;
+        for edge in regions::definition_edges(source, f).rejected {
+            *rejected.entry(edge.kind).or_insert(0) += 1;
+        }
+    }
+    println!("C6 package/retirement retention bodies={bodies} rejected={rejected:?}");
+    assert_eq!(bodies, 49);
+    assert_eq!(
+        rejected,
+        BTreeMap::from([(Kind::RET002, 328), (Kind::RET003, 7)])
     );
 }

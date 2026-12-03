@@ -337,3 +337,23 @@ impl crate::runtime::suspension::TypedFrame for EvaluateStoredOwnValueSuspension
         crate::runtime::suspension::TypedAction::complete(resumed)
     }
 }
+
+#[cfg(any(test, feature = "suspension-vm"))]
+impl Session {
+    pub(in crate::runtime) fn vm_context_symbol(
+        &mut self,
+        name: Symbol,
+    ) -> Option<Result<Expr, EvalError>> {
+        (name.is_system()
+            && matches!(
+                name.name(),
+                "$Context"
+                    | "$ContextPath"
+                    | "$Packages"
+                    | "$InputFileName"
+                    | "$Path"
+                    | "$MessageList"
+            ))
+        .then(|| self.evaluate_symbol(name))
+    }
+}

@@ -113,9 +113,9 @@ pub(super) fn baseline(facts: &Facts, report: &Report) -> Result<(), String> {
         counts[0].2 + counts[1].2,
         counts[0].3 + counts[1].3
     );
-    if counts[0] != (462, 50, 612, 536, 336, 200) || counts[1] != (11, 5, 16, 11, 3, 8) {
+    if counts[0] != (462, 50, 612, 537, 336, 201) || counts[1] != (11, 5, 16, 11, 3, 8) {
         return Err(
-            "G15-C1 baseline requires production 612/536 and test-only 16/11; combined 628/547"
+            "G15-C1 baseline requires production 612/537 and test-only 16/11; combined 628/548"
                 .into(),
         );
     }
@@ -184,8 +184,8 @@ pub(super) fn baseline(facts: &Facts, report: &Report) -> Result<(), String> {
     let receipts = rows(RECEIPTS);
     for (kind, count) in [
         ("F", 631), // F0273 merged; F0275P splits the prepared consumer; F0248 has a retained removal receipt; G15-C2 adds the profiled consumer; StageB adds the VM input frame.
-        ("M", 615), // Seven LP03 macro receipts move to witnessed cold-helper calls; old rows stay removed.
-        // M0282S/M0283S complete the two looping stage consumers; StageB adds the VM insertion.
+        ("M", 616), // Seven LP03 macro receipts move to witnessed cold-helper calls; old rows stay removed.
+        // M0282S/M0283S complete the two looping stage consumers; Stage B parks the VM and C6 inserts child abandonment markers.
         ("Chain", 62),
         ("Obligation", 14),
         ("Route", 10),

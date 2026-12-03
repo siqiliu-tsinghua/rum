@@ -41,6 +41,9 @@ impl Machine {
         arg: Expr,
     ) -> Result<(), EvalError> {
         if !session.symbol_is_atom_evaluation_stable(&name) {
+            if session.vm_loads_stub(&name) {
+                return self.apply_package_stub(session, name, vec![arg]);
+            }
             if let Some(head) = super::guest::own_value(session, name)? {
                 return self.apply_named_value(session, name, head, vec![arg]);
             }
@@ -175,17 +178,13 @@ pub(super) fn admitted_symbol(
         spec.attributes
     };
     let mut actual = session.attribute_set_for_symbol(&symbol);
-    if actual != attributes
-        && (super::scope::admits(name)
-            || super::loops::FAMILY.contains(&name)
-            || super::lazy::admits(name)
-            || super::comparison::FAMILY.contains(&name)
-            || super::reconstruct::FAMILY.contains(&name))
-    {
+    if actual != attributes && super::scope::admits(&symbol) {
         actual.remove(crate::runtime::Attribute::Protected);
         attributes.remove(crate::runtime::Attribute::Protected);
     }
-    if !session.engine.supports(&symbol) || actual != attributes {
+    if !(session.engine.supports(&symbol) || session.vm_witness_admitted(symbol))
+        || actual != attributes
+    {
         return Err(error(&format!(
             "unsupported handler or attributes for {name}"
         )));

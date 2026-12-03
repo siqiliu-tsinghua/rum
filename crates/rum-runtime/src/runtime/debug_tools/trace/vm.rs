@@ -16,7 +16,10 @@ impl Session {
         args: SharedArgs,
     ) -> Result<Next, EvalError> {
         match self.raw_option_value_for_symbol(None, &name, "Heads") {
-            Some((v, true)) => Ok(Next::Eval(v, Phase::Trace(VmTrace::Default(name, args)))),
+            Some((v, true)) => Ok(Next::Eval(
+                v,
+                Phase::Trace(Box::new(VmTrace::Default(name, args))),
+            )),
             v => self.vm_trace_body(
                 name,
                 args,
@@ -78,7 +81,7 @@ impl Session {
         self.tracing_enabled = true;
         Ok(Next::Eval(
             body.clone(),
-            Phase::Trace(VmTrace::Body(state, mark, previous)),
+            Phase::Trace(Box::new(VmTrace::Body(state, mark, previous))),
         ))
     }
 }
