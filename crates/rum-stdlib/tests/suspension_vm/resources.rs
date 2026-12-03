@@ -164,10 +164,14 @@ fn cursor_frames_survive_instruction_steps_between_input_and_rebuild() {
     #[cfg(not(feature = "suspension-vm"))]
     assert!(matches!(
         session(true).eval_request("Sort[{2,1},Less]").unwrap_err().error,
-        SessionRequestError::Other { message } if message.contains("missing stdlib comparison driver")
+        SessionRequestError::Other { message } if message.contains("missing stdlib cursor driver")
     ));
     for source in [
         r#"ReplaceAll[{1,2,3}, x_Integer:>(Print[x]; If[x==2,InputString["pause"]];x+1)]"#,
+        #[cfg(feature = "suspension-vm")]
+        r#"Table[If[i==2, InputString["pause"]]; i+j, {i,3}, {j,2}]"#,
+        #[cfg(feature = "suspension-vm")]
+        r#"Take[LazySelect[OddQ,LazyMap[Function[x,(If[x==2,InputString["pause"]];x)],LazyRange[]]],3]"#,
         #[cfg(feature = "suspension-vm")]
         r#"Sort[{3,1,2}, Function[{x,y},(Print[x];If[y==3,InputString["pause"]];x<y)]]"#,
     ] {

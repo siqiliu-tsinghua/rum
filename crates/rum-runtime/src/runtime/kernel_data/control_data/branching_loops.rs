@@ -508,3 +508,6 @@ fn runtime_profile_outcome_for_expr_result(
         Err(_) => RuntimeProfileOutcome::Error,
     }
 }
+
+#[cfg(any(test, feature = "suspension-vm"))]
+pub(in crate::runtime) use iteration::vm as vm_iteration;

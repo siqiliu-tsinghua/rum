@@ -7,6 +7,7 @@ pub(crate) mod options;
 pub(crate) fn start(s: &mut Session, name: Symbol, args: SharedArgs) -> library::Result {
     use crate::option_consumers::OptionConsumer;
     match name.name() {
+        "First" | "Normal" | "Take" | "LazyTable" => crate::lazy::vm::start(s, name, args),
         "DeleteDuplicates" | "Tally" => crate::structure_ops::vm_count::start(s, name, args),
         "Union" => {
             crate::structure_ops::ordering_sets::vm_set::start(s, OptionConsumer::Union, args)

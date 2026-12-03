@@ -1,0 +1,226 @@
+//! Iterator state at a VM child boundary. Nested iterators re-enter the same
+//! builtin with the remaining descriptors while the outer binding is live.
+use super::*;
+use crate::runtime::kernel_api::AbandonmentContext;
+use crate::runtime::vm::scope::{Next, Phase, Retirement};
+use std::ops::ControlFlow;
+
+#[derive(Clone, FrameRootTrace)]
+pub(in crate::runtime) enum Binding {
+    Dynamic(Symbol, usize),
+    Saved(Symbol, Arc<BlockSymbolState>),
+}
+
+impl Binding {
+    fn enter(s: &mut Session, symbol: Symbol, value: Expr) -> Self {
+        if s.dynamic_scope_symbol_state_is_clean(&symbol) {
+            return Self::Dynamic(
+                symbol,
+                s.push_dynamic_own_value_binding(symbol, Some(value)),
+            );
+        }
+        let saved = s.capture_loop_iterator_symbol_state(&symbol);
+        s.install_loop_iterator_symbol_value(&symbol, value, &saved);
+        Self::Saved(symbol, Arc::new(saved))
+    }
+
+    pub(in crate::runtime) fn abandon(&self, c: &mut AbandonmentContext<'_>) {
+        match self {
+            Self::Dynamic(symbol, depth) => c.restore_loop_iterator_dynamic_scope(*symbol, *depth),
+            Self::Saved(symbol, saved) => c.restore_loop_iterator_scope(*symbol, (**saved).clone()),
+        }
+    }
+
+    fn leave(self, s: &mut Session) {
+        match self {
+            Self::Dynamic(symbol, depth) => s.abandon_loop_iterator_dynamic_scope(symbol, depth),
+            Self::Saved(symbol, saved) => {
+                s.abandon_loop_iterator_scope(symbol, Arc::unwrap_or_clone(saved))
+            }
+        }
+    }
+}
+
+#[derive(FrameRootTrace)]
+enum Pending {
+    Bounds(SharedArgs),
+    Body {
+        body: Expr,
+        spec: DoSpec,
+        next: usize,
+        collected: Vec<Expr>,
+    },
+    Aggregate,
+}
+
+#[derive(FrameRootTrace)]
+pub(in crate::runtime) struct Iteration {
+    name: Symbol,
+    parent_budget: (usize, u8),
+    binding: Option<Binding>,
+    pending: Pending,
+}
+
+type Action = ControlFlow<Expr, Expr>;
+
+impl Iteration {
+    pub(in crate::runtime) fn start(
+        s: &mut Session,
+        name: Symbol,
+        args: SharedArgs,
+    ) -> Result<Next, EvalError> {
+        let iter = name.name();
+        if args.len() < 2 {
+            return Ok(Next::Return(s.invalid_call_with_message(
+                iter,
+                &args,
+                "argx",
+                format!("expected at least 2 argument(s), got {}", args.len()),
+            )));
+        }
+        let mut spec = args[1].clone();
+        if let Expr::Call { head, args } = &spec {
+            if is_system_symbol_name(head, "List")
+                && args.first().is_some_and(|a| expr_as_symbol(a).is_some())
+            {
+                let mut fields = args.to_vec();
+                fields[0] = Expr::call(system_expr("Hold"), vec![fields[0].clone()]);
+                spec = Expr::call(system_expr("List"), fields);
+            }
+        }
+        let state = Self {
+            name,
+            parent_budget: s.iteration_product_budget.get(),
+            binding: None,
+            pending: Pending::Bounds(args),
+        };
+        Ok(Next::Eval(spec, Phase::Iterator(Box::new(state))))
+    }
+
+    pub(in crate::runtime) fn retirement(&self) -> Retirement {
+        Retirement::Iterator(self.parent_budget, self.binding.clone())
+    }
+
+    pub(in crate::runtime) fn visit_capacity(&self, v: &mut dyn FrameRootVisitor) {
+        v.visit_vm_capacity(1, size_of::<Self>());
+        if let Some(Binding::Saved(_, _)) = &self.binding {
+            v.visit_vm_capacity(1, size_of::<BlockSymbolState>());
+        }
+        if let Pending::Body {
+            spec, collected, ..
+        } = &self.pending
+        {
+            if let DoSpec::Iterator { values, .. } = spec {
+                v.visit_vm_capacity(values.capacity(), size_of::<Expr>());
+            }
+            v.visit_vm_capacity(collected.capacity(), size_of::<Expr>());
+        }
+    }
+
+    pub(in crate::runtime) fn resume(
+        mut self: Box<Self>,
+        s: &mut Session,
+        result: Result<Expr, EvalError>,
+    ) -> Result<Next, EvalError> {
+        if let Some(binding) = self.binding.take() {
+            binding.leave(s);
+        }
+        match self.advance(s, result) {
+            Ok(Action::Continue(child)) => Ok(Next::Eval(child, Phase::Iterator(self))),
+            Ok(Action::Break(value)) => {
+                s.iteration_product_budget.set(self.parent_budget);
+                Ok(Next::Return(value))
+            }
+            Err(error) => {
+                s.iteration_product_budget.set(self.parent_budget);
+                Err(error)
+            }
+        }
+    }
+
+    fn advance(
+        &mut self,
+        s: &mut Session,
+        result: Result<Expr, EvalError>,
+    ) -> Result<Action, EvalError> {
+        let name = self.name.name();
+        match &mut self.pending {
+            Pending::Bounds(args) => {
+                let evaluated = result?;
+                let consumer = match name {
+                    "Table" => IterationConsumer::Table,
+                    "Sum" => IterationConsumer::Sum,
+                    "Product" => IterationConsumer::Product,
+                    "Do" => IterationConsumer::Do,
+                    _ => return Err(EvalError::VmError(format!("invalid iterator {name}"))),
+                };
+                if name == "Table" && args.len() == 2 {
+                    if let Some(value) = table_fast_path::eval_single_spec_constant_table_fast_path(
+                        s, &args[0], &evaluated,
+                    )? {
+                        return Ok(Action::Break(value));
+                    }
+                }
+                let Some(spec) = parse_do_spec(s, &evaluated, consumer)? else {
+                    return Ok(Action::Break(s.invalid_call_with_arg_form(
+                        name,
+                        args,
+                        "expected a supported repetition count or iterator specification",
+                    )));
+                };
+                let spec = if name == "Table" && args.len() == 2 {
+                    match table_fast_path::eval_single_spec_table_fast_path(s, &args[0], spec) {
+                        Ok(value) => return Ok(Action::Break(value)),
+                        Err(spec) => spec,
+                    }
+                } else {
+                    spec
+                };
+                let body = build_iteration_body_or_nested(args, 0, name);
+                let collected = if name == "Do" {
+                    Vec::new()
+                } else {
+                    Vec::with_capacity(spec.iteration_count())
+                };
+                self.pending = Pending::Body {
+                    body,
+                    spec,
+                    next: 0,
+                    collected,
+                };
+            }
+            Pending::Body { collected, .. } => match (name, result) {
+                ("Do", Ok(_) | Err(EvalError::Continue)) => (),
+                ("Do", Err(EvalError::Break)) => return Ok(Action::Break(system_expr("Null"))),
+                (_, result) => collected.push(result?),
+            },
+            Pending::Aggregate => return result.map(Action::Break),
+        }
+        let Pending::Body {
+            body,
+            spec,
+            next,
+            collected,
+        } = &mut self.pending
+        else {
+            return Err(EvalError::VmError("expected iterator body".into()));
+        };
+        if *next < spec.iteration_count() {
+            if let DoSpec::Iterator { symbol, values } = spec {
+                self.binding = Some(Binding::enter(s, *symbol, values[*next].clone()));
+            }
+            *next += 1;
+            return Ok(Action::Continue(body.clone()));
+        }
+        let items = std::mem::take(collected);
+        self.pending = Pending::Aggregate;
+        Ok(match name {
+            "Do" => Action::Break(system_expr("Null")),
+            "Table" => Action::Break(Expr::call(system_expr("List"), items)),
+            _ => Action::Continue(Expr::call(
+                system_expr(if name == "Sum" { "Plus" } else { "Times" }),
+                items,
+            )),
+        })
+    }
+}

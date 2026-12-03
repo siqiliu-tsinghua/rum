@@ -3,6 +3,7 @@
 //! child bytecode, so the scope's locals survive input and instruction pauses.
 use super::{error, frames::Frame, machine::Machine};
 use crate::runtime::kernel_api::{AbandonmentContext, FrameRootTrace, FrameRootVisitor};
+use crate::runtime::kernel_data::control_data::vm_iteration;
 use crate::runtime::model::OutputMark;
 use crate::runtime::suspension::OutputBoundary;
 use crate::runtime::*;
@@ -55,8 +56,8 @@ pub(super) const SUPPORT: &[&str] = &[
     "MessageName",
     "SeedRandom",
     "RandomInteger",
-    "Table",
-    "While",
+    "Break",
+    "Continue",
     "Pause",
     "Exit",
     "Hold",
@@ -146,13 +147,13 @@ pub(in crate::runtime) enum Phase {
         OutputMark,
         Option<Expr>,
     ),
-    WhileTest(Expr, Expr),
-    WhileBody(Expr, Expr),
-    Table(Expr, usize, Vec<Expr>),
+    Loop(super::loops::ConditionalLoop),
+    Iterator(Box<vm_iteration::Iteration>),
 }
 
 #[derive(rum_derive::FrameRootTrace)]
-pub(super) enum Retirement {
+pub(in crate::runtime) enum Retirement {
+    Iterator((usize, u8), Option<vm_iteration::Binding>),
     Cleanup(Expr),
     Random(PrngState),
     Abort(usize),
@@ -189,6 +190,12 @@ impl Retirement {
             Self::Data(mark, prior) => c.restore_evaluation_data_capture(*mark, *prior),
             Self::Trace(_, prior) => c.restore_trace_capture(*prior),
             Self::Stream(mark) => c.restore_stream_capture(*mark),
+            Self::Iterator(budget, binding) => {
+                if let Some(binding) = binding {
+                    binding.abandon(c);
+                }
+                c.restore_iteration_product_budget(*budget);
+            }
             Self::Cleanup(_) => (),
             Self::Random(state) => c.restore_prng_state(*state),
             Self::Abort(checkpoint) => c.restore_abort_protect_scope(*checkpoint),
@@ -217,7 +224,7 @@ impl Scope {
             }
             Phase::Confirmation(confirmation) => confirmation.visit_capacity(v),
             Phase::Package(plan, _) => plan.visit_capacity(v),
-            Phase::Table(_, _, items) => v.visit_vm_capacity(items.capacity(), size_of::<Expr>()),
+            Phase::Iterator(iter) => iter.visit_capacity(v),
             Phase::Once(key) => v.visit_vm_capacity(key.capacity(), 1),
             _ => (),
         }
@@ -230,6 +237,7 @@ impl Phase {
             Self::CleanupInit(_, cleanup) | Self::CleanupPrimary(cleanup) => {
                 Retirement::Cleanup(cleanup.clone())
             }
+            Self::Iterator(iter) => iter.retirement(),
             Self::Random(state) => Retirement::Random(*state),
             Self::AbortProtect(mark) => Retirement::Abort(*mark),
             Self::Time(prior, _) => Retirement::Time(*prior),
@@ -264,6 +272,8 @@ impl Phase {
         }
         match self {
             Self::Tail => result.map(Next::Return),
+            Self::Iterator(iter) => iter.resume(s, result),
+            Self::Loop(state) => state.resume(result),
             Self::Report(r) => r.resume(s, result),
             Self::Options(o) => o.resume(s, result?),
             Self::PopOptions => {
@@ -322,6 +332,7 @@ pub(super) fn start(
     handler: BuiltinFn,
 ) -> Result<Next, EvalError> {
     match name.name() {
+        n if super::loops::FAMILY.contains(&n) => super::loops::start(s, name, args),
         "Catch" | "CatchExceptions" | "Reap" | "Sow" => matches::start(s, name, args),
         "Confirm" | "ConfirmQuiet" | "Enclose" => s.vm_confirm_start(name, &args),
         "TestReport" => s.vm_report(args),

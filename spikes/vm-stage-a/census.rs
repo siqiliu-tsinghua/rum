@@ -314,3 +314,17 @@ fn stage_c4_ports_match_reconstruction_and_comparison_with_the_local_readers() {
         assert_eq!(&row[2..4], ["OFF_PHASE", "PAIRED"]);
     }
 }
+
+#[test]
+fn stage_c5_ports_every_loop_and_lazy_row_and_phase() {
+    assert_ported_family(
+        "iteration variables and loop control exits",
+        include_str!("../../crates/rum-stdlib/tests/suspension_oracle/inventory/vm-loop-c5.tsv"),
+        7,
+    );
+    assert_ported_family(
+        "demand and partially consumed producer",
+        include_str!("../../crates/rum-stdlib/tests/suspension_oracle/inventory/vm-lazy-c5.tsv"),
+        10,
+    );
+}

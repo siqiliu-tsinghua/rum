@@ -1,0 +1,8 @@
+# Builtin and C0 loop phases
+Do	Do.body,Do.bounds
+For	For.body,For.increment,For.initialization,For.test
+Product	Product.body,Product.bounds
+Sum	Sum.body,Sum.bounds
+Table	Table.body,Table.bounds
+Until	Until.body,Until.test
+While	While.body,While.test

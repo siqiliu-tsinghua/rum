@@ -70,7 +70,7 @@ fn replacement_feedback_handler_and_unsupported_selected_callback_fail_on_vm() {
         matches!(rejected.error,SessionRequestError::Other{message} if message.contains("unsupported handler"))
     );
     let wait = s
-        .eval_request(r#"Select[{1},Function[x,(InputString["predicate"];Table[x,{x,3}])]]"#)
+        .eval_request(r#"Select[{1},Function[x,(InputString["predicate"];Factorial[x])]]"#)
         .unwrap_err();
     assert!(matches!(
         wait.error,
@@ -78,7 +78,7 @@ fn replacement_feedback_handler_and_unsupported_selected_callback_fail_on_vm() {
     ));
     let rejected = s.resume_eval_request_with_input("").unwrap_err();
     assert!(
-        matches!(rejected.error,SessionRequestError::Other{message} if message.starts_with("suspension VM:"))
+        matches!(rejected.error,SessionRequestError::Other{message} if message.contains("unsupported call") && message.contains("Factorial"))
     );
     assert!(s.pending_input_request().is_none());
 

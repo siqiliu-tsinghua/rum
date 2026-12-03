@@ -129,3 +129,6 @@ pub(in crate::runtime) use confirmation::VmConfirmation;
 
 #[cfg(any(test, feature = "suspension-vm"))]
 pub(in crate::runtime) use exceptions::VmExceptions;
+
+#[cfg(any(test, feature = "suspension-vm"))]
+pub(in crate::runtime) use branching_loops::vm_iteration;

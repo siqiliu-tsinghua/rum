@@ -322,11 +322,11 @@ fn definitions_and_engine_survive_request_boundaries_and_abandonment() {
         walker.inspect_definition_catalog("f")
     );
     // C1 admits integer Times for tensor terms and projector callbacks.
-    // Power still distinguishes a resumed VM session from a walker.
+    // Factorial distinguishes the pinned engines after a resume.
     assert_eq!(vm.eval_request("Times[2,3]").unwrap().value, int(6));
-    assert_eq!(walker.eval_request("Power[2,3]").unwrap().value, int(8));
+    assert_eq!(walker.eval_request("Factorial[3]").unwrap().value, int(6));
     assert!(
-        matches!(vm.eval_request("Power[2,3]").unwrap_err().error,SessionRequestError::Other {message} if message.starts_with("suspension VM:"))
+        matches!(vm.eval_request("Factorial[3]").unwrap_err().error,SessionRequestError::Other {message} if message.starts_with("suspension VM:"))
     );
     compare(
         r#"f[0] := InputString["bottom"]; f[n_] := (f[Plus[n,-1]]; n); f[3]"#,
@@ -461,3 +461,7 @@ fn unsupported_upvalue_dispatch_is_rejected_before_the_tag_is_stored() {
         Expr::call(Expr::system_symbol("List"), vec![])
     );
 }
+
+#[cfg(feature = "suspension-vm")]
+#[path = "suspension_vm/iteration.rs"]
+mod iteration;

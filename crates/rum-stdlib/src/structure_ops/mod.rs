@@ -203,3 +203,6 @@ pub(crate) use list_plumbing::invalid_differences_order_call;
 
 #[cfg(any(test, feature = "suspension-vm"))]
 pub(crate) mod vm_count;
+
+#[cfg(any(test, feature = "suspension-vm"))]
+pub(crate) use sequence::vm_lazy_take_limit;

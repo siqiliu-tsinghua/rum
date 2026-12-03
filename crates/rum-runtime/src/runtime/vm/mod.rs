@@ -24,6 +24,10 @@ pub(super) mod frames;
 #[cfg(any(test, feature = "suspension-vm"))]
 mod guest;
 #[cfg(any(test, feature = "suspension-vm"))]
+pub mod lazy;
+#[cfg(any(test, feature = "suspension-vm"))]
+pub mod loops;
+#[cfg(any(test, feature = "suspension-vm"))]
 pub(super) mod machine;
 #[cfg(any(test, feature = "suspension-vm"))]
 mod pause;
@@ -61,6 +65,7 @@ const BUILTINS: &[&str] = &[
     "Times",
     "Equal",
     "Less",
+    "LessEqual",
     "Min",
     "IntegerQ",
     "OddQ",
@@ -93,7 +98,10 @@ const BINDING_COUNT: usize = BUILTINS.len()
     + scope::FAMILY.len()
     + scope::SUPPORT.len()
     + reconstruct::FAMILY.len()
-    + comparison::FAMILY.len();
+    + comparison::FAMILY.len()
+    + loops::FAMILY.len()
+    + lazy::FAMILY.len()
+    + lazy::SUPPORT.len();
 
 #[cfg(any(test, feature = "suspension-vm"))]
 enum Mode {
@@ -129,6 +137,9 @@ fn binding_index(symbol: &Symbol) -> Option<usize> {
             .chain(scope::SUPPORT)
             .chain(reconstruct::FAMILY)
             .chain(comparison::FAMILY)
+            .chain(loops::FAMILY)
+            .chain(lazy::FAMILY)
+            .chain(lazy::SUPPORT)
             .enumerate()
         {
             let id = Symbol::system(name).interned_id();
@@ -162,6 +173,8 @@ pub(in crate::runtime) struct Engine {
     array_plan: Option<reconstruct::ArrayPlan>,
     #[cfg(any(test, feature = "suspension-vm"))]
     library: Option<reconstruct::library::Driver>,
+    #[cfg(any(test, feature = "suspension-vm"))]
+    iterator_preflight: Option<loops::Preflight>,
 }
 
 #[cfg(not(any(test, feature = "suspension-vm")))]
@@ -181,6 +194,8 @@ impl Engine {
         array_plan: None,
         #[cfg(any(test, feature = "suspension-vm"))]
         library: None,
+        #[cfg(any(test, feature = "suspension-vm"))]
+        iterator_preflight: None,
     };
 
     #[cfg(any(test, feature = "suspension-vm"))]

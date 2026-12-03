@@ -672,3 +672,20 @@ mod tests {
         }
     }
 }
+
+#[cfg(any(test, feature = "suspension-vm"))]
+pub(crate) fn vm_lazy_take_limit(s: &mut Session, args: &[Expr]) -> Result<usize, Expr> {
+    let residual = || Expr::call(system_expr("Take"), args.to_vec());
+    let [_, spec] = args else {
+        return Err(residual());
+    };
+    match parse_structural_sequence_spec(s, spec) {
+        Some(StructuralSequenceSpec::Count(n) | StructuralSequenceSpec::UpTo(Some(n)))
+            if n >= 0 =>
+        {
+            Ok(n as usize)
+        }
+        Some(_) => Err(invalid_take_drop_sequence_call(s, "Take", "take", args)),
+        None => Err(residual()),
+    }
+}

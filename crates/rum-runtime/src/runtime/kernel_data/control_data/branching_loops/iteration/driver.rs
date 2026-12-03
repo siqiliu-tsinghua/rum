@@ -441,7 +441,7 @@ impl Session {
         self.clear_dynamic_scope_symbol_side_effects(&symbol);
     }
 
-    fn capture_loop_iterator_symbol_state(&self, symbol: &Symbol) -> BlockSymbolState {
+    pub(super) fn capture_loop_iterator_symbol_state(&self, symbol: &Symbol) -> BlockSymbolState {
         BlockSymbolState {
             definition: self.definitions.get(symbol).cloned(),
             attributes: self.attributes.get(symbol).copied(),
@@ -456,7 +456,7 @@ impl Session {
         }
     }
 
-    fn install_loop_iterator_symbol_value(
+    pub(super) fn install_loop_iterator_symbol_value(
         &mut self,
         symbol: &Symbol,
         value: Expr,

@@ -9,8 +9,7 @@ fn vm_session() -> Session {
     test_builtins::register_test_vm_template_builtins(&mut session);
     // The runtime crate has no stdlib dependency. Its Map instruction must
     // drive the callback itself. The session/trace tests install the real spec.
-    // Install Table so the unsupported-call test resolves the actual system head.
-    for name in ["Map", "Scan", "Table"] {
+    for name in ["Map", "Scan"] {
         session.register_builtin(BuiltinSpec::ordinary(
             name,
             "",
@@ -18,6 +17,13 @@ fn vm_session() -> Session {
             MemoryGrowthContract::Incremental,
         ));
     }
+    session.register_builtin(BuiltinSpec::ordinary_with_hold(
+        "Table",
+        "",
+        HoldAttribute::HoldAll,
+        |_, _, _| panic!("VM entered native iterator"),
+        MemoryGrowthContract::Incremental,
+    ));
     session.bind_core_vm_builtins();
     session
 }
@@ -128,8 +134,8 @@ fn unsupported_patterns_heads_and_operands_are_rejected() {
         "f[x_Integer] := x",
         "f[x__, y_] := x",
         "Map[g,{1}]",
-        "Table[x,{x,2}]",
-        "Plus[1,x]",
+        "Table[System`Factorial[x],{x,2}]",
+        r#"Plus[1,"x"]"#,
         "Scan[Function[x,x], 1]",
     ] {
         let failure = session.eval_request(source).unwrap_err();
@@ -454,5 +460,61 @@ fn reconstruction_and_comparison_charge_the_parked_cursor_and_release_it() {
                 "{name} slots={capacity} pending_bytes={pending} cancelled={cancel} released=0"
             );
         }
+    }
+}
+
+#[test]
+fn iterator_buffers_and_binding_are_retired_after_a_parked_body() {
+    use crate::runtime::debug_tools::resources::MemoryOwner;
+    let mut small = 0;
+    for (n, cancel) in [(1, false), (64, false), (64, true)] {
+        let mut s = vm_session();
+        s.eval_request("i=73").unwrap();
+        s.resource_limits.eval_memory_limit = Some(usize::MAX);
+        s.iteration_product_budget.set((7, 99));
+        let failure = s
+            .eval_request(&format!(r#"Table[InputString["body"];i,{{i,{n}}}]"#))
+            .unwrap_err();
+        assert_eq!(
+            failure.error,
+            SessionRequestError::InputRequired {
+                request: RuntimeInputRequest::new("body")
+            }
+        );
+        s.assert_maintained_memory_accounting();
+        let pending = s.walked_memory_owner_bytes(MemoryOwner::PendingSuspension);
+        if n == 1 {
+            small = pending;
+        } else {
+            assert!(
+                pending >= small + (n - 1) * 2 * size_of::<Expr>(),
+                "{small} -> {pending}"
+            );
+        }
+        if cancel {
+            s.request_cancel_handle().cancel();
+            s.finish_cancelled_pending_evaluation_request()
+                .unwrap()
+                .unwrap();
+        } else {
+            for _ in 1..n {
+                s.queue_input_response("ok");
+            }
+            assert_eq!(
+                s.resume_eval_request_with_input("ok").unwrap().value,
+                Expr::call(
+                    system_expr("List"),
+                    (1..=n).map(|i| Expr::small_integer(i as i64)).collect()
+                )
+            );
+        }
+        assert_eq!(s.iteration_product_budget.get(), (7, 99));
+        s.assert_maintained_memory_accounting();
+        assert_eq!(
+            s.walked_memory_owner_bytes(MemoryOwner::PendingSuspension),
+            0
+        );
+        assert_eq!(s.eval_request("i").unwrap().value, Expr::small_integer(73));
+        println!("Table count={n} pending_bytes={pending} cancelled={cancel} released=0");
     }
 }

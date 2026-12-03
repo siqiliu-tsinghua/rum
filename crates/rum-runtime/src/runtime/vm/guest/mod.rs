@@ -15,6 +15,10 @@ use crate::runtime::{
 use rum_core::{Atom, Expr, SharedArgs, Symbol};
 use std::collections::BTreeSet;
 
+mod arithmetic;
+mod callable;
+pub(super) use arithmetic::algebraic_term;
+use callable::check_head;
 mod definitions;
 pub(super) use definitions::{
     arithmetic_rule, own_value, supported_definition, supported_upvalue_target, supported_upvalues,
@@ -32,6 +36,8 @@ pub(in crate::runtime) enum Op {
     Feedback(Symbol, usize, Option<usize>),
     Primitive(Symbol, usize),
     RuleAtKey(Expr),
+    TraceOwnValue(Symbol),
+    CheckHead,
     Apply(usize),
     Input(usize),
     ParseReply,
@@ -173,6 +179,12 @@ impl Machine {
             }
             Op::UserCall(name, n) => {
                 let args = user_arguments(take(&mut self.values, base, n)?);
+                if !s.symbol_is_atom_evaluation_stable(&name) {
+                    if let Some(head) = own_value(s, name)? {
+                        return self.apply_named_value(s, name, head, args.into_vec());
+                    }
+                    super::dispatch::require_stable_symbol(s, &name)?;
+                }
                 return self.general_call(s, name, args);
             }
             Op::Primitive(name, n) => {
@@ -198,25 +210,31 @@ impl Machine {
                         .iter()
                         .any(|e| call_items_with_head(e, &system_expr("List")).is_some())
                 {
+                    if name.is_system_name("Times") {
+                        return self.thread_arithmetic(s, name, args);
+                    }
                     return Err(error("unsupported listable primitive operands"));
                 }
                 if matches!(
                     name.name(),
-                    "Times" | "Subtract" | "Divide" | "Min" | "Less" | "Greater" | "Mod"
+                    "Subtract" | "Divide" | "Min" | "Less" | "Greater" | "Mod"
                 ) && !args
                     .iter()
                     .all(|e| matches!(e, Expr::Atom(Atom::Integer(_) | Atom::Rational(_))))
                 {
                     return Err(error("unsupported noninteger comparison or arithmetic"));
                 }
-                // Division in a guest key function lowers to multiplication by a reciprocal.
+                if name.is_system_name("Times") && !args.iter().all(algebraic_term) {
+                    return Err(error("unsupported multiplicative operands"));
+                }
+                // Exact integral powers use the bounded native arithmetic handler.
                 if name.is_system_name("Power")
                     && !matches!(
                         args.as_slice(),
                         [
-                            Expr::Atom(Atom::Integer(_) | Atom::Rational(_)),
-                            Expr::Atom(Atom::Integer(exponent))
-                        ] if exponent.as_i64() == Some(-1)
+                            base,
+                            Expr::Atom(Atom::Integer(_))
+                        ] if algebraic_term(base)
                     )
                 {
                     return Err(error("unsupported Power operands"));
@@ -232,33 +250,22 @@ impl Machine {
             Op::Apply(n) => {
                 let args = take(&mut self.values, base, n)?;
                 let function = pop(&mut self.values, base)?;
-                if let Some(value) = s.apply_association_to_args(&function, &args) {
-                    self.values.push(value);
-                    return Ok(());
-                }
-                let body = match parse_function(&function)
-                    .ok_or_else(|| error("unsupported computed head"))?
-                {
-                    FunctionSpec::SlotBased { body, .. } => substitute_slots(body, &args),
-                    FunctionSpec::Explicit { params, body, .. } => {
-                        if params.len() > args.len() {
-                            s.push_message(
-                                "Function",
-                                "argx",
-                                format!(
-                                    "expected at least {} argument(s), got {}",
-                                    params.len(),
-                                    args.len()
-                                ),
-                            );
-                            self.values.push(Expr::call(function, args));
-                            return Ok(());
-                        }
-                        let bindings = params.into_iter().zip(args).collect();
-                        substitute_lexical_bindings(body, &bindings, &BTreeSet::new())
-                    }
-                };
-                return self.push_expression(s, body, false);
+                return self.apply_head(s, function, args);
+            }
+            Op::TraceOwnValue(name) => {
+                let value = self
+                    .values
+                    .get(base)
+                    .ok_or_else(|| error("missing ownvalue result"))?;
+                super::trace::pass(s, &Expr::Atom(Atom::Symbol(name)), value);
+                return Ok(());
+            }
+            Op::CheckHead => {
+                let head = self
+                    .values
+                    .last()
+                    .ok_or_else(|| error("missing callable head"))?;
+                return check_head(s, head);
             }
             Op::Input(n) => {
                 let args = take(&mut self.values, base, n)?;
@@ -309,6 +316,8 @@ impl Machine {
                             | "OptionsPattern"
                             | "Hold"
                             | "HoldComplete"
+                            | "LazyList"
+                            | "UpTo"
                     )
                 {
                     self.values
@@ -317,11 +326,21 @@ impl Machine {
                 }
                 match admitted_symbol(s, name)? {
                     Err(denied) => denied,
-                    Ok(_) if super::comparison::FAMILY.contains(&name.name()) => {
-                        self.frames.push(Frame::Comparison(Box::new(
-                            super::comparison::Comparison::new(name, args, self.values.len()),
+                    Ok(_)
+                        if super::comparison::FAMILY.contains(&name.name())
+                            || super::lazy::needs_cursor(name.name()) =>
+                    {
+                        self.frames.push(Frame::Library(Box::new(
+                            super::reconstruct::library::LibraryCall::new(
+                                name,
+                                args,
+                                self.values.len(),
+                            ),
                         )));
                         return Ok(());
+                    }
+                    Ok(handler) if super::lazy::admits(name.name()) => {
+                        s.run_builtin_handler(handler, &system_expr(name.name()), &args)?
                     }
                     Ok(_) if name.is_system_name("Inner") => {
                         self.frames.push(Frame::Feedback(Box::new(Feedback {

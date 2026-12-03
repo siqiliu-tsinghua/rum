@@ -1,0 +1,129 @@
+//! A named callback can acquire an ownvalue between compilation and a pull.
+//! Resolve the head before any operand which can run guest code.
+use super::*;
+use crate::runtime::vm::bytecode::{Instruction, Program};
+
+pub(super) fn check_head(s: &Session, head: &Expr) -> Result<(), EvalError> {
+    if let Some(name) = expr_as_symbol(head) {
+        if !name.is_system() && s.attribute_set_for_symbol(name).is_empty() {
+            return Ok(());
+        }
+        return Err(error("unsupported attributes or symbolic call head"));
+    }
+    if call_items_with_head(head, &system_expr("Association")).is_some() {
+        return Ok(());
+    }
+    let spec = parse_function(head).ok_or_else(|| error("unsupported computed head"))?;
+    if !spec.attributes().is_empty() {
+        return Err(error("unsupported Function attributes"));
+    }
+    Ok(())
+}
+
+impl Program {
+    pub(in crate::runtime::vm) fn own_value_code(
+        &mut self,
+        s: &Session,
+        name: Symbol,
+        value: Expr,
+        base: usize,
+    ) -> Result<Code, EvalError> {
+        let code = self.temporary_code(s, value, base, false)?;
+        if self.tracing {
+            self.blocks[code.block].push(Instruction::Guest(Op::TraceOwnValue(name)));
+        }
+        Ok(code)
+    }
+}
+
+impl Machine {
+    pub(in crate::runtime::vm) fn push_own_value(
+        &mut self,
+        s: &Session,
+        name: Symbol,
+        value: Expr,
+    ) -> Result<(), EvalError> {
+        // An immediate scalar binding is already its value. A delayed RHS
+        // retains its evaluation boundary, as do traced and metered reads.
+        if !self.program.tracing
+            && s.current_memory_limit.is_none()
+            && crate::runtime::expr_is_self_evaluating_atom(&value)
+            && s.definitions
+                .get(&name)
+                .is_none_or(|d| d.delayed_own_value.is_none())
+        {
+            self.values.push(value);
+        } else {
+            let code = self
+                .program
+                .own_value_code(s, name, value, self.values.len())?;
+            self.frames.push(Frame::Code(code));
+        }
+        Ok(())
+    }
+
+    // Used only when all arguments were literal data or already evaluated locals.
+    pub(in crate::runtime::vm) fn apply_named_value(
+        &mut self,
+        s: &mut Session,
+        name: Symbol,
+        head: Expr,
+        args: Vec<Expr>,
+    ) -> Result<(), EvalError> {
+        // A delayed head can itself pause. Save its already evaluated operands
+        // as locals and apply them only when head evaluation returns.
+        let mut code = self
+            .program
+            .own_value_code(s, name, head, self.values.len())?;
+        let block = &mut self.program.blocks[code.block];
+        block.push(Instruction::Guest(Op::CheckHead));
+        block.extend((0..args.len()).map(Instruction::Local));
+        block.push(Instruction::Guest(Op::Apply(args.len())));
+        code.locals = args;
+        self.frames.push(Frame::Code(code));
+        Ok(())
+    }
+
+    pub(super) fn apply_head(
+        &mut self,
+        s: &mut Session,
+        function: Expr,
+        args: Vec<Expr>,
+    ) -> Result<(), EvalError> {
+        if let Some(&name) = expr_as_symbol(&function).filter(|n| !n.is_system()) {
+            return match <[Expr; 1]>::try_from(args) {
+                Ok([arg]) => self.call_resolved_unary(s, name, arg),
+                Err(args) => self.general_call(s, name, user_arguments(args)),
+            };
+        }
+        if let Some(value) = s.apply_association_to_args(&function, &args) {
+            self.values.push(value);
+            return Ok(());
+        }
+        let spec = parse_function(&function).ok_or_else(|| error("unsupported computed head"))?;
+        if !spec.attributes().is_empty() {
+            return Err(error("unsupported Function attributes"));
+        }
+        let body = match spec {
+            FunctionSpec::SlotBased { body, .. } => substitute_slots(body, &args),
+            FunctionSpec::Explicit { params, body, .. } => {
+                if params.len() > args.len() {
+                    s.push_message(
+                        "Function",
+                        "argx",
+                        format!(
+                            "expected at least {} argument(s), got {}",
+                            params.len(),
+                            args.len()
+                        ),
+                    );
+                    self.values.push(Expr::call(function, args));
+                    return Ok(());
+                }
+                let bindings = params.into_iter().zip(args).collect();
+                substitute_lexical_bindings(body, &bindings, &BTreeSet::new())
+            }
+        };
+        self.push_expression(s, body, false)
+    }
+}

@@ -183,7 +183,7 @@ impl Machine {
                     }
                     continue;
                 }
-                Frame::Comparison(cursor) => {
+                Frame::Library(cursor) => {
                     if session.engine.pause_before_instruction() {
                         return Err(EvalError::VmPaused);
                     }
@@ -250,10 +250,7 @@ impl Machine {
                         }
                         if let Some(body) = super::guest::own_value(session, *name)? {
                             if &body != value {
-                                if self.program.tracing {
-                                    pass(session, value, &body);
-                                }
-                                self.push_expression(session, body, false)?;
+                                self.push_own_value(session, *name, body)?;
                                 continue;
                             }
                         } else {
@@ -298,11 +295,13 @@ impl Machine {
                             continue;
                         }
                     }
-                    if !args
-                        .iter()
-                        .all(|arg| matches!(arg, Expr::Atom(Atom::Integer(_) | Atom::Rational(_))))
-                    {
-                        return Err(error("Plus requires integer operands"));
+                    if !args.iter().all(super::guest::algebraic_term) {
+                        if args.iter().any(|a| matches!(a, Expr::Call { head, .. } if is_system_symbol_name(head, "List"))) {
+                            let name = *name;
+                            self.thread_arithmetic(session, name, args)?;
+                            continue;
+                        }
+                        return Err(error("Plus requires integer operands or symbolic terms"));
                     }
                     self.values.push(dispatch(session, *name, args.into())?);
                 }

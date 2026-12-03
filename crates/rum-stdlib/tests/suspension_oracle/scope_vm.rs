@@ -148,10 +148,10 @@ fn unsupported_scope_body_is_reported_after_restoring_the_caller() {
     rum_stdlib::install_core(&mut session);
     session.eval_request("x=13; hits=0").unwrap();
     let failure = session
-        .eval_request("EvaluationData[WithCleanup[Block[{x=5},Table[x,{x,2}]],hits++]]")
+        .eval_request("EvaluationData[WithCleanup[Block[{x=5},Table[Factorial[x],{x,2}]],hits++]]")
         .unwrap_err();
     assert!(
-        matches!(failure.error,SessionRequestError::Other{ref message} if message.contains("unsupported Table iterator")),
+        matches!(failure.error,SessionRequestError::Other{ref message} if message.contains("unsupported call") && message.contains("Factorial")),
         "{:?}",
         failure.error
     );

@@ -166,6 +166,8 @@ pub fn install_core(session: &mut Session) {
     session.install_vm_array_plan(predicates::vm_array_plan);
     #[cfg(any(test, feature = "suspension-vm"))]
     session.install_vm_cursor_driver(vm_cursors::start);
+    #[cfg(any(test, feature = "suspension-vm"))]
+    session.install_vm_iterator_preflight(control_flow::enforce_static_multi_iterator_product);
 }
 
 #[cfg(test)]

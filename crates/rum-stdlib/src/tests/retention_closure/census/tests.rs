@@ -540,9 +540,9 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
     assert_eq!(bodies, 98);
     assert_eq!(
         rejected,
-        // RuleAtKey, the shared argument preparer, and the two new frame
-        // arms extend the same 98 bodies. Snapshot reads are counted below.
-        BTreeMap::from([(Kind::RET001, 16), (Kind::RET002, 1637), (Kind::RET003, 59)])
+        // C5 moves conditional loops, arithmetic and computed-call handling
+        // out of these bodies. Their new owners are counted below.
+        BTreeMap::from([(Kind::RET001, 15), (Kind::RET002, 1592), (Kind::RET003, 49)])
     );
 }
 
@@ -629,6 +629,7 @@ fn vm_reconstruction_and_comparison_retention_edges_are_inventoried() {
     assert_eq!(
         cursors.into_iter().collect::<Vec<_>>(),
         [
+            "Bounds",
             "Counts",
             "DuplicateFreeSameTestState",
             "Keys",
@@ -638,11 +639,42 @@ fn vm_reconstruction_and_comparison_retention_edges_are_inventoried() {
             "MergeSortState",
             "Options",
             "OrderedQComparatorState",
+            "Realize",
             "SameTestMatrixState",
             "Schema",
             "SetSameTestState",
             "Strings",
             "Tree",
         ]
+    );
+}
+
+#[test]
+fn vm_loop_and_lazy_retention_edges_are_inventoried() {
+    let source = source::vm_production();
+    let mut bodies = 0;
+    let mut rejected = BTreeMap::new();
+    for f in source.functions.values().flatten().filter(|f| {
+        let path = &f.site.file;
+        path.ends_with("/vm/loops.rs")
+            || path.ends_with("/vm/lazy.rs")
+            || path.ends_with("/iteration/vm.rs")
+            || path.ends_with("/lazy/vm.rs")
+            || path.contains("/lazy/vm/")
+            || path.ends_with("/vm/guest/arithmetic.rs")
+            || path.ends_with("/vm/guest/callable.rs")
+            || f.id.ends_with("::call_resolved_unary")
+            || f.id.ends_with("::vm_lazy_take_limit")
+    }) {
+        bodies += 1;
+        for edge in regions::definition_edges(source, f).rejected {
+            *rejected.entry(edge.kind).or_insert(0) += 1;
+        }
+    }
+    println!("C5 loop/lazy retention bodies={bodies} rejected={rejected:?}");
+    assert_eq!(bodies, 28);
+    assert_eq!(
+        rejected,
+        BTreeMap::from([(Kind::RET001, 4), (Kind::RET002, 330), (Kind::RET003, 19)])
     );
 }

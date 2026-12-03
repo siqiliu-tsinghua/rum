@@ -173,3 +173,6 @@ pub use super::vm::scope as vm_scope;
 pub use super::vm::comparison as vm_comparison;
 #[cfg(any(test, feature = "suspension-vm"))]
 pub use super::vm::reconstruct as vm_reconstruct;
+
+#[cfg(any(test, feature = "suspension-vm"))]
+pub use super::vm::{lazy as vm_lazy, loops as vm_loops};

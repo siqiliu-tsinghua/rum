@@ -29,25 +29,6 @@ pub(super) fn start(
             |body| Ok(Next::Eval(body, Phase::Dialog)),
         ),
         ("Once", _) => s.vm_once(&args),
-        ("While", [test, body]) => Ok(Next::Eval(
-            test.clone(),
-            Phase::WhileTest(test.clone(), body.clone()),
-        )),
-        ("Table", [body, iter]) => {
-            let Some([count]) = call_items_with_head(iter, &system_expr("List")) else {
-                return Err(error("unsupported Table iterator"));
-            };
-            let n = expr_as_non_negative_usize(count)
-                .ok_or_else(|| error("unsupported Table count"))?;
-            s.enforce_generated_element_limit_for_count(n)?;
-            if n == 0 {
-                return Ok(Next::Return(Expr::call(system_expr("List"), vec![])));
-            }
-            Ok(Next::Eval(
-                body.clone(),
-                Phase::Table(body.clone(), n - 1, vec![]),
-            ))
-        }
         ("Message", [target, ..]) => s.vm_message(target, &args),
         ("SetOptions", [_, _, ..]) => s.vm_set_options(&args),
         ("Names", [pattern]) if expr_as_string(pattern).is_some() => {
@@ -65,8 +46,9 @@ pub(super) fn start(
             args,
         ))),
         (
-            "Exit" | "Begin" | "TestCreate" | "Abort" | "Return" | "MessageName" | "Unprotect"
-            | "FailureQ" | "ThrowException" | "SeedRandom" | "RandomInteger" | "Pause",
+            "Break" | "Continue" | "Exit" | "Begin" | "TestCreate" | "Abort" | "Return"
+            | "MessageName" | "Unprotect" | "FailureQ" | "ThrowException" | "SeedRandom"
+            | "RandomInteger" | "Pause",
             _,
         )
         | ("WithCleanup" | "BlockRandom" | "AbortProtect" | "Message" | "SetOptions", _) => s
@@ -102,31 +84,6 @@ pub(super) fn resume(s: &mut Session, phase: Phase, result: Outcome) -> Result<N
             s.once_values.insert(key, value.clone());
             s.refresh_memory_owner(MemoryOwner::OnceValues);
             Ok(Next::Return(value))
-        }
-        Phase::WhileTest(test, body) => {
-            if truthiness_symbol(&result?) == Some(true) {
-                Ok(Next::Eval(body.clone(), Phase::WhileBody(test, body)))
-            } else {
-                Ok(Next::Return(system_expr("Null")))
-            }
-        }
-        Phase::WhileBody(test, body) => match result {
-            Ok(_) | Err(EvalError::Continue) => {
-                Ok(Next::Eval(test.clone(), Phase::WhileTest(test, body)))
-            }
-            Err(EvalError::Break) => Ok(Next::Return(system_expr("Null"))),
-            Err(e) => Err(e),
-        },
-        Phase::Table(body, left, mut items) => {
-            items.push(result?);
-            if left > 0 {
-                Ok(Next::Eval(
-                    body.clone(),
-                    Phase::Table(body, left - 1, items),
-                ))
-            } else {
-                Ok(Next::Return(Expr::call(system_expr("List"), items)))
-            }
         }
         Phase::SetOptions(targets, list, args) => s
             .finish_set_options_from_resolved(&targets, list, &args, result?)

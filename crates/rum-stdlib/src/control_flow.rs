@@ -113,7 +113,7 @@ pub(crate) fn eval_table(
     dispatch(session, ControlDataBuiltin::Table, head, args)
 }
 
-fn enforce_static_multi_iterator_product(
+pub(crate) fn enforce_static_multi_iterator_product(
     session: &Session,
     args: &[Expr],
     accepts_bare_count: bool,

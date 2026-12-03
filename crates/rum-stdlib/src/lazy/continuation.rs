@@ -106,7 +106,7 @@ pub(super) fn working_copy(
     )
 }
 
-fn apply_answer(
+pub(super) fn apply_answer(
     machine: &mut PullMachine,
     cursor: AwaitCursor,
     answer: Expr,

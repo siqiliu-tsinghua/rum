@@ -268,18 +268,32 @@ impl Compiler<'_> {
             ),
         };
         if !name.is_system() {
-            if self.locals.contains(&Parameter::Named(*name)) {
-                let slot = self
-                    .locals
-                    .iter()
-                    .rposition(|slot| *slot == Parameter::Named(*name))
-                    .ok_or_else(|| error("missing callable local"))?;
-                self.code.push(Instruction::Local(slot));
+            let local = self
+                .locals
+                .iter()
+                .rposition(|slot| *slot == Parameter::Named(*name));
+            let inert_args = args.iter().all(|a| {
+                crate::runtime::expr_is_self_evaluating_atom(a)
+                    || literal_list(a)
+                    || expr_as_symbol(a)
+                        .is_some_and(|s| self.locals.contains(&Parameter::Named(*s)))
+            });
+            if local.is_some() || !inert_args {
+                // Capture the callable before its arguments can change the binding.
+                self.code.push(match local {
+                    Some(slot) => Instruction::Local(slot),
+                    None => Instruction::Push(Expr::Atom(Atom::Symbol(*name))),
+                });
+                self.code
+                    .push(Instruction::Guest(super::guest::Op::CheckHead));
                 for (i, arg) in args.iter().enumerate() {
                     self.held_child(arg, i, false)?;
                 }
                 self.code
                     .push(Instruction::Guest(super::guest::Op::Apply(args.len())));
+                if self.program.tracing {
+                    self.code.push(Instruction::TracePass(self.path.clone()));
+                }
                 return Ok(());
             }
             for (i, arg) in args.iter().enumerate() {

@@ -42,17 +42,21 @@ impl Machine {
     ) -> Result<(), EvalError> {
         if !session.symbol_is_atom_evaluation_stable(&name) {
             if let Some(head) = super::guest::own_value(session, name)? {
-                if let Some(value) =
-                    session.apply_association_to_args(&head, std::slice::from_ref(&arg))
-                {
-                    self.values.push(value);
-                    return Ok(());
-                }
+                return self.apply_named_value(session, name, head, vec![arg]);
             }
             if !session.vm_inert_arithmetic_tag(&name) {
                 return Err(error(&format!("unsupported symbol evaluation for {name}")));
             }
         }
+        self.call_resolved_unary(session, name, arg)
+    }
+
+    pub(super) fn call_resolved_unary(
+        &mut self,
+        session: &mut Session,
+        name: Symbol,
+        arg: Expr,
+    ) -> Result<(), EvalError> {
         if !session.attribute_set_for_symbol(&name).is_empty() {
             return Err(error("unsupported attributes on user call"));
         }
@@ -173,6 +177,8 @@ pub(super) fn admitted_symbol(
     let mut actual = session.attribute_set_for_symbol(&symbol);
     if actual != attributes
         && (super::scope::admits(name)
+            || super::loops::FAMILY.contains(&name)
+            || super::lazy::admits(name)
             || super::comparison::FAMILY.contains(&name)
             || super::reconstruct::FAMILY.contains(&name))
     {

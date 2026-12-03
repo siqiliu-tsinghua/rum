@@ -13,7 +13,7 @@ pub(in crate::runtime) enum Frame {
     Feedback(Box<super::feedback::Feedback>),
     Prepared(Box<super::prepared::Prepared>),
     Scope(Box<super::scope::Scope>),
-    Comparison(Box<super::comparison::Comparison>),
+    Library(Box<super::reconstruct::library::LibraryCall>),
     Reconstruct(Box<super::reconstruct::Reconstruction>),
 }
 

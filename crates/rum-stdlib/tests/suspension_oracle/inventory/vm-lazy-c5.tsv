@@ -1,0 +1,11 @@
+# Builtin and C0 lazy phases
+First	First.lazyConsumer
+LazyDrop	LazyDrop.source
+LazyFoldList	LazyFoldList.callback,LazyFoldList.source
+LazyMap	LazyMap.callback,LazyMap.source
+LazyNestList	LazyNestList.callback
+LazySelect	LazySelect.predicate,LazySelect.source
+LazyTable	LazyTable.body,LazyTable.bounds
+LazyTake	LazyTake.source
+Normal	Normal.lazyConsumer
+Take	Take.lazyConsumer

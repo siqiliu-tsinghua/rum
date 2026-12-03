@@ -72,8 +72,8 @@ impl Compiler<'_> {
                 }
                 (
                     "Association" | "Sequence" | "Print" | "Times" | "Min" | "Equal" | "Less"
-                    | "EvenQ" | "OddQ" | "IntegerQ" | "Throw" | "Subtract" | "Divide" | "Length"
-                    | "SameQ" | "Part" | "Reverse" | "Unequal" | "ToUpperCase" | "Power"
+                    | "LessEqual" | "EvenQ" | "OddQ" | "IntegerQ" | "Throw" | "Subtract" | "Divide"
+                    | "Length" | "SameQ" | "Part" | "Reverse" | "Unequal" | "ToUpperCase" | "Power"
                     | "Greater" | "Mod" | "Values" | "Identity",
                     _,
                 ) => {
@@ -123,6 +123,8 @@ impl Compiler<'_> {
                 _ if super::super::scope::admits(n)
                     || super::super::comparison::FAMILY.contains(&n)
                     || super::super::reconstruct::FAMILY.contains(&n)
+                    || super::super::loops::FAMILY.contains(&n)
+                    || super::super::lazy::admits(n)
                     || n == "If" =>
                 {
                     let attrs = self.session.attribute_set_for_symbol(&name);
