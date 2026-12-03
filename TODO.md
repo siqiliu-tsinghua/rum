@@ -111,17 +111,20 @@ failures by name) are the gate. The annotated `v0.3.0` tag was created on
   doc/code inconsistencies.
 - Suspension VM (route B, ruled 2026-12-01): staged plan
   `docs/dev/suspension-vm-staged-plan-2026-12-02.md`; stage A `01d97ae0`,
-  B1 `25fff031`, B2 `4e5f1e8d` (workspace 4,271/0/67; oracle 500×2); the
-  default build has no VM/pause code and no 8/8 label regression vs pre-VM.
-  Stage 0 was ruled skipped; the interim gap stays until D. C0: 229/235 paired
-  (231 with retirement); all gaps now closed (232/235 strict, 235/235
-  retirement-contract). C1-C6 ported: feedback (25), prepared target (24),
-  dynamic scope (29), match/comparison (48), loop/lazy (17), package/
-  retirement (7); cross-engine 193/205/422/1,069/161/65 variants; default CLI
-  unchanged. C7b: 235/235 rows. Profiler gate engine-relative (A); C8 adapts
-  the forced-VM profiler fixtures. Full-oracle scope ruled B: C9 ports the
-  VM's general language coverage (199 shared/historical fixtures) before D.
-  Delete the 568-frame layer only after the full oracle passes.
+  B1 `25fff031`, B2 `4e5f1e8d` (default build has no VM/pause code);
+  C0: 229/235 paired (232/235 strict, 235/235 retirement-contract after
+  C4/C6); C1-C6 ported feedback (25), prepared target (24), dynamic scope
+  (29), match/comparison (48), loop/lazy (17), package/retirement (7);
+  C7b+C7c `fd9879d3`: 235/235 rows, 2,771/2,771 variants, default CLI
+  byte-identical to C7a. C8 `b7c8221f`: engine-relative profiler (ruled A).
+  C9 `7301967b`: general language coverage (ruled B) — forced oracle
+  507/507 in both hash configurations, profiler 858/858 on both axes in all
+  five flag modes, cross-engine 2,771 local + 24 shared (18/18
+  Evaluator.defaultFallback) + 209 historical, default CLI byte-identical.
+  **Open before D:** the opt-in VM is 11.5-22.3% slower than C8's VM on six
+  microbench labels (default path unchanged; C8's VM was functionally
+  incomplete). The D full performance panel is the VM-vs-walker measure.
+  Delete the 568-frame layer only after the D cutover is ruled.
 - The trusted-leaf fingerprint in `retention_closure/inventory/leaves.tsv`
   includes `Cargo.lock`; a workspace version bump refreshes five rows.
   Consider hashing only the external dependency set when the retention line
