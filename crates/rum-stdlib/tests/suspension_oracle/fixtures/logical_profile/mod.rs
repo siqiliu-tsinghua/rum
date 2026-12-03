@@ -1,6 +1,8 @@
 //! LP01 counter context. The frozen semantic oracle remains fully active.
 mod control;
 mod plans;
+#[cfg(feature = "suspension-vm")]
+mod vm;
 use super::super::{
     descriptors::{self, Checks},
     support::{faults, logical_profile as lp, observe},
@@ -12,6 +14,11 @@ const BINDINGS: &str = include_str!("../../inventory/logical-profile-bindings.ts
 fn scratch() -> std::path::PathBuf {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../.temp/brief-675/lp01-observation");
+    let path = if super::super::support::session::force_requested() {
+        path.join("forced-vm")
+    } else {
+        path
+    };
     fs::create_dir_all(&path).unwrap();
     path
 }
@@ -95,6 +102,7 @@ fn logical_counter_port() {
         return child(&mode);
     }
     let executable = std::env::current_exe().unwrap();
+    let mut failed_modes = Vec::new();
     for mode in ["disabled", "lexical", "timing", "cache", "all"] {
         let path = scratch().join(format!("logical-{}-{mode}.log", cfg!(feature = "hash")));
         let mut command = Command::new(&executable);
@@ -154,16 +162,27 @@ fn logical_counter_port() {
         }) {
             println!("{mode}: {line}");
         }
-        assert!(
-            status.success(),
-            "LP01 {mode}: {}\n{}",
-            path.display(),
-            text.lines().rev().take(12).collect::<Vec<_>>().join("\n")
-        );
+        if !status.success() {
+            assert!(
+                super::super::support::session::force_requested(),
+                "LP01 {mode}: {}\n{}",
+                path.display(),
+                text.lines().rev().take(12).collect::<Vec<_>>().join("\n")
+            );
+            failed_modes.push(path);
+        }
     }
+    assert!(
+        failed_modes.is_empty(),
+        "LP01 failed flag modes: {failed_modes:?}"
+    );
 }
 
 fn child(mode: &str) {
+    #[cfg(feature = "suspension-vm")]
+    if super::super::support::session::force_requested() {
+        return vm::run(mode);
+    }
     control::run(mode);
     control::run_a2(mode);
     let plans = plans::plans();
@@ -198,12 +217,6 @@ fn child(mode: &str) {
         );
     }
     let frozen_hashes = lp::hashes_by_program(&bindings);
-    let all_hashes = lp::rows(include_str!("fingerprints.tsv"), 2)
-        .unwrap()
-        .into_iter()
-        .map(|r| (r[0], r[1]))
-        .collect::<BTreeMap<_, _>>();
-    assert_eq!(all_hashes.len(), plans.len());
     let mut actual = Vec::new();
     let mut completed = BTreeMap::new();
     let mut groups = BTreeMap::new();
@@ -222,35 +235,11 @@ fn child(mode: &str) {
         .collect::<std::collections::BTreeSet<_>>();
     assert_eq!(module_subjects.len(), 56);
     for p in &plans {
-        let hash = plans::fixture_fingerprint(&p.fixture);
-        assert_eq!(hash, all_hashes[p.id.as_str()], "unfrozen program {}", p.id);
+        let hash = p.fingerprint.clone();
         if let Some(expected) = frozen_hashes.get(&p.id) {
             assert_eq!(&hash, expected, "source drift {}", p.id);
         }
-        let q = descriptors::run(&p.fixture, true, Checks::ALL)
-            .unwrap_or_else(|e| panic!("{} queued {e:?}", p.id));
-        let r = descriptors::run(&p.fixture, false, Checks::ALL)
-            .unwrap_or_else(|e| panic!("{} resumed {e:?}", p.id));
-        observe::compare(&q.observation, &r.observation).unwrap_or_else(|e| {
-            panic!(
-                "STOP semantic difference {} {e:?}: queued={:?}; resumed={:?}",
-                p.id, q.observation, r.observation
-            )
-        });
-        assert_eq!(q.log, r.log, "{} effects", p.id);
-        assert_eq!(q.projections, r.projections, "{} projections", p.id);
-        if let Some(value) = &p.fixture.expected_value {
-            assert_eq!(
-                r.observation
-                    .value
-                    .as_ref()
-                    .map(ToString::to_string)
-                    .as_ref(),
-                Some(value),
-                "{} frozen value",
-                p.id
-            );
-        }
+        let (q, r) = plans::run_semantics(p, mode);
         if module_subjects.contains(p.id.as_str()) {
             let queued = control::module_counts(&p.fixture, true, mode);
             let resumed = control::module_counts(&p.fixture, false, mode);

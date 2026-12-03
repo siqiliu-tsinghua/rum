@@ -1,9 +1,9 @@
 //! Whole native records for the completed-segment lifecycle in docs/dev/profiling.md.
 use crate::oracle::{
-    descriptors::Fixture,
-    support::{drive, observe},
+    descriptors::{Fixture, Pause},
+    support::{observe, session},
 };
-use rum_runtime::{RuntimeInputKind, Session};
+use rum_runtime::RuntimeInputKind;
 
 #[test]
 fn completed_segments_preserve_whole_native_rows() {
@@ -34,7 +34,6 @@ fn completed_segments_preserve_whole_native_rows() {
         return;
     }
 
-    let lease = Session::logical_profile_test_acquire();
     for (name, source, setup, prompts, answers) in [
         (
             "direct.prep",
@@ -67,22 +66,19 @@ fn completed_segments_preserve_whole_native_rows() {
     ] {
         let mut fixture = Fixture::new(name, source);
         fixture.setup = setup.into();
-        let requests = prompts
+        assert_eq!(prompts.len(), answers.len(), "{name}: planned answers");
+        fixture.pauses = prompts
             .iter()
-            .map(|prompt| (RuntimeInputKind::Input, (*prompt).into()))
-            .collect::<Vec<_>>();
-        let mut queued_rows = None;
-        let mut queued_observation = None;
-        for queued in [true, false] {
-            let mut session = fixture.session();
-            session.set_eval_timeout(Some(std::time::Duration::from_secs(2)));
-            rum_runtime::test_logical_profile_reset(&lease);
-            let run =
-                drive::execute_planned(&mut session, source, answers, queued, Some(&requests))
-                    .unwrap();
-            let rows = Session::logical_profile_test_rows();
+            .zip(answers)
+            .map(|(&prompt, &answer)| Pause {
+                prompt: prompt.into(),
+                kind: RuntimeInputKind::Input,
+                answer: answer.into(),
+            })
+            .collect();
+        let [(direct, direct_rows), (paused, paused_rows)] = [true, false].map(|queued| {
+            let (run, rows) = fixture.native_profile(queued, session::new).unwrap();
             assert!(run.output.is_ok(), "{name} queued={queued}");
-            assert_eq!(run.requests.len(), if queued { 0 } else { prompts.len() });
             for family in ["Runtime {", "Builtin {", "Definition {"] {
                 assert!(
                     rows.iter()
@@ -102,23 +98,24 @@ fn completed_segments_preserve_whole_native_rows() {
                 );
             }
             let observation = observe::Observation::from_output(&run.output);
-            if queued {
-                assert!(rows.len() > 3 && rows.iter().map(|(_, row)| row[0]).sum::<u64>() > 3);
-                queued_rows = Some(rows);
-                queued_observation = Some(observation);
-            } else {
-                assert_eq!(
-                    rows,
-                    *queued_rows.as_ref().unwrap(),
-                    "{name}: complete native ten-field rows"
-                );
-                observe::compare(&observation, queued_observation.as_ref().unwrap()).unwrap();
+            (observation, rows)
+        });
+        assert!(
+            direct_rows.len() > 3 && direct_rows.iter().map(|(_, row)| row[0]).sum::<u64>() > 3
+        );
+        assert_eq!(
+            paused_rows, direct_rows,
+            "{name}: complete native ten-field rows"
+        );
+        observe::compare(&paused, &direct).unwrap();
+        if session::force_requested() {
+            for ((key, expected), (_, actual)) in direct_rows.iter().zip(&paused_rows) {
+                eprintln!("COMPLETED VM ROW {name} {key} direct={expected:?} paused={actual:?}");
             }
-            Session::logical_profile_test_assert_quiescent();
-            assert_eq!(Session::logical_profile_test_leases(), 0);
         }
         eprintln!(
-            "COMPLETED SEGMENT ROWS PASS case={name} whole_native_rows=SAME nonempty_families=Runtime,Builtin,Definition"
+            "COMPLETED SEGMENT ROWS PASS case={name} whole_native_rows=SAME nonempty_families=Runtime,Builtin,Definition rows={}",
+            direct_rows.len()
         );
     }
 }

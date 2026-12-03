@@ -1,6 +1,7 @@
 use super::super::super::{
-    descriptors::{Fixture, Pause, Variant},
+    descriptors::{self, Checks, Fixture, Pause, ResultView, Variant},
     support::logical_profile::unhex,
+    support::observe,
 };
 use rum_runtime::RuntimeInputKind;
 
@@ -9,6 +10,7 @@ pub struct Plan {
     pub group: String,
     pub row: String,
     pub fixture: Fixture,
+    pub fingerprint: String,
 }
 fn variant(v: &str) -> Variant {
     match v {
@@ -23,7 +25,12 @@ fn variant(v: &str) -> Variant {
 }
 pub fn plans() -> Vec<Plan> {
     let descriptors = super::super::primary::descriptors();
-    super::super::super::support::logical_profile::rows(include_str!("plans.tsv"), 12)
+    let mut fingerprints = super::lp::rows(include_str!("fingerprints.tsv"), 2)
+        .unwrap()
+        .into_iter()
+        .map(|r| (r[0], r[1]))
+        .collect::<std::collections::BTreeMap<_, _>>();
+    let plans = super::lp::rows(include_str!("plans.tsv"), 12)
         .unwrap()
         .into_iter()
         .map(|r| {
@@ -86,33 +93,95 @@ pub fn plans() -> Vec<Plan> {
             f.expected_log = r[11].clone();
             f.logical_profile = true;
             f.profile_trace = get(3) == "1";
+            let fingerprint = fixture_fingerprint(&f);
+            assert_eq!(
+                fingerprints.remove(get(0)),
+                Some(fingerprint.as_str()),
+                "unfrozen program {}",
+                f.id
+            );
             Plan {
+                fingerprint,
                 id: get(0).into(),
                 group: get(8).into(),
                 row: get(9).into(),
                 fixture: f,
             }
         })
-        .collect()
+        .collect();
+    assert!(
+        fingerprints.is_empty(),
+        "frozen programs missing from plans"
+    );
+    plans
 }
 
-/// Attribute the newly bound rows to the actual rule-selection arm, not merely
-/// to a shared phase name. The source hash and trace pin the rule; dispatch
-/// decision counters distinguish ground, fast-pattern and compiled-matcher arms.
-pub fn prove_new(p: &Plan, q: &super::super::super::descriptors::ResultView) {
-    if p.group != "new" {
-        return;
+/// Run the existing language observations in both delivery modes. The forced
+/// harness compares each delivery with the walker before returning its result.
+pub(super) fn run_semantics(p: &Plan, mode: &str) -> (ResultView, ResultView) {
+    let q = descriptors::run(&p.fixture, true, Checks::ALL)
+        .unwrap_or_else(|e| panic!("{} queued {e:?}", p.id));
+    let r = descriptors::run(&p.fixture, false, Checks::ALL)
+        .unwrap_or_else(|e| panic!("{} resumed {e:?}", p.id));
+    observe::compare(&q.observation, &r.observation).unwrap_or_else(|e| {
+        panic!(
+            "STOP semantic difference {} {e:?}: queued={:?}; resumed={:?}",
+            p.id, q.observation, r.observation
+        )
+    });
+    assert_eq!(q.log, r.log, "{} effects", p.id);
+    assert_eq!(q.projections, r.projections, "{} projections", p.id);
+    if let Some(value) = &p.fixture.expected_value {
+        assert_eq!(
+            r.observation
+                .value
+                .as_ref()
+                .map(ToString::to_string)
+                .as_ref(),
+            Some(value),
+            "{} frozen value",
+            p.id
+        );
     }
-    let s = q.profile.as_ref().unwrap();
-    let arm = match p.row.as_str() {
+    if p.group == "new" && matches!(mode, "timing" | "all") {
+        if let Some((kind, _, _)) = dispatch_arm(p) {
+            use rum_runtime::kernel_api::RuleApplicationSource;
+            let expected = if kind == "down_value" {
+                RuleApplicationSource::DownValue
+            } else {
+                RuleApplicationSource::UpValue
+            };
+            assert!(
+                q.observation.trace.iter().any(|event| matches!(
+                    event, rum_runtime::TraceEvent::RuleApplied { source, .. } if *source == expected
+                )),
+                "{} rule trace absent", p.id
+            );
+        }
+    }
+    (q, r)
+}
+
+fn dispatch_arm(p: &Plan) -> Option<(&'static str, &'static str, usize)> {
+    match p.row.as_str() {
         "P0256" => Some(("down_value", "f", 0)),
         "P0259" => Some(("down_value", "f", 2)),
         "P0266" => Some(("down_value", "f", 4)),
         "P0314" => Some(("up_value", "a", 4)),
         "P0315" => Some(("up_value", "a", 2)),
         _ => None,
-    };
-    if let Some((kind, symbol, column)) = arm {
+    }
+}
+
+/// Attribute the newly bound rows to the actual rule-selection arm, not merely
+/// to a shared phase name. The source hash and trace pin the rule; dispatch
+/// decision counters distinguish ground, fast-pattern and compiled-matcher arms.
+pub fn prove_new(p: &Plan, q: &ResultView) {
+    if p.group != "new" {
+        return;
+    }
+    let s = q.profile.as_ref().unwrap();
+    if let Some((kind, symbol, column)) = dispatch_arm(p) {
         let prefix = format!("definition-dispatch|{kind}|{symbol}|");
         let counts = s
             .logical
@@ -126,9 +195,6 @@ pub fn prove_new(p: &Plan, q: &super::super::super::descriptors::ResultView) {
             "{} wrong rule-selection arm",
             p.id
         );
-        assert!(q.observation.trace.iter().any(|e| matches!(e,
-            rum_runtime::TraceEvent::RuleApplied { source, .. }
-            if format!("{source:?}") == if kind == "down_value" { "DownValue" } else { "UpValue" })), "{} rule trace absent", p.id);
     }
     if p.row == "P0817" {
         assert!(
@@ -149,7 +215,7 @@ pub fn prove_new(p: &Plan, q: &super::super::super::descriptors::ResultView) {
         p.id,
         p.row,
         p.fixture.pauses.len(),
-        fixture_fingerprint(&p.fixture)
+        p.fingerprint
     );
 }
 

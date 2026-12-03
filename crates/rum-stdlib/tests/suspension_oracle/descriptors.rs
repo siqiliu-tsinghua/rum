@@ -46,7 +46,7 @@ pub struct Fixture {
     pub configure: fn(&mut Session),
     /// Explicit reference or subject constructor for fixtures that compare their own engines.
     pub new_session: Option<fn() -> Session>,
-    /// Native collection for the logical-profiler context, after setup only.
+    /// Isolate profiling of the subject from setup and guest probes.
     pub logical_profile: bool,
     pub profile_trace: bool,
 }
@@ -114,7 +114,65 @@ impl Fixture {
         }
         s
     }
+
+    fn drive(
+        &self,
+        s: &mut Session,
+        queued: bool,
+        transcript: bool,
+    ) -> Result<drive::Run, Rejection> {
+        let answers = self
+            .pauses
+            .iter()
+            .map(|p| p.answer.as_str())
+            .collect::<Vec<_>>();
+        let expected = self
+            .pauses
+            .iter()
+            .map(|p| (p.kind, p.prompt.clone()))
+            .collect::<Vec<_>>();
+        drive::execute_planned(
+            s,
+            &self.source,
+            &answers,
+            queued,
+            transcript.then_some(&expected),
+        )
+    }
+
+    fn start_profile(&self, s: &mut Session, lease: &rum_runtime::LogicalProfileTestLease) {
+        s.set_eval_timeout(Some(std::time::Duration::from_secs(2)));
+        if self.profile_trace {
+            s.enable_tracing(true);
+        }
+        rum_runtime::test_logical_profile_reset(lease);
+    }
+
+    /// Collect this engine's complete logical rows before probes, projections or teardown.
+    pub fn native_profile(
+        &self,
+        queued: bool,
+        make: fn() -> Session,
+    ) -> Result<(drive::Run, NativeRows), Rejection> {
+        let lease = Session::logical_profile_test_acquire();
+        let mut s = self.session_with(make);
+        self.start_profile(&mut s, &lease);
+        let run = self.drive(&mut s, queued, true)?;
+        let rows = Session::logical_profile_test_rows();
+        Session::logical_profile_test_assert_quiescent();
+        assert_eq!(Session::logical_profile_test_leases(), 0);
+        let expected = if queued { 0 } else { self.pauses.len() };
+        if run.requests.len() != expected {
+            return Err(Rejection::PauseCount {
+                expected,
+                actual: run.requests.len(),
+            });
+        }
+        Ok((run, rows))
+    }
 }
+
+pub type NativeRows = Vec<(String, [u64; 10])>;
 
 #[derive(Debug)]
 pub struct ResultView {
@@ -177,29 +235,14 @@ fn run_on(
         .then(rum_runtime::Session::logical_profile_test_acquire);
     let mut s = f.session_with(make);
     if let Some(lease) = profile_lease.as_ref() {
-        s.set_eval_timeout(Some(std::time::Duration::from_secs(2)));
-        if f.profile_trace {
-            s.enable_tracing(true);
-        }
-        rum_runtime::test_logical_profile_reset(lease);
+        f.start_profile(&mut s, lease);
     }
-    let answers: Vec<_> = f.pauses.iter().map(|p| p.answer.as_str()).collect();
-    let expected: Vec<_> = f
-        .pauses
-        .iter()
-        .map(|p| (p.kind, p.prompt.clone()))
-        .collect();
-    let r = drive::execute_planned(
-        &mut s,
-        &f.source,
-        &answers,
-        queued,
-        checks.transcript.then_some(expected.as_slice()),
-    )?;
+    let r = f.drive(&mut s, queued, checks.transcript)?;
     // Native read immediately after the subject, before sentinels or projections.
-    let profile = f
-        .logical_profile
-        .then(rum_runtime::test_logical_profile_snapshot);
+    let collect_legacy = f.logical_profile;
+    #[cfg(feature = "suspension-vm")]
+    let collect_legacy = collect_legacy && s.vm_pause_handle().is_none();
+    let profile = collect_legacy.then(rum_runtime::test_logical_profile_snapshot);
     if !queued && checks.transcript {
         if r.requests.len() != f.pauses.len() {
             return Err(Rejection::PauseCount {

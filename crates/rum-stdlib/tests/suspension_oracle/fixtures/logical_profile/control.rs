@@ -232,16 +232,6 @@ fn a2_counts(cell: &A2Cell, queued: bool, mode: &str) -> BTreeMap<String, [u64; 
 
 pub(super) fn run_a2(mode: &str) {
     let cases = a2_cases();
-    assert_eq!(
-        cases
-            .iter()
-            .map(|c| c.fixture.id.as_str())
-            .collect::<Vec<_>>(),
-        lp::BUILTIN_CATCH_CELLS
-            .into_iter()
-            .filter(|id| *id != "lp06.builtin.no_handler")
-            .collect::<Vec<_>>()
-    );
     for mut cell in cases {
         for trace in [false, true] {
             cell.fixture.profile_trace = trace;
@@ -270,6 +260,14 @@ struct Cell {
     fixture: Fixture,
     phases: &'static [&'static str],
     expected: Vec<[u64; 10]>,
+}
+
+#[cfg(feature = "suspension-vm")]
+pub(super) fn guest_fixtures() -> impl Iterator<Item = Fixture> {
+    cases()
+        .into_iter()
+        .map(|cell| cell.fixture)
+        .chain(a2_cases().into_iter().map(|cell| cell.fixture))
 }
 
 fn cell(
@@ -436,13 +434,6 @@ fn counts(cell: &Cell, queued: bool, enabled: bool) -> BTreeMap<String, [u64; 10
 
 pub(super) fn run(mode: &str) {
     let cases = cases();
-    assert_eq!(
-        cases
-            .iter()
-            .map(|c| c.fixture.id.as_str())
-            .collect::<Vec<_>>(),
-        lp::CONTROL_CELLS
-    );
     for mut cell in cases {
         for trace in [false, true] {
             cell.fixture.profile_trace = trace;
@@ -466,7 +457,7 @@ pub(super) fn run(mode: &str) {
 }
 
 fn cases() -> Vec<Cell> {
-    vec![
+    let cases = vec![
         cell(
             "lp06.while.test.once",
             r#""#,
@@ -595,11 +586,19 @@ fn cases() -> Vec<Cell> {
             &lp::CONTROL_PHASES[6..],
             &[OK],
         ),
-    ]
+    ];
+    assert_eq!(
+        cases
+            .iter()
+            .map(|c| c.fixture.id.as_str())
+            .collect::<Vec<_>>(),
+        lp::CONTROL_CELLS
+    );
+    cases
 }
 
 fn a2_cases() -> Vec<A2Cell> {
-    vec![
+    let cases = vec![
         a2_cell(
             "lp06.builtin.ok",
             r###"Length[{1,2}]"###,
@@ -802,5 +801,16 @@ fn a2_cases() -> Vec<A2Cell> {
             &[&[OPEN, THROW, OPEN]],
             &[ERROR, THROW, THROW],
         ),
-    ]
+    ];
+    assert_eq!(
+        cases
+            .iter()
+            .map(|c| c.fixture.id.as_str())
+            .collect::<Vec<_>>(),
+        lp::BUILTIN_CATCH_CELLS
+            .into_iter()
+            .filter(|id| *id != "lp06.builtin.no_handler")
+            .collect::<Vec<_>>()
+    );
+    cases
 }
