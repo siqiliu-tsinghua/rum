@@ -118,10 +118,10 @@ failures by name) are the gate. The annotated `v0.3.0` tag was created on
   retirement-contract). C1-C6 ported: feedback (25), prepared target (24),
   dynamic scope (29), match/comparison (48), loop/lazy (17), package/
   retirement (7); cross-engine 193/205/422/1,069/161/65 variants; default CLI
-  unchanged. C7: 174/235 rows; legacy bridge done; C7b (61 rows) running.
-  Profiler gate ruled engine-relative (A, 2026-12-03); C8 adapts the forced-VM
-  profiler fixtures. Then D. Delete the 568-frame layer only after the oracle
-  passes.
+  unchanged. C7b: 235/235 rows. Profiler gate engine-relative (A); C8 adapts
+  the forced-VM profiler fixtures. Full-oracle scope ruled B: C9 ports the
+  VM's general language coverage (199 shared/historical fixtures) before D.
+  Delete the 568-frame layer only after the full oracle passes.
 - The trusted-leaf fingerprint in `retention_closure/inventory/leaves.tsv`
   includes `Cargo.lock`; a workspace version bump refreshes five rows.
   Consider hashing only the external dependency set when the retention line
