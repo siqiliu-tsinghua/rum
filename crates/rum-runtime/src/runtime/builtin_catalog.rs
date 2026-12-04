@@ -1,6 +1,9 @@
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
+#[cfg(any(test, feature = "suspension-vm"))]
+use std::sync::Mutex;
+
 use super::*;
 
 #[path = "builtin_catalog/associations.rs"]
@@ -106,6 +109,52 @@ pub(super) fn default_system_attribute_set(symbol: &Symbol) -> AttributeSet {
         return AttributeSet::empty();
     }
 
+    #[cfg(any(test, feature = "suspension-vm"))]
+    {
+        cached_system_attribute_set(symbol)
+    }
+    #[cfg(not(any(test, feature = "suspension-vm")))]
+    {
+        catalog_system_attribute_set(symbol)
+    }
+}
+
+/// The VM stability and list-compilation paths ask for the default set once per
+/// data node per evaluation. The catalog search hashes the symbol and then
+/// binary-searches a name chunk, so memoize the result. It is a pure function
+/// of the interned `(context, name)` pair: the interner gives that pair one id
+/// for the life of the process and the catalogs are static, so entries never
+/// go stale. Only System symbols reach the cache; the interner's leaked texts
+/// already bound how many keys can exist. The default walker build keeps the
+/// direct lookup so its binary stays byte-identical.
+#[cfg(any(test, feature = "suspension-vm"))]
+fn cached_system_attribute_set(symbol: &Symbol) -> AttributeSet {
+    static CACHE: OnceLock<Mutex<Vec<Option<AttributeSet>>>> = OnceLock::new();
+
+    let cache = CACHE.get_or_init(|| Mutex::new(Vec::new()));
+    let id = symbol.interned_id() as usize;
+    if let Some(attributes) = cache
+        .lock()
+        .expect("default attribute cache lock should not be poisoned")
+        .get(id)
+        .copied()
+        .flatten()
+    {
+        return attributes;
+    }
+
+    let attributes = catalog_system_attribute_set(symbol);
+    let mut cache = cache
+        .lock()
+        .expect("default attribute cache lock should not be poisoned");
+    if cache.len() <= id {
+        cache.resize(id + 1, None);
+    }
+    cache[id] = Some(attributes);
+    attributes
+}
+
+fn catalog_system_attribute_set(symbol: &Symbol) -> AttributeSet {
     default_builtin_dispatch_spec_for_symbol(symbol)
         .map(|spec| spec.attributes)
         .or_else(|| stdlib_attributes::default_stdlib_attribute_set_for_symbol(symbol))
@@ -142,5 +191,33 @@ mod tests {
         assert!(attributes.contains(Attribute::Orderless));
         assert!(attributes.contains(Attribute::Flat));
         assert!(attributes.contains(Attribute::OneIdentity));
+    }
+
+    #[test]
+    fn cached_default_attribute_sets_are_per_symbol() {
+        // The memo is keyed by the interned id, so a collision would hand one
+        // symbol another symbol's default. Compare each cached answer with the
+        // direct catalog answer, then twice more through the memo.
+        let system = [
+            Symbol::new(SYSTEM_CONTEXT, "Module"),
+            Symbol::new(SYSTEM_CONTEXT, "Plus"),
+            Symbol::new(SYSTEM_CONTEXT, "gMicroNoSuchSystemHead"),
+        ];
+        let expected: Vec<AttributeSet> = system.iter().map(catalog_system_attribute_set).collect();
+        assert_ne!(expected[0], expected[1]);
+        assert_ne!(expected[1], expected[2]);
+        for (symbol, want) in system.iter().zip(expected) {
+            assert_eq!(default_system_attribute_set(symbol), want);
+            assert_eq!(default_system_attribute_set(symbol), want);
+        }
+
+        // The Information` wrapper and non-System symbols return before the memo.
+        let information = Symbol::new("Information`", "InformationValueForm");
+        assert_eq!(
+            default_system_attribute_set(&information),
+            AttributeSet::from_hold(HoldAttribute::HoldAll)
+        );
+        let user = Symbol::new(GLOBAL_CONTEXT, "gMicroNotCachedHead");
+        assert_eq!(default_system_attribute_set(&user), AttributeSet::empty());
     }
 }
