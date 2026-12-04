@@ -59,6 +59,17 @@ v0.3.0 was tagged 2026-12-01 at `72b3e5d3`; release notes are in `CHANGELOG.md`.
   21 slower. The slower set is sub-millisecond label noise: association
   reads and sort-default-wide alternate sign with pair order and their
   instruction counts fall or hold (association −3.0%, sort +0.14%).
+- D-bar status after `a1a03e9a` (4-pair walker-referenced panel, fresh
+  binaries, base = default walker CLI): overall median **+18.0%**; 76 labels
+  >1% slower / 39 >1% faster, 65 >10%, 26 >100% (2x), all 4/4 pairs. Worst:
+  replaceall-simple +296%, do-count-null +251%, matcher-single-tiny +212%,
+  matcher wide +181..198%, matchq +174..190%. Since the A-measurement
+  (+24.4%, 33 >2x, worst ~8x) and `fd6514e2` (27 >2x), the count fell to 26
+  and the worst to ~3x. The aggregate drifts a few points between runs; the
+  isolated A/B remains the causal claim. Remaining clusters: loop-body and
+  rule-RHS compile cost (literals +93..98%, block repeat +129..155%,
+  do-count-null +251%, replaceall +296%), matcher/matchq (compile +
+  dispatch), wide no-match scans, downvalue lookup, module chain escape.
 - Next lever: the VM's per-iteration compilation of loop bodies and scoped
   applications (`push_expression` → `temporary_code`; matchq/matcher are
   still +196%/+229% with compilation near 16% of instructions) and the
