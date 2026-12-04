@@ -121,9 +121,16 @@ failures by name) are the gate. The annotated `v0.3.0` tag was created on
   507/507 in both hash configurations, profiler 858/858 on both axes in all
   five flag modes, cross-engine 2,771 local + 24 shared (18/18
   Evaluator.defaultFallback) + 209 historical, default CLI byte-identical.
-  **Open before D:** the opt-in VM is 11.5-22.3% slower than C8's VM on six
-  microbench labels (default path unchanged; C8's VM was functionally
-  incomplete). The D full performance panel is the VM-vs-walker measure.
+  **A-measurement 2026-12-04 (`70eb34bd` coverage fixes):** the VM-default
+  CLI now runs the full 120-label panel (Clear/ClearAll, typed SetDelayed
+  patterns, 11 native builtins, inert Derivative). VM vs walker, 8 paired
+  runs, control noise ±2-3%: 95/120 labels >1% slower, 82 >10%, 51 >100%,
+  90 slower in 8/8 pairs; worst association positional read width32000
+  +1,701,967% (17,000x; a 100-read probe 0.98ms walker vs 229ms VM),
+  stringreplace literal +1,126%, list-literal +602%; 22 labels faster
+  (best -26%). **D is blocked on a bounded VM performance line** (profile
+  the association Part path and the top-10 labels first; default path
+  unchanged, so the walker remains the default until D is ruled).
   Delete the 568-frame layer only after the D cutover is ruled.
 - The trusted-leaf fingerprint in `retention_closure/inventory/leaves.tsv`
   includes `Cargo.lock`; a workspace version bump refreshes five rows.
