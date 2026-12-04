@@ -141,7 +141,13 @@ failures by name) are the gate. The annotated `v0.3.0` tag was created on
   with-deep-body +441%, do-count +378%, rule-rhs/replaceall +350%,
   matcher-tiny +228%; common mechanism = per-evaluation bytecode
   compilation (~16% inclusive) + dispatch loop, next lever is a block
-  cache keyed by expression pointer and session generations.
+  cache keyed by expression pointer and session generations. A block
+  cache experiment was measured and rejected (net loss: the per-call
+  closed-data scan outweighed the reuse). Perf `2520c78f`: the VM string
+  cursor now copies non-matching runs in one step (StringReplace literal
+  +1,111% -> +134%, pattern -5%); 8-pair median +24.4%, >1% 85, >10% 72,
+  >100% 33. Remaining top: list-literal +722%, with-deep-body +441%,
+  do-count +372%, rule-rhs/replaceall +350%, matcher +230%.
   Delete the 568-frame layer only after the D cutover is ruled.
 - The trusted-leaf fingerprint in `retention_closure/inventory/leaves.tsv`
   includes `Cargo.lock`; a workspace version bump refreshes five rows.
