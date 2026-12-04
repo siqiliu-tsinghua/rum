@@ -583,10 +583,12 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
     // the stability predicate guarding push_expression plus inert_data_head
     // in vm/guest/mod.rs, and the parked-verdict re-entry (symbol and inert
     // data) in vm/machine.rs.
-    assert_eq!(bodies, 186);
+    // 2026-12-05: scope-hosted literals added two bodies (hostable_literal
+    // and push_expression_compiled in vm/guest/mod.rs) and their edges.
+    assert_eq!(bodies, 188);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 19), (Kind::RET002, 2503), (Kind::RET003, 85)])
+        BTreeMap::from([(Kind::RET001, 19), (Kind::RET002, 2528), (Kind::RET003, 86)])
     );
 }
 

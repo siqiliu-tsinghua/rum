@@ -358,6 +358,42 @@ impl Machine {
                     continue;
                 }
                 Frame::Scope(_) => {
+                    // A pending literal is this scope's instruction: the pause
+                    // point sits before its delivery, exactly where the literal
+                    // frame's check was, and the frame stays intact while paused.
+                    if matches!(self.frames.last(), Some(Frame::Scope(f)) if f.pending.is_some())
+                        && session.engine.pause_before_instruction()
+                    {
+                        return Err(EvalError::VmPaused);
+                    }
+                    let pending = match self.frames.last_mut() {
+                        Some(Frame::Scope(f)) => f.pending.take(),
+                        _ => return Err(error("missing scope frame")),
+                    };
+                    if let Some(expr) = pending {
+                        let stable = match &expr {
+                            Expr::Atom(Atom::Symbol(name)) => {
+                                session.symbol_is_atom_evaluation_stable(name)
+                            }
+                            Expr::Atom(_) => true,
+                            Expr::Call { .. } => session.cached_expr_is_evaluation_stable(&expr),
+                        };
+                        if !stable {
+                            // The pending was cleared; the compiled child now
+                            // returns to this scope like any other expression.
+                            self.push_expression_compiled(session, expr, false)?;
+                            continue;
+                        }
+                        let Some(Frame::Scope(f)) = self.frames.pop() else {
+                            return Err(error("missing scope frame"));
+                        };
+                        if self.values.len() != f.base {
+                            return Err(error("invalid scope return slot"));
+                        }
+                        let step = f.phase.resume(session, Ok(expr))?;
+                        self.scope_step(session, step)?;
+                        continue;
+                    }
                     let Some(Frame::Scope(f)) = self.frames.pop() else {
                         return Err(error("missing scope frame"));
                     };

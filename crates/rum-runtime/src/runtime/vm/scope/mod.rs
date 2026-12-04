@@ -9,7 +9,7 @@ use crate::runtime::model::OutputMark;
 use crate::runtime::session::guest_loading::{FileCursor, GuestFileTransaction, GuestFormScope};
 use crate::runtime::suspension::OutputBoundary;
 use crate::runtime::*;
-use rum_core::{Expr, SharedArgs, Symbol};
+use rum_core::{Atom, Expr, SharedArgs, Symbol};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -126,6 +126,12 @@ pub(in crate::runtime) enum Next {
 pub(in crate::runtime) struct Scope {
     pub(super) base: usize,
     pub(super) phase: Phase,
+    /// A literal child this scope delivers itself: the pending expression is
+    /// the same evaluation boundary a literal frame provided, so the pause
+    /// point and the stability recheck live in the scope turn. It is taken
+    /// only on the delivery turn, after the pause check, so a pause leaves
+    /// the frame intact.
+    pub(super) pending: Option<Expr>,
 }
 
 #[derive(rum_derive::FrameRootTrace)]
@@ -518,9 +524,36 @@ impl Machine {
             }
             Next::Eval(expr, phase) => {
                 let base = self.values.len();
-                self.frames
-                    .push(Frame::Scope(Box::new(Scope { base, phase })));
-                self.push_expression(s, expr, false)
+                // A self-evaluating atom, a stable symbol, or a shape the
+                // stability cache can prove inert is delivered by the scope
+                // itself; the delivery turn rechecks the verdict, so this is
+                // the same boundary a literal frame carried, minus that frame.
+                // A symbol is checked here, as push_expression checks it, so an
+                // unstable one compiles immediately without a second lookup.
+                // Every other child is compiled directly: the literal decision
+                // was just adjudged inapplicable.
+                let host = !self.program.tracing
+                    && self.program.profile.is_none()
+                    && s.current_memory_limit.is_none()
+                    && match &expr {
+                        Expr::Atom(Atom::Symbol(name)) => s.symbol_is_atom_evaluation_stable(name),
+                        other => super::guest::hostable_literal(other),
+                    };
+                if host {
+                    self.frames.push(Frame::Scope(Box::new(Scope {
+                        base,
+                        phase,
+                        pending: Some(expr),
+                    })));
+                    Ok(())
+                } else {
+                    self.frames.push(Frame::Scope(Box::new(Scope {
+                        base,
+                        phase,
+                        pending: None,
+                    })));
+                    self.push_expression_compiled(s, expr, false)
+                }
             }
             Next::OwnValue(name, value) => self.push_own_value(s, name, value),
             Next::MatchException(pattern, value, continuation) => {
@@ -552,6 +585,7 @@ impl Machine {
             self.frames.push(Frame::Scope(Box::new(Scope {
                 base,
                 phase: Phase::Loader(loader),
+                pending: None,
             })));
             match request.start(s)? {
                 Next::Load(child, parent) => (request, loader) = (child, parent),
@@ -645,5 +679,19 @@ pub(in crate::runtime) fn visit_selectors(
 impl Scope {
     pub(in crate::runtime) fn armed_cleanup(&self) -> bool {
         matches!(self.phase.retirement(), Some(Retirement::Cleanup(_)))
+    }
+
+    #[cfg(test)]
+    pub(in crate::runtime) fn pending_literal(base: usize, phase: Phase, expr: Expr) -> Self {
+        Self {
+            base,
+            phase,
+            pending: Some(expr),
+        }
+    }
+
+    #[cfg(test)]
+    pub(in crate::runtime) fn has_pending_literal(&self) -> bool {
+        self.pending.is_some()
     }
 }

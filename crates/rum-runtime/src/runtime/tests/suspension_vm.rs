@@ -1,6 +1,10 @@
 use super::*;
 use crate::runtime::native_stack_guard::NativeStackEntry;
-use crate::runtime::vm::{frames::Frame, machine::Machine};
+use crate::runtime::vm::{
+    frames::Frame,
+    machine::Machine,
+    scope::{Phase, Scope},
+};
 use std::collections::HashSet;
 use std::mem::discriminant;
 
@@ -534,6 +538,53 @@ fn a_parked_literal_symbol_rechecks_its_stability_verdict() {
     assert!(!session.symbol_is_atom_evaluation_stable(&name));
     let result = machine.run_until_input(&mut session).unwrap();
     assert_eq!(result, Expr::small_integer(7));
+}
+
+#[test]
+fn a_parked_scope_pending_symbol_rechecks_its_stability_verdict() {
+    let _entry = NativeStackEntry::enter();
+    let mut session = vm_session();
+    let name = Symbol::system("gMicroParkedScopeSymbol");
+    let symbol = Expr::Atom(Atom::Symbol(name));
+    assert!(session.symbol_is_atom_evaluation_stable(&name));
+    let mut machine = Machine::new(&session, symbol.clone()).unwrap();
+    // The scope hosts a symbol it can deliver without a literal frame.
+    machine.frames = vec![Frame::Scope(Box::new(Scope::pending_literal(
+        0,
+        Phase::Tail,
+        symbol,
+    )))];
+    // A host installs an own value while the machine is parked. The delivery
+    // turn must recheck the verdict and take the compiled Push path.
+    session.install_system_own_value("gMicroParkedScopeSymbol", Expr::small_integer(7));
+    assert!(!session.symbol_is_atom_evaluation_stable(&name));
+    let result = machine.run_until_input(&mut session).unwrap();
+    assert_eq!(result, Expr::small_integer(7));
+}
+
+#[test]
+fn a_paused_scope_pending_literal_survives_the_park() {
+    let _entry = NativeStackEntry::enter();
+    let mut session = vm_session();
+    let mut machine = Machine::new(&session, system_expr("Null")).unwrap();
+    machine.frames = vec![Frame::Scope(Box::new(Scope::pending_literal(
+        0,
+        Phase::Tail,
+        system_expr("Null"),
+    )))];
+    session.vm_pause_handle().unwrap().request_pause();
+    assert!(matches!(
+        machine.run_until_input(&mut session),
+        Err(EvalError::VmPaused)
+    ));
+    assert!(matches!(
+        machine.frames.last(),
+        Some(Frame::Scope(f)) if f.has_pending_literal()
+    ));
+    assert_eq!(
+        machine.run_until_input(&mut session).unwrap(),
+        system_expr("Null")
+    );
 }
 
 #[test]

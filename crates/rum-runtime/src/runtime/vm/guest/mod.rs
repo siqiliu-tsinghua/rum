@@ -114,6 +114,14 @@ fn inert_data_head(expr: &Expr) -> bool {
     )
 }
 
+/// Expressions a scope may deliver itself instead of through a literal frame:
+/// its delivery turn rechecks the stability verdict, so only the shape is
+/// decided here. Symbols are not included; the scope checks their verdict
+/// before hosting so an unstable body keeps the compiled path.
+pub(in crate::runtime) fn hostable_literal(expr: &Expr) -> bool {
+    crate::runtime::expr_is_self_evaluating_atom(expr) || inert_data_head(expr)
+}
+
 #[derive(Clone, Debug, rum_derive::FrameRootTrace)]
 pub(in crate::runtime) enum Op {
     Literal(Held),
@@ -208,6 +216,18 @@ impl Machine {
             self.frames.push(Frame::Literal(Some(expr)));
             return Ok(());
         }
+        self.push_expression_compiled(session, expr, top)
+    }
+
+    /// Compiles `expr` into a child block without re-running the literal
+    /// decision. A caller that has just adjudged the fast path inapplicable
+    /// at this instant uses it to avoid a second stability lookup.
+    pub(super) fn push_expression_compiled(
+        &mut self,
+        session: &mut Session,
+        expr: Expr,
+        top: bool,
+    ) -> Result<(), EvalError> {
         let code = self
             .program
             .temporary_code(session, expr, self.values.len(), top)?;
