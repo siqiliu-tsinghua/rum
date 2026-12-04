@@ -70,12 +70,34 @@ v0.3.0 was tagged 2026-12-01 at `72b3e5d3`; release notes are in `CHANGELOG.md`.
   rule-RHS compile cost (literals +93..98%, block repeat +129..155%,
   do-count-null +251%, replaceall +296%), matcher/matchq (compile +
   dispatch), wide no-match scans, downvalue lookup, module chain escape.
-- Next lever: the VM's per-iteration compilation of loop bodies and scoped
-  applications (`push_expression` → `temporary_code`; matchq/matcher are
-  still +196%/+229% with compilation near 16% of instructions) and the
-  dispatch loop (`Machine::run` self ≈20% on matchq). Block-reuse caches
-  were already rejected twice; attack the compile cost and the instruction
-  loop directly.
+- Perf `3e673f5f` (scope-hosted literals): a scope's literal child no longer
+  takes a separate Literal frame; the scope keeps the pending expression,
+  rechecks the stability verdict at delivery (a host API can flip it while
+  the machine is parked; the falsifier test fails without the recheck) and
+  delivers it on its own turn. The compiled path compiles directly instead
+  of repeating push_expression's checks. Callgrind: Do[Null] 31,816,368 →
+  26,003,911 Ir (−18.3%), integer literal −11.9%, list literal −9.9%;
+  costs: own-value symbol body +1.35% Ir, matchq control +0.55% Ir (the
+  scope frame grew 32 bytes). Isolated 4-pair old-VM vs new-VM panel:
+  do-count-null −20.2%, literal-integer −17.5%, literal-string −17.1%,
+  list-literal-small −16.4%, loop-empty −17.2%, do-iterator −16.2% (0/4
+  pairs slower); median +1.05%, 65 labels >1% slower / 20 faster; the two
+  Table labels move +9..11% with identical instruction counts (the layout
+  noise floor).
+- D-bar status after `3e673f5f` (walker-referenced panel): labels above 2x
+  26 → 25; list-literal-small +112% → +82% and loop-empty +104% → +48%
+  crossed below 2x; with-deep-body-small crossed above (direct panel +0.6%,
+  drift). Worst: replaceall +295%, matcher-single-tiny +226%, matcher wide
+  +194..205%, matchq +193..197%, do-count-null +162%. Remaining clusters:
+  matcher/matchq compile + dispatch, replaceall and rule-RHS compile, block
+  repeat, wide no-match scans, downvalue lookup, module chain escape.
+- Next lever: compile a Do/Table/Sum/Product body and a scoped application
+  once into a nested block (the `Frame::Each` shape Map/Fold already use)
+  instead of `push_expression` → `temporary_code` per iteration. That
+  changes per-iteration block freshness semantics, so it needs a 1-2 page
+  design note drafted by cdx and confirmed by the user before
+  implementation. Then the dispatch loop (`Machine::run` self ≈20% on
+  matchq). Block-reuse caches were already rejected twice.
 - D (cutover + walker/568-frame deletion) is blocked on performance. Working
   bar (adopted pending the user's confirmation): no panel label >2x slower,
   per-label median ≤10%. Checklist: `.temp/director/stage-d-checklist.md`.
