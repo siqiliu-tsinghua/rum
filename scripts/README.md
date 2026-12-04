@@ -41,7 +41,9 @@ invocation.
   `run-bounded.py` bound (`DISPATCH_TIMEOUT`, default 7200 s). Invoke it as one
   background Bash call; the rum-director mod enforces that shape.
 - `clean-temp.py` — prune `.temp/` after a commit and push (dry-run by
-  default, `--apply` deletes; `./target` is kept entirely).
+  default, `--apply` deletes; `./target` is kept entirely). It requires
+  `docs/dev/preserved-evidence.txt`; a listed directory that is missing is a
+  hard failure, in the dry-run too (ruling 858).
 
 ## Test and run safety
 
