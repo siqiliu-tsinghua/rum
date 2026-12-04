@@ -131,6 +131,17 @@ failures by name) are the gate. The annotated `v0.3.0` tag was created on
   (best -26%). **D is blocked on a bounded VM performance line** (profile
   the association Part path and the top-10 labels first; default path
   unchanged, so the walker remains the default until D is ruled).
+  **Perf milestone `48e204e3`:** association reads fixed (completion no
+  longer walks the call-stability cache per entry; immediate own values
+  verified symbol-free are returned directly, keyed by symbol-cache
+  generation + attribute revision). 8-pair panel: median of medians
+  +56.0% -> +26.7%, >1% levels 95 -> 84, >100% 51 -> 33; association key
+  reads -96%/-99% (faster than walker), positional +5.5%. Remaining top
+  targets: stringreplace literal +1,111%, list-literal +710%,
+  with-deep-body +441%, do-count +378%, rule-rhs/replaceall +350%,
+  matcher-tiny +228%; common mechanism = per-evaluation bytecode
+  compilation (~16% inclusive) + dispatch loop, next lever is a block
+  cache keyed by expression pointer and session generations.
   Delete the 568-frame layer only after the D cutover is ruled.
 - The trusted-leaf fingerprint in `retention_closure/inventory/leaves.tsv`
   includes `Cargo.lock`; a workspace version bump refreshes five rows.
