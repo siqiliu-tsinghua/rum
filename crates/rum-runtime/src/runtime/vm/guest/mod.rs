@@ -97,6 +97,23 @@ pub(in crate::runtime::vm) fn closed_data(s: &Session, expr: &Expr) -> bool {
     true
 }
 
+/// Inert-data heads whose evaluation a stable verdict can prove a no-op.
+/// Association is excluded: evaluating it canonicalizes entry forms, and a
+/// wide literal would insert one call-cache entry per entry and thrash the
+/// cap (the completion path's `stable_data` exists for the same reason).
+fn inert_data_head(expr: &Expr) -> bool {
+    matches!(
+        expr,
+        Expr::Call { head, .. }
+            if matches!(
+                expr_as_symbol(head),
+                Some(name)
+                    if name.is_system()
+                        && matches!(name.name(), "List" | "Rule" | "Key" | "RuleDelayed")
+            )
+    )
+}
+
 #[derive(Clone, Debug, rum_derive::FrameRootTrace)]
 pub(in crate::runtime) enum Op {
     Literal(Held),
@@ -173,9 +190,10 @@ impl Machine {
         // The two instruction-loop turns preserve the push and return boundaries
         // of a literal block, including an externally requested single step.
         // A symbol proven stable at atom evaluation (Null, an unassigned
-        // symbol) evaluates to itself, so it needs no per-evaluation block;
-        // the generation-keyed stability cache guards the verdict, and an
-        // unstable symbol still compiles and resolves through Instruction::Push.
+        // symbol) and inert data the stability cache proves a fixed point
+        // (a list of literals) evaluate to themselves, so they need no
+        // per-evaluation block; an unstable expression still compiles and
+        // resolves through Instruction::Push.
         if !self.program.tracing
             && self.program.profile.is_none()
             && session.current_memory_limit.is_none()
@@ -184,7 +202,8 @@ impl Machine {
                     &expr,
                     Expr::Atom(Atom::Symbol(name))
                         if session.symbol_is_atom_evaluation_stable(name)
-                ))
+                )
+                || (inert_data_head(&expr) && session.cached_expr_is_evaluation_stable(&expr)))
         {
             self.frames.push(Frame::Literal(Some(expr)));
             return Ok(());

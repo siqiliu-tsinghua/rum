@@ -535,3 +535,22 @@ fn a_parked_literal_symbol_rechecks_its_stability_verdict() {
     let result = machine.run_until_input(&mut session).unwrap();
     assert_eq!(result, Expr::small_integer(7));
 }
+
+#[test]
+fn a_parked_literal_inert_data_rechecks_its_stability_verdict() {
+    let _entry = NativeStackEntry::enter();
+    let mut session = vm_session();
+    let name = Symbol::system("gMicroParkedElement");
+    let list = Expr::call(system_expr("List"), vec![Expr::Atom(Atom::Symbol(name))]);
+    assert!(session.cached_expr_is_evaluation_stable(&list));
+    let mut machine = Machine::new(&session, list.clone()).unwrap();
+    // The fast path pushes a literal frame for proven inert data.
+    machine.frames = vec![Frame::Literal(Some(list.clone()))];
+    session.install_system_own_value("gMicroParkedElement", Expr::small_integer(7));
+    assert!(!session.cached_expr_is_evaluation_stable(&list));
+    let result = machine.run_until_input(&mut session).unwrap();
+    assert_eq!(
+        result,
+        Expr::call(system_expr("List"), vec![Expr::small_integer(7)])
+    );
+}
