@@ -267,15 +267,37 @@ impl Cursor for Strings {
             return self.finish_value();
         }
         let Some(rule) = self.rules.get(self.rule) else {
-            let Some(ch) = self.chars.get(self.index).copied() else {
-                return self.finish_value();
-            };
-            if self.replace {
-                self.text.push(ch);
+            // All rules failed at this index. Copy the run of characters that
+            // no rule can start at in one step instead of one VM round trip
+            // per character; a match at the next index is handed back to the
+            // normal Scan phase, and the budget bounds interrupt latency.
+            let mut budget = 1024;
+            loop {
+                let Some(ch) = self.chars.get(self.index).copied() else {
+                    return self.finish_value();
+                };
+                if self.replace {
+                    self.text.push(ch);
+                }
+                self.index += 1;
+                self.rule = 0;
+                budget -= 1;
+                if budget == 0 || self.index >= self.chars.len() {
+                    return Ok(Next::Run(self));
+                }
+                let matches = self.rules.iter().any(|rule| {
+                    matcher::best_pattern_match_state(
+                        &rule.pattern,
+                        &self.chars,
+                        self.index,
+                        self.config.match_config,
+                    )
+                    .is_some()
+                });
+                if matches {
+                    return Ok(Next::Run(self));
+                }
             }
-            self.index += 1;
-            self.rule = 0;
-            return Ok(Next::Run(self));
         };
         let Some(hit) = matcher::best_pattern_match_state(
             &rule.pattern,
