@@ -26,12 +26,21 @@ test('the dispatcher is matched where a command starts, not as an argument', () 
   expect(dispatchProblems('cdx exec -s workspace-write x', false).length).toBe(1)
 })
 
+test('the run-bounded cdx dispatch shape is recognised', () => {
+  const dispatch = "scripts/run-bounded.py --timeout 21600 -- fish -c 'cdx exec -s workspace-write -' < .temp/b.md > .temp/d.log 2>&1"
+  expect(dispatchProblems(dispatch, true)).toEqual([])
+  expect(dispatchProblems(dispatch, false).length).toBe(1)
+  expect(dispatchProblems(`cd /r && ${dispatch}`, true).length).toBe(1)
+  expect(dispatchProblems("grep 'cdx exec' log", false)).toEqual([])
+})
+
 test('quoted text starts no command; the body of -c does', () => {
   expect(dispatchProblems('grep -n "AT_COMMAND\\|dispatch-brief" register.ts | head', false)).toEqual([])
   expect(dispatchProblems('grep -n -E "WORKER|worker=|grk\\)" scripts/dispatch-brief.sh | head -20; ls', false)).toEqual([])
   expect(dispatchProblems("grep -c 'x|cdx exec' log", false)).toEqual([])
   expect(dispatchProblems('grep "a\\"|dispatch-brief" f', false)).toEqual([])
   expect(dispatchProblems("bash -c 'scripts/dispatch-brief.sh 632'", false).length).toBe(1)
+  expect(dispatchProblems("fish -c 'cdx exec -s workspace-write -'", false).length).toBe(1)
   expect(dispatchProblems('sh -c "ls; scripts/dispatch-brief.sh 632"', true).length).toBe(1)
   expect(dispatchProblems("/bin/bash -lc 'scripts/dispatch-brief.sh 632'", false).length).toBe(1)
   expect(isCommit('git log --grep "x; git commit"')).toBe(false)
@@ -60,9 +69,6 @@ test('staging and committing are separate calls', () => {
 type World = {
   staged: string[]
   heads: string[]
-  stateMtimeMs: number
-  briefText: string
-  memoryTouched: boolean
   unpushed: number
   tokens: number
   tokensLater?: number
@@ -73,9 +79,6 @@ function world(overrides: Partial<World> = {}): World {
   return {
     staged: ['docs/x.md'],
     heads: ['aaaaaaaa1111 1000', 'bbbbbbbb2222 2000'],
-    stateMtimeMs: 1_500_000,
-    briefText: '# brief\n\n## Director gate of B3\n',
-    memoryTouched: true,
     unpushed: 0,
     tokens: 250_000,
     calls: [],
@@ -88,8 +91,6 @@ function seat(on: Parameters<TestBody>[1], w: World) {
   let committed = false
   on('session.root', () => ({ value: '/repo' }))
   on('fs.exists', () => ({ value: true }))
-  on('fs.stat', () => ({ value: { kind: 'file', size: 10, mtimeMs: w.stateMtimeMs, isLink: false } }))
-  on('fs.read', () => ({ value: 'brief 631, stage A; next: gate' }))
   let usageCalls = 0
   on('session.usage', () => {
     const tokens = usageCalls++ === 0 ? w.tokens : (w.tokensLater ?? w.tokens)
@@ -105,9 +106,7 @@ function seat(on: Parameters<TestBody>[1], w: World) {
       const head = (committed ? w.heads.at(-1) : w.heads[0]) ?? ''
       return ok(head + '\n')
     }
-    if (line.startsWith('git show :')) return ok(w.briefText)
     if (line.startsWith('git rev-list --count @{upstream}..HEAD')) return ok(`${w.unpushed}\n`)
-    if (argv[0] === 'sh') return ok(w.memoryTouched ? '/m/x.md\n' : '')
     return ok('')
   })
   on('tool.call', () => {
@@ -132,21 +131,8 @@ test('a commit with git add in the same call is refused', async ($, on) => {
   expect(String(ran.deny)).toMatch(/stage in its own Bash call/)
 })
 
-test('a commit before the handoff file is rewritten is refused', async ($, on) => {
-  seat(on, world({ stateMtimeMs: 900_000 }))
-  const ran = await $.tool.call({ tool: 'Bash', command: 'git commit -q -F -' })
-  expect(String(ran.deny)).toMatch(/state\.md has not been rewritten/)
-})
-
-test('a source commit needs TODO.md and the director gate', async ($, on) => {
-  seat(on, world({ staged: ['crates/rum-runtime/src/a.rs', 'docs/dev/codex/brief-631-x.md'], briefText: '# brief\n' }))
-  const ran = await $.tool.call({ tool: 'Bash', command: 'git commit -q -F -' })
-  expect(String(ran.deny)).toMatch(/TODO\.md/)
-  expect(String(ran.deny)).toMatch(/Director gate/)
-})
-
-test('an aligned source commit goes through', async ($, on) => {
-  seat(on, world({ staged: ['crates/rum-runtime/src/a.rs', 'TODO.md', 'docs/dev/codex/brief-631-x.md'] }))
+test('a source commit without TODO.md or a brief goes through (direct workflow)', async ($, on) => {
+  seat(on, world({ staged: ['crates/rum-runtime/src/a.rs'] }))
   const ran = await $.tool.call({ tool: 'Bash', command: 'git commit -q -F -' })
   expect(ran.deny).toBeUndefined()
 })
@@ -175,9 +161,8 @@ test('a dry-run dispatch is not held by the push guard', async ($, on) => {
 
 const TURN = { answer: 'done', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' } as const
 
-test('a commit above the floor compacts at the turn end and appends the handoff', async ($, on) => {
+test('a commit above the floor compacts at the turn end with the handoff instructions', async ($, on) => {
   const clock = mock.clock(on)
-  const rows = mock.session(on)
   const w = world()
   seat(on, w)
   const compacted: (string | undefined)[] = []
@@ -191,9 +176,7 @@ test('a commit above the floor compacts at the turn end and appends the handoff'
   await clock.advance(600)
   expect(compacted.length).toBe(1)
   expect(String(compacted[0])).toMatch(/Director handoff/)
-  const text = JSON.stringify(rows.appended())
-  expect(text).toMatch(/director-state/)
-  expect(text).toMatch(/brief 631, stage A/)
+  expect(String(compacted[0])).toMatch(/TODO\.md/)
 })
 
 test('a commit below the floor does not compact', async ($, on) => {

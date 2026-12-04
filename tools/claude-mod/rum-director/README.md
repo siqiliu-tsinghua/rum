@@ -13,26 +13,21 @@ Outside the rum repository every hook passes through.
 - Every guard ignores heredoc bodies: a commit message is text, not commands.
   It also ignores quoted text (a grep pattern naming the dispatcher), except
   the body of a shell's `-c`, which is a command.
-- **Commit guard**, before `git commit` runs:
-  - staging and committing are separate Bash calls (no `git add … && git
-    commit`, no `commit -a`), so the guard reads the final staged set;
-  - `.temp/director/state.md`, the director's handoff, has been rewritten
-    since the last commit;
-  - a commit that stages `crates/` also stages `TODO.md` and a brief file with
-    a `Director gate` section.
-
-  A source commit that lands with no memory file changed since the previous
-  commit raises a toast, a reminder rather than a refusal.
+- **Commit guard**, before `git commit` runs: staging and committing are
+  separate Bash calls (no `git add … && git commit`, no `commit -a`), so the
+  guard reads the final staged set. The 2026-11-30 direct workflow retired the
+  brief and handoff-file requirements: a source commit needs neither a brief
+  nor a `TODO.md` update.
 - **Compaction after every commit.** When the turn that committed ends with
   the context at 200,000 tokens or more, the mod compacts
-  (`$.session.compact`) with handoff instructions and appends `state.md` to
-  the compacted conversation. If a new turn has already started, it retries
-  at that turn's end. The owed compaction is kept in `$.state`
-  (`types/index.d.ts`), not in a module variable: an edit to the mod reloads
-  it at the turn end and cancels its timers, and the reloaded copy's
-  `session.start` schedules the compaction again.
+  (`$.session.compact`) with handoff instructions naming the harness summary,
+  `TODO.md` and the memory index as the authoritative records. If a new turn
+  has already started, it retries at that turn's end. The owed compaction is
+  kept in `$.state` (`types/index.d.ts`), not in a module variable: an edit
+  to the mod reloads it at the turn end and cancels its timers, and the
+  reloaded copy's `session.start` schedules the compaction again.
 - **Every other compaction** (manual, automatic, precomputed) gets the same
-  instructions; the manual and automatic ones also get `state.md` appended.
+  instructions.
 - The status line shows the context size after each turn.
 
 Loading: `CLAUDE_CODE_PLUGIN_DIRS` in the `env` block of `~/.claude/settings.json`

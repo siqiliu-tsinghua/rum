@@ -1,47 +1,44 @@
 import type { EngineInterface, Register } from 'claude-code'
 import type { Pending } from '../types'
 
-// The director's session discipline for the rum repository, as hooks:
-// - a dispatch guard (a brief dispatch is one background Bash call, alone);
-// - a commit guard (staging and committing are separate calls, the handoff
-//   file is rewritten before every commit, and a source commit carries its
-//   TODO.md and the brief's director gate);
+// The director's session discipline for the rum repository, as hooks, adapted
+// to the 2026-11-30 direct workflow:
+// - a dispatch guard (a worker dispatch is one background Bash call, alone);
+// - a commit guard (staging and committing are separate calls, so the guard
+//   reads the final staged set; no brief or handoff file is required, since
+//   small and medium work goes direct);
 // - a push guard (user ruling 2026-10-30: every commit is pushed at once, so a
 //   commit or a dispatch is refused while HEAD is ahead of its upstream);
-// - compaction after every commit once the context reaches FLOOR_TOKENS, with
-//   the handoff file appended to the compacted conversation;
-// - the same handoff instructions and re-injection on every other compaction.
+// - compaction after every commit once the context reaches FLOOR_TOKENS;
+// - the same handoff instructions on every other compaction.
 // Pending work lives in $.state, so a reload of the mod does not lose it.
 // Outside the rum repository every hook passes through.
 
 const FLOOR_TOKENS = 200_000
-const STATE_FILE = '.temp/director/state.md'
 const RUM_MARKER = 'crates/rum-runtime/Cargo.toml'
 
 export const INSTRUCTIONS = [
-  'Director handoff for the rum repository. Keep: the active brief and its stage;',
+  'Director handoff for the rum repository. Keep: the active line and its stage;',
   'the last commit hash; every ruling or decision the user made in this conversation,',
   'verbatim when short; questions still pending to the user; and what was promised',
   'next. Drop tool output and file contents that are on disk, naming their paths',
-  `instead. The authoritative handoff is ${STATE_FILE}, appended after this`,
-  'compaction. The user reads Chinese only: replies stay in Chinese.',
+  'instead. The authoritative records are the harness summary, TODO.md and the',
+  'memory index (MEMORY.md); recent commits are in git. The user reads Chinese',
+  'only: replies stay in Chinese.',
 ].join(' ')
 
 // Where a command starts: the start, a separator or a substitution, then any
 // VAR=value assignments and runners. An argument naming the dispatcher (a grep
 // of it, a git add of it) is not a dispatch.
 const AT_COMMAND = String.raw`(?:^|[\n;&|(\`]|\$\()\s*(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*(?:(?:bash|sh|exec|env|nohup|time)\s+)*`
-const DISPATCH = new RegExp(`${AT_COMMAND}(?:\\S*/)?(?:dispatch-brief(?:\\.sh)?(?![\\w.-])|(?:cdx|codex)\\s+exec\\b)`)
+const DISPATCH = new RegExp(`${AT_COMMAND}(?:\\S*/)?(?:dispatch-brief(?:\\.sh)?(?![\\w.-])|(?:cdx|codex|grk|mst)\\s+exec\\b)`)
 const COMMIT = /(^|[\n;&|(]\s*)(cd\s+[^;&|\n]+&&\s*)?git(\s+-C\s+\S+)?\s+commit(?![\w-])/
 const STAGE = /\bgit(\s+-C\s+\S+)?\s+(add|rm|mv|stage)\b/
 const COMMIT_ALL = /\bgit(\s+-C\s+\S+)?\s+commit(?![\w-])[^\n]*\s(-a|-am|--all)\b/
-const BRIEF = /^docs\/dev\/codex\/brief-\d+-[^/]*\.md$/
-const GATE_SECTION = /^#{2,4} Director gate/m
 
 // In $.state, not module variables: a reload of the mod (which an edit to it
 // makes at the turn end) starts the module over and cancels its timers.
 const PENDING = { plugin: 'rum-director', key: 'pending' } as const
-const INJECT = { plugin: 'rum-director', key: 'injectAtTurnEnd' } as const
 
 async function pendingOf($: EngineInterface): Promise<Pending | null> {
   const { value = null } = await $.state.get(PENDING)
@@ -66,10 +63,10 @@ export function withoutHeredocBodies(command: string): string {
 
 // A quoted string is an argument (a grep pattern, a message), not commands:
 // blank its body, so a `|` or a name inside it starts nothing. The body of
-// `-c` (bash -c '...') is a command, so it is kept, its opening quote turned
-// into `(` so that the command inside starts where AT_COMMAND looks. Only a
-// shell's -c: `grep -c 'x'` is a count.
-const SHELL_C = /(?:^|[\s;&|(/])(?:ba|z|da|k)?sh\s+(?:-[A-Za-z]+\s+)*-[A-Za-z]*c\s*$/
+// `-c` (bash -c '...', fish -c '...') is a command, so it is kept, its opening
+// quote turned into `(` so that the command inside starts where AT_COMMAND
+// looks. Only a shell's -c: `grep -c 'x'` is a count.
+const SHELL_C = /(?:^|[\s;&|(/])(?:(?:ba|z|da|k)?sh|fish)\s+(?:-[A-Za-z]+\s+)*-[A-Za-z]*c\s*$/
 export function withoutQuotedText(command: string): string {
   let out = ''
   let i = 0
@@ -156,53 +153,16 @@ async function unpushed($: EngineInterface): Promise<string | undefined> {
   return `HEAD is ${count} commit(s) ahead of its upstream: push first (git push origin main, its own call), since every commit is pushed at once (user ruling 2026-10-30).`
 }
 
+// The 2026-11-30 direct workflow retired the brief/handoff requirements: a
+// source commit needs neither a brief nor a TODO.md update. Only the push
+// rule is enforced here; the staging rule is checked before the call.
 export async function commitProblems($: EngineInterface): Promise<string[]> {
   const staged = (await git($, ['diff', '--cached', '--name-only'])).split('\n').filter(p => p !== '')
   if (staged.length === 0) return []
   const problems: string[] = []
   const ahead = await unpushed($)
   if (ahead !== undefined) problems.push(ahead)
-  const head = await headOf($)
-  const statePath = `${await root($)}/${STATE_FILE}`
-  const stateTime = (await $.fs.exists(statePath)) ? (await $.fs.stat(statePath)).mtimeMs : 0
-  if (stateTime <= head.seconds * 1000) {
-    problems.push(
-      `${STATE_FILE} has not been rewritten since the last commit (${head.hash.slice(0, 8)}): write the handoff first (brief and stage, this commit, the next step, open rulings, questions pending to the user).`,
-    )
-  }
-  if (staged.some(p => p.startsWith('crates/'))) {
-    if (!staged.includes('TODO.md')) problems.push('a source commit must carry TODO.md, aligned to what this commit lands.')
-    let hasGate = false
-    for (const brief of staged.filter(p => BRIEF.test(p))) {
-      if (GATE_SECTION.test(await git($, ['show', `:${brief}`]))) {
-        hasGate = true
-        break
-      }
-    }
-    if (!hasGate) problems.push('a source commit must carry its brief file with a "Director gate" section.')
-  }
   return problems
-}
-
-async function memoryTouchedSince($: EngineInterface, seconds: number): Promise<boolean> {
-  const dir = (await root($)).replace(/[^A-Za-z0-9]/g, '-')
-  const ran = await $.process.run(
-    ['sh', '-c', 'find "$HOME/.claude/projects/$0/memory" -maxdepth 1 -name "*.md" -newermt "@$1" | head -1', dir, String(seconds)],
-    { timeoutMs: 10_000 },
-  )
-  return ran.stdout.trim() !== ''
-}
-
-async function injectState($: EngineInterface): Promise<boolean> {
-  const path = `${await root($)}/${STATE_FILE}`
-  const text = (await $.fs.exists(path)) ? await $.fs.read(path) : `(${STATE_FILE} is missing)`
-  const appended = await $.session.append({
-    message: {
-      type: 'user',
-      content: [{ type: 'text', text: `<director-state source="${STATE_FILE}">\n${text.trim()}\n</director-state>` }],
-    },
-  })
-  return !(appended !== undefined && appended !== null && typeof appended === 'object' && 'deny' in appended && appended.deny !== undefined)
 }
 
 function wan(tokens: number | undefined): string {
@@ -229,7 +189,6 @@ async function compactAfterCommit($: EngineInterface, commit: Pending): Promise<
     $.ui.toast(`rum-director: compaction after ${commit.hash} skipped: ${result.skip}`)
     return
   }
-  if (!(await injectState($))) await $.state.set(INJECT, true)
   $.ui.toast(`rum-director: compacted after ${commit.hash}: ${wan(result.tokensBefore)} → ${wan(result.tokensAfter)}`)
 }
 
@@ -254,14 +213,10 @@ export const register: Register = on => {
     if (problems.length > 0) return { deny: `rum-director commit guard: ${problems.join(' ')}` }
 
     const before = await headOf($)
-    const sourceStaged = (await git($, ['diff', '--cached', '--name-only'])).split('\n').some(p => p.startsWith('crates/'))
     const ran = await next(e)
     const after = await headOf($)
     if (after.hash !== before.hash) {
       await $.state.set(PENDING, { hash: after.hash.slice(0, 8) })
-      if (sourceStaged && !(await memoryTouchedSince($, before.seconds))) {
-        $.ui.toast('rum-director: a source commit landed and no memory file changed since the previous commit.')
-      }
     }
     return ran
   }).catch(($, e, next) =>
@@ -273,8 +228,6 @@ export const register: Register = on => {
     if (e.agentId !== undefined || !(await isRum($))) return result
     const { context } = await $.session.usage()
     if (context.tokens !== undefined) $.ui.status(`ctx ${wan(context.tokens)}`)
-    const { value: inject = false } = await $.state.get(INJECT)
-    if (inject && (await injectState($))) await $.state.set(INJECT, false)
     const commit = await pendingOf($)
     if (commit !== null && !e.isAborted) {
       if (context.tokens === undefined || context.tokens < FLOOR_TOKENS) {
@@ -309,7 +262,6 @@ export const register: Register = on => {
     const result = await next({ ...e, instructions })
     if (result.skip === undefined && e.trigger !== 'precompute') {
       await $.state.set(PENDING, null)
-      if (!(await injectState($))) await $.state.set(INJECT, true)
     }
     return result
   }).catch(($, e, next) => next(e))
