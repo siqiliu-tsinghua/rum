@@ -36,11 +36,19 @@ v0.3.0 was tagged 2026-12-01 at `72b3e5d3`; release notes are in `CHANGELOG.md`.
   +27.8% this run; 21–23% earlier), so the isolated A/B is the claim. The
   census and ownership inventories record the two new call edges and macro
   rows.
-- Next lever: extend the literal-frame path to stable inert data (list
-  literals, stability-checked without a per-call scan), then the
-  interpreter per-instruction cost (`Machine::run` ≈62% inclusive). Top
-  labels: list-literal +713%, with-deep-body +446%, rule-rhs/replaceall
-  +346%, do-count +237%, matcher +226%.
+- Perf `fd6514e2` (stable inert data): a `List`/`Rule`/`Key`/`RuleDelayed`
+  call the stability cache proves a fixed point returns through the literal
+  frame, rechecked at execution against the same cache; Association is
+  excluded so a wide literal cannot thrash the call-cache cap. Isolated
+  4-pair old-VM vs new-VM A/B: median +0.22%, 37 labels >1% faster / 38
+  slower, none >10% slower. Walker-referenced +27.8% → +26.2% (base drift
+  +0.7%), labels >100% slower 33 → 27: list-literal +713% → +111%,
+  table-small +151% → +38%, appendto-list-large +177% → +36%,
+  replace-leaf +147% → +28%. The falsifier fails without the recheck.
+- Next lever: the interpreter per-instruction cost (`Machine::run` ≈62%
+  inclusive) and the remaining per-evaluation compile paths. Top labels:
+  with-deep-body +285%, rule-rhs/replaceall +266%, matcher +229%,
+  do-count +209%.
 - D (cutover + walker/568-frame deletion) is blocked on performance. Working
   bar (adopted pending the user's confirmation): no panel label >2x slower,
   per-label median ≤10%. Checklist: `.temp/director/stage-d-checklist.md`.
@@ -55,7 +63,7 @@ v0.3.0 was tagged 2026-12-01 at `72b3e5d3`; release notes are in `CHANGELOG.md`.
 ## Known environment-dependent test failures
 
 Baseline measured 2026-12-04 (this host, `RUST_TEST_THREADS=8`, `-j8`):
-**4,294 passed / 0 failed / 67 ignored**. The six `retention_closure` entries
+**4,296 passed / 0 failed / 67 ignored**. The six `retention_closure` entries
 depend on uncommitted `.temp/` artifacts, profiler environment variables, or a
 rustc oracle; do not chase them unless the task is about them. Compare by test
 name, not by count.
