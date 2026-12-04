@@ -3,11 +3,16 @@
 The director's session discipline for this repository, as Claude Code hooks.
 Outside the rum repository every hook passes through.
 
-- **Dispatch guard.** A `scripts/dispatch-brief.sh` (or `cdx exec`/`codex exec`)
-  call must be its own Bash call with `run_in_background: true`: not chained,
-  piped or `&`-detached. `DRY_RUN=1` is exempt. The dispatcher is matched
-  only where a command starts (after any `VAR=value` assignments and a
-  runner such as `bash`), so a `grep` or a `git add` naming the script passes.
+- **Dispatch guard.** A worker dispatch (`cdx exec`, `grk exec`, `mst exec`)
+  must be its own Bash call with `run_in_background: true`: not chained,
+  piped or `&`-detached. `DRY_RUN=1` is exempt. The worker entry is the
+  wrapper function, never the binary: `cdx` is `with_proxy codex` over
+  127.0.0.1:10808, so a bare `codex exec` is refused — it silently drops the
+  proxy (2026-12-05: it died on workspace routing timeouts in four minutes).
+  The dispatcher is matched only where a command starts (after any
+  `VAR=value` assignments and a runner such as `bash`), so a `grep` or a
+  `git add` naming it passes. The 2026-11-30 overhaul retired
+  `scripts/dispatch-brief.sh`; a path naming it is no longer a dispatch.
   This replaces the old `.claude/hooks/guard-dispatch.py`, which had not been
   wired since the move to Linux.
 - **Background guard.** Every other `run_in_background` Bash call must be

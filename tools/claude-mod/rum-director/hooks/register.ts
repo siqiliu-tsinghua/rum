@@ -31,7 +31,12 @@ export const INSTRUCTIONS = [
 // VAR=value assignments and runners. An argument naming the dispatcher (a grep
 // of it, a git add of it) is not a dispatch.
 const AT_COMMAND = String.raw`(?:^|[\n;&|(\`]|\$\()\s*(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*(?:(?:bash|sh|exec|env|nohup|time)\s+)*`
-const DISPATCH = new RegExp(`${AT_COMMAND}(?:\\S*/)?(?:dispatch-brief(?:\\.sh)?(?![\\w.-])|(?:cdx|codex|grk|mst)\\s+exec\\b)`)
+// The worker entry is the wrapper function: `cdx` is `with_proxy codex` over
+// 127.0.0.1:10808 (and likewise grk/mst). A bare `codex exec` silently drops
+// the proxy (2026-12-05: it died on workspace routing timeouts in four
+// minutes), so it is refused below; DRY_RUN=1 stays the escape for probes.
+const DISPATCH = new RegExp(`${AT_COMMAND}(?:\\S*/)?(?:cdx|codex|grk|mst)\\s+exec\\b`)
+const BARE_CODEX = new RegExp(`${AT_COMMAND}(?:\\S*/)?codex\\s+exec\\b`)
 const COMMIT = /(^|[\n;&|(]\s*)(cd\s+[^;&|\n]+&&\s*)?git(\s+-C\s+\S+)?\s+commit(?![\w-])/
 const STAGE = /\bgit(\s+-C\s+\S+)?\s+(add|rm|mv|stage)\b/
 const COMMIT_ALL = /\bgit(\s+-C\s+\S+)?\s+commit(?![\w-])[^\n]*\s(-a|-am|--all)\b/
@@ -109,6 +114,9 @@ export function dispatchProblems(full: string, background: boolean): string[] {
   if (/&&|\|\||;|\n/.test(command)) problems.push('it is chained with other commands (&&, ||, ; or a newline)')
   if (/(^|[^|])\|(?!\|)/.test(command)) problems.push('it is piped (pipefail plus a closed pipe kills the dispatcher before it dispatches)')
   if (/(?<![>&])&(?!&)/.test(command)) problems.push("it is detached with a bare '&'")
+  if (BARE_CODEX.test(command)) {
+    problems.push("it runs the bare codex binary, which drops the 127.0.0.1:10808 proxy; dispatch through the cdx function (fish -c 'cdx exec ...')")
+  }
   if (!background) problems.push('run_in_background is not true (a foreground dispatch dies at the Bash tool timeout)')
   return problems
 }

@@ -3,27 +3,38 @@ import type { TestBody } from 'claude-code/testing'
 import { backgroundProblems, dispatchProblems, isCommit, stagingProblem } from '../hooks/register.ts'
 
 test('a dispatch must be one background call, alone', () => {
-  expect(dispatchProblems('scripts/dispatch-brief.sh 631', true)).toEqual([])
-  expect(dispatchProblems('DRY_RUN=1 scripts/dispatch-brief.sh 631 && ls', false)).toEqual([])
-  expect(dispatchProblems('scripts/dispatch-brief.sh 631 2>&1 < /dev/null', true)).toEqual([])
-  expect(dispatchProblems('git commit -q && scripts/dispatch-brief.sh 631', true).length).toBe(1)
-  expect(dispatchProblems('scripts/dispatch-brief.sh 631 | tee x.log', true).length).toBe(1)
-  expect(dispatchProblems('scripts/dispatch-brief.sh 631 &', true).length).toBe(1)
-  expect(dispatchProblems('scripts/dispatch-brief.sh 631', false).length).toBe(1)
+  expect(dispatchProblems('cdx exec -s workspace-write -', true)).toEqual([])
+  expect(dispatchProblems('DRY_RUN=1 cdx exec --help && ls', false)).toEqual([])
+  expect(dispatchProblems('cdx exec -s workspace-write - 2>&1 < /dev/null', true)).toEqual([])
+  expect(dispatchProblems('git commit -q && cdx exec -s workspace-write -', true).length).toBe(1)
+  expect(dispatchProblems('cdx exec -s workspace-write - | tee x.log', true).length).toBe(1)
+  expect(dispatchProblems('cdx exec -s workspace-write - &', true).length).toBe(1)
+  expect(dispatchProblems('cdx exec -s workspace-write -', false).length).toBe(1)
   expect(dispatchProblems('ls -la', false)).toEqual([])
 })
 
 test('the dispatcher is matched where a command starts, not as an argument', () => {
-  expect(dispatchProblems('grep -n CDX_FORK scripts/dispatch-brief.sh', false)).toEqual([])
-  expect(dispatchProblems('git add scripts/dispatch-brief.sh docs/x.md', false)).toEqual([])
-  expect(dispatchProblems('sed -n 1,40p scripts/dispatch-brief.sh | head', false)).toEqual([])
+  expect(dispatchProblems('grep -n CDX_FORK cdx exec', false)).toEqual([])
+  expect(dispatchProblems('git add cdx exec', false)).toEqual([])
+  expect(dispatchProblems('sed -n 1,40p cdx exec | head', false)).toEqual([])
   expect(dispatchProblems('echo "cdx exec"', false)).toEqual([])
-  expect(dispatchProblems("git commit -q -F - <<'EOF'\nscripts/dispatch-brief.sh 631 next\nEOF", false)).toEqual([])
-  expect(dispatchProblems('CDX_FORK=abc GRK_RESUME=1 scripts/dispatch-brief.sh 631', true)).toEqual([])
-  expect(dispatchProblems('bash /home/remi/dev/rum/scripts/dispatch-brief.sh 631', false).length).toBe(1)
-  expect(dispatchProblems('ls && ./scripts/dispatch-brief.sh 631', true).length).toBe(1)
-  expect(dispatchProblems('x=$(scripts/dispatch-brief.sh 631)', false).length).toBe(1)
+  expect(dispatchProblems("git commit -q -F - <<'EOF'\ncdx exec -s workspace-write -\nEOF", false)).toEqual([])
+  expect(dispatchProblems('CDX_FORK=abc GRK_RESUME=1 cdx exec -s workspace-write -', true)).toEqual([])
+  expect(dispatchProblems("bash -c 'cdx exec -s workspace-write -'", false).length).toBe(1)
+  expect(dispatchProblems('ls && ./cdx exec -s workspace-write -', true).length).toBe(1)
+  expect(dispatchProblems('x=$(cdx exec -s workspace-write -)', false).length).toBe(1)
   expect(dispatchProblems('cdx exec -s workspace-write x', false).length).toBe(1)
+})
+
+test('a dispatch goes through the wrapper function, not the bare binary', () => {
+  const bare = "scripts/run-bounded.py --timeout 7200 -- fish -c 'codex exec -s workspace-write -' < .temp/b.md > .temp/d.log 2>&1"
+  expect(dispatchProblems(bare, true).length).toBe(1)
+  expect(dispatchProblems('codex exec --help', false).length).toBe(2)
+  expect(dispatchProblems('DRY_RUN=1 codex exec --help', false)).toEqual([])
+  expect(dispatchProblems('grep "codex exec" log', false)).toEqual([])
+  expect(dispatchProblems('echo codex exec', false)).toEqual([])
+  const wrapped = "scripts/run-bounded.py --timeout 7200 -- fish -c 'cdx exec -s workspace-write -' < .temp/b.md > .temp/d.log 2>&1"
+  expect(dispatchProblems(wrapped, true)).toEqual([])
 })
 
 test('the run-bounded cdx dispatch shape is recognised', () => {
@@ -47,18 +58,18 @@ test('a background job is bounded and its stdin is closed', () => {
   // A dispatch keeps its own guard and its run-bounded shape.
   const dispatch = "scripts/run-bounded.py --timeout 21600 -- fish -c 'cdx exec -s workspace-write -' < .temp/b.md > .temp/d.log 2>&1"
   expect(backgroundProblems(dispatch, true)).toEqual([])
-  expect(backgroundProblems('scripts/dispatch-brief.sh 631', true)).toEqual([])
+  expect(backgroundProblems('cdx exec -s workspace-write -', true)).toEqual([])
 })
 
 test('quoted text starts no command; the body of -c does', () => {
-  expect(dispatchProblems('grep -n "AT_COMMAND\\|dispatch-brief" register.ts | head', false)).toEqual([])
-  expect(dispatchProblems('grep -n -E "WORKER|worker=|grk\\)" scripts/dispatch-brief.sh | head -20; ls', false)).toEqual([])
+  expect(dispatchProblems('grep -n "AT_COMMAND\\|BARE_CODEX" register.ts | head', false)).toEqual([])
+  expect(dispatchProblems('grep -n -E "WORKER|worker=|grk\\)" hooks/register.ts | head -20; ls', false)).toEqual([])
   expect(dispatchProblems("grep -c 'x|cdx exec' log", false)).toEqual([])
-  expect(dispatchProblems('grep "a\\"|dispatch-brief" f', false)).toEqual([])
-  expect(dispatchProblems("bash -c 'scripts/dispatch-brief.sh 632'", false).length).toBe(1)
+  expect(dispatchProblems('grep "a\\"|codex exec" f', false)).toEqual([])
+  expect(dispatchProblems("bash -c 'cdx exec -s workspace-write -'", false).length).toBe(1)
   expect(dispatchProblems("fish -c 'cdx exec -s workspace-write -'", false).length).toBe(1)
-  expect(dispatchProblems('sh -c "ls; scripts/dispatch-brief.sh 632"', true).length).toBe(1)
-  expect(dispatchProblems("/bin/bash -lc 'scripts/dispatch-brief.sh 632'", false).length).toBe(1)
+  expect(dispatchProblems('sh -c "ls; cdx exec -s workspace-write -"', true).length).toBe(1)
+  expect(dispatchProblems("/bin/bash -lc 'cdx exec -s workspace-write -'", false).length).toBe(1)
   expect(isCommit('git log --grep "x; git commit"')).toBe(false)
   expect(stagingProblem('git commit -q -m "then git add the rest"')).toBeUndefined()
 })
@@ -137,7 +148,7 @@ function seat(on: Parameters<TestBody>[1], w: World) {
 test('a dispatch chained after a commit is refused', async ($, on) => {
   const w = world()
   seat(on, w)
-  const ran = await $.tool.call({ tool: 'Bash', command: 'git commit -q -F - && scripts/dispatch-brief.sh 631', run_in_background: true })
+  const ran = await $.tool.call({ tool: 'Bash', command: 'git commit -q -F - && cdx exec -s workspace-write -', run_in_background: true })
   expect(String(ran.deny)).toMatch(/dispatch guard/)
 })
 
@@ -162,16 +173,16 @@ test('a commit while the previous one is unpushed is refused', async ($, on) => 
 test('a dispatch is refused until HEAD is pushed, and goes through after', async ($, on) => {
   const w = world({ unpushed: 2 })
   seat(on, w)
-  const refused = await $.tool.call({ tool: 'Bash', command: 'scripts/dispatch-brief.sh 636', run_in_background: true })
+  const refused = await $.tool.call({ tool: 'Bash', command: 'cdx exec -s workspace-write -', run_in_background: true })
   expect(String(refused.deny)).toMatch(/push guard: HEAD is 2 commit/)
   w.unpushed = 0
-  const ran = await $.tool.call({ tool: 'Bash', command: 'scripts/dispatch-brief.sh 636', run_in_background: true })
+  const ran = await $.tool.call({ tool: 'Bash', command: 'cdx exec -s workspace-write -', run_in_background: true })
   expect(ran.deny).toBeUndefined()
 })
 
 test('a dry-run dispatch is not held by the push guard', async ($, on) => {
   seat(on, world({ unpushed: 3 }))
-  const ran = await $.tool.call({ tool: 'Bash', command: 'DRY_RUN=1 scripts/dispatch-brief.sh 636', run_in_background: true })
+  const ran = await $.tool.call({ tool: 'Bash', command: 'DRY_RUN=1 cdx exec -s workspace-write -', run_in_background: true })
   expect(ran.deny).toBeUndefined()
 })
 

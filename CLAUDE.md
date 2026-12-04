@@ -119,6 +119,11 @@ rulings; the old text survives only in git history.
   A job expected to run past ~10 minutes gets a Monitor watchdog on its
   progress file; an auto-backgrounded call is inspected at once, never waited
   on. Progress goes to a flushed log, not a buffered pipe.
+- **A dispatch enters through the worker wrapper, not the binary.** `cdx` is
+  `with_proxy codex` over 127.0.0.1:10808 (`grk` = `with_proxy grok`,
+  `mst` = `with_proxy vibe`); the bare binary drops the proxy and is a silent
+  semantic downgrade, not a cosmetic slip (2026-12-05: a bare `codex exec`
+  died on workspace routing timeouts; the mod now refuses one).
 
 ## Diagnosis, short form
 
