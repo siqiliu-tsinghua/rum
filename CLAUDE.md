@@ -23,6 +23,11 @@ this file under 200 lines; it is read on every call.
   user before implementation. The complete-inventory rule is reserved for
   safety and correctness claims (a named safety property, a semantic
   contract, a destructive operation), never for process campaigns.
+- **The director mod** (`tools/claude-mod/rum-director`, restored and adapted
+  2026-12-04) enforces a background-only dispatch, staging and committing in
+  separate calls, push-before-commit, and post-commit compaction at the 200k
+  floor. It loads through `CLAUDE_CODE_PLUGIN_DIRS`; a config change needs a
+  Claude Code restart.
 
 ## Ruling record (2026-11-30)
 
