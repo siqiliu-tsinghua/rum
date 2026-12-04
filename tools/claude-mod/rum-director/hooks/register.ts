@@ -35,7 +35,7 @@ const AT_COMMAND = String.raw`(?:^|[\n;&|(\`]|\$\()\s*(?:[A-Za-z_][A-Za-z0-9_]*=
 // 127.0.0.1:10808 (and likewise grk/mst). A bare `codex exec` silently drops
 // the proxy (2026-12-05: it died on workspace routing timeouts in four
 // minutes), so it is refused below; DRY_RUN=1 stays the escape for probes.
-const DISPATCH = new RegExp(`${AT_COMMAND}(?:\\S*/)?(?:cdx|codex|grk|mst)\\s+exec\\b`)
+const DISPATCH = new RegExp(`${AT_COMMAND}(?:\\S*/)?(?:(?:cdx|codex|grk|mst)\\s+exec\\b|dispatch-worker(?:\\.sh)?(?![\\w.-]))`)
 const BARE_CODEX = new RegExp(`${AT_COMMAND}(?:\\S*/)?codex\\s+exec\\b`)
 const COMMIT = /(^|[\n;&|(]\s*)(cd\s+[^;&|\n]+&&\s*)?git(\s+-C\s+\S+)?\s+commit(?![\w-])/
 const STAGE = /\bgit(\s+-C\s+\S+)?\s+(add|rm|mv|stage)\b/

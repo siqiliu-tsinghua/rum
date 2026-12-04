@@ -3,7 +3,8 @@
 The director's session discipline for this repository, as Claude Code hooks.
 Outside the rum repository every hook passes through.
 
-- **Dispatch guard.** A worker dispatch (`cdx exec`, `grk exec`, `mst exec`)
+- **Dispatch guard.** A worker dispatch (`scripts/dispatch-worker.sh <prompt>
+  <log>`, `cdx exec`, `grk exec`, `mst exec`)
   must be its own Bash call with `run_in_background: true`: not chained,
   piped or `&`-detached. `DRY_RUN=1` is exempt. The worker entry is the
   wrapper function, never the binary: `cdx` is `with_proxy codex` over

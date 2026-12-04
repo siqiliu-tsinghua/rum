@@ -10,10 +10,16 @@ test('a dispatch must be one background call, alone', () => {
   expect(dispatchProblems('cdx exec -s workspace-write - | tee x.log', true).length).toBe(1)
   expect(dispatchProblems('cdx exec -s workspace-write - &', true).length).toBe(1)
   expect(dispatchProblems('cdx exec -s workspace-write -', false).length).toBe(1)
+  expect(dispatchProblems('scripts/dispatch-worker.sh .temp/b.md .temp/d.log', true)).toEqual([])
+  expect(dispatchProblems('scripts/dispatch-worker.sh .temp/b.md .temp/d.log', false).length).toBe(1)
+  expect(dispatchProblems('git commit -q && scripts/dispatch-worker.sh .temp/b.md .temp/d.log', true).length).toBe(1)
   expect(dispatchProblems('ls -la', false)).toEqual([])
 })
 
 test('the dispatcher is matched where a command starts, not as an argument', () => {
+  expect(dispatchProblems('grep -n dispatch-worker scripts/README.md', false)).toEqual([])
+  expect(dispatchProblems('git add scripts/dispatch-worker.sh', false)).toEqual([])
+  expect(dispatchProblems('bash scripts/dispatch-worker.sh .temp/b.md .temp/d.log', false).length).toBe(1)
   expect(dispatchProblems('grep -n CDX_FORK cdx exec', false)).toEqual([])
   expect(dispatchProblems('git add cdx exec', false)).toEqual([])
   expect(dispatchProblems('sed -n 1,40p cdx exec | head', false)).toEqual([])

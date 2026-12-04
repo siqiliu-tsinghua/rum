@@ -21,6 +21,27 @@ invocation.
   call-graph output. macOS only: there is no Linux producer for this format.
 - `sample-attribute-callers.py` — attribute a target leaf symbol's samples to its
   nearest interesting callers.
+- `probe-build.py` — content-addressed probe builds: one assembled tree at one
+  stable absolute path, reused when the tree, toolchain and flags hash match;
+  measurements are never reused, and one arm per round is rebuilt with
+  `--force` as a sha256 spot-check (user ruling 2026-11-07).
+- `perf-panel.py` — rum-vs-rum instruction panels: `arms` builds two arms at
+  one source path, `panel --engine cli` walks the labels in
+  `tools/perf-panel/labels.json` (perf instruction slopes at N and 2N),
+  `summary`, `attr` (callgrind attribution), `pathcal`/`structure`. The
+  campaign `resume` engine needs `tools/perf-panel/harness`, which was not
+  restored (2026-12-05); the cli engine is complete.
+
+## Worker dispatch and workspace hygiene
+
+- `dispatch-worker.sh` — dispatch a prompt to the cdx worker. `cdx` is the
+  interactive-shell function `with_proxy codex` over 127.0.0.1:10808; the
+  script refuses a bare codex binary. Only cdx is supported (2026-12-05). It
+  feeds the prompt on stdin, runs under `memory-scope.sh` and its own
+  `run-bounded.py` bound (`DISPATCH_TIMEOUT`, default 7200 s). Invoke it as one
+  background Bash call; the rum-director mod enforces that shape.
+- `clean-temp.py` — prune `.temp/` after a commit and push (dry-run by
+  default, `--apply` deletes; `./target` is kept entirely).
 
 ## Test and run safety
 
