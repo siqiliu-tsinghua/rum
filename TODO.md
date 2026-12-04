@@ -45,10 +45,26 @@ v0.3.0 was tagged 2026-12-01 at `72b3e5d3`; release notes are in `CHANGELOG.md`.
   +0.7%), labels >100% slower 33 → 27: list-literal +713% → +111%,
   table-small +151% → +38%, appendto-list-large +177% → +36%,
   replace-leaf +147% → +28%. The falsifier fails without the recheck.
-- Next lever: the interpreter per-instruction cost (`Machine::run` ≈62%
-  inclusive) and the remaining per-evaluation compile paths. Top labels:
-  with-deep-body +285%, rule-rhs/replaceall +266%, matcher +229%,
-  do-count +209%.
+- Perf `a1a03e9a` (default-attribute memo): the VM stability walk and list
+  compilation asked for a symbol's default attribute set once per data node
+  (2.24M lookups in a 20k-iteration rule-RHS probe, 53% of its
+  instructions). The default set is now memoized by interned symbol id in
+  test/`--features` builds only, so the walker CLI stays byte-identical; a
+  constant-key mutation of the cache fails the per-symbol falsifier.
+  Callgrind: rule-rhs-deep 2,777M → 1,447M Ir (−47.9%), with-deep 3,555M →
+  1,932M (−45.6%), replaceall-simple −11.5%; matchq/matcher unchanged.
+  Isolated 4-pair old-VM vs new-VM panel: rule-rhs −49.5% (4/4 pairs),
+  with-deep −47.6% (4/4), replace-leaf −27.7%, deletecases-leaf −23.7%,
+  take-multispec −15.2%, replaceall-simple −13.2%; 37 labels >1% faster,
+  21 slower. The slower set is sub-millisecond label noise: association
+  reads and sort-default-wide alternate sign with pair order and their
+  instruction counts fall or hold (association −3.0%, sort +0.14%).
+- Next lever: the VM's per-iteration compilation of loop bodies and scoped
+  applications (`push_expression` → `temporary_code`; matchq/matcher are
+  still +196%/+229% with compilation near 16% of instructions) and the
+  dispatch loop (`Machine::run` self ≈20% on matchq). Block-reuse caches
+  were already rejected twice; attack the compile cost and the instruction
+  loop directly.
 - D (cutover + walker/568-frame deletion) is blocked on performance. Working
   bar (adopted pending the user's confirmation): no panel label >2x slower,
   per-label median ≤10%. Checklist: `.temp/director/stage-d-checklist.md`.
@@ -63,7 +79,7 @@ v0.3.0 was tagged 2026-12-01 at `72b3e5d3`; release notes are in `CHANGELOG.md`.
 ## Known environment-dependent test failures
 
 Baseline measured 2026-12-04 (this host, `RUST_TEST_THREADS=8`, `-j8`):
-**4,296 passed / 0 failed / 67 ignored**. The six `retention_closure` entries
+**4,297 passed / 0 failed / 67 ignored**. The six `retention_closure` entries
 depend on uncommitted `.temp/` artifacts, profiler environment variables, or a
 rustc oracle; do not chase them unless the task is about them. Compare by test
 name, not by count.
