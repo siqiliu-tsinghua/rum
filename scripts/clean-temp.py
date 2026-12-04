@@ -27,6 +27,9 @@ Identification. Every entry under .temp and every directory under
     RULING and never touched until the user adjudicates them: ruling 858
     made the campaign's raw evidence sealed until its final gate, and the
     2026-11-30 overhaul retired the process without holding that gate.
+    The user retired the existing family on 2026-12-05 (option C: 130
+    entries, 137.98 GiB deleted; the register records it); the pattern
+    stays as a net, so a reappearing root is reported as RULING again.
   * other     — any other directory is reported as RULING (size when
     above REPORT_MIN), never deleted.
 

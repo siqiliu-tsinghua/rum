@@ -17,6 +17,13 @@
 # root files and the re-grounding of the campaign are recorded at
 # .temp/director/ruling-858.md.
 #
+# 2026-12-05: the user retired the campaign re-grounding working set that
+# this register never listed (option C, no archive): .temp/cm4-*, .temp/
+# g15-c2, and .temp/director/{812-*, c51-*, campaign-783, live-lib-783,
+# switch-783, r4, r4-install, gate-c*} were deleted (130 entries,
+# 137.98 GiB). The entries below are the surviving sealed records and are
+# unchanged by that retirement.
+#
 # Format: one `brief-NNN`, `gate-NNN`, `gate-cNNN` or `path:<relative path
 # under .temp>` per line; `#` starts a comment. A brief entry covers every
 # root of that number (brief-807 covers brief-807a..brief-807f); a gate
