@@ -10,6 +10,13 @@ Outside the rum repository every hook passes through.
   runner such as `bash`), so a `grep` or a `git add` naming the script passes.
   This replaces the old `.claude/hooks/guard-dispatch.py`, which had not been
   wired since the move to Linux.
+- **Background guard.** Every other `run_in_background` Bash call must be
+  wrapped in `scripts/run-bounded.py --timeout` and must redirect stdin
+  (`</dev/null` for a CLI). A hung job never exits, so its completion notice
+  never fires and the session can wait unbounded; 2026-12-05 a valgrind
+  client blocked on the inherited socket stdin for two hours. Dispatches are
+  exempt (their own guard and wrapper cover them); `ALLOW_UNBOUNDED=1` is the
+  escape.
 - Every guard ignores heredoc bodies: a commit message is text, not commands.
   It also ignores quoted text (a grep pattern naming the dispatcher), except
   the body of a shell's `-c`, which is a command.

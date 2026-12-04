@@ -113,6 +113,26 @@ export function dispatchProblems(full: string, background: boolean): string[] {
   return problems
 }
 
+// A background job must be bounded and must not inherit an interactive stdin:
+// a hung process never exits, so the completion notification never fires and
+// the session can wait unbounded (2026-12-05: a valgrind client blocked on a
+// socket stdin for two hours). A dispatch is exempt: its guard and its own
+// run-bounded wrapper cover it. ALLOW_UNBOUNDED=1 and DRY_RUN=1 are escapes.
+export function backgroundProblems(full: string, background: boolean): string[] {
+  if (!background) return []
+  const command = commandText(full)
+  if (isDispatch(full)) return []
+  if (command.includes('DRY_RUN=1') || command.includes('ALLOW_UNBOUNDED=1')) return []
+  const problems: string[] = []
+  if (!command.includes('run-bounded.py')) {
+    problems.push('it is not wrapped in scripts/run-bounded.py --timeout (a hung job never exits, so its completion notice never fires)')
+  }
+  if (!/<\s*\S/.test(command)) {
+    problems.push('stdin is not redirected (add </dev/null for a CLI: it can block forever on the inherited socket)')
+  }
+  return problems
+}
+
 export function stagingProblem(full: string): string | undefined {
   const command = commandText(full)
   if (STAGE.test(command) || COMMIT_ALL.test(command)) {
@@ -200,6 +220,12 @@ export const register: Register = on => {
     if (dispatch.length > 0) {
       return {
         deny: `rum-director dispatch guard: ${dispatch.join('; ')}. A dispatch is its own single Bash call with run_in_background: true; commit first, in a separate call. (DRY_RUN=1 is exempt.)`,
+      }
+    }
+    const unbounded = backgroundProblems(command, e.run_in_background === true)
+    if (unbounded.length > 0) {
+      return {
+        deny: `rum-director background guard: ${unbounded.join('; ')}. Bound the job and close its stdin, then inspect progress instead of waiting on an exit notice. (ALLOW_UNBOUNDED=1 is the escape.)`,
       }
     }
     if (isDispatch(command)) {

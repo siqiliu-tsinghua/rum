@@ -112,6 +112,13 @@ rulings; the old text survives only in git history.
   `RUST_TEST_THREADS=8` with `--no-fail-fast`. Timing, perf and callgrind
   runs are serial and run alone. Long or hang-prone commands go through
   `scripts/run-bounded.py --timeout SECONDS -- <command>`.
+- **Background jobs are bounded at launch and watched.** Every
+  `run_in_background` call carries `run-bounded.py` and closes stdin
+  (`</dev/null` for CLIs): a hung process never exits, so its exit notification
+  never fires (2026-12-05, a valgrind client blocked on stdin cost two hours).
+  A job expected to run past ~10 minutes gets a Monitor watchdog on its
+  progress file; an auto-backgrounded call is inspected at once, never waited
+  on. Progress goes to a flushed log, not a buffered pipe.
 
 ## Diagnosis, short form
 

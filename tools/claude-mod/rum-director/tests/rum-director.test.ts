@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
-import { dispatchProblems, isCommit, stagingProblem } from '../hooks/register.ts'
+import { backgroundProblems, dispatchProblems, isCommit, stagingProblem } from '../hooks/register.ts'
 
 test('a dispatch must be one background call, alone', () => {
   expect(dispatchProblems('scripts/dispatch-brief.sh 631', true)).toEqual([])
@@ -32,6 +32,22 @@ test('the run-bounded cdx dispatch shape is recognised', () => {
   expect(dispatchProblems(dispatch, false).length).toBe(1)
   expect(dispatchProblems(`cd /r && ${dispatch}`, true).length).toBe(1)
   expect(dispatchProblems("grep 'cdx exec' log", false)).toEqual([])
+})
+
+test('a background job is bounded and its stdin is closed', () => {
+  expect(backgroundProblems('cargo build', true).length).toBe(2)
+  expect(backgroundProblems('cargo build', false)).toEqual([])
+  expect(backgroundProblems('python3 scripts/run-bounded.py --timeout 600 -- cargo build </dev/null', true)).toEqual([])
+  expect(backgroundProblems('python3 scripts/run-bounded.py --timeout 600 -- cargo build', true).length).toBe(1)
+  expect(backgroundProblems('cargo build </dev/null', true).length).toBe(1)
+  expect(backgroundProblems('ALLOW_UNBOUNDED=1 cargo build', true)).toEqual([])
+  expect(backgroundProblems('DRY_RUN=1 cargo build', true)).toEqual([])
+  // A quoted mention is an argument, not a wrapper or a redirect.
+  expect(backgroundProblems("grep 'run-bounded.py' x", true).length).toBe(2)
+  // A dispatch keeps its own guard and its run-bounded shape.
+  const dispatch = "scripts/run-bounded.py --timeout 21600 -- fish -c 'cdx exec -s workspace-write -' < .temp/b.md > .temp/d.log 2>&1"
+  expect(backgroundProblems(dispatch, true)).toEqual([])
+  expect(backgroundProblems('scripts/dispatch-brief.sh 631', true)).toEqual([])
 })
 
 test('quoted text starts no command; the body of -c does', () => {
