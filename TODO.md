@@ -91,16 +91,21 @@ v0.3.0 was tagged 2026-12-01 at `72b3e5d3`; release notes are in `CHANGELOG.md`.
   +194..205%, matchq +193..197%, do-count-null +162%. Remaining clusters:
   matcher/matchq compile + dispatch, replaceall and rule-RHS compile, block
   repeat, wide no-match scans, downvalue lookup, module chain escape.
-- Next lever: compile a Do/Table/Sum/Product body and a scoped application
-  once into a nested block (the `Frame::Each` shape Map/Fold already use)
-  instead of `push_expression` → `temporary_code` per iteration. That
-  changes per-iteration block freshness semantics, so it needs a 1-2 page
-  design note drafted by cdx and confirmed by the user before
-  implementation. Then the dispatch loop (`Machine::run` self ≈20% on
-  matchq). Block-reuse caches were already rejected twice.
-- D (cutover + walker/568-frame deletion) is blocked on performance. Working
-  bar (adopted pending the user's confirmation): no panel label >2x slower,
-  per-label median ≤10%. Checklist: `.temp/director/stage-d-checklist.md`.
+- Next lever, design confirmed 2026-12-05: compile a Do/Table/Sum/Product
+  body once into a nested block (the `Frame::Each` shape Map/Fold use)
+  instead of `push_expression` → `temporary_code` per iteration. The note
+  (cdx, reviewed against source, confirmed by the user) is
+  `docs/dev/suspension-vm-nested-body-design-2026-12-05.md`; rulings: the
+  four-distinct-head bound is accepted for the first version; the iterator
+  part lands first, `RepeatedTiming` is a separate later A/B, and the
+  With/Module scoped children are a follow-up. Expected −8..15% on matchq
+  labels and −5..10% on replaceall/rule-rhs; those sit at +193..226%, so
+  this does not cross 2x alone. Implementation is paused 2026-12-05 for
+  worker availability (cdx quota). Then the dispatch loop (`Machine::run`
+  self ≈20% on matchq). Block-reuse caches were already rejected twice.
+- D (cutover + walker/568-frame deletion) is blocked on performance. Bar
+  confirmed by the user 2026-12-05: no panel label >2x slower, per-label
+  median ≤10%. Checklist: `.temp/director/stage-d-checklist.md`.
 
 ## Standing engineering debt
 
