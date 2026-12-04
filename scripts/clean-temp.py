@@ -1,36 +1,44 @@
 #!/usr/bin/env python3
-"""clean-temp.py — post-commit disk cleanup (user ruling 2026-11-07).
+"""clean-temp.py — post-commit disk cleanup.
 
-Run after every commit and push: prune .temp/.
-Default is a dry-run; --apply performs the deletions.
+Default is a dry-run; --apply performs the deletions. The workspace
+`./target` is kept entirely (user ruling 2026-11-07): the disk blowup came
+from .temp, not from target, which is large but bounded.
 
-The workspace `./target` is kept entirely (user ruling 2026-11-07): the
-disk blowup came from .temp never being cleaned (150+ brief roots at
-several GB each), not from target, which is large but bounded.
+Standard (repaired 2026-12-05; supersedes the brief-era rules)
+--------------------------------------------------------------
+Identification. Every entry under .temp and every directory under
+.temp/director is classified; nothing is silently skipped:
+
+  * evidence  — named by docs/dev/preserved-evidence.txt. Entries are
+    `brief-NNN`, `gate-NNN`, `gate-cNNN`, or `path:<relative path under
+    .temp>`. A listed entry whose path is missing is a hard failure, in the
+    dry-run too (ruling 858): an evidence loss cannot pass silently.
+  * live      — the active line's roots (.temp/vm-*), the probe build cache
+    (.temp/probe/), the log archive (.temp/logs/), .temp/director/gate-state/
+    and every file (all files are records).
+  * cache     — a directory named `target` or `target-*` (Cargo output;
+    regenerable). Only these are ever deleted.
+  * scratch   — the recognised closed-line working roots listed below. Only
+    their `target*` caches are deleted; their records and root files stay.
+  * campaign  — the 2026-11-26/28 campaign re-grounding roots (cm4-*, g15-*,
+    director 812-*, r4*, campaign-*, switch-*, live-lib-*, c51-*, gate-c*)
+    that the preservation register does not list. These are reported as
+    RULING and never touched until the user adjudicates them: ruling 858
+    made the campaign's raw evidence sealed until its final gate, and the
+    2026-11-30 overhaul retired the process without holding that gate.
+  * other     — any other directory is reported as RULING (size when
+    above REPORT_MIN), never deleted.
+
+Adjudication. Deletion is allowlist-based: a `target*` cache outside an
+evidence or live root. Age alone never authorises deleting a directory
+that may hold records — the c154 run deleted 508.8 GiB of campaign evidence
+under the old "old brief subdir" rule, and that rule is gone.
 
 Preconditions enforced before --apply (dry-run only warns):
   * git work tree clean;
   * HEAD == upstream;
-  * no scripts/dispatch-brief.sh, cargo or rustc process running.
-
-Deleted:
-  * subdirectories of every .temp/brief-* root older than the newest
-    KEEP_BRIEF_ROOTS (root-level reports, binaries and logs are kept);
-  * .temp/director/gate-<number>* directories older than the newest
-    KEEP_GATE_DIRS distinct numbers.
-
-Preserved evidence (gate c206, ruling 858): every `brief-NNN` and
-`gate-NNN` entry in docs/dev/preserved-evidence.txt is exempt from both
-rules above — its directories are never deleted — and an entry whose
-directory is missing is a hard failure, in the dry-run as well, so an
-evidence loss cannot pass silently. The c154 clean-temp run deleted the
-campaign epoch (743/744/754/755) and nearly deleted the 797 render
-images under the "old brief subdir" rule; this list is the barrier.
-
-Never touched: <repo>/target, .temp/probe/ (the probe build root and
-artifact cache), .temp/logs/, .temp/director/state.md and every other
-file, .temp/director/gate-state/ and the non-gate directories, and any
-unrecognised top-level entry in .temp (reported, not deleted).
+  * no scripts/dispatch-worker.sh, cargo or rustc process running.
 """
 
 from __future__ import annotations
@@ -44,6 +52,7 @@ from pathlib import Path
 
 KEEP_BRIEF_ROOTS = 10
 KEEP_GATE_DIRS = 5
+REPORT_MIN = 100 * 1024 * 1024
 PRESERVE_FILE = Path(__file__).resolve().parent.parent / "docs" / "dev" / "preserved-evidence.txt"
 
 ROOT = Path(subprocess.run(
@@ -52,8 +61,29 @@ ROOT = Path(subprocess.run(
 ).stdout.strip())
 TEMP = ROOT / ".temp"
 
+CACHE_RE = re.compile(r"^target(?:-.+)?$")
+BRIEF_RE = re.compile(r"brief-(\d+)")
+GATE_RE = re.compile(r"gate-(\d+)")
+GATE_C_RE = re.compile(r"gate-c(\d+)")
 
-def human(n: int) -> str:
+LIVE_TOP = {"probe", "logs"}
+DIRECTOR_LIVE = {"gate-state"}
+
+# Closed-line working roots: only their Cargo caches are deleted.
+SCRATCH_TOP_RE = re.compile(
+    r"^(probe-\d.*|typed-slot-.+|stage0-guard|director-gate-.+"
+    r"|suspension-oracle|hygiene|worker-fence|qcn-probe|vibe-probe"
+    r"|report-selftest|perf-panel-smoke.*)$")
+
+# Campaign-era roots the preservation register does not list (RULING).
+CAMPAIGN_TOP_RE = re.compile(r"^(cm4-.+|g15-.+)$")
+CAMPAIGN_DIRECTOR_RE = re.compile(
+    r"^(812-.+|r4.*|campaign-.+|switch-.+|live-lib-.+|c51-.+|gate-c\d+.*)$")
+
+
+def human(n: int | None) -> str:
+    if n is None:
+        return "unknown"
     value = float(n)
     for unit in ("B", "K", "M", "G", "T"):
         if value < 1024 or unit == "T":
@@ -62,15 +92,22 @@ def human(n: int) -> str:
     return f"{value:.1f}T"
 
 
-def size_of(path: Path) -> int:
+def size_of(path: Path) -> int | None:
+    """du's total, parsed even when du exits nonzero.
+
+    A permission-denied subdirectory makes du exit 1 while still printing
+    the total; the old caller treated that as 0 and reported sealed 11 GiB
+    roots as 0 B (2026-12-05).
+    """
+    result = subprocess.run(
+        ["du", "-s", "--block-size=1", "--", str(path)],
+        text=True, capture_output=True,
+    )
+    first = result.stdout.split("\t", 1)[0].strip()
     try:
-        out = subprocess.run(
-            ["du", "-s", "--block-size=1", "--", str(path)],
-            text=True, capture_output=True, check=True,
-        ).stdout
-        return int(out.split("\t", 1)[0])
-    except (subprocess.CalledProcessError, ValueError):
-        return 0
+        return int(first)
+    except ValueError:
+        return None
 
 
 def git(*args: str) -> str:
@@ -102,7 +139,7 @@ def preconditions() -> list[str]:
         if head != upstream:
             problems.append(f"HEAD not pushed ({head[:12]} != {upstream[:12]})")
     for label, pattern, exact in (
-        ("dispatch", r"scripts/dispatch-brief[.]sh", False),
+        ("dispatch", r"scripts/dispatch-worker[.]sh", False),
         ("cargo", "cargo", True),
         ("rustc", "rustc", True),
     ):
@@ -113,107 +150,262 @@ def preconditions() -> list[str]:
 
 
 def brief_key(path: Path) -> tuple[int, str]:
-    match = re.match(r"brief-(\d+)", path.name)
+    match = BRIEF_RE.match(path.name)
     return (int(match.group(1)) if match else -1, path.name)
 
 
-def preserved_sets() -> tuple[set[int], set[int]]:
+def gate_number(name: str) -> int | None:
+    match = GATE_RE.match(name)
+    return int(match.group(1)) if match else None
+
+
+def gate_c_number(name: str) -> int | None:
+    match = GATE_C_RE.match(name)
+    return int(match.group(1)) if match else None
+
+
+def preserved_sets() -> tuple[set[int], set[int], set[int], list[str]]:
+    """Registered briefs, numeric gates, campaign gates, and path entries."""
     if not PRESERVE_FILE.is_file():
         raise SystemExit(f"missing preservation list: {PRESERVE_FILE}")
     briefs: set[int] = set()
     gates: set[int] = set()
+    gate_cs: set[int] = set()
+    paths: list[str] = []
     for line in PRESERVE_FILE.read_text().splitlines():
         token = line.split("#", 1)[0].strip()
         if not token:
             continue
+        if token.startswith("path:"):
+            rel = token[len("path:"):].strip().rstrip("/")
+            candidate = Path(rel)
+            if not rel or candidate.is_absolute() or ".." in candidate.parts:
+                raise SystemExit(
+                    f"bad entry in {PRESERVE_FILE.name}: {token!r} "
+                    "(path entries must be relative and stay under .temp)")
+            paths.append(rel)
+            continue
         match = re.fullmatch(r"(brief|gate)-(\d+)", token)
-        if match is None:
-            raise SystemExit(
-                f"bad entry in {PRESERVE_FILE.name}: {token!r} "
-                "(expected brief-NNN or gate-NNN)")
-        (briefs if match.group(1) == "brief" else gates).add(int(match.group(2)))
-    return briefs, gates
+        if match is not None:
+            (briefs if match.group(1) == "brief" else gates).add(int(match.group(2)))
+            continue
+        match = re.fullmatch(r"gate-c(\d+)", token)
+        if match is not None:
+            gate_cs.add(int(match.group(1)))
+            continue
+        raise SystemExit(
+            f"bad entry in {PRESERVE_FILE.name}: {token!r} "
+            "(expected brief-NNN, gate-NNN, gate-cNNN or path:<rel>)")
+    return briefs, gates, gate_cs, paths
 
 
-def preservation_failures(briefs: set[int], gates: set[int]) -> list[str]:
+def preservation_failures(
+    briefs: set[int], gates: set[int], gate_cs: set[int], paths: list[str],
+) -> list[str]:
     present_briefs = {
         brief_key(entry)[0] for entry in TEMP.glob("brief-*") if entry.is_dir()
     }
     director = TEMP / "director"
-    present_gates = {
-        number for entry in director.glob("gate-*")
-        if entry.is_dir() and (number := gate_number(entry.name)) is not None
-    } if director.is_dir() else set()
-    return (
+    present_gates: set[int] = set()
+    present_gate_cs: set[int] = set()
+    if director.is_dir():
+        for entry in director.glob("gate-*"):
+            if not entry.is_dir():
+                continue
+            number = gate_number(entry.name)
+            if number is not None:
+                present_gates.add(number)
+            c_number = gate_c_number(entry.name)
+            if c_number is not None:
+                present_gate_cs.add(c_number)
+    missing = (
         [f"brief-{number}" for number in sorted(briefs - present_briefs)]
         + [f"gate-{number}" for number in sorted(gates - present_gates)]
+        + [f"gate-c{number}" for number in sorted(gate_cs - present_gate_cs)]
+        + [f"path:{rel}" for rel in paths if not (TEMP / rel).exists()]
+    )
+    return missing
+
+
+def preserved_roots(paths: list[str]) -> list[Path]:
+    return [(TEMP / rel).resolve() for rel in paths]
+
+
+def is_preserved(path: Path, roots: list[Path]) -> bool:
+    resolved = path.resolve()
+    return any(
+        resolved == root or resolved.is_relative_to(root)
+        for root in roots
     )
 
 
-def gate_number(name: str) -> int | None:
-    match = re.match(r"gate-(\d+)", name)
-    return int(match.group(1)) if match else None
+def cache_dirs_under(root: Path) -> list[Path]:
+    """Top-most `target*` directories under root; never follows symlinks."""
+    found: list[Path] = []
+    stack = [root]
+    while stack:
+        current = stack.pop()
+        try:
+            entries = list(current.iterdir())
+        except OSError:
+            continue
+        for entry in entries:
+            if entry.is_symlink() or not entry.is_dir():
+                continue
+            if CACHE_RE.match(entry.name):
+                found.append(entry)
+            else:
+                stack.append(entry)
+    return sorted(found)
 
 
-def assert_deletable(path: Path) -> None:
+def assert_deletable(path: Path, roots: list[Path]) -> None:
     resolved = path.resolve()
     temp = TEMP.resolve()
     if resolved == temp or not resolved.is_relative_to(temp):
         raise SystemExit(f"refusing to delete outside .temp: {resolved}")
     if resolved.parent == temp and resolved.name.startswith("brief-"):
         raise SystemExit(f"refusing to delete a brief root: {resolved}")
+    for root in roots:
+        if (resolved == root or resolved.is_relative_to(root)
+                or root.is_relative_to(resolved)):
+            raise SystemExit(f"refusing to delete a path overlapping sealed evidence: {resolved}")
 
 
-def plan() -> tuple[list[tuple[str, Path, int, str]], list[str], list[str]]:
-    actions: list[tuple[str, Path, int, str]] = []
-    skipped: list[str] = []
+def plan() -> tuple[
+    list[tuple[str, Path, int | None, str]], list[str], list[str], list[str]
+]:
+    actions: list[tuple[str, Path, int | None, str]] = []
     preserved: list[str] = []
-    preserved_briefs, preserved_gates = preserved_sets()
+    rulings: list[str] = []
+    kept: list[str] = []
+    preserved_briefs, preserved_gates, preserved_gate_cs, preserved_paths = preserved_sets()
+    roots = preserved_roots(preserved_paths)
 
+    def delete_cache_dirs(root: Path, where: str) -> None:
+        for cache in cache_dirs_under(root):
+            actions.append(
+                ("delete", cache, size_of(cache),
+                 f"Cargo target cache in {where}; records kept"),
+            )
+
+    def classify(root: Path, where: str) -> None:
+        """A non-evidence, non-live directory: cache-delete or RULING."""
+        delete_cache_dirs(root, where)
+        kept.append(f".temp/{root.relative_to(TEMP)} (records kept)")
+
+    # --- .temp/director ---------------------------------------------------
+    director = TEMP / "director"
+    if director.is_dir():
+        numeric_gates: dict[int, list[Path]] = {}
+        campaign_gates: list[Path] = []
+        for entry in sorted(director.iterdir()):
+            if not entry.is_dir() or entry.is_symlink():
+                continue
+            if entry.name in DIRECTOR_LIVE:
+                kept.append(f".temp/director/{entry.name} ({human(size_of(entry))}) — live state")
+                continue
+            if is_preserved(entry, roots):
+                preserved.append(f".temp/director/{entry.name} ({human(size_of(entry))})")
+                continue
+            c_number = gate_c_number(entry.name)
+            if c_number is not None:
+                if c_number in preserved_gate_cs:
+                    preserved.append(
+                        f".temp/director/{entry.name} ({human(size_of(entry))})")
+                else:
+                    campaign_gates.append(entry)
+                continue
+            number = gate_number(entry.name)
+            if number is not None:
+                if number in preserved_gates:
+                    preserved.append(
+                        f".temp/director/{entry.name} ({human(size_of(entry))})")
+                else:
+                    numeric_gates.setdefault(number, []).append(entry)
+                continue
+            if CAMPAIGN_DIRECTOR_RE.match(entry.name):
+                rulings.append(
+                    f".temp/director/{entry.name} ({human(size_of(entry))}) — "
+                    "campaign-era working root, not in the preservation register")
+                continue
+            classify(entry, f"director/{entry.name}")
+        numbers = sorted(numeric_gates)
+        if len(numbers) > KEEP_GATE_DIRS:
+            threshold = numbers[-KEEP_GATE_DIRS]
+            for number in numbers:
+                if number < threshold:
+                    for entry in numeric_gates[number]:
+                        delete_cache_dirs(entry, entry.name)
+                        kept.append(f".temp/director/{entry.name} (receipts kept)")
+                else:
+                    for entry in numeric_gates[number]:
+                        kept.append(
+                            f".temp/director/{entry.name} ({human(size_of(entry))}) — recent gate")
+        else:
+            for number in numbers:
+                for entry in numeric_gates[number]:
+                    kept.append(
+                        f".temp/director/{entry.name} ({human(size_of(entry))}) — recent gate")
+        for entry in campaign_gates:
+            rulings.append(
+                f".temp/director/{entry.name} ({human(size_of(entry))}) — "
+                "campaign gate receipt, not in the preservation register")
+        kept.append(".temp/director/*.{md,json,txt,...} — every file is a record")
+
+    # --- brief roots ------------------------------------------------------
     briefs = sorted(
         (p for p in TEMP.iterdir()
          if p.is_dir() and not p.is_symlink() and p.name.startswith("brief-")),
         key=brief_key,
     )
-    for root in briefs[:-KEEP_BRIEF_ROOTS]:
+    for root in briefs:
+        if is_preserved(root, roots):
+            preserved.append(f".temp/{root.name} ({human(size_of(root))})")
+            continue
         if brief_key(root)[0] in preserved_briefs:
             preserved.append(f".temp/{root.name} ({human(size_of(root))})")
             continue
-        for sub in sorted(root.iterdir()):
-            if sub.is_dir() and not sub.is_symlink():
-                actions.append(
-                    ("delete", sub, size_of(sub),
-                     f"old brief subdir of {root.name}; root files kept"),
-                )
-
-    director = TEMP / "director"
-    gates: dict[int, list[Path]] = {}
-    if director.is_dir():
-        for entry in director.iterdir():
-            if entry.is_dir() and not entry.is_symlink():
-                number = gate_number(entry.name)
-                if number is not None:
-                    gates.setdefault(number, []).append(entry)
-    numbers = sorted(number for number in gates if number not in preserved_gates)
-    if len(numbers) > KEEP_GATE_DIRS:
-        threshold = numbers[-KEEP_GATE_DIRS]
-        for number in numbers:
-            if number < threshold:
-                for entry in gates[number]:
-                    actions.append(("delete", entry, size_of(entry), "old gate dir"))
-    for number in sorted(gates):
-        if number in preserved_gates:
-            for entry in gates[number]:
-                preserved.append(
-                    f".temp/director/{entry.name} ({human(size_of(entry))})")
-
-    known = {"director", "logs", "probe"}
-    for entry in sorted(TEMP.iterdir()):
-        if entry.name in known or entry.name.startswith("brief-"):
+        if root not in briefs[:-KEEP_BRIEF_ROOTS]:
+            kept.append(f".temp/{root.name} ({human(size_of(root))}) — recent brief root")
             continue
-        skipped.append(f".temp/{entry.name} ({human(size_of(entry))})")
+        delete_cache_dirs(root, root.name)
+        kept.append(f".temp/{root.name} (records kept)")
 
-    return actions, skipped, preserved
+    # --- other top-level entries -----------------------------------------
+    for entry in sorted(TEMP.iterdir()):
+        if entry.name == "director":
+            continue
+        if entry.name.startswith("brief-"):
+            continue
+        if not entry.is_dir() or entry.is_symlink():
+            continue  # every top-level file is a record
+        if entry.name in LIVE_TOP:
+            kept.append(f".temp/{entry.name} ({human(size_of(entry))}) — shared cache/archive")
+            continue
+        if entry.name.startswith("vm-"):
+            kept.append(f".temp/{entry.name} ({human(size_of(entry))}) — active VM line")
+            continue
+        if is_preserved(entry, roots):
+            preserved.append(f".temp/{entry.name} ({human(size_of(entry))})")
+            continue
+        if CAMPAIGN_TOP_RE.match(entry.name):
+            rulings.append(
+                f".temp/{entry.name} ({human(size_of(entry))}) — "
+                "campaign-era working root, not in the preservation register")
+            continue
+        if SCRATCH_TOP_RE.match(entry.name):
+            delete_cache_dirs(entry, entry.name)
+            kept.append(f".temp/{entry.name} (records kept)")
+            continue
+        size = size_of(entry)
+        if size is not None and size >= REPORT_MIN:
+            rulings.append(
+                f".temp/{entry.name} ({human(size)}) — unclassified entry")
+        else:
+            kept.append(f".temp/{entry.name} ({human(size)}) — unclassified, small")
+
+    return actions, preserved, rulings, kept
 
 
 def main(argv: list[str]) -> int:
@@ -228,8 +420,9 @@ def main(argv: list[str]) -> int:
             print(f"usage: {sys.argv[0]} [--apply]", file=sys.stderr)
             return 2
 
-    preserved_briefs, preserved_gates = preserved_sets()
-    missing = preservation_failures(preserved_briefs, preserved_gates)
+    preserved_briefs, preserved_gates, preserved_gate_cs, preserved_paths = preserved_sets()
+    missing = preservation_failures(
+        preserved_briefs, preserved_gates, preserved_gate_cs, preserved_paths)
     if missing:
         print("PRESERVE MISSING:", file=sys.stderr)
         for entry in missing:
@@ -250,7 +443,7 @@ def main(argv: list[str]) -> int:
         for problem in problems:
             print(f"  - {problem}")
 
-    actions, skipped, preserved = plan()
+    actions, preserved, rulings, kept = plan()
     free_before = shutil.disk_usage(ROOT).free
 
     print(f"repo: {ROOT}")
@@ -258,23 +451,30 @@ def main(argv: list[str]) -> int:
     print("plan:")
     total = 0
     for kind, path, size, detail in actions:
-        total += size
+        if size:
+            total += size
         print(f"  {kind.upper():6} {path.relative_to(ROOT)} ({human(size)}) — {detail}")
     for note in preserved:
         print(f"  PRESERVE {note} — sealed evidence, never deleted")
-    for note in skipped:
-        print(f"  SKIP   {note} — unrecognised, left untouched")
+    for note in rulings:
+        print(f"  RULING {note} — untouched; adjudicate before deletion")
+    for note in kept:
+        print(f"  KEEP   {note}")
     if not actions:
-        print("  (nothing to do)")
+        print("  (nothing to delete)")
     print(f"total to free: {human(total)}")
+    if rulings:
+        print(f"rulings pending: {len(rulings)} entries (see RULING lines); "
+              "they are never touched")
 
     if not apply:
         print("dry-run; pass --apply to delete.")
         return 0
 
+    roots = preserved_roots(preserved_paths)
     failed = 0
     for kind, path, size, detail in actions:
-        assert_deletable(path)
+        assert_deletable(path, roots)
         try:
             shutil.rmtree(path)
             print(f"deleted {path.relative_to(ROOT)} ({human(size)})")

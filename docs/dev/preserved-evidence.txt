@@ -17,9 +17,11 @@
 # root files and the re-grounding of the campaign are recorded at
 # .temp/director/ruling-858.md.
 #
-# Format: one `brief-NNN` or `gate-NNN` per line; `#` starts a comment.
-# A brief entry covers every root of that number (brief-807 covers
-# brief-807a..brief-807f); a gate entry covers every gate-<number>* dir.
+# Format: one `brief-NNN`, `gate-NNN`, `gate-cNNN` or `path:<relative path
+# under .temp>` per line; `#` starts a comment. A brief entry covers every
+# root of that number (brief-807 covers brief-807a..brief-807f); a gate
+# entry covers every gate-<number>* dir; `path:` protects an arbitrary
+# entry and everything under it (extension 2026-12-05).
 
 brief-743   # campaign Stage C: the 20 class cells, C92-C96 evidence
 brief-744   # campaign shakedown records (attempts 1/2 and the attempt-3 STOP)

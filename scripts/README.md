@@ -41,9 +41,13 @@ invocation.
   `run-bounded.py` bound (`DISPATCH_TIMEOUT`, default 7200 s). Invoke it as one
   background Bash call; the rum-director mod enforces that shape.
 - `clean-temp.py` — prune `.temp/` after a commit and push (dry-run by
-  default, `--apply` deletes; `./target` is kept entirely). It requires
-  `docs/dev/preserved-evidence.txt`; a listed directory that is missing is a
-  hard failure, in the dry-run too (ruling 858).
+  default, `--apply` deletes; `./target` is kept entirely). Deletion is
+  allowlist-based: only Cargo `target*` caches outside sealed evidence and
+  live roots are removed, never records. `docs/dev/preserved-evidence.txt`
+  is authoritative (`brief-N`, `gate-N`, `gate-cN`, `path:<rel>`); a listed
+  entry that is missing is a hard failure, in the dry-run too (ruling 858).
+  Unregistered campaign-era roots are reported as RULING and left untouched
+  until the user adjudicates them.
 
 ## Test and run safety
 
