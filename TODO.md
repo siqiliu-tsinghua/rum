@@ -26,10 +26,21 @@ v0.3.0 was tagged 2026-12-01 at `72b3e5d3`; release notes are in `CHANGELOG.md`.
   completion walk + per-read own-value rebuild fixed), `2520c78f` (string
   cursor copies non-matching runs in one step). Two block-cache designs were
   measured and rejected (panel wash).
-- Next lever: the interpreter per-instruction cost (`Machine::run` ≈62%
-  inclusive) and a walker-style result cache. Top labels: list-literal
-  +722%, with-deep-body +441%, do-count +372%, rule-rhs/replaceall +350%,
-  matcher +230%, stringreplace literal +134%.
+- Perf `bb400b5c` (stable atom symbols): `push_expression` returns a stable
+  atom symbol from a literal frame, rechecked at execution against the
+  symbol-cache generation; the falsifier test fails without the recheck.
+  Isolated 4-pair old-VM vs new-VM A/B: median −0.39%, 36 labels >1% faster
+  / 10 slower, none >10% slower; do-count-null −33.6%, loop-empty −36.0%,
+  do-iterator-null −31.6%, block-symbol-only −7.5%, guarded own-value read
+  −8.4%. The walker-referenced panel is noise-bound across runs (+26.9% →
+  +27.8% this run; 21–23% earlier), so the isolated A/B is the claim. The
+  census and ownership inventories record the two new call edges and macro
+  rows.
+- Next lever: extend the literal-frame path to stable inert data (list
+  literals, stability-checked without a per-call scan), then the
+  interpreter per-instruction cost (`Machine::run` ≈62% inclusive). Top
+  labels: list-literal +713%, with-deep-body +446%, rule-rhs/replaceall
+  +346%, do-count +237%, matcher +226%.
 - D (cutover + walker/568-frame deletion) is blocked on performance. Working
   bar (adopted pending the user's confirmation): no panel label >2x slower,
   per-label median ≤10%. Checklist: `.temp/director/stage-d-checklist.md`.
