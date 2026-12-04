@@ -166,16 +166,25 @@ impl Machine {
 
     pub(super) fn push_expression(
         &mut self,
-        session: &Session,
+        session: &mut Session,
         expr: Expr,
         top: bool,
     ) -> Result<(), EvalError> {
         // The two instruction-loop turns preserve the push and return boundaries
         // of a literal block, including an externally requested single step.
-        if crate::runtime::expr_is_self_evaluating_atom(&expr)
-            && !self.program.tracing
+        // A symbol proven stable at atom evaluation (Null, an unassigned
+        // symbol) evaluates to itself, so it needs no per-evaluation block;
+        // the generation-keyed stability cache guards the verdict, and an
+        // unstable symbol still compiles and resolves through Instruction::Push.
+        if !self.program.tracing
             && self.program.profile.is_none()
             && session.current_memory_limit.is_none()
+            && (crate::runtime::expr_is_self_evaluating_atom(&expr)
+                || matches!(
+                    &expr,
+                    Expr::Atom(Atom::Symbol(name))
+                        if session.symbol_is_atom_evaluation_stable(name)
+                ))
         {
             self.frames.push(Frame::Literal(Some(expr)));
             return Ok(());

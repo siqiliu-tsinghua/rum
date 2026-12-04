@@ -580,9 +580,12 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
     }
     println!("C3b dynamic scope retention bodies={bodies} rejected={rejected:?}");
     assert_eq!(bodies, 185);
+    // 2026-12-04: the literal fast path added two call edges in counted VM
+    // bodies: the stability predicate guarding push_expression in
+    // vm/guest/mod.rs, and the parked-verdict re-entry in vm/machine.rs.
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 19), (Kind::RET002, 2497), (Kind::RET003, 83)])
+        BTreeMap::from([(Kind::RET001, 19), (Kind::RET002, 2499), (Kind::RET003, 85)])
     );
 }
 

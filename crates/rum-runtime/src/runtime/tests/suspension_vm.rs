@@ -517,3 +517,21 @@ fn iterator_buffers_and_binding_are_retired_after_a_parked_body() {
         println!("Table count={n} pending_bytes={pending} cancelled={cancel} released=0");
     }
 }
+
+#[test]
+fn a_parked_literal_symbol_rechecks_its_stability_verdict() {
+    let _entry = NativeStackEntry::enter();
+    let mut session = vm_session();
+    let name = Symbol::system("gMicroParkedSymbol");
+    let symbol = Expr::Atom(Atom::Symbol(name));
+    assert!(session.symbol_is_atom_evaluation_stable(&name));
+    let mut machine = Machine::new(&session, symbol.clone()).unwrap();
+    // The fast path pushes a literal frame for a stable atom symbol.
+    machine.frames = vec![Frame::Literal(Some(symbol))];
+    // A host installs an own value while the machine is parked. The compiled
+    // Push path would resolve it; the literal frame must recheck and re-enter.
+    session.install_system_own_value("gMicroParkedSymbol", Expr::small_integer(7));
+    assert!(!session.symbol_is_atom_evaluation_stable(&name));
+    let result = machine.run_until_input(&mut session).unwrap();
+    assert_eq!(result, Expr::small_integer(7));
+}

@@ -235,6 +235,20 @@ impl Machine {
                         return Err(EvalError::VmPaused);
                     }
                     if let Some(value) = slot.take() {
+                        // A symbol's stability was adjudged when the frame was
+                        // pushed; a host API (install an own value, set a
+                        // context symbol) can reverse it while the machine is
+                        // parked. Recheck as the compiled Push path does.
+                        if matches!(
+                            &value,
+                            Expr::Atom(Atom::Symbol(name))
+                                if !session.symbol_is_atom_evaluation_stable(name)
+                        ) {
+                            // Re-enter the normal path; the empty literal frame
+                            // still yields its return boundary behind the result.
+                            self.push_expression(session, value, false)?;
+                            continue;
+                        }
                         self.values.push(value);
                     } else {
                         self.frames.pop();
