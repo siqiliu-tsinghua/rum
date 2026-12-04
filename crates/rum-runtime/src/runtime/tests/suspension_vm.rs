@@ -131,7 +131,6 @@ fn unsupported_patterns_heads_and_operands_are_rejected() {
         SessionRequestError::Syntax(_)
     ));
     for source in [
-        "f[x_Integer] := x",
         "f[x__, y_] := x",
         "Map[g,{1}]",
         "Table[System`Factorial[x],{x,2}]",

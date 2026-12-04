@@ -1,6 +1,142 @@
 use super::*;
 
 #[test]
+fn clear_and_clear_all_clear_many_targets_like_the_walker() {
+    // The microbench setup clears 88 symbols in one call. ClearAll is held,
+    // so every operand arrives as a literal symbol on the native lane.
+    let names: Vec<String> = (0..88).map(|i| format!("cl{i}")).collect();
+    let setup = names
+        .iter()
+        .map(|name| format!("{name}[x_] := x + 1"))
+        .collect::<Vec<_>>()
+        .join("; ");
+    let targets = names.join(", ");
+    let cl0 = Expr::Atom(Atom::Symbol(Symbol::from_name("cl0")));
+    let cl87 = Expr::Atom(Atom::Symbol(Symbol::from_name("cl87")));
+    let cleared = list(vec![
+        Expr::call(cl0.clone(), vec![int(1)]),
+        Expr::call(cl87.clone(), vec![int(1)]),
+        cl0,
+        cl87,
+    ]);
+    let source = format!("{setup}; ClearAll[{targets}]; {{cl0[1], cl87[1], cl0, cl87}}");
+    compare(&source, &[], cleared.clone());
+
+    let source = format!("{setup}; Clear[{targets}]; {{cl0[1], cl87[1], cl0, cl87}}");
+    compare(&source, &[], cleared);
+
+    // Clear keeps the definition's attributes; ClearAll drops user attributes too.
+    compare(
+        "f[x_] := x + 1; SetAttributes[f, Listable]; Clear[f]; {f[1], Attributes[f]}",
+        &[],
+        list(vec![
+            Expr::call(
+                Expr::Atom(Atom::Symbol(Symbol::from_name("f"))),
+                vec![int(1)],
+            ),
+            Expr::call(
+                Expr::system_symbol("List"),
+                vec![Expr::system_symbol("Listable")],
+            ),
+        ]),
+    );
+    compare(
+        "f[x_] := x + 1; SetAttributes[f, Listable]; ClearAll[f]; {f[1], Attributes[f]}",
+        &[],
+        list(vec![
+            Expr::call(
+                Expr::Atom(Atom::Symbol(Symbol::from_name("f"))),
+                vec![int(1)],
+            ),
+            Expr::call(Expr::system_symbol("List"), vec![]),
+        ]),
+    );
+}
+
+#[test]
+fn typed_definition_patterns_match_the_walker() {
+    // Dynamically evaluated SetDelayed accepts typed blanks. A non-matching
+    // type leaves the call unevaluated; the walker is the reference.
+    compare("f[x_Integer] := x + 1; f[2]", &[], int(3));
+    compare(
+        "f[x_Integer] := x + 1; f[\"a\"]",
+        &[],
+        Expr::call(
+            Expr::Atom(Atom::Symbol(Symbol::from_name("f"))),
+            vec![text("a")],
+        ),
+    );
+    compare("f[x_String] := x; f[\"a\"]", &[], text("a"));
+    compare(
+        "f[x_Integer, y_String] := {x, y}; f[2, \"a\"]",
+        &[],
+        list(vec![int(2), text("a")]),
+    );
+}
+
+#[test]
+fn native_lane_builtins_used_by_the_microbench_match_the_walker() {
+    compare(r#"StringJoin["a", "b"]"#, &[], text("ab"));
+    compare(r#"StringLength["abc"]"#, &[], int(3));
+    compare(r#"StringRepeat["ab", 2]"#, &[], text("abab"));
+    compare(r#"StringTrim["  a  "]"#, &[], text("a"));
+    compare("ToString[12]", &[], text("12"));
+    compare(
+        r#"Symbol["zz"]"#,
+        &[],
+        Expr::Atom(Atom::Symbol(Symbol::from_name("zz"))),
+    );
+    compare("Keys[<|1 -> 2, 3 -> 4|>]", &[], list(vec![int(1), int(3)]));
+    compare("Last[{1, 2}]", &[], int(2));
+    compare(
+        r#"CharacterRange["a", "c"]"#,
+        &[],
+        list(vec![text("a"), text("b"), text("c")]),
+    );
+    compare(
+        "AssociationThread[{1, 2} -> {3, 4}]",
+        &[],
+        Expr::call(
+            Expr::system_symbol("Association"),
+            vec![
+                Expr::call(Expr::system_symbol("Rule"), vec![int(1), int(3)]),
+                Expr::call(Expr::system_symbol("Rule"), vec![int(2), int(4)]),
+            ],
+        ),
+    );
+    compare("D[x^2, x] /. x -> 3", &[], int(6));
+    // Derivative operators are inert in rum; the walker leaves them alone.
+    let derivative = Expr::call(Expr::system_symbol("Derivative"), vec![int(1)]);
+    let sin_head = Expr::call(
+        derivative,
+        vec![Expr::Atom(Atom::Symbol(Symbol::from_name("Sin")))],
+    );
+    let expected = Expr::call(
+        sin_head,
+        vec![Expr::Atom(Atom::Symbol(Symbol::from_name("x")))],
+    );
+    compare("Derivative[1][Sin][x]", &[], expected);
+    // A Times whose operands include inert derivative applications.
+    let x = Expr::Atom(Atom::Symbol(Symbol::from_name("x")));
+    let sinx = Expr::call(
+        Expr::Atom(Atom::Symbol(Symbol::from_name("Sin"))),
+        vec![x.clone()],
+    );
+    let dsin = Expr::call(
+        Expr::call(
+            Expr::call(Expr::system_symbol("Derivative"), vec![int(1)]),
+            vec![Expr::Atom(Atom::Symbol(Symbol::from_name("Sin")))],
+        ),
+        vec![x.clone()],
+    );
+    compare(
+        "D[Sin[x]^2, x]",
+        &[],
+        Expr::call(Expr::system_symbol("Times"), vec![int(2), sinx, dsin]),
+    );
+}
+
+#[test]
 fn if_and_which_resume_tests_and_only_the_selected_branch() {
     for (source, expected) in [
         (

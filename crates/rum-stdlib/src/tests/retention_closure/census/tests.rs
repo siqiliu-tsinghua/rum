@@ -759,7 +759,7 @@ fn vm_loop_and_lazy_retention_edges_are_inventoried() {
     assert_eq!(bodies, 33);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 4), (Kind::RET002, 364), (Kind::RET003, 20)])
+        BTreeMap::from([(Kind::RET001, 4), (Kind::RET002, 374), (Kind::RET003, 21)])
     );
 }
 

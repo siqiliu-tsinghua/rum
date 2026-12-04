@@ -49,16 +49,22 @@ fn subvalue_head(s: &Session, head: &Expr) -> bool {
 }
 
 // A compound user head can stay inert only when it has no subvalue machinery.
+// Derivative operators are inert system data in rum (the walker never rewrites
+// Derivative[1][Sin][x]), so their compound heads are data as well.
 fn data_head(s: &Session, expr: &Expr) -> bool {
     let Expr::Call { head, .. } = expr else {
         return false;
     };
-    expr_as_symbol(head).is_some_and(|h| {
-        matches!(h.name(), "Association" | "List") && h.is_system()
+    if let Some(h) = expr_as_symbol(head) {
+        return matches!(h.name(), "Association" | "List" | "Derivative") && h.is_system()
             || !h.is_system()
                 && s.attribute_set_for_symbol(h).is_empty()
-                && s.definitions.get(h).is_none_or(|d| d.sub_values.is_empty())
-    })
+                && s.definitions.get(h).is_none_or(|d| d.sub_values.is_empty());
+    }
+    // A derivative operator is inert data and applies at any arity, so a
+    // nested Derivative head stays inert too (Derivative[1][Sin][x]).
+    crate::runtime::base_head_symbol_of_nested_call(expr)
+        .is_some_and(|h| h.is_system_name("Derivative"))
 }
 
 impl Program {

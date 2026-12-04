@@ -5,8 +5,11 @@ use crate::runtime::ThreadingDispatch;
 pub(in crate::runtime::vm) fn algebraic_term(expr: &Expr) -> bool {
     match expr {
         Expr::Atom(Atom::Integer(_) | Atom::Rational(_) | Atom::Symbol(_)) => true,
-        Expr::Call { head, .. } => expr_as_symbol(head)
-            .is_some_and(|h| !h.is_system() || matches!(h.name(), "Plus" | "Times" | "Power")),
+        Expr::Call { .. } => {
+            crate::runtime::base_head_symbol_of_nested_call(expr).is_some_and(|h| {
+                !h.is_system() || matches!(h.name(), "Plus" | "Times" | "Power" | "Derivative")
+            })
+        }
         _ => false,
     }
 }

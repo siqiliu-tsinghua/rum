@@ -93,7 +93,7 @@ fn simple_pattern(expr: &Expr, typed: bool, definitions: bool) -> bool {
 
 pub(in crate::runtime::vm) fn supported_definition(lhs: &Expr) -> bool {
     options_definition(lhs)
-        || simple_pattern(lhs, false, true)
+        || simple_pattern(lhs, true, true)
         || call_items_with_head(lhs, &system_expr("MessageName")).is_some()
 }
 

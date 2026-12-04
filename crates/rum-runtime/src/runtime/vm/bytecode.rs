@@ -423,6 +423,7 @@ impl Compiler<'_> {
                     return Ok(());
                 }
                 ("List", _) => self.emit_list(*name, args)?,
+                ("Derivative", _) => self.emit_list(*name, args)?,
                 ("Plus", _) => {
                     for (i, arg) in args.iter().enumerate() {
                         self.child(arg, i, false)?;
