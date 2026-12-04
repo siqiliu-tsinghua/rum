@@ -100,25 +100,49 @@ impl Machine {
     ) -> Result<(), EvalError> {
         // An immediate scalar binding is already its value. A delayed RHS
         // retains its evaluation boundary, as do traced and metered reads.
+        // Symbol-free inert data is also its own value: recompiling and
+        // re-executing a large association on every read is what made the
+        // default evaluation cache look free by comparison.
         if !self.program.tracing
             && s.current_memory_limit.is_none()
-            && crate::runtime::expr_is_self_evaluating_atom(&value)
             && s.definitions
                 .get(&name)
                 .is_none_or(|d| d.delayed_own_value.is_none())
         {
-            self.values.push(value);
-        } else {
-            self.active_evaluations.enter(
-                self.frames.len() + 1,
-                s.evaluation_epoch,
-                Expr::Atom(Atom::Symbol(name)),
-            )?;
-            let code = self
-                .program
-                .own_value_code(s, name, value, self.values.len())?;
-            self.frames.push(Frame::Code(code));
+            if crate::runtime::expr_is_self_evaluating_atom(&value) {
+                self.values.push(value);
+                return Ok(());
+            }
+            let generation = s.symbol_cache_generation;
+            let revision = s.attribute_revision;
+            if self
+                .closed_own_values
+                .iter()
+                .any(|&(symbol, stored_generation, stored_revision)| {
+                    symbol == name && stored_generation == generation && stored_revision == revision
+                })
+            {
+                self.values.push(value);
+                return Ok(());
+            }
+            if super::closed_data(s, &value) {
+                if self.closed_own_values.len() >= 64 {
+                    self.closed_own_values.clear();
+                }
+                self.closed_own_values.push((name, generation, revision));
+                self.values.push(value);
+                return Ok(());
+            }
         }
+        self.active_evaluations.enter(
+            self.frames.len() + 1,
+            s.evaluation_epoch,
+            Expr::Atom(Atom::Symbol(name)),
+        )?;
+        let code = self
+            .program
+            .own_value_code(s, name, value, self.values.len())?;
+        self.frames.push(Frame::Code(code));
         Ok(())
     }
 

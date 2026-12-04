@@ -33,6 +33,9 @@ pub(in crate::runtime) struct Machine {
     pub(in crate::runtime) values: Vec<Expr>,
     /// Active symbol evaluations retain their entry epoch through host pauses.
     pub(super) active_evaluations: super::cycles::Active,
+    /// Immediate own values verified symbol-free, with the generation and the
+    /// attribute revision that made the verdict valid.
+    pub(super) closed_own_values: Vec<(Symbol, u64, u64)>,
     pub(super) parked_profile: Option<Box<super::profile::Parked>>,
 }
 
@@ -50,6 +53,7 @@ impl Machine {
             frames: vec![Frame::Code(root)],
             values: Vec::new(),
             active_evaluations: Default::default(),
+            closed_own_values: Vec::new(),
             parked_profile: None,
         })
     }
@@ -359,8 +363,9 @@ impl Machine {
                             .values
                             .last()
                             .ok_or_else(|| error("missing completed expression"))?;
-                        if self.program.tracing || !session.cached_expr_is_evaluation_stable(result)
-                        {
+                        let stable = super::guest::stable_data(session, result)
+                            || session.cached_expr_is_evaluation_stable(result);
+                        if self.program.tracing || !stable {
                             let source = source.instantiate(&code.locals);
                             let value = pop(&mut self.values, code.base)?;
                             self.finish_call(session, &source, value)?;

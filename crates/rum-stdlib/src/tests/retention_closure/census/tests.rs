@@ -424,7 +424,7 @@ fn baseline(source: &Source) {
             .iter()
             .filter(|row| row.site.file.contains("/runtime/vm/"))
             .count(),
-        22
+        23
     );
     // C3b puts lexical restoration on the frame stack. Machine.scopes is gone.
     assert_eq!(
@@ -434,16 +434,16 @@ fn baseline(source: &Source) {
                 && r.site.file.ends_with("/runtime/vm/machine.rs")
                 && r.target.as_deref() == Some("std::vec::Vec::new"))
             .count(),
-        2
+        3
     );
-    assert_eq!(vm.rejected.len(), 1258);
+    assert_eq!(vm.rejected.len(), 1259);
     let mut vm_kinds = BTreeMap::new();
     for row in &vm.rejected {
         *vm_kinds.entry(row.kind).or_insert(0) += 1;
     }
     assert_eq!(
         vm_kinds,
-        BTreeMap::from([(Kind::RET001, 16), (Kind::RET002, 1202), (Kind::RET003, 40)])
+        BTreeMap::from([(Kind::RET001, 17), (Kind::RET002, 1202), (Kind::RET003, 40)])
     );
 
     // Root dispatch now reaches the walker's scope, depth and profile sites
@@ -579,10 +579,10 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
         }
     }
     println!("C3b dynamic scope retention bodies={bodies} rejected={rejected:?}");
-    assert_eq!(bodies, 183);
+    assert_eq!(bodies, 185);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 18), (Kind::RET002, 2484), (Kind::RET003, 81)])
+        BTreeMap::from([(Kind::RET001, 19), (Kind::RET002, 2497), (Kind::RET003, 83)])
     );
 }
 
@@ -759,7 +759,7 @@ fn vm_loop_and_lazy_retention_edges_are_inventoried() {
     assert_eq!(bodies, 33);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 4), (Kind::RET002, 374), (Kind::RET003, 21)])
+        BTreeMap::from([(Kind::RET001, 4), (Kind::RET002, 382), (Kind::RET003, 21)])
     );
 }
 

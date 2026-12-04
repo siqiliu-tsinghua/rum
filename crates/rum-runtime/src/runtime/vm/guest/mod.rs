@@ -27,6 +27,76 @@ pub(super) use definitions::{
     supported_upvalues, user_rule,
 };
 
+/// A cheap sufficient fixed-point condition for evaluated data expressions.
+/// The completion path otherwise walks large values through the call-stability
+/// cache, which inserts one entry per association entry and thrashes its cap.
+pub(in crate::runtime::vm) fn stable_data(s: &mut Session, expr: &Expr) -> bool {
+    let mut pending = vec![expr];
+    while let Some(node) = pending.pop() {
+        match node {
+            Expr::Atom(Atom::Integer(_) | Atom::Rational(_) | Atom::String(_)) => (),
+            Expr::Atom(Atom::Symbol(symbol)) => {
+                if !s.symbol_is_atom_evaluation_stable(symbol) {
+                    return false;
+                }
+            }
+            Expr::Call { head, args } => {
+                let Some(name) = expr_as_symbol(head) else {
+                    return false;
+                };
+                if !name.is_system() {
+                    return false;
+                }
+                if s.attribute_set_for_symbol(name)
+                    != crate::runtime::default_system_attribute_set(name)
+                {
+                    return false;
+                }
+                match name.name() {
+                    // Inert data whose parts still evaluate.
+                    "List" | "Association" | "Rule" | "Key" => pending.extend(args.iter()),
+                    // Held data: the expression itself never rewrites.
+                    "RuleDelayed" => (),
+                    _ => return false,
+                }
+            }
+        }
+    }
+    true
+}
+
+/// Symbol-free inert data. Its evaluation is a no-op, so an immediate own
+/// value can be returned without recompiling and re-executing it on every
+/// read; dynamic bindings cannot reach an expression that names no symbol.
+pub(in crate::runtime::vm) fn closed_data(s: &Session, expr: &Expr) -> bool {
+    let mut pending = vec![expr];
+    while let Some(node) = pending.pop() {
+        match node {
+            Expr::Atom(Atom::Symbol(_)) => return false,
+            Expr::Atom(_) => (),
+            Expr::Call { head, args } => {
+                let Some(name) = expr_as_symbol(head) else {
+                    return false;
+                };
+                if !name.is_system() {
+                    return false;
+                }
+                if s.attribute_set_for_symbol(name)
+                    != crate::runtime::default_system_attribute_set(name)
+                {
+                    return false;
+                }
+                match name.name() {
+                    "List" | "Association" | "Rule" | "Key" => pending.extend(args.iter()),
+                    "RuleDelayed" => (),
+                    _ => return false,
+                }
+            }
+        }
+    }
+    true
+}
+
 #[derive(Clone, Debug, rum_derive::FrameRootTrace)]
 pub(in crate::runtime) enum Op {
     Literal(Held),

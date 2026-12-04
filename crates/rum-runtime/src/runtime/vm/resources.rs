@@ -5,6 +5,7 @@ use super::machine::Machine;
 use crate::runtime::debug_tools::resources::vm_payload_bytes;
 use crate::runtime::kernel_api::{FrameRootTrace, FrameRootVisitor};
 use crate::runtime::{EvalError, NATIVE_STACK_DEPTH_POLL_STRIDE, Session};
+use rum_core::Symbol;
 use std::time::Instant;
 
 #[inline(always)]
@@ -40,6 +41,10 @@ impl Machine {
             visitor.visit_vm_capacity(v.capacity(), size_of::<T>());
         }
         self.active_evaluations.visit_capacity(visitor);
+        visitor.visit_vm_capacity(
+            self.closed_own_values.capacity(),
+            size_of::<(Symbol, u64, u64)>(),
+        );
         vector(&self.values, visitor);
         vector(&self.frames, visitor);
         for frame in &self.frames {
