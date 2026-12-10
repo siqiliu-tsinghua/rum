@@ -209,11 +209,11 @@ UnknownConstruct	crates/rum-runtime/src/runtime/model/session.rs	33	49	rum_runti
 UnknownConstruct	crates/rum-runtime/src/runtime/model/session.rs	34	48	rum_runtime::runtime::model::session::SideTableStamp.dynamic_own_values: unresolved conditional storage: usize
 UnknownConstruct	crates/rum-runtime/src/runtime/model/session.rs	35	48	rum_runtime::runtime::model::session::SideTableStamp.reap_bucket_values: unresolved conditional storage: usize
 UnknownConstruct	crates/rum-runtime/src/runtime/model/session.rs	67	50	rum_runtime::runtime::model::session::Session.gc_candidate_gensyms/std::collections::HashSet[Own]/arg1: foreign default hasher representation std::collections::hash_map::RandomState
-UnknownConstruct	crates/rum-runtime/src/runtime/model/session.rs	75	50	rum_runtime::runtime::model::session::Session.package_search_paths/std::vec::Vec[Own]/arg0: foreign representation std::path::PathBuf: PathBuf
-UnknownConstruct	crates/rum-runtime/src/runtime/model/session.rs	77	40	rum_runtime::runtime::model::session::Session.load_stack/std::vec::Vec[Own]/arg0: foreign representation std::path::PathBuf: PathBuf
-UnknownConstruct	crates/rum-runtime/src/runtime/model/session.rs	115	51	rum_runtime::runtime::model::session::Session.current_time_deadline/std::option::Option[Own]/arg0: foreign representation std::time::Instant: Instant
-UnknownConstruct	crates/rum-runtime/src/runtime/model/session.rs	131	42	rum_runtime::runtime::model::session::Session.eval_timeout/std::option::Option[Own]/arg0: foreign representation std::time::Duration: Duration
-UnknownConstruct	crates/rum-runtime/src/runtime/model/session.rs	132	43	rum_runtime::runtime::model::session::Session.eval_deadline/std::option::Option[Own]/arg0: foreign representation std::time::Instant: Instant
+UnknownConstruct	crates/rum-runtime/src/runtime/model/session.rs	78	50	rum_runtime::runtime::model::session::Session.package_search_paths/std::vec::Vec[Own]/arg0: foreign representation std::path::PathBuf: PathBuf
+UnknownConstruct	crates/rum-runtime/src/runtime/model/session.rs	80	40	rum_runtime::runtime::model::session::Session.load_stack/std::vec::Vec[Own]/arg0: foreign representation std::path::PathBuf: PathBuf
+UnknownConstruct	crates/rum-runtime/src/runtime/model/session.rs	118	51	rum_runtime::runtime::model::session::Session.current_time_deadline/std::option::Option[Own]/arg0: foreign representation std::time::Instant: Instant
+UnknownConstruct	crates/rum-runtime/src/runtime/model/session.rs	134	42	rum_runtime::runtime::model::session::Session.eval_timeout/std::option::Option[Own]/arg0: foreign representation std::time::Duration: Duration
+UnknownConstruct	crates/rum-runtime/src/runtime/model/session.rs	135	43	rum_runtime::runtime::model::session::Session.eval_deadline/std::option::Option[Own]/arg0: foreign representation std::time::Instant: Instant
 UnknownConstruct	crates/rum-runtime/src/runtime/options/tests/resume.rs	1	1	source file is not reachable from a production or test module declaration
 UnknownConstruct	crates/rum-runtime/src/runtime/options/vm.rs	7	14	rum_runtime::runtime::options::builtins::vm::VmOptions.Explicit.0: unresolved conditional storage: Query
 UnknownConstruct	crates/rum-runtime/src/runtime/options/vm.rs	7	21	rum_runtime::runtime::options::builtins::vm::VmOptions.Explicit.1: unresolved conditional storage: SharedArgs

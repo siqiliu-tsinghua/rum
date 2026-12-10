@@ -1,0 +1,118 @@
+use super::*;
+
+fn session() -> Session {
+    let mut s = vm_session();
+    test_builtins::register_test_control_builtins(&mut s);
+    test_builtins::register_test_arithmetic_builtins(&mut s);
+    for name in [
+        "MatchQ",
+        "Replace",
+        "ReplaceList",
+        "ReplaceAll",
+        "ReplaceAllUnheld",
+        "ReplaceRepeated",
+        "ReplaceAt",
+    ] {
+        s.register_builtin(BuiltinSpec::ordinary(
+            name,
+            "",
+            |_, _, _| panic!("entered native rewrite builtin"),
+            MemoryGrowthContract::Incremental,
+        ));
+    }
+    s.bind_core_vm_builtins();
+    s
+}
+
+fn run(s: &mut Session, source: &str) -> Expr {
+    let expr = s.lower_text(source).unwrap();
+    let mut m = Machine::new(s, expr).unwrap();
+    m.run_until_input(s).unwrap()
+}
+
+#[test]
+fn a_wide_miss_drops_the_staged_rebuild_suffix() {
+    let _entry = NativeStackEntry::enter();
+    let mut s = session();
+    let value = run(&mut s, "Replace[{1,2,3,4,5,6,7,8}, z -> 0, {1}]");
+    assert_eq!(value, s.lower_text("{1,2,3,4,5,6,7,8}").unwrap());
+    assert_eq!(
+        s.rewrite_rebuilds_elided, 1,
+        "the unchanged root rebuild is elided"
+    );
+}
+
+#[test]
+fn a_changed_child_forces_the_rebuild() {
+    let _entry = NativeStackEntry::enter();
+    let mut s = session();
+    let value = run(&mut s, "Replace[{1,2,3}, 2 -> 20, {1}]");
+    assert_eq!(value, s.lower_text("{1,20,3}").unwrap());
+    assert_eq!(s.rewrite_rebuilds_elided, 0);
+}
+
+#[test]
+fn heads_and_negative_levels_keep_their_own_children() {
+    let _entry = NativeStackEntry::enter();
+    let mut s = session();
+    let value = run(
+        &mut s,
+        "Replace[f[1], f -> 9, {0, Infinity}, Heads -> False]",
+    );
+    assert_eq!(value, s.lower_text("f[1]").unwrap());
+    assert_eq!(s.rewrite_rebuilds_elided, 1);
+
+    let value = run(&mut s, "Replace[{1,{2,3}}, 2 -> 20, {-1}]");
+    assert_eq!(value, s.lower_text("{1,{20,3}}").unwrap());
+    assert_eq!(s.rewrite_rebuilds_elided, 1);
+}
+
+#[test]
+fn a_splicing_rhs_still_rebuilds_every_sibling() {
+    let _entry = NativeStackEntry::enter();
+    let mut s = session();
+    let value = run(&mut s, "Replace[{1,2}, 1 -> Sequence[7,8], {1}]");
+    assert_eq!(value, s.lower_text("{7,8,2}").unwrap());
+    assert_eq!(s.rewrite_rebuilds_elided, 0);
+}
+
+#[test]
+fn exact_leaves_compare_in_place_without_losing_a_mismatch() {
+    let _entry = NativeStackEntry::enter();
+    let mut s = session();
+    for (source, expected) in [
+        ("MatchQ[{1,2},{1,2}]", "True"),
+        ("MatchQ[{1,2},{1,3}]", "False"),
+        ("MatchQ[{1,2},{1,2,3}]", "False"),
+        ("MatchQ[{1,2,3},{1,2}]", "False"),
+    ] {
+        assert_eq!(run(&mut s, source), system_expr(expected), "{source}");
+    }
+}
+
+#[test]
+fn a_suspending_guard_after_an_exact_prefix_prompts_once() {
+    let _entry = NativeStackEntry::enter();
+    let mut s = session();
+    let expr = s
+        .lower_text(r#"MatchQ[{1,2}, {1, x_ /; InputString["g?"] === "yes"}]"#)
+        .unwrap();
+    let mut m = Machine::new(&s, expr).unwrap();
+    let mut prompts = Vec::new();
+    let mut matched = None;
+    for _ in 0..1000 {
+        match m.run_until_input(&mut s) {
+            Ok(value) => {
+                matched = Some(value);
+                break;
+            }
+            Err(EvalError::InputRequired { request }) => {
+                prompts.push(request.prompt);
+                m.values.push(s.resume_suspended_evaluation("yes").unwrap());
+            }
+            Err(err) => panic!("unexpected {err:?}"),
+        }
+    }
+    assert_eq!(matched, Some(system_expr("True")));
+    assert_eq!(prompts, ["g?"], "the exact prefix does not re-prompt");
+}

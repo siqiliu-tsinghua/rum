@@ -650,6 +650,8 @@ impl Session {
             gensym_gc_watermark: gensym_gc_threshold(),
             #[cfg(test)]
             gensym_gc_sweep_count: 0,
+            #[cfg(test)]
+            rewrite_rebuilds_elided: 0,
             in_gensym_sweep: false,
             current_context: GLOBAL_CONTEXT.to_string(),
             context_path: vec![SYSTEM_CONTEXT.to_string(), GLOBAL_CONTEXT.to_string()],

@@ -93,3 +93,16 @@ fn cancelled_with_cleanup_runs_its_store_once_after_resume() {
     }
     assert_eq!(runs[0], runs[1]);
 }
+
+#[test]
+fn association_replace_keeps_every_key_on_miss_and_hit() {
+    compare(
+        r#"{Replace[<|a -> 1, b -> 2|>, 9 -> 0, {1}] === <|a -> 1, b -> 2|>,
+            Replace[<|a -> 1, b -> 2|>, 1 -> 10, {1}] === <|a -> 10, b -> 2|>}"#,
+        &[],
+        list(vec![
+            Expr::system_symbol("True"),
+            Expr::system_symbol("True"),
+        ]),
+    );
+}

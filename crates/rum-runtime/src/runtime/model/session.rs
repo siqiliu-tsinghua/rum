@@ -68,6 +68,9 @@ pub struct Session {
     pub(in crate::runtime) gensym_gc_watermark: usize,
     #[cfg(test)]
     pub(in crate::runtime) gensym_gc_sweep_count: usize,
+    /// Rebuilds elided because every staged child was unchanged (test only).
+    #[cfg(test)]
+    pub(in crate::runtime) rewrite_rebuilds_elided: usize,
     pub(in crate::runtime) in_gensym_sweep: bool,
     pub(in crate::runtime) current_context: String,
     pub(in crate::runtime) context_path: Vec<String>,

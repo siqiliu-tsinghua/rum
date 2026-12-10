@@ -656,10 +656,12 @@ fn vm_reconstruction_and_comparison_retention_edges_are_inventoried() {
     // 2026-12-10: the typed-blank matcher constructor added two bodies in
     // vm/reconstruct/matching.rs (compile_prepared_pattern and
     // prepared_blank_matcher) and their edges: RET002 +8, RET003 +2.
+    // 2026-12-10: the unchanged-suffix rebuild (vm/reconstruct/rewrite.rs)
+    // and the in-place exact leaf (vm/reconstruct/mod.rs) add RET002 +13.
     assert_eq!(bodies, 145);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 42), (Kind::RET002, 2222), (Kind::RET003, 56)])
+        BTreeMap::from([(Kind::RET001, 42), (Kind::RET002, 2235), (Kind::RET003, 56)])
     );
     // The inherent-method census stops at trait dispatch. Discover the
     // implementations that a saved cursor and its ordered batch plan can call.

@@ -189,6 +189,20 @@ impl Reconstruction {
         s: &mut Session,
         values: &mut Vec<Expr>,
     ) -> Result<Step, EvalError> {
+        // An exact leaf on top of the work stack compares in place: the work
+        // item is dropped where it sits instead of moving the matcher node
+        // out of the stack, and the match state updates exactly as `test`.
+        if let Some(Work::Match(matching::Test::Node(MatcherNode::Exact(pattern), value))) =
+            self.work.last()
+        {
+            let equal = self.matched && pattern == value;
+            if self.matched {
+                self.matched = equal;
+            }
+            let len = self.work.len() - 1;
+            self.work.truncate(len);
+            return Ok(Step::Continue);
+        }
         let Some(work) = self.work.pop() else {
             if values.len().checked_sub(self.base) != Some(1) {
                 return Err(error("invalid reconstruction result slot"));

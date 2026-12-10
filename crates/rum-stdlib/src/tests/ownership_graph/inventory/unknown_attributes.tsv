@@ -860,7 +860,7 @@ UnknownConstruct	crates/rum-runtime/src/runtime/model/session.rs	14	1	unresolved
 UnknownConstruct	crates/rum-runtime/src/runtime/model/session.rs	15	1	unresolved attribute/expansion cfg_attr (any (test , feature = "suspension-vm") , derive (rum_derive :: FrameRootTrace))
 UnknownConstruct	crates/rum-runtime/src/runtime/model/session.rs	25	1	unresolved attribute/expansion derive (Clone , Copy , Debug , PartialEq , Eq)
 UnknownConstruct	crates/rum-runtime/src/runtime/model/session.rs	26	1	unresolved attribute/expansion cfg_attr (any (test , feature = "suspension-vm") , derive (rum_derive :: FrameRootTrace))
-UnknownConstruct	crates/rum-runtime/src/runtime/model/session.rs	201	1	unresolved attribute/expansion derive (Clone , Debug , PartialEq , Eq , rum_derive :: FrameRootTrace)
+UnknownConstruct	crates/rum-runtime/src/runtime/model/session.rs	204	1	unresolved attribute/expansion derive (Clone , Debug , PartialEq , Eq , rum_derive :: FrameRootTrace)
 UnknownConstruct	crates/rum-runtime/src/runtime/model/traversal.rs	4	1	unresolved attribute/expansion derive (Clone , Debug , PartialEq , Eq , FrameRootTrace)
 UnknownConstruct	crates/rum-runtime/src/runtime/model/traversal.rs	10	1	unresolved attribute/expansion derive (Clone , Copy , Debug , PartialEq , Eq , FrameRootTrace)
 UnknownConstruct	crates/rum-runtime/src/runtime/model/traversal.rs	60	1	unresolved attribute/expansion derive (Clone , Copy , Debug , PartialEq , Eq , FrameRootTrace)

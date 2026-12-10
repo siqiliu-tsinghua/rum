@@ -180,6 +180,24 @@ v0.3.0 was tagged 2026-12-01 at `72b3e5d3`; release notes are in `CHANGELOG.md`.
   (`cases-wide-no-match` out, `block-init-null-repeat` in, threshold
   churn); D blocked. Gates: 5 new tests (4 mutants red), oracle 507/507
   both hashes, CLI `.text`/`.rodata` == C8, workspace 4,335/0/67.
+- Perf rank 4 (wide Replace rebuild + in-place exact leaf, VM-gated): an
+  all-unchanged rebuild suffix is truncated and the original expression
+  pushed without splitting and re-cloning it (`Rewrite::build`); a top
+  `Match(Node(Exact, value))` compares by borrowing and drops that work
+  item where it sits (`Reconstruction::advance`). Callgrind on the wide
+  Replace probe: total Ir 380,564,137 -> 366,720,299 (-3.64%), `split_off`
+  100 -> 0 calls, `with_capacity_in` 102 -> 2, `__rust_alloc` 3,739 ->
+  3,539, probe byte-identical; on the wide matcher probe: 257,216,190 ->
+  244,424,364 (-4.97%), `test` 80,200 -> 100 calls, probe byte-identical.
+  Isolated 4-pair VM panel: replace-wide-no-match -9.00% (0/4),
+  matcher-single-wide -5.9/-5.1% (0/4), median +0.53%;
+  upvalue-candidates-wide-small +12.4% (4/4, layout). D: per-label median
+  +10.14% -> +14.41% (panel-to-panel layout noise; per-label diff median
+  +0.23pp); targeted labels improve (replace-wide 140.9 -> 119.5,
+  matcher-single-wide 181 -> 167 / 193 -> 179), >2x 15 -> 16
+  (`cases-wide-no-match` re-entered); D blocked. Gates: 7 new tests
+  (3 mutants red), oracle 507/507 both hashes, CLI `.text`/`.rodata` ==
+  C8, workspace 4,342/0/67.
 - D (cutover + walker/568-frame deletion) is blocked on performance. Bar
   confirmed by the user 2026-12-05: no panel label >2x slower, per-label
   median ≤10%. Checklist: `.temp/director/stage-d-checklist.md`.

@@ -189,6 +189,7 @@ session_memory_field_decisions! {
     restoring_snapshot => Exempt("fixed-size value already covered by size_of::<Session>()"),
     resuming_suspension => Accounted("owned SuspendedEvaluation stack, frames, and roots") =
         resuming_suspension.as_ref().map_or(Bytes::Exact(0), SuspendedEvaluation::occurrence_bytes),
+    rewrite_rebuilds_elided => Exempt("fixed-size test-only value already covered by size_of::<Session>()"),
     sealed_units => Accounted("SourceUnit strings, expressions, symbol vectors, private index, and outer Vec spare capacity") =
         sequence(sealed_units, source_unit),
     stability_dirty_bloom => Exempt("fixed-size two-u128 value already covered by size_of::<Session>()"),

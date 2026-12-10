@@ -357,7 +357,15 @@ impl Reconstruction {
             Task::Append => {
                 r.completed.push((pop(values, self.base)?, true));
             }
-            Task::Build(original, mask) => r.build(s, original, mask)?,
+            Task::Build(original, mask) => {
+                let elided = r.build(s, original, mask)?;
+                #[cfg(test)]
+                if elided {
+                    s.rewrite_rebuilds_elided += 1;
+                }
+                #[cfg(not(test))]
+                let _ = elided;
+            }
             Task::At(expr, i) => {
                 if let Some(path) = r.paths.get(i) {
                     if let Some(part) = exact_expr_at_path(&expr, path) {
@@ -458,7 +466,7 @@ fn association_value(entry: &Expr) -> Option<&Expr> {
 }
 
 impl Rewrite {
-    fn build(&mut self, s: &Session, original: Expr, mask: Vec<bool>) -> Result<(), EvalError> {
+    fn build(&mut self, s: &Session, original: Expr, mask: Vec<bool>) -> Result<bool, EvalError> {
         let Expr::Call { head, args } = &original else {
             return Err(error("invalid pending rebuild"));
         };
@@ -468,6 +476,13 @@ impl Rewrite {
             .len()
             .checked_sub(count)
             .ok_or_else(|| error("missing rewrite children"))?;
+        // Every staged child is unchanged, so the rebuilt expression is the
+        // original: drop the suffix without splitting and re-cloning it.
+        if self.completed[base..].iter().all(|(_, edit)| !edit) {
+            self.completed.truncate(base);
+            self.completed.push((original, false));
+            return Ok(true);
+        }
         let mut children = self.completed.split_off(base).into_iter();
         let mut next = || {
             children
@@ -509,6 +524,6 @@ impl Rewrite {
             original
         };
         self.completed.push((expr, changed));
-        Ok(())
+        Ok(false)
     }
 }
