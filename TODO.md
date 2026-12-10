@@ -119,8 +119,11 @@ v0.3.0 was tagged 2026-12-01 at `72b3e5d3`; release notes are in `CHANGELOG.md`.
   binaries): overall median **+9.86%**; **17 labels still >2x** (down from
   25), all 4/4; worst replaceall-simple +281%, matcher-single-tiny +201%,
   matcher wide +179..195%, do-count-null +178%, matchq +130..132%. D remains
-  blocked on the 2x bar. The next lever is the dispatch loop (`Machine::run`
-  self ≈20% on matchq).
+  blocked on the 2x bar. The next lever is the dispatch loop: ruled
+  2026-12-10 (`docs/dev/suspension-vm-dispatch-loop-design-2026-12-10.md`;
+  bounded simple-run execution, on-demand pause stays per instruction,
+  200-400 lines, rollback `d36b0be2`); it does not close 2x by itself.
+  Implementation dispatched.
 - D (cutover + walker/568-frame deletion) is blocked on performance. Bar
   confirmed by the user 2026-12-05: no panel label >2x slower, per-label
   median ≤10%. Checklist: `.temp/director/stage-d-checklist.md`.
@@ -144,6 +147,10 @@ name, not by count.
 
 ## Later (v0.4+)
 
+- Post-VM performance round (user 2026-12-10): after the current VM line
+  ends, another optimization round follows; its seed is the named
+  residuals (trivial-body per-entry validation, scope-resume path, wide
+  scans).
 - G13's remaining per-frame steps (S10–S54, F1–F23, R) are superseded by the
   route-B VM port (user ruling 2026-12-01); E2 remains open.
 - Retention line: resume at E0, then Q3, Q1/Q2/Q4/Q5; 13 regions / 195
