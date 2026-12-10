@@ -146,7 +146,7 @@ impl Reconstruction {
                         if scan.traversal.levels.matches(node.level, node.depth) {
                             let (plan, candidate) = match &scan.spec {
                                 CasesSpec::Pattern(p) => (
-                                    s.compile_matcher_for_expr(p),
+                                    super::matching::compile_prepared_pattern(s, p),
                                     s.normalize_match_expr(&node.expr),
                                 ),
                                 CasesSpec::Rule(r) => {

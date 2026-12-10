@@ -13,7 +13,7 @@ pub(super) enum Test {
 
 impl Reconstruction {
     pub(super) fn begin_match(&mut self, s: &Session, pattern: &Expr, value: Expr) {
-        let node = s.compile_matcher_for_expr(pattern);
+        let node = compile_prepared_pattern(s, pattern);
         self.begin_compiled_match(node, s.normalize_match_expr(&value));
     }
 
@@ -218,5 +218,107 @@ fn visit_parts(mut pending: Vec<Part<'_>>, v: &mut dyn FrameRootVisitor) {
                 pending.extend(args.iter().map(Argument));
             }
         }
+    }
+}
+
+/// Compile a prepared pattern, constructing the canonical `Blank[atom]` node
+/// directly. `compile_matcher_for_expr` first normalizes the pattern; for a
+/// `Blank` whose head has no Flat/Orderless attributes, the single atomic
+/// argument cannot be rewritten and the normalizer never enters its observed
+/// argument path, so this node is the compiler's node. Any other pattern (or
+/// a nondefault head attribute) keeps the general compiler.
+pub(super) fn compile_prepared_pattern(s: &Session, pattern: &Expr) -> MatcherNode {
+    prepared_blank_matcher(s, pattern).unwrap_or_else(|| s.compile_matcher_for_expr(pattern))
+}
+
+fn prepared_blank_matcher(s: &Session, pattern: &Expr) -> Option<MatcherNode> {
+    let Expr::Call { head, args } = pattern else {
+        return None;
+    };
+    if !matches!(matcher_pattern_head(head), Some(MatcherPatternHead::Blank)) {
+        return None;
+    }
+    if args.len() != 1 {
+        return None;
+    }
+    let constraint = &args[0];
+    if !matches!(constraint, Expr::Atom(_)) {
+        return None;
+    }
+    let attributes = s.attribute_set_for_head(head);
+    if attributes.contains(Attribute::Flat) || attributes.contains(Attribute::Orderless) {
+        return None;
+    }
+    Some(MatcherNode::Blank {
+        head_constraint: Some(constraint.clone()),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn blank(constraint: Option<Expr>) -> Expr {
+        Expr::call(system_expr("Blank"), constraint.into_iter().collect())
+    }
+
+    #[test]
+    fn prepared_blank_matcher_is_the_general_compilers_node() {
+        let session = Session::new();
+        let patterns = [
+            blank(Some(system_expr("String"))),
+            blank(Some(system_expr("Integer"))),
+            blank(Some(Expr::small_integer(1))),
+            blank(None),
+            Expr::call(
+                system_expr("Blank"),
+                vec![system_expr("String"), system_expr("Integer")],
+            ),
+            blank(Some(Expr::call(system_expr("f"), vec![system_expr("x")]))),
+            Expr::call(system_expr("f"), vec![system_expr("x")]),
+            system_expr("x"),
+        ];
+        for pattern in patterns {
+            assert_eq!(
+                compile_prepared_pattern(&session, &pattern),
+                session.compile_matcher_for_expr(&pattern),
+                "{pattern}"
+            );
+        }
+    }
+
+    #[test]
+    fn prepared_blank_is_used_only_for_an_atomic_constraint() {
+        let session = Session::new();
+        let fast = |pattern: &Expr| prepared_blank_matcher(&session, pattern).is_some();
+        assert!(fast(&blank(Some(system_expr("String")))));
+        assert!(fast(&blank(Some(system_expr("Integer")))));
+        assert!(!fast(&blank(None)));
+        assert!(!fast(&Expr::call(
+            system_expr("Blank"),
+            vec![system_expr("String"), system_expr("Integer")]
+        )));
+        assert!(!fast(&blank(Some(Expr::call(
+            system_expr("f"),
+            vec![system_expr("x")]
+        )))));
+        assert!(!fast(&Expr::call(system_expr("f"), vec![system_expr("x")])));
+        assert!(!fast(&system_expr("x")));
+    }
+
+    #[test]
+    fn prepared_blank_falls_back_when_blank_normalizes_arguments() {
+        let mut session = Session::new();
+        let blank_symbol = expr_as_symbol(&system_expr("Blank")).unwrap().clone();
+        session.set_attribute_set_for_symbol(
+            blank_symbol,
+            AttributeSet::from_attribute(Attribute::Orderless),
+        );
+        let pattern = blank(Some(system_expr("String")));
+        assert!(prepared_blank_matcher(&session, &pattern).is_none());
+        assert_eq!(
+            compile_prepared_pattern(&session, &pattern),
+            session.compile_matcher_for_expr(&pattern)
+        );
     }
 }

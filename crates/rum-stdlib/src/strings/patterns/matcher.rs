@@ -22,6 +22,6 @@ pub(super) use engine::{
     best_pattern_match_at_with_bindings, best_pattern_match_end, best_pattern_match_state,
     pattern_match_text,
 };
-pub(super) use literal::linear_literal_match_ranges;
 #[cfg(any(test, feature = "suspension-vm"))]
 pub(super) use literal::exact_literal_pattern;
+pub(super) use literal::linear_literal_match_ranges;

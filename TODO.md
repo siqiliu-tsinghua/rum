@@ -151,6 +151,19 @@ v0.3.0 was tagged 2026-12-01 at `72b3e5d3`; release notes are in `CHANGELOG.md`.
   crossed above (98.88 -> 100.25, layout), so 17 >2x and +9.66% remain;
   D blocked. Gates: 4 new tests (2 mutants red), oracle 507/507 both
   hashes, CLI `.text`/`.rodata` == C8, workspace 4,327/0/67.
+- Perf rank 2 (typed-blank matcher construction, VM-gated): a `Blank[atom]`
+  whose Blank head has no Flat/Orderless attributes is compiled to its node
+  directly (normalization there is the identity), at the Cases scan site and
+  `begin_match`; every other pattern keeps the general compiler. Callgrind
+  on count/cases/delete/position: `compile_matcher_for_expr` 102,402 calls /
+  71.7M Ir inclusive -> 2 / 0.23M; totals -11.9/-11.9/-12.7/-12.0%; probe
+  results byte-identical. Isolated 4-pair VM panel:
+  count/cases/position/deletecases-wide-no-match -10.7..-13.7% (0/4),
+  median +0.27%, trivial labels +4.0..+8.6% (layout). D: per-label median
+  +9.66% -> +8.53% (first time under 10%), >2x 17 -> 15 (`replaceall-simple`
+  +279%, matcher-single 188..201%, `do-count-null` +170%, wide-collection
+  cluster 103..134%); D blocked. Gates: 3 new tests (3 mutants red), oracle
+  507/507 both hashes, CLI `.text`/`.rodata` == C8, workspace 4,330/0/67.
 - D (cutover + walker/568-frame deletion) is blocked on performance. Bar
   confirmed by the user 2026-12-05: no panel label >2x slower, per-label
   median ≤10%. Checklist: `.temp/director/stage-d-checklist.md`.

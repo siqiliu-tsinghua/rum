@@ -2276,6 +2276,7 @@ UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/library.rs	76	33	
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/matching.rs	93	45	closure captures: || (capture types/modes unresolved)
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/matching.rs	102	41	closure captures: |arg| (capture types/modes unresolved)
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/matching.rs	124	30	closure captures: |n| (capture types/modes unresolved)
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/matching.rs	231	55	closure captures: || (capture types/modes unresolved)
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/mod.rs	138	18	closure captures: |c| (capture types/modes unresolved)
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/mod.rs	244	57	closure captures: |h| (capture types/modes unresolved)
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/mod.rs	364	33	closure captures: || (capture types/modes unresolved)

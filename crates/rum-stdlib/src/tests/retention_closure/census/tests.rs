@@ -651,10 +651,13 @@ fn vm_reconstruction_and_comparison_retention_edges_are_inventoried() {
         }
     }
     println!("C4 cursor retention bodies={bodies} rejected={rejected:?}");
-    assert_eq!(bodies, 143);
+    // 2026-12-10: the typed-blank matcher constructor added two bodies in
+    // vm/reconstruct/matching.rs (compile_prepared_pattern and
+    // prepared_blank_matcher) and their edges: RET002 +8, RET003 +2.
+    assert_eq!(bodies, 145);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 42), (Kind::RET002, 2214), (Kind::RET003, 54)])
+        BTreeMap::from([(Kind::RET001, 42), (Kind::RET002, 2222), (Kind::RET003, 56)])
     );
     // The inherent-method census stops at trait dispatch. Discover the
     // implementations that a saved cursor and its ordered batch plan can call.
