@@ -3,7 +3,7 @@ use super::*;
 const LINEAR_LITERAL_MIN_NEEDLE: usize = 16;
 const LINEAR_LITERAL_MIN_WORK: usize = 4_096;
 
-pub(super) fn exact_literal_pattern<'a>(
+pub(in crate::strings::patterns) fn exact_literal_pattern<'a>(
     pattern: &'a StringPattern,
     config: StringPatternMatchConfig,
 ) -> Option<&'a [char]> {

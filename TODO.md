@@ -134,6 +134,23 @@ v0.3.0 was tagged 2026-12-01 at `72b3e5d3`; release notes are in `CHANGELOG.md`.
   `sort-default-wide` crossed on an unstable label). Implementation archived
   at `.temp/vm-c9/reverted/`; the trivial-body per-entry validation, the
   scope-resume path and the wide scans remain the post-VM-round seeds.
+- Post-VM round (plan confirmed 2026-12-10; details in
+  `.temp/vm-c10/round-plan.md` + review): order is StringReplace
+  lookahead, typed-blank collections, counted-Do scope reuse, Replace/MatchQ
+  cursor, single-dispatch cold path. Validation amortization is parked:
+  the six hosted fixtures never reach `iterator_code`/stack-headroom
+  (presence check calibrated on MatchQ/guarded), so their +5..8% cluster
+  is scope-resume cost.
+- Perf rank 1 (single-literal StringReplace lookahead, VM-gated): the
+  miss-run test for one unguarded exact case-sensitive literal is a suffix
+  comparison; bindings/replacement/1024 budget/pause points unchanged.
+  Callgrind total Ir 108,994,354 -> 52,631,605 (-51.71%),
+  `best_pattern_match_state` inclusive 56,981,382 -> 863,482; isolated
+  4-pair VM panel -42.01% (0/4) on stringreplace-single-literal-unguarded,
+  median -0.61%; D recheck +126.44% -> +31.85% but block-init-null-repeat
+  crossed above (98.88 -> 100.25, layout), so 17 >2x and +9.66% remain;
+  D blocked. Gates: 4 new tests (2 mutants red), oracle 507/507 both
+  hashes, CLI `.text`/`.rodata` == C8, workspace 4,327/0/67.
 - D (cutover + walker/568-frame deletion) is blocked on performance. Bar
   confirmed by the user 2026-12-05: no panel label >2x slower, per-label
   median ≤10%. Checklist: `.temp/director/stage-d-checklist.md`.
@@ -157,12 +174,6 @@ name, not by count.
 
 ## Later (v0.4+)
 
-- Post-VM performance round (user 2026-12-10): after the current VM line
-  ends, another optimization round follows; its seed is the named
-  residuals (trivial-body per-entry validation, scope-resume path, wide
-  scans) plus the measured dispatch-loop result (simple-run batching is a
-  wash: −3.08% mq-small Ir against +1.40% rule-rhs-deep and a flat panel;
-  archived at `.temp/vm-c9/reverted/`).
 - G13's remaining per-frame steps (S10–S54, F1–F23, R) are superseded by the
   route-B VM port (user ruling 2026-12-01); E2 remains open.
 - Retention line: resume at E0, then Q3, Q1/Q2/Q4/Q5; 13 regions / 195

@@ -271,6 +271,17 @@ impl Cursor for Strings {
             // no rule can start at in one step instead of one VM round trip
             // per character; a match at the next index is handed back to the
             // normal Scan phase, and the budget bounds interrupt latency.
+            //
+            // With a single unguarded exact literal the "could any rule start
+            // here" test is a suffix comparison; the ordinary rule attempt
+            // below still establishes bindings and evaluates the replacement.
+            let literal = if self.replace && self.rules.len() == 1 && self.rules[0].guard.is_none()
+            {
+                matcher::exact_literal_pattern(&self.rules[0].pattern, self.config.match_config)
+                    .filter(|literal| !literal.is_empty())
+            } else {
+                None
+            };
             let mut budget = 1024;
             loop {
                 let Some(ch) = self.chars.get(self.index).copied() else {
@@ -285,15 +296,19 @@ impl Cursor for Strings {
                 if budget == 0 || self.index >= self.chars.len() {
                     return Ok(Next::Run(self));
                 }
-                let matches = self.rules.iter().any(|rule| {
-                    matcher::best_pattern_match_state(
-                        &rule.pattern,
-                        &self.chars,
-                        self.index,
-                        self.config.match_config,
-                    )
-                    .is_some()
-                });
+                let matches = if let Some(literal) = literal {
+                    self.chars[self.index..].starts_with(literal)
+                } else {
+                    self.rules.iter().any(|rule| {
+                        matcher::best_pattern_match_state(
+                            &rule.pattern,
+                            &self.chars,
+                            self.index,
+                            self.config.match_config,
+                        )
+                        .is_some()
+                    })
+                };
                 if matches {
                     return Ok(Next::Run(self));
                 }
@@ -360,5 +375,133 @@ impl StringPattern {
             Self::RegularExpression(r) => r.vm_capacity(v),
             _ => (),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The fast run predicate is only equivalent to the general matcher for an
+    /// exact, case-sensitive, non-empty literal; enumerate small strings to
+    /// keep a false negative (which would skip a match) from ever passing.
+    #[test]
+    fn exact_literal_suffix_predicate_agrees_with_the_general_matcher() {
+        let mut samples: Vec<Vec<char>> = Vec::new();
+        for len in 0..=4 {
+            for bits in 0..(1u32 << len) {
+                samples.push(
+                    (0..len)
+                        .map(|i| if bits & (1 << i) == 0 { 'a' } else { 'b' })
+                        .collect(),
+                );
+            }
+        }
+        let config = StringPatternMatchConfig::default();
+        for literal_len in 1..=3 {
+            for bits in 0..(1u32 << literal_len) {
+                let literal: Vec<char> = (0..literal_len)
+                    .map(|i| if bits & (1 << i) == 0 { 'a' } else { 'b' })
+                    .collect();
+                let pattern = StringPattern::Literal(literal.clone());
+                let eligible = matcher::exact_literal_pattern(&pattern, config)
+                    .filter(|literal| !literal.is_empty())
+                    .expect("exact literals are eligible");
+                assert_eq!(eligible, literal.as_slice());
+                for chars in &samples {
+                    for index in 0..chars.len() {
+                        let general =
+                            matcher::best_pattern_match_state(&pattern, chars, index, config)
+                                .is_some();
+                        let fast = chars[index..].starts_with(eligible);
+                        assert_eq!(general, fast, "literal {literal:?} at {index} of {chars:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    fn literal_rule(literal: &[char], output: &str) -> Rule {
+        Rule {
+            pattern: StringPattern::Literal(literal.to_vec()),
+            guard: None,
+            output: Expr::string(output),
+        }
+    }
+
+    fn cursor(chars: &str, literal: &[char], output: &str) -> Box<Strings> {
+        Box::new(Strings {
+            rules: vec![literal_rule(literal, output)],
+            values: Vec::new(),
+            list: false,
+            replace: true,
+            config: StringCasesConfig::default(),
+            limit: 1,
+            chars: chars.chars().collect(),
+            index: 0,
+            rule: 0,
+            end: 0,
+            accepted: 0,
+            phase: Phase::Scan,
+            bindings: SymbolExprMap::default(),
+            text: String::new(),
+            matches: Vec::new(),
+            output: Vec::new(),
+        })
+    }
+
+    /// Drive the cursor to completion, answering a replacement call with
+    /// `answer`; the answer must be the expected replacement every time.
+    fn run_to_done(mut cursor: Box<dyn Cursor>, session: &mut Session, answer: &str) -> Expr {
+        let mut pending = None;
+        loop {
+            match cursor.advance(session, pending.take()).unwrap() {
+                Next::Done(value) => return value,
+                Next::Run(next) => cursor = next,
+                Next::Call(expr, next) => {
+                    assert_eq!(expr, Expr::string(answer));
+                    cursor = next;
+                    pending = Some(Expr::string(answer));
+                }
+                Next::Tail(_) => panic!("unexpected tail step"),
+            }
+        }
+    }
+
+    /// A miss run longer than the 1,024-character budget must hand back to the
+    /// Scan phase and still replace the literal at the end of the run.
+    #[test]
+    fn exact_literal_run_crosses_the_budget_and_replaces() {
+        let chars = format!("{}ab", "z".repeat(1500));
+        let expected = format!("{}X", "z".repeat(1500));
+        let mut session = Session::new();
+        let done = run_to_done(cursor(&chars, &['a', 'b'], "X"), &mut session, "X");
+        assert_eq!(done, Expr::string(expected));
+    }
+
+    /// Case folding keeps the general matcher: an exact suffix test is not
+    /// equivalent under IgnoreCase, so the run must still stop at "AB".
+    #[test]
+    fn ignore_case_keeps_the_general_lookahead() {
+        let chars = format!("{}AB", "z".repeat(1500));
+        let expected = format!("{}X", "z".repeat(1500));
+        let mut cursor = cursor(&chars, &['a', 'b'], "X");
+        cursor.config.match_config = StringPatternMatchConfig { ignore_case: true };
+        let mut session = Session::new();
+        let done = run_to_done(cursor, &mut session, "X");
+        assert_eq!(done, Expr::string(expected));
+    }
+
+    /// More than one rule keeps the general lookahead; the run stops where the
+    /// second rule can start.
+    #[test]
+    fn multiple_rules_keep_the_general_lookahead() {
+        let chars = format!("{}cd", "z".repeat(1200));
+        let expected = format!("{}Y", "z".repeat(1200));
+        let mut cursor = cursor(&chars, &['a', 'b'], "X");
+        cursor.rules.push(literal_rule(&['c', 'd'], "Y"));
+        let mut session = Session::new();
+        let done = run_to_done(cursor, &mut session, "Y");
+        assert_eq!(done, Expr::string(expected));
     }
 }

@@ -23,3 +23,5 @@ pub(super) use engine::{
     pattern_match_text,
 };
 pub(super) use literal::linear_literal_match_ranges;
+#[cfg(any(test, feature = "suspension-vm"))]
+pub(super) use literal::exact_literal_pattern;
