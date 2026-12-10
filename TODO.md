@@ -106,7 +106,12 @@ v0.3.0 was tagged 2026-12-01 at `72b3e5d3`; release notes are in `CHANGELOG.md`.
   rule-rhs-deep −2.1% (`Program::block` 177M → 145M; per-replacement RHS
   builds counted separately), Do[Null] +2.9% Ir. The trivial-body timing
   cluster (+5..8%, 3/4) is that per-entry dispatch cost; do-count-null
-  misses the note's ±3% target but the D bar is unaffected.
+  misses the note's ±3% target but the D bar is unaffected. Recovery
+  candidate to measure separately (the dispatch lever does not cover it:
+  do-count-null is scope-resume-bound): the per-entry validation
+  (native-stack headroom sample + decision compare) for tiny bodies, e.g.
+  skip it when a body records no decisions and no nested blocks, or
+  amortize it by depth/generation.
   upvalue-candidates-wide-small +10.6% (4/4) is layout (Ir +0.1%). Gates:
   workspace 4,323/0/67 (26 new tests), forced oracle 507/507 both hashes,
   default CLI `.text`/`.rodata` byte-identical to C8.
