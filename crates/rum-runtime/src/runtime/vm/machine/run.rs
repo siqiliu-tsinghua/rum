@@ -1,0 +1,679 @@
+//! Checked VM turns and bounded runs within the current borrowed Code frame.
+use super::instructions::{MAX_SIMPLE_RUN, operand_fault};
+#[cfg(test)]
+use super::probe;
+use super::{Machine, operand_start, pop, take};
+use crate::runtime::arithmetic::parts::total_tail;
+use crate::runtime::vm::bytecode::Instruction;
+use crate::runtime::vm::dispatch::{admitted, admitted_symbol, dispatch};
+use crate::runtime::vm::feedback::Step;
+use crate::runtime::vm::frames::Frame;
+use crate::runtime::vm::guest::{self, Op};
+use crate::runtime::vm::resources::poll_interrupt;
+use crate::runtime::vm::trace::{at_path, pass};
+use crate::runtime::vm::{error, profile, scope};
+use crate::runtime::{
+    EvalError, Session, expr_as_symbol, is_system_symbol_name, system_expr, truthiness_symbol,
+};
+use rum_core::{Atom, Expr, Symbol};
+
+impl Machine {
+    pub(super) fn run(
+        &mut self,
+        session: &mut Session,
+        active: usize,
+        profile: &mut profile::Active,
+    ) -> Result<Expr, EvalError> {
+        if session.has_up_value_definitions && !guest::supported_upvalues(session) {
+            return Err(error("unsupported session upvalues"));
+        }
+        'turn: while !self.frames.is_empty() {
+            #[cfg(test)]
+            probe::record(probe::Event::Turn);
+            poll_interrupt(session)?;
+            session.enforce_active_time_limit()?;
+            self.check_stack(session)?;
+            if session.current_memory_limit.is_some() {
+                self.charge_active(session, active)?;
+            }
+            if self.program.tracing && self.dispatch_monitor_event(session)? {
+                continue;
+            }
+            let depth = self.frames.len();
+            let frame = self
+                .frames
+                .last_mut()
+                .ok_or_else(|| error("missing current frame"))?;
+            let code = match frame {
+                Frame::Literal(slot) => {
+                    if slot.is_some() && session.engine.pause_before_instruction() {
+                        return Err(EvalError::VmPaused);
+                    }
+                    if let Some(value) = slot.take() {
+                        // A symbol's or inert datum's stability was adjudged
+                        // when the frame was pushed; a host API (install an own
+                        // value, set a context symbol) can reverse it while the
+                        // machine is parked. Recheck as the compiled path does.
+                        let stale = match &value {
+                            Expr::Atom(Atom::Symbol(name)) => {
+                                !session.symbol_is_atom_evaluation_stable(name)
+                            }
+                            Expr::Atom(_) => false,
+                            Expr::Call { .. } => !session.cached_expr_is_evaluation_stable(&value),
+                        };
+                        if stale {
+                            // Re-enter the normal path; the empty literal frame
+                            // still yields its return boundary behind the result.
+                            self.push_expression(session, value, false)?;
+                            continue;
+                        }
+                        self.values.push(value);
+                    } else {
+                        self.frames.pop();
+                    }
+                    continue;
+                }
+                Frame::Each(each) => {
+                    if let Some(code) =
+                        each.advance(session, &mut self.values, &mut self.program)?
+                    {
+                        self.frames.push(Frame::Code(code));
+                    } else {
+                        self.frames.pop();
+                    }
+                    continue;
+                }
+                Frame::Feedback(f) => {
+                    if session.engine.pause_before_instruction() {
+                        return Err(EvalError::VmPaused);
+                    }
+                    match f.advance(session, &mut self.values)? {
+                        Step::Continue => (),
+                        Step::Evaluate(expr) => {
+                            self.push_expression(session, expr, false)?;
+                        }
+                        Step::Return(value) => {
+                            self.frames.pop();
+                            self.values.push(value);
+                        }
+                    }
+                    continue;
+                }
+                Frame::Prepared(f) => {
+                    if session.engine.pause_before_instruction() {
+                        return Err(EvalError::VmPaused);
+                    }
+                    match f.advance(session, &mut self.values)? {
+                        Step::Continue => (),
+                        Step::Evaluate(expr) => self.push_expression(session, expr, false)?,
+                        Step::Return(value) => {
+                            let apply = f.apply;
+                            let original = f.original.take();
+                            self.frames.pop();
+                            if apply {
+                                let Expr::Call { head, args } = value else {
+                                    return Err(error("invalid prepared application"));
+                                };
+                                let Some(&name) = expr_as_symbol(&head) else {
+                                    return Err(error("invalid prepared user head"));
+                                };
+                                self.general_call(session, name, args)?;
+                            } else if let Some(call) = original {
+                                self.finish_prepared_call(session, &call, value)?;
+                            } else {
+                                self.values.push(value);
+                            }
+                        }
+                    }
+                    continue;
+                }
+                Frame::Reconstruct(cursor) => {
+                    if session.engine.pause_before_instruction() {
+                        return Err(EvalError::VmPaused);
+                    }
+                    match cursor.advance(session, &mut self.values)? {
+                        Step::Continue => (),
+                        Step::Evaluate(expr) => {
+                            if let Some(scope) = cursor.option_scope.take() {
+                                session.option_value_scopes.push(scope);
+                                session.refresh_memory_owner(crate::runtime::debug_tools::resources::MemoryOwner::OptionValueScopes);
+                                self.scope_step(
+                                    session,
+                                    scope::Next::Eval(expr, scope::Phase::PopOptions),
+                                )?;
+                            } else {
+                                self.push_expression(session, expr, false)?;
+                            }
+                        }
+                        Step::Return(value) => {
+                            let next = cursor.finish_exception(session, &value);
+                            self.frames.pop();
+                            self.active_evaluations.leave(self.frames.len());
+                            if let Some(next) = next {
+                                self.scope_step(session, next?)?;
+                            } else {
+                                self.values.push(value);
+                            }
+                        }
+                    }
+                    continue;
+                }
+                Frame::Library(cursor) => {
+                    if session.engine.pause_before_instruction() {
+                        return Err(EvalError::VmPaused);
+                    }
+                    match cursor.advance(session, &mut self.values)? {
+                        Step::Continue => (),
+                        Step::Evaluate(expr) => self.push_expression(session, expr, false)?,
+                        Step::Return(value) => {
+                            self.frames.pop();
+                            self.values.push(value);
+                        }
+                    }
+                    continue;
+                }
+                Frame::Scope(scope) => {
+                    // Leave the scope and its literal intact across an instruction pause.
+                    if scope.pending.is_some() && session.engine.pause_before_instruction() {
+                        return Err(EvalError::VmPaused);
+                    }
+                    let hosted = scope.pending.is_some();
+                    let value = if let Some(expr) = scope.pending.take() {
+                        let stable = match &expr {
+                            Expr::Atom(Atom::Symbol(name)) => {
+                                session.symbol_is_atom_evaluation_stable(name)
+                            }
+                            Expr::Atom(_) => true,
+                            Expr::Call { .. } => session.cached_expr_is_evaluation_stable(&expr),
+                        };
+                        if !stable {
+                            self.push_scope_code(session, expr)?;
+                            continue;
+                        }
+                        expr
+                    } else {
+                        pop(&mut self.values, scope.base)?
+                    };
+                    if self.values.len() != scope.base {
+                        return Err(error("invalid scope return slot"));
+                    }
+                    let Some(Frame::Scope(mut scope)) = self.frames.pop() else {
+                        return Err(error("missing scope frame"));
+                    };
+                    // Only a body delivery reuses the verdict above: the bounds
+                    // delivery validates the count expression, not the body.
+                    let body_delivery = matches!(
+                        &scope.phase,
+                        scope::Phase::Iterator(iter) if iter.awaiting_body()
+                    );
+                    let phase = std::mem::replace(&mut scope.phase, scope::Phase::Tail);
+                    let step = phase.resume(session, Ok(value), &mut self.program)?;
+                    // An interior counted-Do trip whose body is the same hosted
+                    // atom re-arms this scope in place, keeping its box and
+                    // frame slot: the delivery check above just validated the
+                    // atom, stale by nothing, so only the host conditions that
+                    // can change while parked are re-evaluated. The next
+                    // delivery still pauses and rechecks live stability.
+                    let step = if hosted && body_delivery {
+                        match step {
+                            scope::Next::IteratorBody(expr, iter)
+                                if iter.rearmable_literal(&expr)
+                                    && self.literal_rearm_hostable(session) =>
+                            {
+                                #[cfg(test)]
+                                {
+                                    self.program.rearmed_literals += 1;
+                                }
+                                scope.phase = scope::Phase::Iterator(iter);
+                                scope.pending = Some(expr);
+                                self.frames.push(Frame::Scope(scope));
+                                continue;
+                            }
+                            other => other,
+                        }
+                    } else {
+                        step
+                    };
+                    self.scope_step(session, step)?;
+                    continue;
+                }
+                Frame::Code(code) => code,
+            };
+            let block = &self.program.blocks[code.block];
+            let completion = block.completions.get(code.next_completion);
+            if let Some((start, end, source)) = completion {
+                if *end <= code.pc {
+                    code.next_completion += 1;
+                    if *end == code.pc && *start <= code.last_pc && code.last_pc < *end {
+                        let result = self
+                            .values
+                            .last()
+                            .ok_or_else(|| error("missing completed expression"))?;
+                        let stable = guest::stable_data(session, result)
+                            || session.cached_expr_is_evaluation_stable(result);
+                        if self.program.tracing || !stable {
+                            let source = source.instantiate(&code.locals);
+                            let value = pop(&mut self.values, code.base)?;
+                            self.finish_call(session, &source, value)?;
+                        }
+                    }
+                    continue;
+                }
+            }
+            if code.pc >= block.len() {
+                if self.values.len().checked_sub(code.base) != Some(1) {
+                    return Err(error("code block must return exactly one value"));
+                }
+                if self.program.profile.is_some() {
+                    profile.returned(depth, None);
+                }
+                self.program.release_block(code.block);
+                self.frames.pop();
+                self.active_evaluations.leave(self.frames.len());
+                continue;
+            }
+            if session.engine.pause_before_instruction() {
+                return Err(EvalError::VmPaused);
+            }
+            if let Some(plan) = &mut self.program.profile {
+                profile.instruction(session, plan, code.block, block.len(), code.pc, depth);
+            }
+            let base = code.base;
+            let values = &mut self.values;
+            let mut end = block.len();
+            let mut offset = 0;
+            // Frame-producing arms end the borrow here. Push their result
+            // at one outer edge, sharing the large Frame return slot.
+            let next_frame = loop {
+                #[cfg(test)]
+                if code.pc == 0 {
+                    if let Some((watched, _, entries)) = &mut self.program.observed_body {
+                        *entries += usize::from(block.root.as_ref() == Some(watched));
+                    }
+                }
+                let instruction = &block[code.pc];
+                match instruction {
+                    Instruction::Guest(op) => match op {
+                        Op::Literal(held) => {
+                            if code.locals.is_empty() {
+                                code.issue();
+                                values.push(held.expr.clone());
+                            } else {
+                                code.issue_cold(session, offset)?;
+                                values.push(held.instantiate(&code.locals));
+                                continue 'turn;
+                            }
+                        }
+                        Op::FinishCall(held) => {
+                            if !self.program.tracing
+                                && values.len() > base
+                                && matches!(
+                                    values.last(),
+                                    Some(Expr::Atom(Atom::Integer(_) | Atom::String(_)))
+                                )
+                            {
+                                code.issue();
+                            } else {
+                                code.issue_cold(session, offset)?;
+                                let result = pop(values, base)?;
+                                let before = held.instantiate(&code.locals);
+                                self.finish_call(session, &before, result)?;
+                                continue 'turn;
+                            }
+                        }
+                        Op::Function(held) => {
+                            code.issue_cold(session, offset)?;
+                            let result = match admitted(session, "Function")? {
+                                Ok(_) => held.instantiate(&code.locals),
+                                Err(denied) => denied,
+                            };
+                            values.push(result);
+                            continue 'turn;
+                        }
+                        Op::LiteralFold(held, body) => {
+                            code.issue_cold(session, offset)?;
+                            break code.literal_fold(session, held, *body, values)?;
+                        }
+                        Op::Feedback(name, n, body) => {
+                            code.issue_cold(session, offset)?;
+                            break code.feedback(session, *name, *n, *body, values)?;
+                        }
+                        Op::Prepared(held) => {
+                            code.issue_cold(session, offset)?;
+                            let call = held.instantiate(&code.locals);
+                            self.prepared_call(session, call)?;
+                            continue 'turn;
+                        }
+                        Op::UserCall(name, n) => {
+                            code.issue_cold(session, offset)?;
+                            let args = guest::user_arguments(take(values, base, *n)?);
+                            self.user_call(session, *name, args)?;
+                            continue 'turn;
+                        }
+                        Op::Stack => {
+                            code.issue_cold(session, offset)?;
+                            let value = match admitted(session, "Stack")? {
+                                Ok(_) => self.guest_stack(session),
+                                Err(denied) => denied,
+                            };
+                            self.values.push(value);
+                            continue 'turn;
+                        }
+                        Op::Defaults(n) => {
+                            code.issue_cold(session, offset)?;
+                            let args = guest::user_arguments(take(values, base, *n)?);
+                            self.scan_definitions(session, system_expr("Default"), args)?;
+                            continue 'turn;
+                        }
+                        Op::Primitive(name, n) => {
+                            code.issue_cold(session, offset)?;
+                            let args = take(values, base, *n)?;
+                            self.primitive(session, *name, args)?;
+                            continue 'turn;
+                        }
+                        Op::Apply(n) => {
+                            code.issue_cold(session, offset)?;
+                            let args = take(values, base, *n)?;
+                            let function = pop(values, base)?;
+                            self.apply_head(session, function, args)?;
+                            continue 'turn;
+                        }
+                        Op::PrepareArguments(source, end) => {
+                            code.issue_cold(session, offset)?;
+                            break code.prepare_arguments(session, source, *end, values)?;
+                        }
+                        Op::CheckHead => {
+                            code.issue_cold(session, offset)?;
+                            let head = values
+                                .last()
+                                .ok_or_else(|| error("missing callable head"))?;
+                            guest::check_head(session, head)?;
+                            continue 'turn;
+                        }
+                        Op::Input(n) => {
+                            code.issue_cold(session, offset)?;
+                            let args = take(values, base, *n)?;
+                            let value = match admitted(session, "Input")? {
+                                Ok(_) => session.vm_input_text(&args)?,
+                                Err(denied) => denied,
+                            };
+                            values.push(value);
+                            continue 'turn;
+                        }
+                        Op::RuleAtKey(key) => {
+                            code.issue_cold(session, offset)?;
+                            let value = pop(values, base)?;
+                            values.push(Expr::call(system_expr("Rule"), vec![key.clone(), value]));
+                            continue 'turn;
+                        }
+                        Op::ParseReply => {
+                            code.issue_cold(session, offset)?;
+                            let value = pop(values, base)?;
+                            self.parse_reply(session, value)?;
+                            continue 'turn;
+                        }
+                        Op::DispatchPrepared(name, splice, ordinary) => {
+                            code.issue_cold(session, offset)?;
+                            let args = take(values, base, splice.len())?;
+                            let args =
+                                guest::dispatch_arguments(session, *name, args, splice, *ordinary);
+                            self.dispatch_prepared(session, *name, args)?;
+                            continue 'turn;
+                        }
+                    },
+                    Instruction::Push(value) => match value {
+                        Expr::Atom(Atom::Symbol(name)) => {
+                            code.issue_cold(session, offset)?;
+                            if session.symbol_is_atom_evaluation_stable(name) {
+                                values.push(value.clone());
+                            } else {
+                                self.push_unstable_symbol(session, *name)?;
+                            }
+                            continue 'turn;
+                        }
+                        Expr::Call { .. } => {
+                            code.issue_cold(session, offset)?;
+                            values.push(value.clone());
+                            continue 'turn;
+                        }
+                        Expr::Atom(_) => {
+                            code.issue();
+                            values.push(value.clone());
+                        }
+                    },
+                    Instruction::Local(slot) => {
+                        code.issue();
+                        let value = code.locals.get(*slot).ok_or_else(|| {
+                            operand_fault(session, offset, "unbound lexical slot")
+                        })?;
+                        values.push(value.clone());
+                    }
+                    Instruction::Discard => {
+                        code.issue();
+                        if values.len() <= base {
+                            return Err(operand_fault(session, offset, "missing operand"));
+                        }
+                        values.pop();
+                    }
+                    Instruction::Jump(dest) => {
+                        code.issue();
+                        code.pc = *dest;
+                    }
+                    Instruction::Branch(branch) => {
+                        code.issue();
+                        let condition = values
+                            .last()
+                            .filter(|_| values.len() > base)
+                            .ok_or_else(|| operand_fault(session, offset, "missing operand"))?;
+                        match truthiness_symbol(condition) {
+                            Some(truth) => {
+                                values.pop();
+                                if !truth {
+                                    code.pc = branch.when_false;
+                                }
+                            }
+                            None => code.pc = branch.when_unknown,
+                        }
+                    }
+                    Instruction::LogicOperand(logic, index, end) => {
+                        code.issue();
+                        let value = values.last().ok_or_else(|| {
+                            operand_fault(session, offset, "missing logical operand")
+                        })?;
+                        if let Some(answer) = logic.short_circuit(value) {
+                            let start =
+                                operand_start(values.len(), base, index + 1).ok_or_else(|| {
+                                    operand_fault(session, offset, "missing operands")
+                                })?;
+                            values.truncate(start);
+                            values.push(answer);
+                            code.pc = *end;
+                        }
+                    }
+                    Instruction::List(name, n, splice) => {
+                        code.issue_cold(session, offset)?;
+                        let args = take(values, base, *n)?;
+                        let args = if *splice {
+                            guest::list_arguments(args)
+                        } else {
+                            args
+                        };
+                        if session
+                            .definitions
+                            .get(name)
+                            .is_some_and(|d| !d.down_values.is_empty())
+                        {
+                            self.scan_definitions(
+                                session,
+                                Expr::Atom(Atom::Symbol(*name)),
+                                args.into(),
+                            )?;
+                        } else {
+                            values.push(Expr::call(Expr::Atom(Atom::Symbol(*name)), args));
+                        }
+                        continue 'turn;
+                    }
+                    Instruction::Plus(name, n) => {
+                        code.issue_cold(session, offset)?;
+                        let args = take(values, base, *n)?;
+                        self.plus(session, *name, args)?;
+                        continue 'turn;
+                    }
+                    Instruction::Define(id) => {
+                        code.issue_cold(session, offset)?;
+                        self.define(session, *id)?;
+                        continue 'turn;
+                    }
+                    Instruction::Call(name) => {
+                        code.issue_cold(session, offset)?;
+                        let name = *name;
+                        let arg = pop(values, base)?;
+                        self.call_unary(session, name, arg)?;
+                        continue 'turn;
+                    }
+                    Instruction::Each(mode, body, path) => {
+                        code.issue_cold(session, offset)?;
+                        break code.each(session, *mode, *body, path, values)?;
+                    }
+                    Instruction::InputString(n) => {
+                        code.issue_cold(session, offset)?;
+                        poll_interrupt(session)?;
+                        let args = take(values, base, *n)?;
+                        values.push(dispatch(
+                            session,
+                            Symbol::system("InputString"),
+                            args.into(),
+                        )?);
+                        continue 'turn;
+                    }
+                    Instruction::Guard(name, end) => {
+                        code.issue_cold(session, offset)?;
+                        if let Err(denied) = admitted_symbol(session, *name)? {
+                            if name.is_system_name("If") {
+                                pop(values, base)?;
+                            }
+                            values.push(denied);
+                            code.pc = *end;
+                        }
+                        continue 'turn;
+                    }
+                    Instruction::Residual(held, index, end) => {
+                        code.issue_cold(session, offset)?;
+                        code.pc = *end;
+                        let condition = pop(values, base)?;
+                        let source = held.instantiate(&code.locals);
+                        let Expr::Call { head, args } = &source else {
+                            return Err(error("invalid held conditional"));
+                        };
+                        if args[*index] == condition {
+                            values.push(source);
+                        } else {
+                            let mut args = args.to_vec();
+                            args[*index] = condition;
+                            let residual = Expr::call(head.as_ref().clone(), args);
+                            if self.program.tracing {
+                                pass(session, &source, &residual);
+                                code.pc += 1; // the residual's next pass has its own trace
+                            }
+                            self.push_expression(session, residual, true)?;
+                        }
+                        continue 'turn;
+                    }
+                    Instruction::EvaluateHeld(held, top) => {
+                        code.issue_cold(session, offset)?;
+                        let expr = held.instantiate(&code.locals);
+                        let top = *top;
+                        self.push_expression(session, expr, top)?;
+                        continue 'turn;
+                    }
+                    Instruction::InvalidConditional(name, held) => {
+                        code.issue_cold(session, offset)?;
+                        let source = held.instantiate(&code.locals);
+                        let Expr::Call { args, .. } = &source else {
+                            return Err(error("invalid conditional diagnostic source"));
+                        };
+                        let mut args = args.to_vec();
+                        if name.is_system_name("If") && !args.is_empty() {
+                            args[0] = pop(values, base)?;
+                        }
+                        // These arities only publish the canonical diagnostic. The
+                        // native handler never visits a held operand on this path.
+                        let value = dispatch(session, *name, args.into())?;
+                        if value != source
+                            && matches!(&value, Expr::Call { head, .. } if is_system_symbol_name(head, name.name()))
+                        {
+                            if self.program.tracing {
+                                pass(session, &source, &value);
+                                code.pc += 1;
+                            }
+                            self.push_expression(session, value, true)?;
+                        } else {
+                            values.push(value);
+                        }
+                        continue 'turn;
+                    }
+                    Instruction::LogicResult(logic, count) => {
+                        code.issue_cold(session, offset)?;
+                        let operands = take(values, base, *count)?;
+                        values.push(logic.finish(operands));
+                        continue 'turn;
+                    }
+                    Instruction::Total(count) => {
+                        code.issue_cold(session, offset)?;
+                        let args = take(values, base, *count)?;
+                        if let Err(denied) = admitted(session, "Total")? {
+                            values.push(denied);
+                        } else if let Some(tail) = total_tail(&args) {
+                            self.push_expression(session, tail, true)?;
+                        } else {
+                            values.push(Expr::call(system_expr("Total"), args));
+                        }
+                        continue 'turn;
+                    }
+                    Instruction::TracePass(path) => {
+                        code.issue_cold(session, offset)?;
+                        let source = code
+                            .trace_source
+                            .as_ref()
+                            .ok_or_else(|| error("missing trace source"))?;
+                        let value = values.last().ok_or_else(|| error("missing trace result"))?;
+                        pass(session, at_path(source, path)?, value);
+                        continue 'turn;
+                    }
+                    Instruction::Reject(message) => {
+                        code.issue_cold(session, offset)?;
+                        return Err(EvalError::VmError(message.clone()));
+                    }
+                }
+                // Only simple arms reach this edge. None can change frames, program
+                // storage, or the limits. Check eligibility once, after the first one.
+                #[cfg(test)]
+                probe::after_simple(session, code.last_pc, offset, instruction);
+                if offset == 0 {
+                    if !block.operand_depths.is_empty()
+                        || session.current_time_deadline.is_some()
+                        || session.current_memory_limit.is_some()
+                        || self.program.tracing
+                        || self.program.profile.is_some()
+                    {
+                        continue 'turn;
+                    }
+                    if let Some((_, next, _)) = completion {
+                        end = end.min(*next);
+                    }
+                }
+                offset += 1;
+                if code.pc >= end
+                    || offset == MAX_SIMPLE_RUN
+                    || session.engine.debugger_needs_turn()
+                {
+                    continue 'turn;
+                }
+            };
+            if let Some(frame) = next_frame {
+                self.frames.push(frame);
+            }
+        }
+        pop(&mut self.values, 0)
+    }
+}

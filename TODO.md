@@ -198,6 +198,26 @@ v0.3.0 was tagged 2026-12-01 at `72b3e5d3`; release notes are in `CHANGELOG.md`.
   (`cases-wide-no-match` re-entered); D blocked. Gates: 7 new tests
   (3 mutants red), oracle 507/507 both hashes, CLI `.text`/`.rodata` ==
   C8, workspace 4,342/0/67.
+- Perf rank 5 (single-dispatch cold path, VM-gated): a bounded inner loop
+  inside `Machine::run` keeps the borrowed `Code` frame across simple
+  successors; a cold opcode is selected once, polls before its effect when
+  reached from inside a run, executes inline and returns to the checked
+  turn. Full checks, nonconsuming debugger readiness, the 1,024 cap,
+  cold-edge and operand-fault polls, completion/block returns and lexical
+  issue order are preserved; a test-only probe counts fetches and issues
+  at distinct sites, and the mutation recipe ships beside the tests.
+  Callgrind: `mq-small` 1,038,681,494 -> 937,458,433 Ir (-9.74%),
+  `rule-rhs-deep` 1,428,957,882 -> 1,405,032,256 (-1.68%), do -0.90%; the
+  release binary loads the opcode tag 400,009 times for 400,009 issues,
+  and the archived re-index mutant reports 2 selections per issue.
+  Isolated 4-pair VM panel: median -3.15%, 99/120 labels faster, 0
+  labels >10% slower (two table labels 4/4 at +9.6/+7.4% have unchanged
+  callgrind Ir, layout). D: per-label median +14.41% -> +7.73%, >2x
+  16 -> 12 (`replaceall-simple` 259%, matcher-single 158-174%,
+  `symbol-ownvalue-guarded-read` 131%, `do-count-null` 125%,
+  replace/count/delete/cases wide 100-123%); D blocked. Gates: 21 new
+  tests (23 mutant/test pairs red then restored), oracle 507/507 both
+  hashes, CLI `.text`/`.rodata` == C8, workspace 4,363/0/67.
 - D (cutover + walker/568-frame deletion) is blocked on performance. Bar
   confirmed by the user 2026-12-05: no panel label >2x slower, per-label
   median ≤10%. Checklist: `.temp/director/stage-d-checklist.md`.

@@ -3,7 +3,7 @@
 use super::*;
 use crate::runtime::vm::bytecode::{Instruction, Program};
 
-pub(super) fn check_head(s: &Session, head: &Expr) -> Result<(), EvalError> {
+pub(in crate::runtime::vm) fn check_head(s: &Session, head: &Expr) -> Result<(), EvalError> {
     if let Some(name) = expr_as_symbol(head) {
         if !name.is_system() && supported_user_attributes(s, name) {
             return Ok(());
@@ -189,7 +189,7 @@ impl Machine {
         self.frames.push(Frame::Code(code));
     }
 
-    pub(super) fn apply_head(
+    pub(in crate::runtime::vm) fn apply_head(
         &mut self,
         s: &mut Session,
         function: Expr,

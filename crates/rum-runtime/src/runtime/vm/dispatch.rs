@@ -13,6 +13,10 @@ pub(super) fn require_stable_symbol(session: &mut Session, name: &Symbol) -> Res
     if session.symbol_is_atom_evaluation_stable(name) {
         return Ok(());
     }
+    require_inert_tag(session, name)
+}
+
+pub(super) fn require_inert_tag(session: &Session, name: &Symbol) -> Result<(), EvalError> {
     // An arithmetic tag alone cannot rewrite a bare user symbol.
     if !session.vm_inert_arithmetic_tag(name) {
         return Err(error(&format!("unsupported symbol evaluation for {name}")));
@@ -58,9 +62,7 @@ impl Machine {
             if let Some(head) = super::guest::own_value(session, name)? {
                 return self.apply_named_value(session, name, head, vec![arg]);
             }
-            if !session.vm_inert_arithmetic_tag(&name) {
-                return Err(error(&format!("unsupported symbol evaluation for {name}")));
-            }
+            require_inert_tag(session, &name)?;
         }
         self.call_resolved_unary(session, name, arg)
     }

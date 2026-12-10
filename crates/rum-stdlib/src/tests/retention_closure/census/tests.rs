@@ -525,6 +525,7 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
             || path.ends_with("/vm/pause.rs")
             || path.ends_with("/vm/profile.rs")
             || path.ends_with("/vm/machine.rs")
+            || path.contains("/runtime/vm/machine/")
             || path.ends_with("/vm/bytecode/feedback.rs")
             || path.ends_with("/vm/guest/mod.rs")
             || path.ends_with("/test_report/vm.rs")
@@ -588,10 +589,11 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
     // 2026-12-10: the counted-Do in-place literal re-arm adds
     // literal_rearm_hostable in vm/machine.rs and its rejected edges.
     // Iterator scope entry and owner transfer, with temporary emission in bytecode/iterator.rs.
-    assert_eq!(bodies, 192);
+    // Bounded dispatch and the operand-specific guest handlers are part of this frontier.
+    assert_eq!(bodies, 209);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 18), (Kind::RET002, 2585), (Kind::RET003, 86)])
+        BTreeMap::from([(Kind::RET001, 18), (Kind::RET002, 2730), (Kind::RET003, 86)])
     );
 }
 

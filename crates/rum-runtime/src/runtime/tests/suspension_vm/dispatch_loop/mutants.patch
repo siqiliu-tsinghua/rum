@@ -1,0 +1,233 @@
+Apply to a disposable copy of the candidate with patch -p1. Select one
+mutation with RUM_DISPATCH_MUTANT and run the corresponding dispatch_loop
+unit test. For example, redispatch must fail both cold_input selection tests.
+
+    RUM_DISPATCH_MUTANT=redispatch cargo test -p rum-runtime --features suspension-vm dispatch_loop::selection::cold_input
+
+Mutation and test filters
+
+    redispatch     selection::cold_input_at_entry_is_selected_once
+    redispatch     selection::cold_input_after_a_simple_predecessor_is_selected_once
+    single         borrowed_frame_executes_the_fast_set_and_preserves_the_logical_prefix
+    pause          stepped_branch_completions_and_input_keep_every_site_and_effect
+    replay         stepped_branch_completions_and_input_keep_every_site_and_effect
+    end            observation::coincident_ends_deliver_separate_passes_only_when_entered
+    cap            interrupts::host_interrupt_at_an_inner_pc_wins_at_the_cap_and_before_cold_work
+    cap            interrupts::backward_jumps_spend_the_same_run_budget
+    cold           interrupts::host_interrupt_at_an_inner_pc_wins_at_the_cap_and_before_cold_work
+    cold           selection::interruption_on_a_cold_guest_edge_precedes_issue_and_print
+    boundary       interrupts::host_interrupt_at_an_inner_pc_wins_at_the_cap_and_before_cold_work
+    frame          resources::stack_verdict_expires_on_a_callee_frame_push
+    inline         resources::jump_into_an_inline_operand_rechecks_last_pc_before_leaving_the_range
+    time           resources::zero_time_scope_reclassifies_before_the_first_body_effect
+    expiry         resources::armed_guest_deadline_expires_before_the_next_inner_instruction
+    memory         resources::peak_in_spare_operand_capacity_before_discard_takes_the_memory_fallback
+    monitor        observation::monitor_delivers_display_step_and_evaluation_before_the_next_operand
+    profile        observation::lexical_ranges_match_checked_return_park_resume_and_child_retirement
+    consume_pause  interrupts::interrupt_at_an_inner_pause_or_operand_fault_wins_and_leaves_the_trigger_armed
+    consume_pause  interrupts::step_armed_between_simple_instructions_spends_one_issue_on_the_checked_turn
+    fault          interrupts::interrupt_at_an_inner_pause_or_operand_fault_wins_and_leaves_the_trigger_armed
+    cleanup        resources::child_retirement_then_second_cancel_preserves_caller_and_releases_both_owners
+    pre_input      selection::input_polls_again_after_issue_and_preserves_the_queued_reply
+
+--- a/crates/rum-runtime/src/runtime/vm/machine/instructions.rs
++++ b/crates/rum-runtime/src/runtime/vm/machine/instructions.rs
+@@ -10,6 +10,10 @@
+ use crate::runtime::{EvalError, Session, expr_as_symbol, is_system_symbol_name};
+ use rum_core::{Atom, Expr, Symbol};
+ 
++pub(super) fn mutant(name: &str) -> bool {
++    std::env::var("RUM_DISPATCH_MUTANT").as_deref() == Ok(name)
++}
++
+ pub(super) const MAX_SIMPLE_RUN: usize = 1024;
+ 
+ impl Code {
+@@ -23,7 +27,7 @@
+ 
+     #[inline]
+     pub(super) fn issue_cold(&mut self, session: &Session, offset: usize) -> Result<(), EvalError> {
+-        if offset != 0 {
++        if offset != 0 && !mutant("cold") {
+             poll_interrupt(session)?;
+         }
+         self.issue();
+@@ -33,7 +37,7 @@
+ 
+ #[cold]
+ pub(super) fn operand_fault(session: &Session, offset: usize, message: &str) -> EvalError {
+-    if offset != 0 {
++    if offset != 0 && !mutant("fault") {
+         if let Err(interrupt) = poll_interrupt(session) {
+             return interrupt;
+         }
+@@ -41,7 +45,42 @@
+     error(message)
+ }
+ 
++impl Code {
++    #[inline(never)]
++    pub(super) fn issue_site(
++        &mut self,
++        session: &Session,
++        offset: usize,
++    ) -> Result<(usize, usize), EvalError> {
++        self.issue_cold(session, offset)?;
++        Ok((self.block, self.last_pc))
++    }
++}
++
+ impl Machine {
++    #[inline(never)]
++    pub(super) fn refetched_input(
++        &mut self,
++        session: &mut Session,
++        block: usize,
++        pc: usize,
++        base: usize,
++    ) -> Result<(), EvalError> {
++        let crate::runtime::vm::bytecode::Instruction::InputString(n) =
++            &self.program.blocks[block][pc]
++        else {
++            return Err(error("expected cold InputString site"));
++        };
++        poll_interrupt(session)?;
++        let args = super::take(&mut self.values, base, *n)?;
++        self.values.push(dispatch(
++            session,
++            Symbol::system("InputString"),
++            args.into(),
++        )?);
++        Ok(())
++    }
++
+     /// The caller already checked atom stability for the selected symbol.
+     pub(super) fn push_unstable_symbol(
+         &mut self,
+--- a/crates/rum-runtime/src/runtime/vm/machine/run.rs
++++ b/crates/rum-runtime/src/runtime/vm/machine/run.rs
+@@ -1,5 +1,5 @@
+ //! Checked VM turns and bounded runs within the current borrowed Code frame.
+-use super::instructions::{MAX_SIMPLE_RUN, operand_fault};
++use super::instructions::{MAX_SIMPLE_RUN, mutant, operand_fault};
+ #[cfg(test)]
+ use super::probe;
+ use super::{Machine, operand_start, pop, take};
+@@ -27,12 +27,22 @@
+         if session.has_up_value_definitions && !guest::supported_upvalues(session) {
+             return Err(error("unsupported session upvalues"));
+         }
++        let initial_depth = self.frames.len();
++        let initial_deadline = session.current_time_deadline.is_some();
++        let mut first_turn = true;
+         'turn: while !self.frames.is_empty() {
+             #[cfg(test)]
+             probe::record(probe::Event::Turn);
+-            poll_interrupt(session)?;
+-            session.enforce_active_time_limit()?;
+-            self.check_stack(session)?;
++            if first_turn || !mutant("boundary") {
++                poll_interrupt(session)?;
++            }
++            first_turn = false;
++            if initial_deadline || !mutant("time") {
++                session.enforce_active_time_limit()?;
++            }
++            if initial_depth == self.frames.len() || !mutant("frame") {
++                self.check_stack(session)?;
++            }
+             if session.current_memory_limit.is_some() {
+                 self.charge_active(session, active)?;
+             }
+@@ -244,7 +254,9 @@
+             if let Some((start, end, source)) = completion {
+                 if *end <= code.pc {
+                     code.next_completion += 1;
+-                    if *end == code.pc && *start <= code.last_pc && code.last_pc < *end {
++                    if *end == code.pc
++                        && (mutant("end") || (*start <= code.last_pc && code.last_pc < *end))
++                    {
+                         let result = self
+                             .values
+                             .last()
+@@ -536,14 +548,24 @@
+                         break code.each(session, *mode, *body, path, values)?;
+                     }
+                     Instruction::InputString(n) => {
+-                        code.issue_cold(session, offset)?;
+-                        poll_interrupt(session)?;
++                        if mutant("redispatch") {
++                            let (block, pc) = code.issue_site(session, offset)?;
++                            self.refetched_input(session, block, pc, base)?;
++                            continue 'turn;
++                        }
++                        code.issue_cold(session, offset)?;
++                        if !mutant("pre_input") {
++                            poll_interrupt(session)?;
++                        }
+                         let args = take(values, base, *n)?;
+-                        values.push(dispatch(
+-                            session,
+-                            Symbol::system("InputString"),
+-                            args.into(),
+-                        )?);
++                        let reply = dispatch(session, Symbol::system("InputString"), args.into());
++                        if mutant("replay")
++                            && *n == 0
++                            && matches!(reply, Err(EvalError::InputRequired { .. }))
++                        {
++                            code.pc = code.last_pc;
++                        }
++                        values.push(reply?);
+                         continue 'turn;
+                     }
+                     Instruction::Guard(name, end) => {
+@@ -650,11 +672,12 @@
+                 #[cfg(test)]
+                 probe::after_simple(session, code.last_pc, offset, instruction);
+                 if offset == 0 {
+-                    if !block.operand_depths.is_empty()
+-                        || session.current_time_deadline.is_some()
+-                        || session.current_memory_limit.is_some()
+-                        || self.program.tracing
+-                        || self.program.profile.is_some()
++                    if mutant("single")
++                        || !block.operand_depths.is_empty() && !mutant("inline")
++                        || session.current_time_deadline.is_some() && !mutant("expiry")
++                        || session.current_memory_limit.is_some() && !mutant("memory")
++                        || self.program.tracing && !mutant("monitor")
++                        || self.program.profile.is_some() && !mutant("profile")
+                     {
+                         continue 'turn;
+                     }
+@@ -664,8 +687,15 @@
+                 }
+                 offset += 1;
+                 if code.pc >= end
+-                    || offset == MAX_SIMPLE_RUN
+-                    || session.engine.debugger_needs_turn()
++                    || (offset == MAX_SIMPLE_RUN && !mutant("cap"))
++                    || (session.engine.debugger_needs_turn()
++                        && !(mutant("pause") && code.pc == 15)
++                        && {
++                            if mutant("consume_pause") {
++                                session.engine.pause_before_instruction();
++                            }
++                            true
++                        })
+                 {
+                     continue 'turn;
+                 }
+--- a/crates/rum-runtime/src/runtime/suspension/core/abandon.rs
++++ b/crates/rum-runtime/src/runtime/suspension/core/abandon.rs
+@@ -189,7 +189,9 @@
+     #[cold]
+     #[inline(never)]
+     fn drain_host_interrupt_pending(&self) -> bool {
+-        if self.active_accepted_request_is_cancelled() {
++        if self.active_accepted_request_is_cancelled()
++            && std::env::var("RUM_DISPATCH_MUTANT").as_deref() != Ok("cleanup")
++        {
+             return true;
+         }
+         self.eval_deadline

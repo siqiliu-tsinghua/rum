@@ -99,6 +99,13 @@ impl Engine {
         false
     }
 
+    /// Return to the checked turn at this unissued PC. Host interruption
+    /// precedes consuming a debugger request or spending a single step.
+    pub(super) fn debugger_needs_turn(&self) -> bool {
+        matches!(&self.mode, Mode::Vm(debug) if debug.segment != Segment::Native
+            && (debug.handle.0.load(Ordering::Acquire) || debug.step.is_some()))
+    }
+
     pub(in crate::runtime) fn resume_step(&mut self, single: bool) {
         if let Mode::Vm(debug) = &mut self.mode {
             debug.paused = false;

@@ -546,12 +546,12 @@ UnknownConstruct	crates/rum-runtime/src/runtime/vm/guest/mod.rs	143	41	rum_runti
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/loops.rs	13	9	conditional public input signature install_vm_iterator_preflight
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/loops.rs	34	11	rum_runtime::runtime::vm::loops::ConditionalLoop.args: unresolved conditional storage: SharedArgs
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/loops.rs	35	11	rum_runtime::runtime::vm::loops::ConditionalLoop.slot: unresolved conditional storage: Slot
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/machine.rs	31	37	rum_runtime::runtime::vm::machine::Machine.program: unresolved conditional storage: Program
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/machine.rs	32	36	rum_runtime::runtime::vm::machine::Machine.frames: unresolved conditional storage: Vec < Frame >
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/machine.rs	33	36	rum_runtime::runtime::vm::machine::Machine.values: unresolved conditional storage: Vec < Expr >
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/machine.rs	35	36	rum_runtime::runtime::vm::machine::Machine.active_evaluations: unresolved conditional storage: super :: cycles :: Active
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/machine.rs	38	35	rum_runtime::runtime::vm::machine::Machine.closed_own_values: unresolved conditional storage: Vec < (Symbol , u64 , u64) >
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/machine.rs	39	32	rum_runtime::runtime::vm::machine::Machine.parked_profile: unresolved conditional storage: Option < Box < super :: profile :: Parked > >
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/machine.rs	30	37	rum_runtime::runtime::vm::machine::Machine.program: unresolved conditional storage: Program
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/machine.rs	31	36	rum_runtime::runtime::vm::machine::Machine.frames: unresolved conditional storage: Vec < Frame >
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/machine.rs	32	36	rum_runtime::runtime::vm::machine::Machine.values: unresolved conditional storage: Vec < Expr >
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/machine.rs	34	36	rum_runtime::runtime::vm::machine::Machine.active_evaluations: unresolved conditional storage: super :: cycles :: Active
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/machine.rs	37	35	rum_runtime::runtime::vm::machine::Machine.closed_own_values: unresolved conditional storage: Vec < (Symbol , u64 , u64) >
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/machine.rs	38	32	rum_runtime::runtime::vm::machine::Machine.parked_profile: unresolved conditional storage: Option < Box < super :: profile :: Parked > >
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/mod.rs	121	8	rum_runtime::runtime::vm::Mode.Vm.0: unresolved conditional storage: pause :: DebugControl
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/mod.rs	181	11	rum_runtime::runtime::vm::Engine.mode: unresolved conditional storage: Mode
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/mod.rs	183	15	rum_runtime::runtime::vm::Engine.bindings: unresolved conditional storage: [Binding ; BINDING_COUNT]
@@ -575,8 +575,8 @@ UnknownConstruct	crates/rum-runtime/src/runtime/vm/pause.rs	36	13	rum_runtime::r
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/pause.rs	37	14	rum_runtime::runtime::vm::pause::DebugControl.segment: unresolved conditional storage: Segment
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/pause.rs	38	21	rum_runtime::runtime::vm::pause::DebugControl.monitor_events: unresolved conditional storage: std :: collections :: VecDeque < bool >
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/pause.rs	40	27	rum_runtime::runtime::vm::pause::DebugControl.observers: unresolved conditional storage: Vec < super :: oracle :: Observer >
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/pause.rs	119	9	conditional public input signature vm_pause_handle
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/pause.rs	128	9	conditional public input signature vm_paused
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/pause.rs	126	9	conditional public input signature vm_pause_handle
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/pause.rs	135	9	conditional public input signature vm_paused
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/prepared/lhs.rs	129	24	rum_runtime::runtime::vm::prepared::lhs::Children.Structural.head: unresolved conditional storage: Visit
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/prepared/lhs.rs	129	37	rum_runtime::runtime::vm::prepared::lhs::Children.Structural.args: unresolved conditional storage: Vec < Visit >
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/prepared/mod.rs	51	16	rum_runtime::runtime::vm::prepared::AssociationStage.BeforeRead.0: unresolved conditional storage: PreparedDefinitionLhs

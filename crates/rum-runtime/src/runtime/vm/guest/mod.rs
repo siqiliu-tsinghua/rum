@@ -18,7 +18,7 @@ use std::collections::BTreeSet;
 mod arithmetic;
 mod callable;
 pub(super) use arithmetic::algebraic_term;
-use callable::check_head;
+pub(super) use callable::check_head;
 pub(super) use callable::supported_user_attributes;
 mod definitions;
 pub(in crate::runtime) use definitions::own_value;
@@ -122,7 +122,7 @@ pub(in crate::runtime) fn hostable_literal(expr: &Expr) -> bool {
     crate::runtime::expr_is_self_evaluating_atom(expr) || inert_data_head(expr)
 }
 
-#[derive(Clone, Debug, rum_derive::FrameRootTrace)]
+#[derive(Debug, rum_derive::FrameRootTrace)]
 pub(in crate::runtime) enum Op {
     Literal(Held),
     Function(Held),
@@ -219,336 +219,185 @@ impl Machine {
         Ok(())
     }
 
-    pub(super) fn execute_guest(&mut self, s: &mut Session, op: Op) -> Result<(), EvalError> {
-        let Some(Frame::Code(code)) = self.frames.last() else {
-            return Err(error("missing guest instruction caller"));
-        };
-        let base = code.base;
-        let value = match op {
-            Op::Literal(h) => h.instantiate(&code.locals),
-            Op::Function(h) => match admitted(s, "Function")? {
-                Ok(_) => h.instantiate(&code.locals),
+    pub(super) fn user_call(
+        &mut self,
+        s: &mut Session,
+        name: Symbol,
+        args: SharedArgs,
+    ) -> Result<(), EvalError> {
+        if !s.symbol_is_atom_evaluation_stable(&name) {
+            if s.vm_loads_stub(&name) || has_own_guards(s, name) {
+                return self.apply_package_stub(s, name, args.into_vec());
+            }
+            if let Some(head) = own_value(s, name)? {
+                return self.apply_named_value(s, name, head, args.into_vec());
+            }
+            super::dispatch::require_inert_tag(s, &name)?;
+        }
+        self.general_call(s, name, args)
+    }
+
+    pub(super) fn primitive(
+        &mut self,
+        s: &mut Session,
+        name: Symbol,
+        args: Vec<Expr>,
+    ) -> Result<(), EvalError> {
+        if name.is_system_name("Association") {
+            let value = match admitted(s, "Association")? {
+                Ok(_) => return self.association(s, name, args.into()),
                 Err(denied) => denied,
-            },
-            Op::LiteralFold(template, body) => {
-                let Expr::Call { args, .. } = template.instantiate(&code.locals) else {
-                    return Err(error("invalid compiled Fold"));
-                };
-                let function = admitted(s, "Function")?;
-                match admitted(s, "Fold")? {
-                    Ok(_) => {
-                        if let Err(denied) = function {
-                            let mut operands = args.to_vec();
-                            operands[0] = denied;
-                            self.frames.push(Frame::Feedback(Box::new(Feedback {
-                                name: Symbol::system("Fold"),
-                                args: operands.into(),
-                                cursor: Cursor::Start,
-                                awaiting_answer: false,
-                                base: self.values.len(),
-                            })));
-                        } else {
-                            let (each, seed) =
-                                Each::prepared_fold(body, &args, self.values.len(), &code.locals)
-                                    .ok_or_else(|| error("invalid compiled Fold operands"))?;
-                            self.values.push(seed);
-                            self.frames.push(Frame::Each(each));
-                        }
-                        return Ok(());
-                    }
-                    Err(denied) => denied,
-                }
+            };
+            self.values.push(value);
+            return Ok(());
+        }
+        if matches!(name.name(), "Times" | "Subtract" | "Divide") && s.has_up_value_definitions {
+            if let Some(rhs) = arithmetic_rule(s, name.name(), &args)? {
+                return self.push_rule_rhs(s, rhs);
             }
-            Op::Feedback(name, n, body) => {
-                let operands = take(&mut self.values, base, n)?;
-                match admitted_symbol(s, name)? {
-                    Ok(_) => {
-                        if let Some((each, seed)) = body.and_then(|block| {
-                            Each::prepared_fold(block, &operands, self.values.len(), &code.locals)
-                        }) {
-                            self.values.push(seed);
-                            self.frames.push(Frame::Each(each));
-                            return Ok(());
-                        }
-                        let head = Expr::Atom(Atom::Symbol(name));
-                        let attrs = s.attribute_set_for_symbol(&name);
-                        let mut prepared = Vec::with_capacity(operands.len());
-                        for operand in operands {
-                            crate::runtime::append_prepared_argument(
-                                &mut prepared,
-                                operand,
-                                true,
-                                attrs.sequence_hold(),
-                            );
-                        }
-                        let args = s.normalize_call_args_shared(&head, prepared.into(), attrs);
-                        self.frames.push(Frame::Feedback(Box::new(Feedback {
-                            name,
-                            args,
-                            cursor: Cursor::Start,
-                            awaiting_answer: false,
-                            base: self.values.len(),
-                        })));
-                        return Ok(());
-                    }
-                    Err(denied) => denied,
-                }
+        }
+        if s.attribute_set_for_symbol(&name)
+            .contains(Attribute::Listable)
+            && args
+                .iter()
+                .any(|e| call_items_with_head(e, &system_expr("List")).is_some())
+        {
+            if name.is_system_name("Times") {
+                return self.thread_arithmetic(s, name, args);
             }
-            Op::FinishCall(template) => {
-                let result = pop(&mut self.values, base)?;
-                let before = template.instantiate(&code.locals);
-                return self.finish_call(s, &before, result);
-            }
-            Op::Prepared(template) => {
-                let call = template.instantiate(&code.locals);
-                return self.prepared_call(s, call);
-            }
-            Op::UserCall(name, n) => {
-                let args = user_arguments(take(&mut self.values, base, n)?);
-                if !s.symbol_is_atom_evaluation_stable(&name) {
-                    if s.vm_loads_stub(&name) || has_own_guards(s, name) {
-                        return self.apply_package_stub(s, name, args.into_vec());
-                    }
-                    if let Some(head) = own_value(s, name)? {
-                        return self.apply_named_value(s, name, head, args.into_vec());
-                    }
-                    super::dispatch::require_stable_symbol(s, &name)?;
-                }
-                return self.general_call(s, name, args);
-            }
-            Op::Stack => match admitted(s, "Stack")? {
-                Ok(_) => self.guest_stack(s),
-                Err(denied) => denied,
-            },
-            Op::Defaults(n) => {
-                let args = user_arguments(take(&mut self.values, base, n)?);
-                self.scan_definitions(s, system_expr("Default"), args)?;
+            return Err(error("unsupported listable primitive operands"));
+        }
+        if matches!(name.name(), "Subtract" | "Divide" | "Min" | "Mod")
+            && !args
+                .iter()
+                .all(|e| matches!(e, Expr::Atom(Atom::Integer(_) | Atom::Rational(_))))
+        {
+            return Err(error("unsupported noninteger comparison or arithmetic"));
+        }
+        if name.is_system_name("Times") && !args.iter().all(algebraic_term) {
+            return Err(error("unsupported multiplicative operands"));
+        }
+        // Exact integral powers use the bounded native arithmetic handler.
+        if name.is_system_name("Power")
+            && !matches!(
+                args.as_slice(),
+                [
+                    base,
+                    Expr::Atom(Atom::Integer(_))
+                ] if algebraic_term(base)
+            )
+        {
+            return Err(error("unsupported Power operands"));
+        }
+        self.values.push(dispatch(s, name, args.into())?);
+        Ok(())
+    }
+
+    pub(super) fn parse_reply(&mut self, s: &mut Session, value: Expr) -> Result<(), EvalError> {
+        if let Expr::Atom(Atom::String(source)) = value {
+            let expr = s
+                .lower_text(&source)
+                .map_err(|e| e.with_input_source(source))?;
+            return self.push_expression(s, expr, true);
+        }
+        self.values.push(value);
+        Ok(())
+    }
+
+    pub(super) fn dispatch_prepared(
+        &mut self,
+        s: &mut Session,
+        name: Symbol,
+        args: SharedArgs,
+    ) -> Result<(), EvalError> {
+        if s.vm_unregistered_head(&name) {
+            return self.general_call(s, name, args);
+        }
+        if s.builtin_dispatch_spec_for_symbol(&name)
+            .is_none_or(|spec| spec.handler.is_none())
+            && matches!(
+                name.name(),
+                "Blank"
+                    | "Pattern"
+                    | "PatternTest"
+                    | "Condition"
+                    | "Exception"
+                    | "OptionsPattern"
+                    | "Hold"
+                    | "HoldComplete"
+                    | "LazyList"
+                    | "Style"
+                    | "UpTo"
+                    | "File"
+            )
+        {
+            self.values
+                .push(Expr::call_with_shared_args(system_expr(name.name()), args));
+            return Ok(());
+        }
+        let value = match admitted_symbol(s, name)? {
+            Err(denied) => denied,
+            Ok(_)
+                if super::comparison::FAMILY.contains(&name.name())
+                    || super::lazy::needs_cursor(name.name()) =>
+            {
+                self.frames.push(Frame::Library(Box::new(
+                    super::reconstruct::library::LibraryCall::new(name, args, self.values.len()),
+                )));
                 return Ok(());
             }
-            Op::Primitive(name, n) => {
-                let args = take(&mut self.values, base, n)?;
-                if name.is_system_name("Association") {
-                    let value = match admitted(s, "Association")? {
-                        Ok(_) => return self.association(s, name, args.into()),
-                        Err(denied) => denied,
-                    };
-                    self.values.push(value);
-                    return Ok(());
-                }
-                if matches!(name.name(), "Times" | "Subtract" | "Divide")
-                    && s.has_up_value_definitions
-                {
-                    if let Some(rhs) = arithmetic_rule(s, name.name(), &args)? {
-                        return self.push_rule_rhs(s, rhs);
+            Ok(_) if name.is_system_name("Association") => {
+                return self.association(s, name, args);
+            }
+            Ok(handler) if super::catalog::NATIVE.contains(&name.name()) => {
+                let head = Expr::Atom(Atom::Symbol(name));
+                let attrs = s.attribute_set_for_symbol(&name);
+                match s.dispatch_listable_stage(&head, &args, attrs)? {
+                    crate::runtime::ThreadingDispatch::Threaded(call) => {
+                        return self.push_expression(s, call, false);
+                    }
+                    crate::runtime::ThreadingDispatch::Mismatch => {
+                        Expr::call_with_shared_args(head, args)
+                    }
+                    crate::runtime::ThreadingDispatch::NotApplicable => {
+                        s.run_builtin_handler(handler, &head, &args)?
                     }
                 }
-                if s.attribute_set_for_symbol(&name)
-                    .contains(Attribute::Listable)
-                    && args
-                        .iter()
-                        .any(|e| call_items_with_head(e, &system_expr("List")).is_some())
-                {
-                    if name.is_system_name("Times") {
-                        return self.thread_arithmetic(s, name, args);
-                    }
-                    return Err(error("unsupported listable primitive operands"));
-                }
-                if matches!(name.name(), "Subtract" | "Divide" | "Min" | "Mod")
-                    && !args
-                        .iter()
-                        .all(|e| matches!(e, Expr::Atom(Atom::Integer(_) | Atom::Rational(_))))
-                {
-                    return Err(error("unsupported noninteger comparison or arithmetic"));
-                }
-                if name.is_system_name("Times") && !args.iter().all(algebraic_term) {
-                    return Err(error("unsupported multiplicative operands"));
-                }
-                // Exact integral powers use the bounded native arithmetic handler.
-                if name.is_system_name("Power")
-                    && !matches!(
-                        args.as_slice(),
-                        [
-                            base,
-                            Expr::Atom(Atom::Integer(_))
-                        ] if algebraic_term(base)
-                    )
-                {
-                    return Err(error("unsupported Power operands"));
-                }
-                dispatch(s, name, args.into())?
             }
-            Op::Apply(n) => {
-                let args = take(&mut self.values, base, n)?;
-                let function = pop(&mut self.values, base)?;
-                return self.apply_head(s, function, args);
+            Ok(handler) if super::lazy::admits(name.name()) => {
+                s.run_builtin_handler(handler, &system_expr(name.name()), &args)?
             }
-            Op::PrepareArguments(source, end) => {
-                let head = self
-                    .values
-                    .last()
-                    .ok_or_else(|| error("missing call head"))?;
-                check_head(s, head)?;
-                let attrs = s.call_preparation_metadata(head).attributes();
-                if attrs.hold_attribute() != crate::runtime::HoldAttribute::None
-                    || attrs.sequence_hold()
-                {
-                    let Expr::Call { args, .. } = source.instantiate(&code.locals) else {
-                        return Err(error("invalid application source"));
-                    };
-                    let head = pop(&mut self.values, base)?;
-                    let Some(Frame::Code(code)) = self.frames.last_mut() else {
-                        return Err(error("missing application caller"));
-                    };
-                    code.pc = end;
-                    self.frames.push(Frame::Prepared(Box::new(
-                        super::prepared::Prepared::application(
-                            head,
-                            args,
-                            attrs,
-                            self.values.len(),
-                        ),
-                    )));
-                }
+            Ok(_)
+                if name.is_system_name("Inner")
+                    || super::catalog::CURSORS.contains(&name.name()) =>
+            {
+                self.frames.push(Frame::Feedback(Box::new(Feedback {
+                    name,
+                    args,
+                    cursor: Cursor::Start,
+                    awaiting_answer: false,
+                    base: self.values.len(),
+                })));
                 return Ok(());
             }
-            Op::CheckHead => {
-                let head = self
-                    .values
-                    .last()
-                    .ok_or_else(|| error("missing callable head"))?;
-                return check_head(s, head);
+            Ok(_) if super::reconstruct::FAMILY.contains(&name.name()) => {
+                self.frames.push(Frame::Reconstruct(Box::new(
+                    super::reconstruct::Reconstruction::new(name, args, self.values.len()),
+                )));
+                return Ok(());
             }
-            Op::Input(n) => {
-                let args = take(&mut self.values, base, n)?;
-                match admitted(s, "Input")? {
-                    Ok(_) => s.vm_input_text(&args)?,
-                    Err(denied) => denied,
-                }
-            }
-            Op::RuleAtKey(key) => {
-                Expr::call(system_expr("Rule"), vec![key, pop(&mut self.values, base)?])
-            }
-            Op::ParseReply => {
-                let value = pop(&mut self.values, base)?;
-                if let Expr::Atom(Atom::String(source)) = value {
-                    let expr = s
-                        .lower_text(&source)
-                        .map_err(|e| e.with_input_source(source))?;
-                    return self.push_expression(s, expr, true);
-                }
-                value
-            }
-            Op::DispatchPrepared(name, splice, ordinary) => {
-                let args = take(&mut self.values, base, splice.len())?;
-                let args = if ordinary {
-                    let attrs = s.attribute_set_for_symbol(&name);
-                    let mut prepared = Vec::with_capacity(args.len());
-                    for (arg, splice) in args.into_iter().zip(splice) {
-                        crate::runtime::append_prepared_argument(
-                            &mut prepared,
-                            arg,
-                            splice,
-                            attrs.sequence_hold(),
-                        );
-                    }
-                    s.normalize_call_args_shared(&system_expr(name.name()), prepared.into(), attrs)
+            Ok(_) if name.is_system_name("If") => {
+                if !(2..=4).contains(&args.len()) {
+                    s.invalid_call_with_arg_range("If", &args, 2, 4)
                 } else {
-                    args.into()
-                };
-                if s.vm_unregistered_head(&name) {
-                    return self.general_call(s, name, args);
-                }
-                if s.builtin_dispatch_spec_for_symbol(&name)
-                    .is_none_or(|spec| spec.handler.is_none())
-                    && matches!(
-                        name.name(),
-                        "Blank"
-                            | "Pattern"
-                            | "PatternTest"
-                            | "Condition"
-                            | "Exception"
-                            | "OptionsPattern"
-                            | "Hold"
-                            | "HoldComplete"
-                            | "LazyList"
-                            | "Style"
-                            | "UpTo"
-                            | "File"
-                    )
-                {
-                    self.values
-                        .push(Expr::call_with_shared_args(system_expr(name.name()), args));
+                    let code = self.program.prepared_if(s, args, self.values.len())?;
+                    self.frames.push(Frame::Code(code));
                     return Ok(());
                 }
-                match admitted_symbol(s, name)? {
-                    Err(denied) => denied,
-                    Ok(_)
-                        if super::comparison::FAMILY.contains(&name.name())
-                            || super::lazy::needs_cursor(name.name()) =>
-                    {
-                        self.frames.push(Frame::Library(Box::new(
-                            super::reconstruct::library::LibraryCall::new(
-                                name,
-                                args,
-                                self.values.len(),
-                            ),
-                        )));
-                        return Ok(());
-                    }
-                    Ok(_) if name.is_system_name("Association") => {
-                        return self.association(s, name, args);
-                    }
-                    Ok(handler) if super::catalog::NATIVE.contains(&name.name()) => {
-                        let head = Expr::Atom(Atom::Symbol(name));
-                        let attrs = s.attribute_set_for_symbol(&name);
-                        match s.dispatch_listable_stage(&head, &args, attrs)? {
-                            crate::runtime::ThreadingDispatch::Threaded(call) => {
-                                return self.push_expression(s, call, false);
-                            }
-                            crate::runtime::ThreadingDispatch::Mismatch => {
-                                Expr::call_with_shared_args(head, args)
-                            }
-                            crate::runtime::ThreadingDispatch::NotApplicable => {
-                                s.run_builtin_handler(handler, &head, &args)?
-                            }
-                        }
-                    }
-                    Ok(handler) if super::lazy::admits(name.name()) => {
-                        s.run_builtin_handler(handler, &system_expr(name.name()), &args)?
-                    }
-                    Ok(_)
-                        if name.is_system_name("Inner")
-                            || super::catalog::CURSORS.contains(&name.name()) =>
-                    {
-                        self.frames.push(Frame::Feedback(Box::new(Feedback {
-                            name,
-                            args,
-                            cursor: Cursor::Start,
-                            awaiting_answer: false,
-                            base: self.values.len(),
-                        })));
-                        return Ok(());
-                    }
-                    Ok(_) if super::reconstruct::FAMILY.contains(&name.name()) => {
-                        self.frames.push(Frame::Reconstruct(Box::new(
-                            super::reconstruct::Reconstruction::new(name, args, self.values.len()),
-                        )));
-                        return Ok(());
-                    }
-                    Ok(_) if name.is_system_name("If") => {
-                        if !(2..=4).contains(&args.len()) {
-                            s.invalid_call_with_arg_range("If", &args, 2, 4)
-                        } else {
-                            let code = self.program.prepared_if(s, args, self.values.len())?;
-                            self.frames.push(Frame::Code(code));
-                            return Ok(());
-                        }
-                    }
-                    Ok(handler) => {
-                        let step = super::scope::start(s, name, args, handler)?;
-                        return self.scope_step(s, step);
-                    }
-                }
+            }
+            Ok(handler) => {
+                let step = super::scope::start(s, name, args, handler)?;
+                return self.scope_step(s, step);
             }
         };
         self.values.push(value);
@@ -611,6 +460,122 @@ impl Machine {
         }
         Ok(())
     }
+}
+
+/// These instructions can prepare a new frame using borrowed caller locals.
+impl Code {
+    pub(super) fn literal_fold(
+        &self,
+        s: &mut Session,
+        template: &Held,
+        body: usize,
+        values: &mut Vec<Expr>,
+    ) -> Result<Option<Frame>, EvalError> {
+        let Expr::Call { args, .. } = template.instantiate(&self.locals) else {
+            return Err(error("invalid compiled Fold"));
+        };
+        let function = admitted(s, "Function")?;
+        if let Err(denied) = admitted(s, "Fold")? {
+            values.push(denied);
+            return Ok(None);
+        }
+        if let Err(denied) = function {
+            let mut operands = args.to_vec();
+            operands[0] = denied;
+            return Ok(Some(Frame::Feedback(Box::new(Feedback {
+                name: Symbol::system("Fold"),
+                args: operands.into(),
+                cursor: Cursor::Start,
+                awaiting_answer: false,
+                base: values.len(),
+            }))));
+        }
+        let (each, seed) = Each::prepared_fold(body, &args, values.len(), &self.locals)
+            .ok_or_else(|| error("invalid compiled Fold operands"))?;
+        values.push(seed);
+        Ok(Some(Frame::Each(each)))
+    }
+
+    pub(super) fn feedback(
+        &self,
+        s: &mut Session,
+        name: Symbol,
+        n: usize,
+        body: Option<usize>,
+        values: &mut Vec<Expr>,
+    ) -> Result<Option<Frame>, EvalError> {
+        let operands = take(values, self.base, n)?;
+        if let Err(denied) = admitted_symbol(s, name)? {
+            values.push(denied);
+            return Ok(None);
+        }
+        if let Some((each, seed)) =
+            body.and_then(|block| Each::prepared_fold(block, &operands, values.len(), &self.locals))
+        {
+            values.push(seed);
+            return Ok(Some(Frame::Each(each)));
+        }
+        let head = Expr::Atom(Atom::Symbol(name));
+        let attrs = s.attribute_set_for_symbol(&name);
+        let mut prepared = Vec::with_capacity(operands.len());
+        for operand in operands {
+            crate::runtime::append_prepared_argument(
+                &mut prepared,
+                operand,
+                true,
+                attrs.sequence_hold(),
+            );
+        }
+        let args = s.normalize_call_args_shared(&head, prepared.into(), attrs);
+        Ok(Some(Frame::Feedback(Box::new(Feedback {
+            name,
+            args,
+            cursor: Cursor::Start,
+            awaiting_answer: false,
+            base: values.len(),
+        }))))
+    }
+
+    pub(super) fn prepare_arguments(
+        &mut self,
+        s: &mut Session,
+        source: &Held,
+        end: usize,
+        values: &mut Vec<Expr>,
+    ) -> Result<Option<Frame>, EvalError> {
+        let head = values.last().ok_or_else(|| error("missing call head"))?;
+        check_head(s, head)?;
+        let attrs = s.call_preparation_metadata(head).attributes();
+        if attrs.hold_attribute() == crate::runtime::HoldAttribute::None && !attrs.sequence_hold() {
+            return Ok(None);
+        }
+        let Expr::Call { args, .. } = source.instantiate(&self.locals) else {
+            return Err(error("invalid application source"));
+        };
+        let head = pop(values, self.base)?;
+        self.pc = end;
+        Ok(Some(Frame::Prepared(Box::new(
+            super::prepared::Prepared::application(head, args, attrs, values.len()),
+        ))))
+    }
+}
+
+pub(super) fn dispatch_arguments(
+    s: &mut Session,
+    name: Symbol,
+    args: Vec<Expr>,
+    splice: &[bool],
+    ordinary: bool,
+) -> SharedArgs {
+    if !ordinary {
+        return args.into();
+    }
+    let attrs = s.attribute_set_for_symbol(&name);
+    let mut prepared = Vec::with_capacity(args.len());
+    for (arg, &splice) in args.into_iter().zip(splice) {
+        crate::runtime::append_prepared_argument(&mut prepared, arg, splice, attrs.sequence_hold());
+    }
+    s.normalize_call_args_shared(&system_expr(name.name()), prepared.into(), attrs)
 }
 
 pub(super) fn list_arguments(args: Vec<Expr>) -> Vec<Expr> {

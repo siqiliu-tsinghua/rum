@@ -606,5 +606,6 @@ fn a_parked_literal_inert_data_rechecks_its_stability_verdict() {
     );
 }
 
+mod dispatch_loop;
 mod iterator_body;
 mod reconstruct;
