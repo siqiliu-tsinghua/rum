@@ -112,6 +112,24 @@ fn boolean_deliveries_keep_the_canonical_system_symbols() {
 }
 
 #[test]
+fn a_wide_expansion_reserves_the_work_it_pushes() {
+    let _entry = NativeStackEntry::enter();
+    let mut s = session();
+    let items: Vec<String> = (0..400).map(|i| i.to_string()).collect();
+    let list = items.join(",");
+    let source = format!("Replace[{{{list}}}, z -> 0, {{1}}]");
+    let expected = s.lower_text(&format!("{{{list}}}")).unwrap();
+    crate::runtime::vm::reconstruct::probe::reset();
+    let value = run(&mut s, &source);
+    assert_eq!(value, expected);
+    assert_eq!(
+        crate::runtime::vm::reconstruct::probe::unreserved_growths(),
+        0,
+        "each expansion must reserve the work it pushes"
+    );
+}
+
+#[test]
 fn a_suspending_guard_after_an_exact_prefix_prompts_once() {
     let _entry = NativeStackEntry::enter();
     let mut s = session();

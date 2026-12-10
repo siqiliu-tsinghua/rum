@@ -439,6 +439,19 @@ impl Reconstruction {
         let association = r.source == RuleApplicationSource::Replace
             && is_system_symbol_name(head, "Association");
         let visit_head = r.heads;
+        // One build item plus a visit for every selected child and the head.
+        // Reserve the capacity the pushes would reach by doubling, so a
+        // parked cursor keeps the charge of the push-by-push path without
+        // its reallocation copies.
+        let additional =
+            1 + mask.iter().filter(|selected| **selected).count() + usize::from(visit_head);
+        if let Some(capacity) = pushed_capacity(self.work.len(), self.work.capacity(), additional) {
+            if capacity > self.work.capacity() {
+                self.work.reserve_exact(capacity - self.work.len());
+            }
+        }
+        #[cfg(test)]
+        let reserved_capacity = self.work.capacity();
         self.work
             .push(Work::Rewrite(Task::Build(expr.clone(), mask.clone())));
         for (item, selected) in args.iter().zip(mask).rev() {
@@ -453,6 +466,10 @@ impl Reconstruction {
         }
         if visit_head {
             self.task(Task::Visit(head.as_ref().clone(), level + 1));
+        }
+        #[cfg(test)]
+        if self.work.capacity() != reserved_capacity {
+            super::probe::note();
         }
         Ok(())
     }
@@ -525,5 +542,66 @@ impl Rewrite {
         };
         self.completed.push((expr, changed));
         Ok(false)
+    }
+}
+
+/// `RawVec`'s minimum nonzero capacity for a `Work`-sized element.
+const MIN_WORK_CAPACITY: usize = if std::mem::size_of::<Work>() == 1 {
+    8
+} else if std::mem::size_of::<Work>() <= 1024 {
+    4
+} else {
+    1
+};
+
+/// The capacity a sequence of pushes reaches from `(len, capacity)`: each
+/// growth doubles, with a minimum of `MIN_WORK_CAPACITY`. A single
+/// reservation must land on exactly this value so a parked cursor charges
+/// what the push-by-push path would.
+fn pushed_capacity(len: usize, capacity: usize, additional: usize) -> Option<usize> {
+    let required = len.checked_add(additional)?;
+    if required <= capacity {
+        return Some(capacity);
+    }
+    let mut capacity = if capacity == 0 {
+        MIN_WORK_CAPACITY
+    } else {
+        capacity.checked_mul(2)?
+    };
+    while capacity < required {
+        capacity = capacity.checked_mul(2)?;
+    }
+    Some(capacity)
+}
+
+#[cfg(test)]
+mod reservation_tests {
+    use super::*;
+
+    #[test]
+    fn the_reserved_capacity_matches_repeated_pushes() {
+        for (capacity, additional) in [
+            (0, 1),
+            (0, 3),
+            (0, 4),
+            (0, 5),
+            (0, 100),
+            (3, 1),
+            (3, 2),
+            (8, 9),
+            (16, 1),
+            (16, 17),
+        ] {
+            let mut items: Vec<Work> = Vec::with_capacity(capacity);
+            for _ in 0..capacity {
+                items.push(Work::Boolean);
+            }
+            let simulated =
+                pushed_capacity(items.len(), items.capacity(), additional).expect("capacity");
+            for _ in 0..additional {
+                items.push(Work::Boolean);
+            }
+            assert_eq!(items.capacity(), simulated, "{capacity} + {additional}");
+        }
     }
 }

@@ -662,10 +662,13 @@ fn vm_reconstruction_and_comparison_retention_edges_are_inventoried() {
     // and the in-place exact leaf (vm/reconstruct/mod.rs) add RET002 +13.
     // 2026-12-11: the cached Boolean symbol closure in vm/reconstruct/mod.rs
     // adds its capture edges: RET002 +7.
-    assert_eq!(bodies, 145);
+    // 2026-12-11: the reserved rewrite expansion (vm/reconstruct/rewrite.rs)
+    // adds its selected-mask filter body and the capacity check: body +1,
+    // RET002 +30.
+    assert_eq!(bodies, 146);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 42), (Kind::RET002, 2242), (Kind::RET003, 56)])
+        BTreeMap::from([(Kind::RET001, 42), (Kind::RET002, 2272), (Kind::RET003, 56)])
     );
     // The inherent-method census stops at trait dispatch. Discover the
     // implementations that a saved cursor and its ordered batch plan can call.

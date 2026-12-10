@@ -19,6 +19,8 @@ mod choices;
 mod collect;
 mod definitions;
 mod matching;
+#[cfg(test)]
+pub(in crate::runtime) mod probe;
 mod rewrite;
 
 pub const FAMILY: &[&str] = &[
