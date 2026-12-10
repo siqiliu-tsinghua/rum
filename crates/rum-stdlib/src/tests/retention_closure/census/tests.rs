@@ -409,7 +409,7 @@ fn baseline(source: &Source) {
                 && r.site.start == (320, 48)
                 && r.kind == Kind::RET002)
     );
-    for (file, line) in [("/vm/machine.rs", 22), ("/vm/bytecode.rs", 114)] {
+    for (file, line) in [("/vm/machine.rs", 22), ("/vm/bytecode.rs", 117)] {
         assert!(vm.rejected.iter().any(|r| r.site.file.ends_with(file)
             && r.site.start.0 == line
             && r.kind == Kind::RET002));
@@ -585,11 +585,13 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
     // data) in vm/machine.rs.
     // 2026-12-05: scope-hosted literals added two bodies (hostable_literal
     // and push_expression_compiled in vm/guest/mod.rs) and their edges.
+    // 2026-12-10: the counted-Do in-place literal re-arm adds
+    // literal_rearm_hostable in vm/machine.rs and its rejected edges.
     // Iterator scope entry and owner transfer, with temporary emission in bytecode/iterator.rs.
-    assert_eq!(bodies, 191);
+    assert_eq!(bodies, 192);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 18), (Kind::RET002, 2570), (Kind::RET003, 85)])
+        BTreeMap::from([(Kind::RET001, 18), (Kind::RET002, 2585), (Kind::RET003, 86)])
     );
 }
 
@@ -773,10 +775,12 @@ fn vm_loop_and_lazy_retention_edges_are_inventoried() {
     }
     println!("C5 loop/lazy retention bodies={bodies} rejected={rejected:?}");
     // Include the recorded compiler queries, nested emission, and Program watermarks.
-    assert_eq!(bodies, 80);
+    // 2026-12-10: rearmable_literal in iteration/vm.rs adds one body and
+    // its rejected edges.
+    assert_eq!(bodies, 81);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 14), (Kind::RET002, 847), (Kind::RET003, 32)])
+        BTreeMap::from([(Kind::RET001, 14), (Kind::RET002, 855), (Kind::RET003, 33)])
     );
 }
 

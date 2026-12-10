@@ -749,4 +749,12 @@ impl Scope {
     pub(in crate::runtime) fn has_pending_literal(&self) -> bool {
         self.pending.is_some()
     }
+
+    /// A paused delivery turn: the literal is still pending and the iterator
+    /// waits for its body, which is the state an in-place re-arm leaves.
+    #[cfg(test)]
+    pub(in crate::runtime) fn parked_literal_delivery(&self) -> bool {
+        self.pending.is_some()
+            && matches!(&self.phase, Phase::Iterator(iter) if iter.awaiting_body())
+    }
 }

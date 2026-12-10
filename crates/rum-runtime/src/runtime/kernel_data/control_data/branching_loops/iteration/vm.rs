@@ -151,6 +151,25 @@ impl Iteration {
         matches!(self.pending, Pending::Body { .. })
     }
 
+    /// True when an interior trip of a count-only `Do` may re-arm the literal
+    /// scope the machine just delivered: no iterator binding was installed,
+    /// no body block is owned, and the next body is the same atom the
+    /// delivery turn validated.
+    pub(in crate::runtime) fn rearmable_literal(&self, child: &Expr) -> bool {
+        if self.binding.is_some() || self.block.is_some() || self.name.name() != "Do" {
+            return false;
+        }
+        let Pending::Body {
+            body,
+            spec: DoSpec::Count(_),
+            ..
+        } = &self.pending
+        else {
+            return false;
+        };
+        matches!(child, Expr::Atom(_)) && child == body
+    }
+
     fn advance(
         &mut self,
         s: &mut Session,

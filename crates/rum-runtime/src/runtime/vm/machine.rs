@@ -362,6 +362,7 @@ impl Machine {
                     if scope.pending.is_some() && session.engine.pause_before_instruction() {
                         return Err(EvalError::VmPaused);
                     }
+                    let hosted = scope.pending.is_some();
                     let value = if let Some(expr) = scope.pending.take() {
                         let stable = match &expr {
                             Expr::Atom(Atom::Symbol(name)) => {
@@ -381,10 +382,43 @@ impl Machine {
                     if self.values.len() != scope.base {
                         return Err(error("invalid scope return slot"));
                     }
-                    let Some(Frame::Scope(scope)) = self.frames.pop() else {
+                    let Some(Frame::Scope(mut scope)) = self.frames.pop() else {
                         return Err(error("missing scope frame"));
                     };
-                    let step = scope.phase.resume(session, Ok(value), &mut self.program)?;
+                    // Only a body delivery reuses the verdict above: the bounds
+                    // delivery validates the count expression, not the body.
+                    let body_delivery = matches!(
+                        &scope.phase,
+                        super::scope::Phase::Iterator(iter) if iter.awaiting_body()
+                    );
+                    let phase = std::mem::replace(&mut scope.phase, super::scope::Phase::Tail);
+                    let step = phase.resume(session, Ok(value), &mut self.program)?;
+                    // An interior counted-Do trip whose body is the same hosted
+                    // atom re-arms this scope in place, keeping its box and
+                    // frame slot: the delivery check above just validated the
+                    // atom, stale by nothing, so only the host conditions that
+                    // can change while parked are re-evaluated. The next
+                    // delivery still pauses and rechecks live stability.
+                    let step = if hosted && body_delivery {
+                        match step {
+                            super::scope::Next::IteratorBody(expr, iter)
+                                if iter.rearmable_literal(&expr)
+                                    && self.literal_rearm_hostable(session) =>
+                            {
+                                #[cfg(test)]
+                                {
+                                    self.program.rearmed_literals += 1;
+                                }
+                                scope.phase = super::scope::Phase::Iterator(iter);
+                                scope.pending = Some(expr);
+                                self.frames.push(Frame::Scope(scope));
+                                continue;
+                            }
+                            other => other,
+                        }
+                    } else {
+                        step
+                    };
                     self.scope_step(session, step)?;
                     continue;
                 }
@@ -727,6 +761,15 @@ impl Machine {
             }
         }
         pop(&mut self.values, 0)
+    }
+
+    /// Re-evaluate the conditions an in-place literal re-arm inherits from
+    /// `enter_scope`. The stability verdict is the delivery check just made
+    /// for the same atom; tracing, profiling and the memory limit can change
+    /// while the machine is parked.
+    fn literal_rearm_hostable(&mut self, s: &Session) -> bool {
+        self.program.tracing = s.vm_trace_passes();
+        !self.program.tracing && self.program.profile.is_none() && s.current_memory_limit.is_none()
     }
 }
 

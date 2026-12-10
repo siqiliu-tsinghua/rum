@@ -2,6 +2,7 @@ use super::*;
 
 mod guards;
 mod lifetime;
+mod rearm;
 
 fn session() -> Session {
     let mut s = vm_session();

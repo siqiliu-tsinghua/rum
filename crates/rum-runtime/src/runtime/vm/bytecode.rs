@@ -98,6 +98,9 @@ impl<'a> IntoIterator for &'a Block {
 pub(in crate::runtime) struct Program {
     #[cfg(test)]
     pub(in crate::runtime) observed_body: Option<(Expr, usize, usize)>,
+    /// In-place literal scope re-arms taken by interior counted-Do trips.
+    #[cfg(test)]
+    pub(in crate::runtime) rearmed_literals: usize,
     pub blocks: Vec<Block>,
     pub(super) definitions: Vec<Definition>,
     pub(super) temporaries: Vec<(usize, usize, usize)>,

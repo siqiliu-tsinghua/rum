@@ -164,6 +164,22 @@ v0.3.0 was tagged 2026-12-01 at `72b3e5d3`; release notes are in `CHANGELOG.md`.
   +279%, matcher-single 188..201%, `do-count-null` +170%, wide-collection
   cluster 103..134%); D blocked. Gates: 3 new tests (3 mutants red), oracle
   507/507 both hashes, CLI `.text`/`.rodata` == C8, workspace 4,330/0/67.
+- Perf rank 3 (counted-Do literal scope re-arm, VM-gated): an interior trip
+  of a count-only `Do` whose body is the same hosted atom re-arms the popped
+  scope in place (same box and frame slot), skipping the second stability
+  lookup and the scope round trip; the next delivery still pauses and
+  rechecks live stability, and tracing/profile/memory-limit changes while
+  parked are re-evaluated. Callgrind on `Do[Null,20000]`: total Ir
+  26,411,488 -> 23,388,344 (-11.45%), `symbol_is_atom_evaluation_stable`
+  calls 40,001 -> 20,002, `__rust_alloc` 21,576 -> 1,577, `scope_step`
+  20,002 -> 3; probe results byte-identical. Isolated 4-pair VM panel:
+  do-count-null -17.83% (0/4 slower), wide sort/reverse/set-part labels
+  -7.5..-8.1%, median +0.33%; trivial labels +4.0..+7.9% (layout). D:
+  per-label median +8.53% -> +10.14% (trivial-label layout shift; per-label
+  diff median +0.70%; `do-count-null` +170% -> +134%), >2x stays 15
+  (`cases-wide-no-match` out, `block-init-null-repeat` in, threshold
+  churn); D blocked. Gates: 5 new tests (4 mutants red), oracle 507/507
+  both hashes, CLI `.text`/`.rodata` == C8, workspace 4,335/0/67.
 - D (cutover + walker/568-frame deletion) is blocked on performance. Bar
   confirmed by the user 2026-12-05: no panel label >2x slower, per-label
   median ≤10%. Checklist: `.temp/director/stage-d-checklist.md`.
