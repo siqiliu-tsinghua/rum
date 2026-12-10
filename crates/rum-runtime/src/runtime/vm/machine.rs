@@ -204,13 +204,14 @@ impl Machine {
         result
     }
 
-    /// Re-evaluate the conditions an in-place literal re-arm inherits from
-    /// `enter_scope`. The stability verdict is the delivery check just made
-    /// for the same atom; tracing, profiling and the memory limit can change
-    /// while the machine is parked.
-    fn literal_rearm_hostable(&mut self, s: &Session) -> bool {
-        self.program.tracing = s.vm_trace_passes();
-        !self.program.tracing && self.program.profile.is_none() && s.current_memory_limit.is_none()
+    /// Re-evaluate the conditions an in-place literal transition inherits
+    /// from `enter_scope`. The stability verdict is the delivery check just
+    /// made for the same atom; tracing, profiling and the memory limit can
+    /// change while the machine is parked. Split from `&mut self` so a
+    /// caller can keep the resident scope frame borrowed.
+    fn literal_rearm_admitted(program: &mut Program, s: &Session) -> bool {
+        program.tracing = s.vm_trace_passes();
+        !program.tracing && program.profile.is_none() && s.current_memory_limit.is_none()
     }
 }
 

@@ -409,7 +409,9 @@ fn baseline(source: &Source) {
                 && r.site.start == (320, 48)
                 && r.kind == Kind::RET002)
     );
-    for (file, line) in [("/vm/machine.rs", 22), ("/vm/bytecode.rs", 117)] {
+    // 2026-12-11: the Program delivery witnesses shift the compile body by
+    // three lines; the anchor and every later line move with it.
+    for (file, line) in [("/vm/machine.rs", 22), ("/vm/bytecode.rs", 120)] {
         assert!(vm.rejected.iter().any(|r| r.site.file.ends_with(file)
             && r.site.start.0 == line
             && r.kind == Kind::RET002));
@@ -786,10 +788,12 @@ fn vm_loop_and_lazy_retention_edges_are_inventoried() {
     // Include the recorded compiler queries, nested emission, and Program watermarks.
     // 2026-12-10: rearmable_literal in iteration/vm.rs adds one body and
     // its rejected edges.
-    assert_eq!(bodies, 81);
+    // 2026-12-11: the interior counted-Do transition adds interior_trip_due
+    // and advance_interior in iteration/vm.rs: bodies +2, RET002 +5.
+    assert_eq!(bodies, 83);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 14), (Kind::RET002, 855), (Kind::RET003, 33)])
+        BTreeMap::from([(Kind::RET001, 14), (Kind::RET002, 860), (Kind::RET003, 33)])
     );
 }
 

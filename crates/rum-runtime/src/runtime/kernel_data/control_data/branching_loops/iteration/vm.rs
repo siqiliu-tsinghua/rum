@@ -170,6 +170,31 @@ impl Iteration {
         matches!(child, Expr::Atom(_)) && child == body
     }
 
+    /// Advance one interior counted-`Do` trip in place: the machine just
+    /// delivered `child` as the body, the stored body is the same atom, and
+    /// another trip is due. The shape check runs without touching the
+    /// session, so named iterators and compiled bodies decline before the
+    /// host admission is consulted; `advance_interior` then moves the index
+    /// exactly as `advance` would. The last trip, named iterators and
+    /// compound bodies keep the ordinary transitions.
+    pub(in crate::runtime) fn interior_trip_due(&self, child: &Expr) -> bool {
+        if !self.rearmable_literal(child) {
+            return false;
+        }
+        let Pending::Body { spec, next, .. } = &self.pending else {
+            return false;
+        };
+        *next < spec.iteration_count()
+    }
+
+    /// Advance the index of an interior trip that `interior_trip_due`
+    /// admitted on the same turn.
+    pub(in crate::runtime) fn advance_interior(&mut self) {
+        if let Pending::Body { next, .. } = &mut self.pending {
+            *next += 1;
+        }
+    }
+
     fn advance(
         &mut self,
         s: &mut Session,

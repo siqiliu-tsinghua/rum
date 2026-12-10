@@ -197,43 +197,40 @@ impl Machine {
                     if self.values.len() != scope.base {
                         return Err(error("invalid scope return slot"));
                     }
+                    #[cfg(test)]
+                    if hosted
+                        && matches!(&scope.phase, scope::Phase::Iterator(iter) if iter.awaiting_body())
+                    {
+                        self.program.body_deliveries += 1;
+                    }
+                    // An interior counted-Do trip that delivered the stored
+                    // body atom advances in place: the scope keeps its box and
+                    // frame slot and the delivered atom stays pending, so the
+                    // next checked turn revalidates it as an ordinary
+                    // delivery. Bounds, the last trip, stale symbols, compiled
+                    // bodies and errors keep the ordinary transitions below.
+                    if hosted
+                        && match &scope.phase {
+                            scope::Phase::Iterator(iter) => iter.interior_trip_due(&value),
+                            _ => false,
+                        }
+                        && Self::literal_rearm_admitted(&mut self.program, session)
+                    {
+                        if let scope::Phase::Iterator(iter) = &mut scope.phase {
+                            iter.advance_interior();
+                        }
+                        #[cfg(test)]
+                        {
+                            self.program.interior_advances += 1;
+                        }
+                        scope.pending = Some(value);
+                        continue;
+                    }
                     let Some(Frame::Scope(mut scope)) = self.frames.pop() else {
                         return Err(error("missing scope frame"));
                     };
-                    // Only a body delivery reuses the verdict above: the bounds
-                    // delivery validates the count expression, not the body.
-                    let body_delivery = matches!(
-                        &scope.phase,
-                        scope::Phase::Iterator(iter) if iter.awaiting_body()
-                    );
                     let phase = std::mem::replace(&mut scope.phase, scope::Phase::Tail);
                     let step = phase.resume(session, Ok(value), &mut self.program)?;
-                    // An interior counted-Do trip whose body is the same hosted
-                    // atom re-arms this scope in place, keeping its box and
-                    // frame slot: the delivery check above just validated the
-                    // atom, stale by nothing, so only the host conditions that
-                    // can change while parked are re-evaluated. The next
-                    // delivery still pauses and rechecks live stability.
-                    let step = if hosted && body_delivery {
-                        match step {
-                            scope::Next::IteratorBody(expr, iter)
-                                if iter.rearmable_literal(&expr)
-                                    && self.literal_rearm_hostable(session) =>
-                            {
-                                #[cfg(test)]
-                                {
-                                    self.program.rearmed_literals += 1;
-                                }
-                                scope.phase = scope::Phase::Iterator(iter);
-                                scope.pending = Some(expr);
-                                self.frames.push(Frame::Scope(scope));
-                                continue;
-                            }
-                            other => other,
-                        }
-                    } else {
-                        step
-                    };
                     self.scope_step(session, step)?;
                     continue;
                 }

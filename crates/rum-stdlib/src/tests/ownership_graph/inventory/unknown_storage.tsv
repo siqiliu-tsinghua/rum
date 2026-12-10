@@ -407,20 +407,20 @@ UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	72	22	rum_runtime
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	73	25	rum_runtime::runtime::vm::bytecode::Block.sources: unresolved conditional storage: Vec < (usize , usize , Expr) >
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	74	28	rum_runtime::runtime::vm::bytecode::Block.parameters: unresolved conditional storage: Vec < Parameter >
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	75	32	rum_runtime::runtime::vm::bytecode::Block.operand_depths: unresolved conditional storage: Vec < usize >
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	104	17	rum_runtime::runtime::vm::bytecode::Program.blocks: unresolved conditional storage: Vec < Block >
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	105	29	rum_runtime::runtime::vm::bytecode::Program.definitions: unresolved conditional storage: Vec < Definition >
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	106	29	rum_runtime::runtime::vm::bytecode::Program.temporaries: unresolved conditional storage: Vec < (usize , usize , usize) >
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	107	16	rum_runtime::runtime::vm::bytecode::Program.entry: unresolved conditional storage: usize
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	108	34	rum_runtime::runtime::vm::bytecode::Program.max_inline_depth: unresolved conditional storage: usize
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	109	25	rum_runtime::runtime::vm::bytecode::Program.tracing: unresolved conditional storage: bool
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	110	25	rum_runtime::runtime::vm::bytecode::Program.profile: unresolved conditional storage: Option < Box < super :: profile :: Plan > >
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	278	14	rum_runtime::runtime::vm::bytecode::Compiler.program: unresolved conditional storage: & 'a mut Program
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	279	12	rum_runtime::runtime::vm::bytecode::Compiler.reads: unresolved conditional storage: & 'a mut Reads < 's >
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	280	13	rum_runtime::runtime::vm::bytecode::Compiler.locals: unresolved conditional storage: & 'a [Parameter]
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	281	11	rum_runtime::runtime::vm::bytecode::Compiler.code: unresolved conditional storage: Block
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	282	11	rum_runtime::runtime::vm::bytecode::Compiler.path: unresolved conditional storage: Vec < usize >
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	283	21	rum_runtime::runtime::vm::bytecode::Compiler.profile_ranges: unresolved conditional storage: Vec < super :: profile :: Range >
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	284	27	rum_runtime::runtime::vm::bytecode::Compiler.has_inline_arguments: unresolved conditional storage: bool
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	107	17	rum_runtime::runtime::vm::bytecode::Program.blocks: unresolved conditional storage: Vec < Block >
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	108	29	rum_runtime::runtime::vm::bytecode::Program.definitions: unresolved conditional storage: Vec < Definition >
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	109	29	rum_runtime::runtime::vm::bytecode::Program.temporaries: unresolved conditional storage: Vec < (usize , usize , usize) >
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	110	16	rum_runtime::runtime::vm::bytecode::Program.entry: unresolved conditional storage: usize
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	111	34	rum_runtime::runtime::vm::bytecode::Program.max_inline_depth: unresolved conditional storage: usize
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	112	25	rum_runtime::runtime::vm::bytecode::Program.tracing: unresolved conditional storage: bool
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	113	25	rum_runtime::runtime::vm::bytecode::Program.profile: unresolved conditional storage: Option < Box < super :: profile :: Plan > >
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	281	14	rum_runtime::runtime::vm::bytecode::Compiler.program: unresolved conditional storage: & 'a mut Program
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	282	12	rum_runtime::runtime::vm::bytecode::Compiler.reads: unresolved conditional storage: & 'a mut Reads < 's >
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	283	13	rum_runtime::runtime::vm::bytecode::Compiler.locals: unresolved conditional storage: & 'a [Parameter]
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	284	11	rum_runtime::runtime::vm::bytecode::Compiler.code: unresolved conditional storage: Block
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	285	11	rum_runtime::runtime::vm::bytecode::Compiler.path: unresolved conditional storage: Vec < usize >
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	286	21	rum_runtime::runtime::vm::bytecode::Compiler.profile_ranges: unresolved conditional storage: Vec < super :: profile :: Range >
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	287	27	rum_runtime::runtime::vm::bytecode::Compiler.has_inline_arguments: unresolved conditional storage: bool
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode/iterator.rs	14	12	rum_runtime::runtime::vm::bytecode::iterator::BodyBlock.block: unresolved conditional storage: usize
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode/iterator.rs	15	13	rum_runtime::runtime::vm::bytecode::iterator::BodyBlock.before: unresolved conditional storage: Watermark
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode/iterator.rs	16	12	rum_runtime::runtime::vm::bytecode::iterator::BodyBlock.after: unresolved conditional storage: Watermark
