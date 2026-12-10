@@ -218,6 +218,30 @@ v0.3.0 was tagged 2026-12-01 at `72b3e5d3`; release notes are in `CHANGELOG.md`.
   replace/count/delete/cases wide 100-123%); D blocked. Gates: 21 new
   tests (23 mutant/test pairs red then restored), oracle 507/507 both
   hashes, CLI `.text`/`.rodata` == C8, workspace 4,363/0/67.
+- Post-rank-5 round (c11; plan `.temp/vm-c11/round-plan.md`), all
+  VM-gated with the default CLI byte-identical to C8:
+  - rank 1 `c4326fd3` Boolean-symbol cache at match delivery: the
+    `finish_match -> Symbol::system` edge (102,400 calls / 27.24M Ir on
+    Count) is gone; Count Ir -6.75%; causal Cases -6.60%, Count -2.23%.
+    D 12 -> 7 >2x, but the five crossings were threshold noise.
+  - rank 2 `b11250a6` rewrite work-buffer reservation: wide Replace Ir
+    -20.58%, the 50.24M growth edge gone; causal -11.66% (0/4);
+    replace-wide +128.44% -> +99.34%.
+  - rank 3 `ce62319d` counted-Do interior advance: 20k-trip Do Ir
+    -52.71%, `Phase::resume` 6.90M -> 2,659; causal do-count-null
+    -80.82% (0/4), loop-empty -19.50%; do-count-null +127.82% ->
+    -46.48%.
+  - ranks 4-5 re-priced and **not staged**: removing the whole
+    frame-depth check saves 2.13% on Merge against the 2.25% needed
+    (the witness cache recovers ~half), and wide ordered MatchQ needs
+    88% of its 28.67% two budgets; evidence
+    `.temp/vm-c11/rank-4-5-repricing.md`.
+  - D after rank 3 (three 4-pair rounds): labels >2x **8/10/9**,
+    overall medians **+7.44/+8.91/+7.03%**. Persistently >2x:
+    replaceall-simple ~+260% (needs 44.5%), matcher-single
+    tiny/wide-small/wide-large +167-180% (25-29%), guarded own-value
+    ~+127-130% (12%); threshold churn: Cases/DeleteCases/Merge/
+    Module-small/loop-empty +102-110%. D stays blocked.
 - D (cutover + walker/568-frame deletion) is blocked on performance. Bar
   confirmed by the user 2026-12-05: no panel label >2x slower, per-label
   median ≤10%. Checklist: `.temp/director/stage-d-checklist.md`.
