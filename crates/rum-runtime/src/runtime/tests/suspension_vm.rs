@@ -605,3 +605,5 @@ fn a_parked_literal_inert_data_rechecks_its_stability_verdict() {
         Expr::call(system_expr("List"), vec![Expr::small_integer(7)])
     );
 }
+
+mod iterator_body;

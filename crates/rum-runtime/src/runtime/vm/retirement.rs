@@ -124,7 +124,10 @@ impl Machine {
         }
         while self.frames.len() > index + 1 {
             match self.frames.pop() {
-                Some(Frame::Scope(scope)) => {
+                Some(Frame::Scope(mut scope)) => {
+                    if let Some(block) = scope.phase.take_iterator_block() {
+                        block.release(&mut self.program);
+                    }
                     if let Some(guard) = scope.phase.retirement() {
                         crate::resume_or_suspend!(insert s, BoundaryFrame { payload: Boundary::Scope(guard) });
                     }
@@ -147,8 +150,49 @@ impl Machine {
             Err(EvalError::InputRequired {
                 request: request.clone(),
             }),
+            &mut self.program,
         )?;
         self.scope_step(s, next)?;
         Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::runtime::kernel_data::control_data::vm_iteration::Iteration;
+    use crate::runtime::native_stack_guard::NativeStackEntry;
+    use crate::runtime::vm::scope::Scope;
+
+    #[test]
+    fn retired_iterator_releases_its_own_program_interval() {
+        let _entry = NativeStackEntry::enter();
+        let mut s = Session::new_suspension_vm();
+        s.iteration_product_budget.set((7, 99));
+        let expr = s.lower_text("InputString[1]").unwrap();
+        let mut m = Machine::new(&s, system_expr("Null")).unwrap();
+        let mark = m.program.watermark();
+        let Next::Eval(_, trial) = Trial::start(&mut s, std::slice::from_ref(&expr)).unwrap()
+        else {
+            panic!("expected an active ValueQ trial");
+        };
+        // Mount the iterator immediately above the trial. A temporary for an
+        // enclosing call would later truncate the same interval and mask a leak.
+        m.frames = vec![Frame::Scope(Box::new(Scope {
+            base: 0,
+            phase: trial,
+            pending: None,
+        }))];
+        let bounds = s.lower_text("{i,2}").unwrap();
+        let step =
+            Iteration::start(&mut s, Symbol::system("Table"), vec![expr, bounds].into()).unwrap();
+        m.scope_step(&mut s, step).unwrap();
+        assert_eq!(m.run_until_input(&mut s).unwrap(), system_expr("True"));
+        assert_eq!(
+            m.program.watermark(),
+            mark,
+            "direct retirement releases the iterator interval"
+        );
+        assert_eq!(s.iteration_product_budget.get(), (7, 99));
     }
 }

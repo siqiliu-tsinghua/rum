@@ -172,7 +172,7 @@ impl Each {
                 {
                     let call = Expr::call(function.clone(), arguments.to_vec());
                     return program
-                        .temporary_code(session, call, values.len(), false)
+                        .temporary_code(session, call, values.len(), false, None)
                         .map(Some);
                 }
                 _ => None,

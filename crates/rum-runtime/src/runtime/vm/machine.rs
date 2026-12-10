@@ -357,20 +357,12 @@ impl Machine {
                     }
                     continue;
                 }
-                Frame::Scope(_) => {
-                    // A pending literal is this scope's instruction: the pause
-                    // point sits before its delivery, exactly where the literal
-                    // frame's check was, and the frame stays intact while paused.
-                    if matches!(self.frames.last(), Some(Frame::Scope(f)) if f.pending.is_some())
-                        && session.engine.pause_before_instruction()
-                    {
+                Frame::Scope(scope) => {
+                    // Leave the scope and its literal intact across an instruction pause.
+                    if scope.pending.is_some() && session.engine.pause_before_instruction() {
                         return Err(EvalError::VmPaused);
                     }
-                    let pending = match self.frames.last_mut() {
-                        Some(Frame::Scope(f)) => f.pending.take(),
-                        _ => return Err(error("missing scope frame")),
-                    };
-                    if let Some(expr) = pending {
+                    let value = if let Some(expr) = scope.pending.take() {
                         let stable = match &expr {
                             Expr::Atom(Atom::Symbol(name)) => {
                                 session.symbol_is_atom_evaluation_stable(name)
@@ -379,29 +371,20 @@ impl Machine {
                             Expr::Call { .. } => session.cached_expr_is_evaluation_stable(&expr),
                         };
                         if !stable {
-                            // The pending was cleared; the compiled child now
-                            // returns to this scope like any other expression.
-                            self.push_expression_compiled(session, expr, false)?;
+                            self.push_scope_code(session, expr)?;
                             continue;
                         }
-                        let Some(Frame::Scope(f)) = self.frames.pop() else {
-                            return Err(error("missing scope frame"));
-                        };
-                        if self.values.len() != f.base {
-                            return Err(error("invalid scope return slot"));
-                        }
-                        let step = f.phase.resume(session, Ok(expr))?;
-                        self.scope_step(session, step)?;
-                        continue;
-                    }
-                    let Some(Frame::Scope(f)) = self.frames.pop() else {
-                        return Err(error("missing scope frame"));
+                        expr
+                    } else {
+                        pop(&mut self.values, scope.base)?
                     };
-                    let value = pop(&mut self.values, f.base)?;
-                    if self.values.len() != f.base {
+                    if self.values.len() != scope.base {
                         return Err(error("invalid scope return slot"));
                     }
-                    let step = f.phase.resume(session, Ok(value))?;
+                    let Some(Frame::Scope(scope)) = self.frames.pop() else {
+                        return Err(error("missing scope frame"));
+                    };
+                    let step = scope.phase.resume(session, Ok(value), &mut self.program)?;
                     self.scope_step(session, step)?;
                     continue;
                 }
@@ -444,6 +427,12 @@ impl Machine {
             }
             if let Some(plan) = &mut self.program.profile {
                 profile.instruction(session, plan, code.block, block.len(), code.pc, depth);
+            }
+            #[cfg(test)]
+            if code.pc == 0 {
+                if let Some((watched, _, entries)) = &mut self.program.observed_body {
+                    *entries += usize::from(block.root.as_ref() == Some(watched));
+                }
             }
             code.last_pc = code.pc;
             code.pc += 1;

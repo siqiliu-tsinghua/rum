@@ -2,6 +2,7 @@
 //! builtin with the remaining descriptors while the outer binding is live.
 use super::*;
 use crate::runtime::kernel_api::AbandonmentContext;
+use crate::runtime::vm::bytecode::BodyBlock;
 use crate::runtime::vm::scope::{Next, Phase, Retirement};
 use std::ops::ControlFlow;
 
@@ -58,6 +59,7 @@ pub(in crate::runtime) struct Iteration {
     name: Symbol,
     parent_budget: (usize, u8),
     binding: Option<Binding>,
+    pub(in crate::runtime) block: Option<Box<BodyBlock>>,
     pending: Pending,
 }
 
@@ -92,6 +94,7 @@ impl Iteration {
             name,
             parent_budget: s.iteration_product_budget.get(),
             binding: None,
+            block: None,
             pending: Pending::Bounds(args),
         };
         Ok(Next::Eval(spec, Phase::Iterator(Box::new(state))))
@@ -103,6 +106,9 @@ impl Iteration {
 
     pub(in crate::runtime) fn visit_capacity(&self, v: &mut dyn FrameRootVisitor) {
         v.visit_vm_capacity(1, size_of::<Self>());
+        if self.block.is_some() {
+            v.visit_vm_capacity(1, size_of::<BodyBlock>());
+        }
         if let Some(Binding::Saved(_, _)) = &self.binding {
             v.visit_vm_capacity(1, size_of::<BlockSymbolState>());
         }
@@ -126,6 +132,9 @@ impl Iteration {
             binding.leave(s);
         }
         match self.advance(s, result) {
+            Ok(Action::Continue(child)) if self.awaiting_body() => {
+                Ok(Next::IteratorBody(child, self))
+            }
             Ok(Action::Continue(child)) => Ok(Next::Eval(child, Phase::Iterator(self))),
             Ok(Action::Break(value)) => {
                 s.iteration_product_budget.set(self.parent_budget);
@@ -136,6 +145,10 @@ impl Iteration {
                 Err(error)
             }
         }
+    }
+
+    pub(in crate::runtime) fn awaiting_body(&self) -> bool {
+        matches!(self.pending, Pending::Body { .. })
     }
 
     fn advance(

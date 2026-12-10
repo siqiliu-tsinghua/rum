@@ -38,6 +38,14 @@ impl Plan {
         }
     }
 
+    #[cfg(test)]
+    pub(super) fn has_ranges(&self, block: usize) -> bool {
+        self.sites
+            .range((block, 0)..=(block, usize::MAX))
+            .next()
+            .is_some()
+    }
+
     pub(super) fn truncate(&mut self, blocks: usize) {
         self.sites.split_off(&(blocks, 0));
     }

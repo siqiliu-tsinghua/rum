@@ -10,7 +10,11 @@ use super::error;
 mod branches;
 mod callbacks;
 mod feedback;
+mod iterator;
+mod reads;
 use callbacks::slot_index;
+pub(in crate::runtime) use iterator::BodyBlock;
+use reads::Reads;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, rum_derive::FrameRootTrace)]
 pub(super) enum Parameter {
@@ -92,6 +96,8 @@ impl<'a> IntoIterator for &'a Block {
 
 #[derive(Default, rum_derive::FrameRootTrace)]
 pub(in crate::runtime) struct Program {
+    #[cfg(test)]
+    pub(in crate::runtime) observed_body: Option<(Expr, usize, usize)>,
     pub blocks: Vec<Block>,
     pub(super) definitions: Vec<Definition>,
     pub(super) temporaries: Vec<(usize, usize, usize)>,
@@ -108,7 +114,7 @@ impl Program {
             profile: crate::runtime::profiling::lexical_profile_enabled().then(Box::default),
             ..Self::default()
         };
-        program.entry = program.block(session, expr, &[], true)?;
+        program.entry = program.block(&mut Reads::plain(session), expr, &[], true)?;
         Ok(program)
     }
 
@@ -117,32 +123,44 @@ impl Program {
         if let Some(&(entry, blocks, definitions)) = self.temporaries.last() {
             if entry == block {
                 self.temporaries.pop();
-                self.blocks.truncate(blocks);
-                if let Some(plan) = &mut self.profile {
-                    plan.truncate(blocks);
-                }
-                self.definitions.truncate(definitions);
+                self.truncate_to((blocks, definitions));
             }
         }
     }
 
-    pub(super) fn block(
+    pub(in crate::runtime) fn watermark(&self) -> (usize, usize) {
+        (self.blocks.len(), self.definitions.len())
+    }
+
+    fn truncate_to(&mut self, (blocks, definitions): (usize, usize)) {
+        self.blocks.truncate(blocks);
+        if let Some(plan) = &mut self.profile {
+            plan.truncate(blocks);
+        }
+        self.definitions.truncate(definitions);
+    }
+
+    fn block(
         &mut self,
-        session: &Session,
+        reads: &mut Reads<'_>,
         expr: &Expr,
         locals: &[Parameter],
         top: bool,
     ) -> Result<usize, EvalError> {
+        let checkpoint = self.watermark();
         let mut block = Compiler {
             program: self,
-            session,
+            reads,
             locals,
             code: Block::default(),
             path: Vec::new(),
             profile_ranges: Vec::new(),
             has_inline_arguments: false,
         };
-        block.emit_inner(expr, top)?;
+        if let Err(error) = block.emit_inner(expr, top) {
+            self.truncate_to(checkpoint);
+            return Err(error);
+        }
         if matches!(expr, Expr::Call { .. }) {
             block.code.root = Some(expr.clone());
         }
@@ -153,6 +171,10 @@ impl Program {
         }
         code.parameters = locals.to_vec();
         let index = self.blocks.len();
+        #[cfg(test)]
+        if let Some((watched, builds, _)) = &mut self.observed_body {
+            *builds += usize::from(watched == expr);
+        }
         self.blocks.push(code);
         if let Some(plan) = &mut self.profile {
             plan.install(index, ranges);
@@ -169,14 +191,26 @@ impl Program {
         rhs: &Expr,
         parameter: Option<Parameter>,
     ) -> Result<usize, EvalError> {
+        self.emit_definition(&mut Reads::plain(session), lhs, rhs, parameter)
+    }
+
+    fn emit_definition(
+        &mut self,
+        reads: &mut Reads<'_>,
+        lhs: &Expr,
+        rhs: &Expr,
+        parameter: Option<Parameter>,
+    ) -> Result<usize, EvalError> {
         if let Some(id) = self
             .definitions
             .iter()
             .position(|d| d.traced == self.tracing && &d.lhs == lhs && &d.rhs == rhs)
         {
+            // A previously installed definition has no emission transcript here.
+            reads.fresh_only();
             return Ok(id);
         }
-        let body = self.block(session, rhs, parameter.as_slice(), false)?;
+        let body = self.block(reads, rhs, parameter.as_slice(), false)?;
         let id = self.definitions.len();
         self.definitions.push(Definition {
             lhs: lhs.clone(),
@@ -237,9 +271,9 @@ fn binder(expr: &Expr) -> Result<Symbol, EvalError> {
         .ok_or_else(|| error("expected a user symbol"))
 }
 
-struct Compiler<'a> {
+struct Compiler<'a, 's> {
     program: &'a mut Program,
-    session: &'a Session,
+    reads: &'a mut Reads<'s>,
     locals: &'a [Parameter],
     code: Block,
     path: Vec<usize>,
@@ -247,7 +281,7 @@ struct Compiler<'a> {
     has_inline_arguments: bool,
 }
 
-impl Compiler<'_> {
+impl Compiler<'_, '_> {
     fn argument_range(&mut self, args: &[Expr]) -> Result<(), EvalError> {
         let start = self.code.len();
         for (i, arg) in args.iter().enumerate() {
@@ -270,18 +304,16 @@ impl Compiler<'_> {
         if parameter.is_none() && !matches!(arg, Expr::Atom(Atom::Integer(_) | Atom::String(_))) {
             return false;
         }
-        let checkpoint = (self.program.blocks.len(), self.program.definitions.len());
-        match self.program.definition(self.session, lhs, rhs, parameter) {
+        match self
+            .program
+            .emit_definition(self.reads, lhs, rhs, parameter)
+        {
             Ok(id) => {
                 self.code.push(Instruction::Define(id));
                 true
             }
             Err(_) => {
-                self.program.blocks.truncate(checkpoint.0);
-                if let Some(plan) = &mut self.program.profile {
-                    plan.truncate(checkpoint.0);
-                }
-                self.program.definitions.truncate(checkpoint.1);
+                self.reads.fresh_only();
                 false
             }
         }
@@ -309,11 +341,7 @@ impl Compiler<'_> {
     }
 
     fn emit_inner(&mut self, expr: &Expr, top: bool) -> Result<(), EvalError> {
-        if self.session.native_stack_budget_exhausted() {
-            return Err(EvalError::StackLimitExceeded {
-                limit: self.session.resource_limits.native_stack_limit,
-            });
-        }
+        self.reads.check_stack()?;
         let start = self.code.len();
         let (name, args) = match expr {
             Expr::Atom(Atom::Symbol(name)) => {
@@ -435,7 +463,7 @@ impl Compiler<'_> {
                     let mut emitted = false;
                     for (i, arg) in args.iter().enumerate() {
                         if let Some(items) = canonical_call_args(arg, "Sequence")
-                            .filter(|_| !self.session.attribute_set_for_symbol(name).sequence_hold())
+                            .filter(|_| !self.reads.attributes(*name).sequence_hold())
                         {
                             self.path.push(i);
                             for (j, item) in items.iter().enumerate() {
@@ -488,7 +516,7 @@ impl Compiler<'_> {
                     if top && self.locals.is_empty() && self.literal_definition(lhs, rhs) => {}
                 ("Map" | "Scan", [function, source])
                     if !name.is_system_name("Map")
-                        || self.session.engine.library.is_none()
+                        || !self.reads.library(*name)
                         || canonical_call_args(function, "Function").is_some() => {
                     let mode = if name.is_system_name("Map") {
                         Traversal::Map
@@ -498,7 +526,7 @@ impl Compiler<'_> {
                     self.emit_traversal(mode, function, None, source)?;
                     return Ok(());
                 }
-                ("Fold", [function, seed, source]) if self.session.engine.feedback.is_none() => {
+                ("Fold", [function, seed, source]) if !self.reads.feedback(*name) => {
                     self.emit_traversal(Traversal::Fold, function, Some(seed), source)?;
                     return Ok(());
                 }

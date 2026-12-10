@@ -111,6 +111,7 @@ pub(super) fn is_status(value: &Expr) -> bool {
 pub(super) type Outcome = Result<Expr, EvalError>;
 pub(in crate::runtime) enum Next {
     Eval(Expr, Phase),
+    IteratorBody(Expr, Box<vm_iteration::Iteration>),
     Load(loading::Request, Box<loading::Loader>),
     OwnValue(Symbol, Expr),
     MatchException(
@@ -340,7 +341,31 @@ impl Phase {
         })
     }
 
-    pub(super) fn resume(self, s: &mut Session, result: Outcome) -> Result<Next, EvalError> {
+    pub(super) fn take_iterator_block(&mut self) -> Option<Box<super::bytecode::BodyBlock>> {
+        match self {
+            Self::Iterator(iter) => iter.block.take(),
+            _ => None,
+        }
+    }
+
+    pub(super) fn resume(
+        mut self,
+        s: &mut Session,
+        result: Outcome,
+        program: &mut super::bytecode::Program,
+    ) -> Result<Next, EvalError> {
+        let owner = self.take_iterator_block();
+        let mut next = self.resume_inner(s, result);
+        if let Some(block) = owner {
+            match &mut next {
+                Ok(Next::IteratorBody(_, iter)) => iter.block = Some(block),
+                _ => block.release(program),
+            }
+        }
+        next
+    }
+
+    fn resume_inner(self, s: &mut Session, result: Outcome) -> Result<Next, EvalError> {
         if matches!(result, Err(EvalError::VmError(_)))
             && !matches!(
                 self,
@@ -522,38 +547,9 @@ impl Machine {
                 self.values.push(value);
                 Ok(())
             }
-            Next::Eval(expr, phase) => {
-                let base = self.values.len();
-                // A self-evaluating atom, a stable symbol, or a shape the
-                // stability cache can prove inert is delivered by the scope
-                // itself; the delivery turn rechecks the verdict, so this is
-                // the same boundary a literal frame carried, minus that frame.
-                // A symbol is checked here, as push_expression checks it, so an
-                // unstable one compiles immediately without a second lookup.
-                // Every other child is compiled directly: the literal decision
-                // was just adjudged inapplicable.
-                let host = !self.program.tracing
-                    && self.program.profile.is_none()
-                    && s.current_memory_limit.is_none()
-                    && match &expr {
-                        Expr::Atom(Atom::Symbol(name)) => s.symbol_is_atom_evaluation_stable(name),
-                        other => super::guest::hostable_literal(other),
-                    };
-                if host {
-                    self.frames.push(Frame::Scope(Box::new(Scope {
-                        base,
-                        phase,
-                        pending: Some(expr),
-                    })));
-                    Ok(())
-                } else {
-                    self.frames.push(Frame::Scope(Box::new(Scope {
-                        base,
-                        phase,
-                        pending: None,
-                    })));
-                    self.push_expression_compiled(s, expr, false)
-                }
+            Next::Eval(expr, phase) => self.enter_scope(s, expr, phase, false),
+            Next::IteratorBody(expr, iter) => {
+                self.enter_scope(s, expr, Phase::Iterator(iter), true)
             }
             Next::OwnValue(name, value) => self.push_own_value(s, name, value),
             Next::MatchException(pattern, value, continuation) => {
@@ -571,6 +567,58 @@ impl Machine {
             Next::MonitorEventDone => Ok(()),
             Next::Load(request, loader) => self.start_load(s, request, loader),
         }
+    }
+
+    fn enter_scope(
+        &mut self,
+        s: &mut Session,
+        expr: Expr,
+        phase: Phase,
+        iterator_body: bool,
+    ) -> Result<(), EvalError> {
+        let base = self.values.len();
+        // The scope hosts the old literal-frame boundary and rechecks stability
+        // at delivery. Arm the owner before compiling any other child.
+        let host = !self.program.tracing
+            && self.program.profile.is_none()
+            && s.current_memory_limit.is_none()
+            && match &expr {
+                Expr::Atom(Atom::Symbol(name)) => s.symbol_is_atom_evaluation_stable(name),
+                other => super::guest::hostable_literal(other),
+            };
+        if host {
+            self.frames.push(Frame::Scope(Box::new(Scope {
+                base,
+                phase,
+                pending: Some(expr),
+            })));
+            return Ok(());
+        }
+        self.frames.push(Frame::Scope(Box::new(Scope {
+            base,
+            phase,
+            pending: None,
+        })));
+        if iterator_body {
+            self.push_scope_code(s, expr)
+        } else {
+            self.push_expression_compiled(s, expr, false)
+        }
+    }
+
+    pub(super) fn push_scope_code(&mut self, s: &mut Session, expr: Expr) -> Result<(), EvalError> {
+        if let Some(Frame::Scope(scope)) = self.frames.last_mut() {
+            if let Phase::Iterator(iter) = &mut scope.phase {
+                if iter.awaiting_body() {
+                    let code =
+                        self.program
+                            .iterator_code(s, expr, self.values.len(), &mut iter.block)?;
+                    self.frames.push(Frame::Code(code));
+                    return Ok(());
+                }
+            }
+        }
+        self.push_expression_compiled(s, expr, false)
     }
 
     #[cold]
@@ -644,7 +692,7 @@ impl Machine {
                     self.values.truncate(f.base);
                     match f
                         .phase
-                        .resume(s, Err(err))
+                        .resume(s, Err(err), &mut self.program)
                         .and_then(|next| self.scope_step(s, next))
                     {
                         Ok(()) => return Ok(()),
@@ -677,6 +725,13 @@ pub(in crate::runtime) fn visit_selectors(
 
 #[cfg(test)]
 impl Scope {
+    pub(in crate::runtime) fn iterator_mut(&mut self) -> Option<&mut vm_iteration::Iteration> {
+        match &mut self.phase {
+            Phase::Iterator(iter) => Some(iter),
+            _ => None,
+        }
+    }
+
     pub(in crate::runtime) fn armed_cleanup(&self) -> bool {
         matches!(self.phase.retirement(), Some(Retirement::Cleanup(_)))
     }

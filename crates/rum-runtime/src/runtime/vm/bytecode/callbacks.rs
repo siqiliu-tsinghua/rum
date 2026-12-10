@@ -7,7 +7,7 @@ pub(super) fn slot_index(locals: &[Parameter], index: usize) -> Option<usize> {
     }
 }
 
-impl Compiler<'_> {
+impl Compiler<'_, '_> {
     pub(super) fn callback_block(
         &mut self,
         function: &Expr,
@@ -32,7 +32,7 @@ impl Compiler<'_> {
             }
             _ => return Err(error("expected a Function callback")),
         };
-        self.program.block(self.session, body, &locals, false)
+        self.program.block(self.reads, body, &locals, false)
     }
 
     pub(super) fn emit_traversal(

@@ -409,7 +409,7 @@ fn baseline(source: &Source) {
                 && r.site.start == (320, 48)
                 && r.kind == Kind::RET002)
     );
-    for (file, line) in [("/vm/machine.rs", 22), ("/vm/bytecode.rs", 108)] {
+    for (file, line) in [("/vm/machine.rs", 22), ("/vm/bytecode.rs", 114)] {
         assert!(vm.rejected.iter().any(|r| r.site.file.ends_with(file)
             && r.site.start.0 == line
             && r.kind == Kind::RET002));
@@ -424,7 +424,7 @@ fn baseline(source: &Source) {
             .iter()
             .filter(|row| row.site.file.contains("/runtime/vm/"))
             .count(),
-        23
+        24
     );
     // C3b puts lexical restoration on the frame stack. Machine.scopes is gone.
     assert_eq!(
@@ -436,14 +436,14 @@ fn baseline(source: &Source) {
             .count(),
         3
     );
-    assert_eq!(vm.rejected.len(), 1259);
+    assert_eq!(vm.rejected.len(), 1260);
     let mut vm_kinds = BTreeMap::new();
     for row in &vm.rejected {
         *vm_kinds.entry(row.kind).or_insert(0) += 1;
     }
     assert_eq!(
         vm_kinds,
-        BTreeMap::from([(Kind::RET001, 17), (Kind::RET002, 1202), (Kind::RET003, 40)])
+        BTreeMap::from([(Kind::RET001, 17), (Kind::RET002, 1203), (Kind::RET003, 40)])
     );
 
     // Root dispatch now reaches the walker's scope, depth and profile sites
@@ -585,10 +585,11 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
     // data) in vm/machine.rs.
     // 2026-12-05: scope-hosted literals added two bodies (hostable_literal
     // and push_expression_compiled in vm/guest/mod.rs) and their edges.
-    assert_eq!(bodies, 188);
+    // Iterator scope entry and owner transfer, with temporary emission in bytecode/iterator.rs.
+    assert_eq!(bodies, 191);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 19), (Kind::RET002, 2528), (Kind::RET003, 86)])
+        BTreeMap::from([(Kind::RET001, 18), (Kind::RET002, 2570), (Kind::RET003, 85)])
     );
 }
 
@@ -653,7 +654,7 @@ fn vm_reconstruction_and_comparison_retention_edges_are_inventoried() {
     assert_eq!(bodies, 143);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 42), (Kind::RET002, 2213), (Kind::RET003, 54)])
+        BTreeMap::from([(Kind::RET001, 42), (Kind::RET002, 2214), (Kind::RET003, 54)])
     );
     // The inherent-method census stops at trait dispatch. Discover the
     // implementations that a saved cursor and its ordered batch plan can call.
@@ -749,6 +750,12 @@ fn vm_loop_and_lazy_retention_edges_are_inventoried() {
         path.ends_with("/vm/loops.rs")
             || path.ends_with("/vm/lazy.rs")
             || path.ends_with("/iteration/vm.rs")
+            || path.ends_with("/vm/bytecode/iterator.rs")
+            || path.ends_with("/vm/bytecode/reads.rs")
+            || path.ends_with("/vm/bytecode/callbacks.rs")
+            || path.ends_with("/vm/bytecode/branches.rs")
+            || path.ends_with("/vm/bytecode.rs")
+            || f.id.ends_with("::native_stack_headroom")
             || path.ends_with("/lazy/vm.rs")
             || path.contains("/lazy/vm/")
             || path.ends_with("/vm/guest/arithmetic.rs")
@@ -762,10 +769,11 @@ fn vm_loop_and_lazy_retention_edges_are_inventoried() {
         }
     }
     println!("C5 loop/lazy retention bodies={bodies} rejected={rejected:?}");
-    assert_eq!(bodies, 33);
+    // Include the recorded compiler queries, nested emission, and Program watermarks.
+    assert_eq!(bodies, 80);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 4), (Kind::RET002, 382), (Kind::RET003, 21)])
+        BTreeMap::from([(Kind::RET001, 14), (Kind::RET002, 847), (Kind::RET003, 32)])
     );
 }
 

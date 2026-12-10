@@ -163,27 +163,11 @@ impl Op {
     }
 }
 
-impl super::bytecode::Program {
-    pub(super) fn temporary_code(
-        &mut self,
-        session: &Session,
-        expr: Expr,
-        base: usize,
-        top: bool,
-    ) -> Result<Code, EvalError> {
-        let checkpoint = (self.blocks.len(), self.definitions.len());
-        let block = self.block(session, &expr, &[], top)?;
-        let source = self.tracing.then_some(expr);
-        self.temporaries.push((block, checkpoint.0, checkpoint.1));
-        Ok(Code::new(block, base, Vec::new(), source))
-    }
-}
-
 impl Machine {
     pub(super) fn push_rule_rhs(&mut self, s: &Session, rhs: Expr) -> Result<(), EvalError> {
         let mut code = self
             .program
-            .temporary_code(s, rhs, self.values.len(), false)?;
+            .temporary_code(s, rhs, self.values.len(), false, None)?;
         code.catch_return = true;
         self.frames.push(Frame::Code(code));
         Ok(())
@@ -230,7 +214,7 @@ impl Machine {
     ) -> Result<(), EvalError> {
         let code = self
             .program
-            .temporary_code(session, expr, self.values.len(), top)?;
+            .temporary_code(session, expr, self.values.len(), top, None)?;
         self.frames.push(Frame::Code(code));
         Ok(())
     }

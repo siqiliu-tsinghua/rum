@@ -1,6 +1,6 @@
 use super::*;
 
-impl Compiler<'_> {
+impl Compiler<'_, '_> {
     pub(super) fn guard(&mut self, name: Symbol) -> usize {
         let pc = self.code.len();
         self.code.push(Instruction::Guard(name, pc));
@@ -23,28 +23,23 @@ impl Compiler<'_> {
         let ranges = self.profile_ranges.len();
         let completions = self.code.completions.len();
         let sources = self.code.sources.len();
-        match self.child(expr, index, top) {
-            Err(EvalError::VmError(message)) => {
-                self.code.truncate(start);
-                self.code.completions.truncate(completions);
-                self.code.sources.truncate(sources);
-                self.profile_ranges.truncate(ranges);
-                self.code.push(Instruction::Reject(message));
-                Ok(())
-            }
+        let checkpoint = self.program.watermark();
+        let fallback = match self.child(expr, index, top) {
+            Err(EvalError::VmError(message)) => Instruction::Reject(message),
             Err(EvalError::StackLimitExceeded { .. }) => {
-                // Retry from the instruction loop if this operand is selected.
-                // By then the enclosing compiler frames have returned.
-                self.code.truncate(start);
-                self.code.completions.truncate(completions);
-                self.code.sources.truncate(sources);
-                self.profile_ranges.truncate(ranges);
-                self.code
-                    .push(Instruction::EvaluateHeld(Held::new(expr, self.locals), top));
-                Ok(())
+                // Retry a selected operand after the enclosing compiler frames return.
+                Instruction::EvaluateHeld(Held::new(expr, self.locals), top)
             }
-            result => result,
-        }
+            result => return result,
+        };
+        self.reads.fresh_only();
+        self.program.truncate_to(checkpoint);
+        self.code.truncate(start);
+        self.code.completions.truncate(completions);
+        self.code.sources.truncate(sources);
+        self.profile_ranges.truncate(ranges);
+        self.code.push(fallback);
+        Ok(())
     }
 
     fn jump(&mut self) -> usize {
@@ -165,7 +160,7 @@ impl Program {
         let defs = self.definitions.len();
         let mut compiler = Compiler {
             program: self,
-            session: s,
+            reads: &mut Reads::plain(s),
             locals: &[],
             code: Block::default(),
             path: Vec::new(),

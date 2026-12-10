@@ -75,7 +75,7 @@ impl Program {
         value: Expr,
         base: usize,
     ) -> Result<Code, EvalError> {
-        let mut code = self.temporary_code(s, value, base, false)?;
+        let mut code = self.temporary_code(s, value, base, false, None)?;
         code.catch_return = s
             .definitions
             .get(&name)
@@ -174,6 +174,7 @@ impl Machine {
             Expr::Atom(Atom::Symbol(name)),
             self.values.len(),
             false,
+            None,
         )?;
         self.apply_after_head(code, args);
         Ok(())

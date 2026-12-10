@@ -322,7 +322,7 @@ pub(super) fn parse_attribute_set_expr(expr: &Expr) -> Option<AttributeSet> {
         _ => Some(AttributeSet::from_attribute(Attribute::from_expr(expr)?)),
     }
 }
-
+#[cfg_attr(any(test, feature = "suspension-vm"), derive(FrameRootTrace))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BuiltinDispatch {
     None,

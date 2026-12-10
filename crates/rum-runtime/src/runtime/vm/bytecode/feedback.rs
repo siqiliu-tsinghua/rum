@@ -2,10 +2,10 @@ use super::*;
 use crate::runtime::vm::{feedback::FAMILY, guest::Op};
 use crate::runtime::{CallArgumentMode, parse_function, plan_call_argument_preparation};
 
-impl Compiler<'_> {
+impl Compiler<'_, '_> {
     pub(super) fn emit_list(&mut self, name: Symbol, args: &[Expr]) -> Result<(), EvalError> {
         // An integer or string gives the same operand under every hold mode.
-        let attrs = (!scalar_literals(args)).then(|| self.session.attribute_set_for_symbol(&name));
+        let attrs = (!scalar_literals(args)).then(|| self.reads.attributes(name));
         if let Some(held) =
             attrs.filter(|a| a.hold_attribute() != crate::runtime::HoldAttribute::None)
         {
@@ -40,18 +40,12 @@ impl Compiler<'_> {
         _top: bool,
     ) -> Result<bool, EvalError> {
         let n = name.name();
-        if FAMILY.contains(&n) && self.session.engine.feedback.is_some() {
+        if FAMILY.contains(&n) && self.reads.feedback(name) {
             let body = if let ("Fold", [function, _, _], false) = (n, args, self.program.tracing) {
-                let blocks = self.program.blocks.len();
-                let definitions = self.program.definitions.len();
                 match self.callback_block(function, 2) {
                     Ok(body) => Some(body),
                     Err(_) => {
-                        self.program.blocks.truncate(blocks);
-                        if let Some(plan) = &mut self.program.profile {
-                            plan.truncate(blocks);
-                        }
-                        self.program.definitions.truncate(definitions);
+                        self.reads.fresh_only();
                         None
                     }
                 }
@@ -71,7 +65,7 @@ impl Compiler<'_> {
                     return Ok(true);
                 }
             }
-            let attrs = self.session.attribute_set_for_symbol(&name);
+            let attrs = self.reads.attributes(name);
             for (i, arg) in args.iter().enumerate() {
                 let plan = plan_call_argument_preparation(attrs, i, arg.clone());
                 match plan.mode {
@@ -119,10 +113,7 @@ impl Compiler<'_> {
                     if args.iter().all(|arg| {
                         canonical_call_args(arg, "Rule").is_some_and(|a| a.len() == 2)
                             || canonical_call_args(arg, "RuleDelayed").is_some_and(|a| a.len() == 2)
-                    }) && self
-                        .session
-                        .attribute_set_for_symbol(&name)
-                        .hold_attribute()
+                    }) && self.reads.attributes(name).hold_attribute()
                         == crate::runtime::HoldAttribute::None =>
                 {
                     // A literal rule always produces one operand. A computed entry
@@ -156,7 +147,7 @@ impl Compiler<'_> {
                 }
                 ("Stack", []) => self.code.push(Instruction::Guest(Op::Stack)),
                 ("Default", _) => {
-                    let attrs = self.session.attribute_set_for_symbol(&name);
+                    let attrs = self.reads.attributes(name);
                     for (i, raw) in args.iter().enumerate() {
                         let plan = plan_call_argument_preparation(attrs, i, raw.clone());
                         if matches!(plan.mode, CallArgumentMode::Evaluate) {
@@ -188,20 +179,15 @@ impl Compiler<'_> {
                     );
                 }
                 _ if super::super::scope::admits(&name)
-                    || self.session.vm_unregistered_head(&name)
-                    || self.session.vm_witness_admitted(name)
+                    || self.reads.unclassified().vm_unregistered_head(&name)
+                    || self.reads.unclassified().vm_witness_admitted(name)
                     || matches!(n, "If" | "Values" | "Association")
-                    || (n == "Map" && self.session.engine.library.is_some()) =>
+                    || (n == "Map" && self.reads.library(name)) =>
                 {
-                    let attrs = self.session.attribute_set_for_symbol(&name);
+                    let attrs = self.reads.attributes(name);
                     // Heads without an installed handler still have ordinary argument
                     // preparation (e.g. Condition inside an ordinary rank argument).
-                    let ordinary = self
-                        .session
-                        .builtin_dispatch_spec_for_symbol(&name)
-                        .is_none_or(|spec| {
-                            spec.dispatch == crate::runtime::BuiltinDispatch::Ordinary
-                        });
+                    let ordinary = self.reads.ordinary(name);
                     let mut splice = Vec::with_capacity(args.len());
                     for (i, raw) in args.iter().enumerate() {
                         let plan = plan_call_argument_preparation(attrs, i, raw.clone());
