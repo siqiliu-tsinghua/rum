@@ -2285,6 +2285,7 @@ UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/mod.rs	258	57	clo
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/mod.rs	378	33	closure captures: || (capture types/modes unresolved)
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/mod.rs	396	33	closure captures: || (capture types/modes unresolved)
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/mod.rs	462	30	closure captures: |kind| (capture types/modes unresolved)
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/mod.rs	493	47	closure captures: || (capture types/modes unresolved)
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	157	25	closure captures: || (capture types/modes unresolved)
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	163	33	closure captures: || (capture types/modes unresolved)
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	204	41	closure captures: || (capture types/modes unresolved)

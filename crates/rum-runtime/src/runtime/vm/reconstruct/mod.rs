@@ -7,7 +7,7 @@ use super::feedback::Step;
 use super::machine::{pop, take};
 use crate::runtime::kernel_api::{FrameRootTrace, FrameRootVisitor};
 use crate::runtime::*;
-use rum_core::{Expr, SharedArgs, Symbol};
+use rum_core::{Atom, Expr, SharedArgs, Symbol};
 
 use crate::runtime::kernel_data::rewrite_data::{DeleteStep, VmDelete};
 pub mod library;
@@ -479,5 +479,16 @@ impl Reconstruction {
 }
 
 fn boolean(value: bool) -> Expr {
-    system_expr(if value { "True" } else { "False" })
+    // Every reconstruction scan delivers True or False through this site.
+    // The interned symbol handles are process-stable, so resolve each
+    // polarity once instead of taking the canonical-symbol map on every
+    // delivery.
+    static TRUE: std::sync::OnceLock<Symbol> = std::sync::OnceLock::new();
+    static FALSE: std::sync::OnceLock<Symbol> = std::sync::OnceLock::new();
+    let (cell, name) = if value {
+        (&TRUE, "True")
+    } else {
+        (&FALSE, "False")
+    };
+    Expr::Atom(Atom::Symbol(*cell.get_or_init(|| Symbol::system(name))))
 }

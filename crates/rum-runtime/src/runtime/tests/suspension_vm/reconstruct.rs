@@ -91,6 +91,27 @@ fn exact_leaves_compare_in_place_without_losing_a_mismatch() {
 }
 
 #[test]
+fn boolean_deliveries_keep_the_canonical_system_symbols() {
+    let _entry = NativeStackEntry::enter();
+    let mut s = session();
+    for (source, expected) in [
+        ("MatchQ[{1,2},{1,2}]", "True"),
+        ("MatchQ[{1,2},{1,3}]", "False"),
+        ("MemberQ[{1,2,3}, 2]", "True"),
+        ("MemberQ[{1,2,3}, 9]", "False"),
+        ("FreeQ[{1,2,3}, 9]", "True"),
+        ("FreeQ[{1,2,3}, 2]", "False"),
+    ] {
+        let value = run(&mut s, source);
+        assert_eq!(value, system_expr(expected), "{source}");
+    }
+    assert_eq!(
+        run(&mut s, "Count[{1,2,3}, _Integer]"),
+        s.lower_text("3").unwrap()
+    );
+}
+
+#[test]
 fn a_suspending_guard_after_an_exact_prefix_prompts_once() {
     let _entry = NativeStackEntry::enter();
     let mut s = session();
