@@ -8,8 +8,8 @@
 > A/B, and the `With`/`Module` scoped children are a follow-up with their
 > own measurement. The user also confirmed the **D performance bar**: no
 > panel label >2x slower than the walker, per-label median ≤10%.
-> Implementation is paused as of the ruling for worker availability (cdx
-> quota exhausted).
+> Implemented 2026-12-10 (`d36b0be2`); the gates and measured results are
+> recorded in `TODO.md`.
 >
 > Director's review: every cited path and line was checked in place; the
 > panel labels and callgrind probes are Do-wrapped, so the iterator lever
@@ -57,4 +57,4 @@ The Program owns code once. `VmExecution` charges active roots and capacities un
 
 Estimate 200–300 VM lines plus tests and ownership inventories, entirely safe Rust behind `cfg(any(test, feature = "suspension-vm"))`. Roll back to `Next::Eval` if validation erases the gains or freshness fails. The note’s two questions — the four-head bound and the `RepeatedTiming` follow-up — are ruled in the status block above.
 
-Review covered source and history only. Mutant reds, forecasts, `cargo fmt --check`, the workspace baseline (4,299 passed / 0 failed / 67 ignored), forced oracle 507/507 in both hash configurations and default CLI `.text`/`.rodata` identity against C8 are implementation-time gates, pending while the line is paused.
+Review covered source and history only. Mutant reds, forecasts, `cargo fmt --check`, the workspace baseline, forced oracle 507/507 in both hash configurations and default CLI `.text`/`.rodata` identity against C8 were run at implementation time (`d36b0be2`: workspace 4,323 passed / 0 failed / 67 ignored, including 26 new tests) and are recorded in `TODO.md`.

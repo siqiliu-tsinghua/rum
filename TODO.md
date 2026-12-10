@@ -91,18 +91,31 @@ v0.3.0 was tagged 2026-12-01 at `72b3e5d3`; release notes are in `CHANGELOG.md`.
   +194..205%, matchq +193..197%, do-count-null +162%. Remaining clusters:
   matcher/matchq compile + dispatch, replaceall and rule-RHS compile, block
   repeat, wide no-match scans, downvalue lookup, module chain escape.
-- Next lever, design confirmed 2026-12-05: compile a Do/Table/Sum/Product
-  body once into a nested block (the `Frame::Each` shape Map/Fold use)
-  instead of `push_expression` → `temporary_code` per iteration. The note
-  (cdx, reviewed against source, confirmed by the user) is
-  `docs/dev/suspension-vm-nested-body-design-2026-12-05.md`; rulings: the
-  four-distinct-head bound is accepted for the first version; the iterator
-  part lands first, `RepeatedTiming` is a separate later A/B, and the
-  With/Module scoped children are a follow-up. Expected −8..15% on matchq
-  labels and −5..10% on replaceall/rule-rhs; those sit at +193..226%, so
-  this does not cross 2x alone. Implementation is paused 2026-12-05 for
-  worker availability (cdx quota). Then the dispatch loop (`Machine::run`
-  self ≈20% on matchq). Block-reuse caches were already rejected twice.
+- Perf `d36b0be2` (nested-body iterator compile, the confirmed design): each
+  Do/Table/Sum/Product invocation compiles its body once into a nested block
+  and re-enters it while the recorded compile-time decisions still match
+  (effective attributes, dispatch kind, feedback/library availability, up to
+  four distinct heads, nested blocks; any unclassified read, failed
+  speculation, stack-deferred emission or reduced native-stack headroom
+  falls back to fresh temporaries). Dynamic reads stay in the instruction
+  stream; literal hosting is unchanged. Isolated 4-pair old-VM vs new-VM
+  panel: median **−5.88%**; matchq −24%, block-init-null-repeat −20%,
+  matcher-single-tiny −10%, replaceall-simple −5.8%, rule-rhs −1.9%; 96
+  labels >1% faster, 12 >1% slower. Callgrind: mq-small −13.7% total Ir
+  (per-iteration compile 173M inclusive → `iterator_code` 26M),
+  rule-rhs-deep −2.1% (`Program::block` 177M → 145M; per-replacement RHS
+  builds counted separately), Do[Null] +2.9% Ir. The trivial-body timing
+  cluster (+5..8%, 3/4) is that per-entry dispatch cost; do-count-null
+  misses the note's ±3% target but the D bar is unaffected.
+  upvalue-candidates-wide-small +10.6% (4/4) is layout (Ir +0.1%). Gates:
+  workspace 4,323/0/67 (26 new tests), forced oracle 507/507 both hashes,
+  default CLI `.text`/`.rodata` byte-identical to C8.
+- D-bar status after `d36b0be2` (walker-referenced 4-pair panel, fresh
+  binaries): overall median **+9.86%**; **17 labels still >2x** (down from
+  25), all 4/4; worst replaceall-simple +281%, matcher-single-tiny +201%,
+  matcher wide +179..195%, do-count-null +178%, matchq +130..132%. D remains
+  blocked on the 2x bar. The next lever is the dispatch loop (`Machine::run`
+  self ≈20% on matchq).
 - D (cutover + walker/568-frame deletion) is blocked on performance. Bar
   confirmed by the user 2026-12-05: no panel label >2x slower, per-label
   median ≤10%. Checklist: `.temp/director/stage-d-checklist.md`.
