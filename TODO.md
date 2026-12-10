@@ -119,11 +119,21 @@ v0.3.0 was tagged 2026-12-01 at `72b3e5d3`; release notes are in `CHANGELOG.md`.
   binaries): overall median **+9.86%**; **17 labels still >2x** (down from
   25), all 4/4; worst replaceall-simple +281%, matcher-single-tiny +201%,
   matcher wide +179..195%, do-count-null +178%, matchq +130..132%. D remains
-  blocked on the 2x bar. The next lever is the dispatch loop: ruled
-  2026-12-10 (`docs/dev/suspension-vm-dispatch-loop-design-2026-12-10.md`;
-  bounded simple-run execution, on-demand pause stays per instruction,
-  200-400 lines, rollback `d36b0be2`); it does not close 2x by itself.
-  Implementation dispatched.
+  blocked on the 2x bar.
+- Dispatch loop (ruled 2026-12-10,
+  `docs/dev/suspension-vm-dispatch-loop-design-2026-12-10.md`): implemented
+  and measured, then **reverted** under the note's own rule (no aggregate
+  gain). Callgrind old→new: mq-small total Ir −3.08%, rule-rhs-deep +1.40%,
+  Do +0.74%; issued bytecodes equal (400,009 / 300,018 / 9; bare
+  `Push, Discard, Push` calibrates 3 issues, old 4 / new 2 original turns);
+  run self (helper inlined) +5.58% / +17.1% / +4.89%. Isolated 4-pair
+  old/new VM panel: median −0.05% (39 labels >1% slower, 37 >1% faster; 20
+  slower 4/4 at +3.0..4.9% on list/symbol/association helpers, 25 faster
+  4/4 at up to −8.7%); matchq −5.9..6.2%, matcher-single −4.2..4.7%,
+  block-init −5.6..6.2%. D recheck: median +9.67%, 18 labels >2x (from 17;
+  `sort-default-wide` crossed on an unstable label). Implementation archived
+  at `.temp/vm-c9/reverted/`; the trivial-body per-entry validation, the
+  scope-resume path and the wide scans remain the post-VM-round seeds.
 - D (cutover + walker/568-frame deletion) is blocked on performance. Bar
   confirmed by the user 2026-12-05: no panel label >2x slower, per-label
   median ≤10%. Checklist: `.temp/director/stage-d-checklist.md`.
@@ -150,7 +160,9 @@ name, not by count.
 - Post-VM performance round (user 2026-12-10): after the current VM line
   ends, another optimization round follows; its seed is the named
   residuals (trivial-body per-entry validation, scope-resume path, wide
-  scans).
+  scans) plus the measured dispatch-loop result (simple-run batching is a
+  wash: −3.08% mq-small Ir against +1.40% rule-rhs-deep and a flat panel;
+  archived at `.temp/vm-c9/reverted/`).
 - G13's remaining per-frame steps (S10–S54, F1–F23, R) are superseded by the
   route-B VM port (user ruling 2026-12-01); E2 remains open.
 - Retention line: resume at E0, then Q3, Q1/Q2/Q4/Q5; 13 regions / 195

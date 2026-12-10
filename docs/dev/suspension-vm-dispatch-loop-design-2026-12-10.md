@@ -28,6 +28,29 @@
 > Expected against the bar: bounded by the measured `Machine::run` self
 > share, not a promise to cross 2x. No semantic result cache, no new
 > engine, no observable instruction-behavior change.
+>
+> **Measured outcome 2026-12-10: reverted.** The design was implemented as
+> ruled (14 new tests; 16 named mutants red then restored; forced oracle
+> 507/507 in both hash configurations; default CLI `.text`/`.rodata`
+> byte-identical to C8) and measured against this gate. Callgrind:
+> mq-small total Ir 1,061,689,803 → 1,029,009,188 (−3.08%), rule-rhs-deep
+> 1,418,842,597 → 1,438,741,348 (+1.40%), Do 26,769,697 → 26,968,333
+> (+0.74%); issued bytecodes equal (400,009 / 300,018 / 9), and the bare
+> `Push, Discard, Push` calibration reports 3 issues in both arms (4
+> original turns old, 2 new). `Code::run_instructions` inlined into
+> `Machine::run`, so the required summed self Ir is the new run self:
+> 259.2M mq-small (+5.58%), 190.4M rule-rhs-deep (+17.1%), 4.30M Do
+> (+4.89%); per issued bytecode 648.0 / 634.6, and per original turn for
+> Do 1,347.1 vs 1,337.2. Isolated 4-pair old/new VM panel: overall median
+> −0.05% (39 labels >1% slower, 37 >1% faster; 20 slower in 4/4, 25 faster
+> in 4/4); matchq −5.9..6.2%, matcher-single −4.2..4.7% and block-init
+> −5.6..6.2% all 0/4, but list, symbol-ownvalue and association helpers
+> +3.0..4.9% in 4/4 and rule-rhs-deep-small +2.6% (3/4). Walker-referenced
+> 4-pair panel: median +9.67% (from +9.86%), 18 labels >2x (from 17; the
+> crossing label `sort-default-wide` is unstable across rounds). Aggregate
+> net gain is absent, so the note's own rule applies. The implementation is
+> archived at `.temp/vm-c9/reverted/` (tracked patch and untracked tarball);
+> the tree is back at `c0bf0163`.
 
 Run consecutive simple bytecodes against one borrowed frame in the existing suspension VM. Preserve instruction semantics. Semantic result caching is outside scope. `d36b0be2`, including iterator-body compilation, is the rollback point. Its walker-referenced median is +9.86%, with 17/120 labels above 2× in all four pairs. [TODO.md:113](../../TODO.md#L113)
 
