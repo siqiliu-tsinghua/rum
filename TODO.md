@@ -290,6 +290,44 @@ v0.3.0 was tagged 2026-12-01 at `72b3e5d3`; release notes are in `CHANGELOG.md`.
   - D stays blocked: four structural labels remain >2x, with no measured
     design for them; rank 1's family does not apply to the panel workload,
     and the tiny MatchQ and scalar ReplaceAll designs were priced out.
+- Private-path round (c14; plan `.temp/vm-c14/round-plan.md`), VM-gated,
+  default CLI byte-identical to C8:
+  - rank 1 (H2) stable user-headed operand delivery: implemented, the
+    three instruction targets met (tiny/800/1600), and **retired at the
+    memory-accounting gate**: the cold stability-cache lookup inserted
+    charged session-cache entries; a later public `MemoryConstrained`
+    threshold moved (86,498 -> 80,862). Repairs read zero admissions,
+    lost 9.46M of the tiny cut, or added 10.76M Ir. Two regression tests
+    committed `9d3a4815`.
+  - rank 2 (H1) compact immediate rule-list own value: ReplaceAll windows
+    148.25M against the 159.39M ceiling (margin 11.14M), isolated read
+    56.59M vs 194.29M, inline flat; **retired at the same gate**: the
+    shared compound identity changed the address-keyed call-stability
+    cache (21 vs 5 entries) and the caller operand capacity (384 bytes);
+    exact materialization cost the whole margin (163.61M/160.37M against
+    the ceiling). Three regression tests committed `74ff7e1a`.
+  - boundary decision: required cuts 4.40/2.87/0.40% for wide Replace
+    miss / small List / typed-Blank fail; zero admissions; no priced
+    lever this round; the rows carry as documented flip risk
+    (`.temp/vm-c14/boundary-decision.md`).
+  - rank 3 (H3) `92912e9d` exact prepared MatchQ collapse: tiny
+    404.65M -> 333.64M Ir; wide-small 15.61M -> 7.34M (cut 8.28M
+    against the 7.5M gate); wide-large 31.30M -> 14.58M (cut 16.72M
+    against 15M); zero-admission controls within calibration noise;
+    memory thresholds equal in four configurations; the 24-case harness
+    matches the general matcher in eight observation modes; mutants red;
+    default CLI byte-identical.
+  - Three 4-pair D rounds: ReplaceAll +259.6/+260.0/+257.4%, tiny
+    +124.6/+127.1/+129.6%, list-literal-small +107.4/+105.8/+100.2%,
+    wide-small +32.7/+35.8/+37.2%, wide-large +30.6/+32.7/+34.3%,
+    wide Replace miss +83.9/+96.9/+98.7%, typed-Blank fail
+    +89.3/+93.7/+92.4%; medians +2.66/+3.69/+1.76%, >2x **3/3/3**.
+  - D stays blocked: the wides crossed; scalar ReplaceAll and tiny
+    MatchQ remain >2x in every round (their H1/H2 representations were
+    retired at the memory gate), and the boundary small List stays at
+    the bar. H1/H2 reopen only as new designs with their own measured
+    replacement cost and exact memory accounting; the small-List lever
+    is unpriced.
 - D (cutover + walker/568-frame deletion) is blocked on performance. Bar
   confirmed by the user 2026-12-05: no panel label >2x slower, per-label
   median ≤10%. Checklist: `.temp/director/stage-d-checklist.md`.
