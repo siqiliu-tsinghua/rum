@@ -264,6 +264,32 @@ v0.3.0 was tagged 2026-12-01 at `72b3e5d3`; release notes are in `CHANGELOG.md`.
     cut needed), the three structural MatchQs (27-30%) and guarded
     own-value (11%), plus merge-nested-small at the boundary; no measured
     design remains for the five structural labels.
+- Structural-label round (c13; plan `.temp/vm-c13/round-plan.md`),
+  VM-gated, default CLI byte-identical to C8:
+  - rank 1 (reuse compiled operand programs and the matcher at a repeated
+    MatchQ site in a retained iterator body) implemented, gated green on
+    the `Do` probes (wide-small 79.17M -> 51.20M, wide-large 154.30M ->
+    97.48M) and **reverted**: the panel's matcher labels run the MatchQ
+    inside `rumMicroOnce`'s `While` loop, not a `Do` iterator body, so the
+    site never opens; the causal wide labels read only -1.9/-2.7% and the D
+    panels left them at +159.7/+159.8%, with list-literal-small pushed to
+    +113.1% at the boundary. Attempt kept at `.temp/vm-c13/rank1-attempt/`;
+    a probe's shape must be checked against the generated panel body
+    before a crossing is priced.
+  - rank 2 `a447cfcf` compact guarded scalar RHS: the guard stays at its
+    ordinary turn, the one-instruction RHS becomes a three-phase frame
+    (Push, completion, return) over a reserved block ordinal, and it
+    materializes at the current phase before any observer. True-guard Ir
+    62,508,084 -> 51,403,645 (-17.76%; cut 11.10M against the 7.509M
+    gate), false -5.28%, plain delayed +0.70%, ordinary read +0.34%;
+    causal guarded label -23.24% (0/4), overall median -0.67%. Three
+    4-pair D rounds: guarded +92.49/+86.60/+93.15% (under 2x in all),
+    overall medians +5.93/+8.20/+3.08%, >2x **4/6/4**. Scalar ReplaceAll
+    (+248-258%) and matcher-single tiny/wide-small/wide-large (+171-184%)
+    stay above in every round; the near band churns at +90-105%.
+  - D stays blocked: four structural labels remain >2x, with no measured
+    design for them; rank 1's family does not apply to the panel workload,
+    and the tiny MatchQ and scalar ReplaceAll designs were priced out.
 - D (cutover + walker/568-frame deletion) is blocked on performance. Bar
   confirmed by the user 2026-12-05: no panel label >2x slower, per-label
   median ≤10%. Checklist: `.temp/director/stage-d-checklist.md`.
