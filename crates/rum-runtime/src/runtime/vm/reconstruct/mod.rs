@@ -18,6 +18,7 @@ mod attributed;
 mod choices;
 mod collect;
 mod definitions;
+mod exact;
 mod matching;
 #[cfg(test)]
 pub(in crate::runtime) mod probe;
@@ -61,6 +62,7 @@ pub(in crate::runtime) struct Reconstruction {
     bindings: SymbolExprMap,
     rewrite: Option<Box<rewrite::Rewrite>>,
     matched: bool,
+    checked_exact: bool,
     collection: Option<Box<all_matches::Collection>>,
     pub(super) option_scope: Option<OptionValueScope>,
     exception: Option<Box<crate::runtime::kernel_data::control_data::VmExceptions>>,
@@ -80,7 +82,7 @@ enum Work {
     Eval(Expr),
     Prepare(Expr),
     Build(usize),
-    MatchPrepared,
+    MatchPrepared(bool),
     Match(matching::Test),
     Boolean,
     ConfirmValue(SharedArgs),
@@ -103,6 +105,7 @@ impl Reconstruction {
             bindings: SymbolExprMap::default(),
             rewrite: None,
             matched: false,
+            checked_exact: false,
             collection: None,
             option_scope: None,
             exception: None,
@@ -122,6 +125,7 @@ impl Reconstruction {
             bindings: Default::default(),
             rewrite: None,
             matched: false,
+            checked_exact: false,
             collection: None,
             option_scope: None,
             exception: Some(Box::new(continuation)),
@@ -190,6 +194,7 @@ impl Reconstruction {
         &mut self,
         s: &mut Session,
         values: &mut Vec<Expr>,
+        program: &super::bytecode::Program,
     ) -> Result<Step, EvalError> {
         // Leaf comparisons, Boolean deliveries and a resident collection walk
         // finish where their work item sits instead of moving a 368-byte item.
@@ -201,7 +206,11 @@ impl Reconstruction {
         }
         let in_place = match self.work.last() {
             Some(Work::Match(matching::Test::Node(MatcherNode::Exact(pattern), value))) => {
-                Some(InPlace::Leaf(pattern == value))
+                Some(InPlace::Leaf(if self.checked_exact {
+                    exact::checked_equal(s, pattern, value)?
+                } else {
+                    pattern == value
+                }))
             }
             Some(Work::Match(matching::Test::Node(
                 MatcherNode::Blank { head_constraint },
@@ -279,9 +288,9 @@ impl Reconstruction {
             }
             Work::Rewrite(t) => self.rewrite_step(s, t, values)?,
             Work::Collect(c) => self.collect(s, c, values)?,
-            Work::Start(name, args) => self.start(s, name, args, values)?,
+            Work::Start(name, args) => self.start(s, name, args, values, program)?,
             Work::Eval(expr) => return Ok(Step::Evaluate(expr)),
-            Work::Prepare(expr) => self.prepare(expr, values)?,
+            Work::Prepare(expr) => self.prepare(s, expr, values)?,
             Work::Build(n) => {
                 let args = take(values, self.base, n)?;
                 let head = pop(values, self.base)?;
@@ -300,10 +309,22 @@ impl Reconstruction {
                 }
                 values.push(Expr::call(head, args));
             }
-            Work::MatchPrepared => {
+            Work::MatchPrepared(raw_exact) => {
                 let pattern = pop(values, self.base)?;
                 let value = pop(values, self.base)?;
-                self.begin_match(s, &pattern, value);
+                #[cfg(test)]
+                probe::exact::prepared(s, raw_exact);
+                if raw_exact && exact::prepared(s, program, &pattern, &value) {
+                    self.checked_exact = true;
+                    self.begin_compiled_match(
+                        MatcherNode::Exact(pattern.clone()),
+                        s.normalize_match_expr(&value),
+                    );
+                } else {
+                    self.begin_match(s, &pattern, value);
+                }
+                #[cfg(test)]
+                probe::exact::issued(s, self.checked_exact);
             }
             Work::Match(test) => self.test(s, test, values)?,
             Work::Boolean => self.finish_match(values),
@@ -364,6 +385,7 @@ impl Reconstruction {
         name: Symbol,
         args: SharedArgs,
         values: &mut Vec<Expr>,
+        program: &super::bytecode::Program,
     ) -> Result<(), EvalError> {
         match (name.name(), args.as_ref()) {
             ("Cases" | "Count" | "DeleteCases" | "FreeQ" | "MemberQ" | "Position", _) => {
@@ -397,10 +419,11 @@ impl Reconstruction {
                 "expected an expression followed by one or more form/value pairs",
             )),
             ("MatchQ", [value, pattern]) => {
-                if first_invalid_repeated_bounds(pattern).is_some() {
+                let raw_exact = exact::raw(s, program, pattern);
+                if !raw_exact && first_invalid_repeated_bounds(pattern).is_some() {
                     return Err(error("unsupported invalid repetition bound in VM match"));
                 }
-                self.work.push(Work::MatchPrepared);
+                self.work.push(Work::MatchPrepared(raw_exact));
                 self.work.push(Work::Prepare(pattern.clone()));
                 self.work.push(Work::Eval(value.clone()));
             }
@@ -417,7 +440,7 @@ impl Reconstruction {
                     (Some((rank, leaves)), Some(pattern)) => {
                         self.work
                             .push(Work::ArrayLeaves(args.get(2).cloned(), leaves.into(), 0));
-                        self.work.push(Work::MatchPrepared);
+                        self.work.push(Work::MatchPrepared(false));
                         self.work.push(Work::Prepare(pattern.clone()));
                         values.push(Expr::integer(rank.into()));
                     }
@@ -491,8 +514,18 @@ impl Reconstruction {
         self.begin_match(s, &pattern, subject);
     }
 
-    fn prepare(&mut self, expr: Expr, values: &mut Vec<Expr>) -> Result<(), EvalError> {
+    fn prepare(
+        &mut self,
+        s: &Session,
+        expr: Expr,
+        values: &mut Vec<Expr>,
+    ) -> Result<(), EvalError> {
         if let Expr::Call { head, args } = strip_hold_pattern(&expr) {
+            // Subject evaluation may have rebound the raw head. Revoke its
+            // syntax bit before evaluating a pattern that could change heads.
+            if let Some(Work::MatchPrepared(eligible @ true)) = self.work.last_mut() {
+                *eligible = exact::plain_head(s, head);
+            }
             if matcher_pattern_head(head)
                 .is_some_and(|kind| kind != MatcherPatternHead::OptionsPattern)
             {

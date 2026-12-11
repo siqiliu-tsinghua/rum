@@ -1,0 +1,180 @@
+//! The private MatchQ interval has no guest calls between issue and Boolean delivery.
+use super::*;
+use crate::runtime::vm::{bytecode::Program, resources::poll_interrupt};
+use rum_core::IntValue;
+
+fn unobserved(s: &Session, program: &Program) -> bool {
+    !program.scalar_observed(s)
+        && s.engine.debugger_unobserved()
+        && !profiling::lexical_profile_enabled()
+        && !Session::snapshot_cache_profile_enabled()
+        && !profiling::vm_builtin_timing_enabled()
+        && !profiling::vm_definition_timing_enabled()
+        && !profiling::vm_rhs_timing_enabled()
+}
+
+fn small_integers(args: &[Expr]) -> bool {
+    #[cfg(test)]
+    probe::exact::scan();
+    args.iter()
+        .all(|a| matches!(a, Expr::Atom(Atom::Integer(IntValue::Small(_)))))
+}
+
+pub(super) fn raw(s: &Session, program: &Program, pattern: &Expr) -> bool {
+    matches!(pattern, Expr::Call {head, args} if expr_as_symbol(head).is_some_and(|h| !h.is_system())
+        && unobserved(s, program) && small_integers(args))
+}
+
+pub(super) fn plain_head(s: &Session, head: &Expr) -> bool {
+    expr_as_symbol(head).is_some_and(|name| {
+        !name.is_system()
+            && s.attribute_set_for_symbol(name).is_empty()
+            && s.definitions.get(name).is_none_or(|d| d.is_empty())
+            && !s.dynamic_own_values.iter().any(|f| f.symbol == *name)
+            && s.builtin_dispatch_spec_for_symbol(name).is_none()
+    })
+}
+
+pub(super) fn prepared(s: &Session, program: &Program, pattern: &Expr, value: &Expr) -> bool {
+    // The head and all children are atoms. The sole call has no attributes,
+    // so pattern normalization is identity. Subject normalization still runs.
+    matches!((pattern, value), (Expr::Call {head, args}, Expr::Call {head: other, args: parts})
+        if args.len() == parts.len() && unobserved(s, program)
+            && plain_head(s, head) && head == other && small_integers(args))
+}
+
+pub(super) fn checked_equal(s: &Session, pattern: &Expr, value: &Expr) -> Result<bool, EvalError> {
+    let (
+        Expr::Call { head, args },
+        Expr::Call {
+            head: other,
+            args: parts,
+        },
+    ) = (pattern, value)
+    else {
+        return Err(error("invalid prepared exact call"));
+    };
+    // The enclosing turn issued the Call. The ordinary matcher next checks
+    // the head and every queued child, even after an early mismatch.
+    poll_interrupt(s)?;
+    let mut matched = head == other;
+    for (arg, part) in args.iter().zip(parts.iter()) {
+        poll_interrupt(s)?;
+        matched = matched && arg == part;
+    }
+    Ok(matched)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn live_prepared_children_are_checked_independently_of_the_raw_bit() {
+        let mut s = Session::new_suspension_vm();
+        let pattern = s.lower_text("g[_Integer]").unwrap();
+        let subject = s.lower_text("g[1]").unwrap();
+        let mut cursor = Reconstruction::with_work(Work::MatchPrepared(true), 0);
+        let mut values = vec![subject, pattern];
+        let program = Program::default();
+        let (_, log) = probe::exact::observe(None, None, || {
+            while !cursor.work.is_empty() {
+                cursor.advance(&mut s, &mut values, &program).unwrap();
+            }
+        });
+        assert_eq!(values, [system_expr("True")]);
+        assert_eq!(log.admissions, 0);
+    }
+
+    #[test]
+    fn array_rank_never_carries_raw_exact_syntax() {
+        let mut s = Session::new_suspension_vm();
+        s.install_vm_array_plan(|_, _| Some((1, vec![])));
+        let p = s.lower_text("g[1]").unwrap();
+        let mut cursor = Reconstruction::new(
+            Symbol::system("ArrayQ"),
+            vec![Expr::small_integer(3), p].into(),
+            0,
+        );
+        cursor
+            .advance(&mut s, &mut Vec::new(), &Program::default())
+            .unwrap();
+        assert!(matches!(
+            cursor.work.as_slice(),
+            [
+                Work::ArrayLeaves(..),
+                Work::MatchPrepared(false),
+                Work::Prepare(_)
+            ]
+        ));
+    }
+
+    #[test]
+    fn near_deadlines_decline_before_the_first_raw_argument() {
+        use std::time::{Duration, Instant};
+        let mut s = Session::new_suspension_vm();
+        let pattern = Expr::call(Expr::symbol("g"), vec![Expr::small_integer(1); 100_000]);
+        for host in [false, true] {
+            let deadline = Some(Instant::now() + Duration::from_micros(1));
+            if host {
+                s.eval_deadline = deadline;
+            } else {
+                s.current_time_deadline = deadline;
+            }
+            let (eligible, counts) =
+                probe::exact::observe(None, None, || raw(&s, &Program::default(), &pattern));
+            assert!(!eligible);
+            assert_eq!(counts.scans, 0);
+            s.current_time_deadline = None;
+        }
+    }
+    #[test]
+    fn live_attributes_dynamic_binding_and_observers_decline() {
+        let expr = Expr::call(Expr::symbol("g"), vec![Expr::small_integer(3)]);
+        let name = Symbol::from_name("g");
+        for attr in [
+            Attribute::Flat,
+            Attribute::Orderless,
+            Attribute::OneIdentity,
+        ] {
+            let mut s = Session::new_suspension_vm();
+            s.set_attribute_set_for_symbol(name, AttributeSet::from_attribute(attr));
+            assert!(!prepared(&s, &Program::default(), &expr, &expr));
+        }
+        let mut s = Session::new_suspension_vm();
+        s.push_dynamic_own_value_binding(name, None);
+        assert!(!prepared(&s, &Program::default(), &expr, &expr));
+        for which in [
+            "program trace",
+            "program profile",
+            "monitor",
+            "queued pause",
+            "stepping",
+            "paused",
+        ] {
+            let mut s = Session::new_suspension_vm();
+            let mut p = Program::default();
+            match which {
+                "program trace" => p.tracing = true,
+                "program profile" => p.profile = Some(Box::default()),
+                "monitor" => {
+                    s.monitor_callbacks_enabled = true;
+                    s.monitor_scopes.push(MonitorScope {
+                        display_expr: expr.clone(),
+                        evaluation_monitor: None,
+                        step_monitor: None,
+                        last_display: None,
+                    });
+                }
+                "queued pause" => s.vm_pause_handle().unwrap().request_pause(),
+                "stepping" => s.engine.resume_step(true),
+                _ => s.engine.parked(false),
+            }
+            let (_, counts) = probe::exact::observe(None, None, || {
+                assert!(!raw(&s, &p, &expr), "{which}");
+                assert!(!prepared(&s, &p, &expr, &expr), "{which}");
+            });
+            assert_eq!(counts.scans, 0, "{which}");
+        }
+    }
+}

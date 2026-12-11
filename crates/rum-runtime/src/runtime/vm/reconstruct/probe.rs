@@ -44,9 +44,12 @@ pub(super) fn note_in_place_leaf() {
 }
 
 pub(super) fn note_in_place_boolean() {
+    exact::boolean();
     IN_PLACE_BOOLEANS.with(|count| count.set(count.get() + 1));
 }
 
 pub(super) fn note_resident_collect() {
     RESIDENT_COLLECT_STEPS.with(|count| count.set(count.get() + 1));
 }
+
+pub(in crate::runtime) mod exact;

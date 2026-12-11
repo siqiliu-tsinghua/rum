@@ -471,3 +471,6 @@ mod operand_memory;
 
 #[path = "suspension_vm/rule_list_memory.rs"]
 mod rule_list_memory;
+
+#[path = "suspension_vm/exact_match.rs"]
+mod exact_match;

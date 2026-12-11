@@ -10,6 +10,8 @@ use std::time::Instant;
 
 #[inline(always)]
 pub(super) fn poll_interrupt(session: &Session) -> Result<(), EvalError> {
+    #[cfg(test)]
+    super::reconstruct::probe::exact::poll(session);
     if session.interrupt_armed {
         if session.active_accepted_request_is_cancelled() {
             return Err(EvalError::Cancelled);

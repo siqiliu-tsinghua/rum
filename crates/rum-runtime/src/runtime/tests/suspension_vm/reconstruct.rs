@@ -202,3 +202,5 @@ fn resident_collections_keep_their_values() {
         );
     }
 }
+
+mod exact;

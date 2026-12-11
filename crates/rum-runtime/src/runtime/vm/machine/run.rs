@@ -134,7 +134,7 @@ impl Machine {
                     if session.engine.pause_before_instruction() {
                         return Err(EvalError::VmPaused);
                     }
-                    match cursor.advance(session, &mut self.values)? {
+                    match cursor.advance(session, &mut self.values, &self.program)? {
                         Step::Continue => (),
                         Step::Evaluate(expr) => {
                             if let Some(scope) = cursor.option_scope.take() {

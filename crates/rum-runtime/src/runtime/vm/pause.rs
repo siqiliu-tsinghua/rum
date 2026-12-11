@@ -31,6 +31,7 @@ pub(super) enum Segment {
 #[derive(Default)]
 pub(super) struct DebugControl {
     handle: VmPauseHandle,
+    exported: std::cell::Cell<bool>,
     step: Option<u8>,
     pub(super) active_bytes: usize,
     paused: bool,
@@ -99,6 +100,11 @@ impl Engine {
         false
     }
 
+    pub(super) fn debugger_unobserved(&self) -> bool {
+        matches!(&self.mode, Mode::Vm(d) if !d.exported.get() && !d.paused
+            && d.step.is_none() && !d.handle.0.load(Ordering::Acquire))
+    }
+
     /// Return to the checked turn at this unissued PC. Host interruption
     /// precedes consuming a debugger request or spending a single step.
     pub(super) fn debugger_needs_turn(&self) -> bool {
@@ -125,7 +131,10 @@ impl Session {
     /// Returns the debugger trigger for an opt-in VM.
     pub fn vm_pause_handle(&self) -> Option<VmPauseHandle> {
         match &self.engine.mode {
-            Mode::Vm(debug) => Some(debug.handle.clone()),
+            Mode::Vm(debug) => {
+                debug.exported.set(true);
+                Some(debug.handle.clone())
+            }
             Mode::Walker => None,
         }
     }
