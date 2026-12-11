@@ -465,3 +465,6 @@ fn unsupported_upvalue_dispatch_is_rejected_before_the_tag_is_stored() {
 #[cfg(feature = "suspension-vm")]
 #[path = "suspension_vm/iteration.rs"]
 mod iteration;
+
+#[path = "suspension_vm/operand_memory.rs"]
+mod operand_memory;
