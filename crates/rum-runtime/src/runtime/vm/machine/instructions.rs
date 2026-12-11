@@ -59,7 +59,7 @@ impl Machine {
             return Ok(());
         }
         if let Some(body) = guest::own_value(session, name)? {
-            if let Some(guard) = guest::own_guard(session, name, &body) {
+            if let Some(guard) = guest::own_guard(session, name, &body, &self.program) {
                 return self.scope_step(session, guard);
             }
             if body != value {

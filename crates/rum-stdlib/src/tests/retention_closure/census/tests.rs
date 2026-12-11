@@ -411,7 +411,9 @@ fn baseline(source: &Source) {
     );
     // 2026-12-11: the Program delivery witnesses shift the compile body by
     // three lines; the anchor and every later line move with it.
-    for (file, line) in [("/vm/machine.rs", 22), ("/vm/bytecode.rs", 120)] {
+    // 2026-12-11: the guarded-scalar headroom field adds two lines above the
+    // profile-plan anchor in bytecode.rs.
+    for (file, line) in [("/vm/machine.rs", 22), ("/vm/bytecode.rs", 122)] {
         assert!(vm.rejected.iter().any(|r| r.site.file.ends_with(file)
             && r.site.start.0 == line
             && r.kind == Kind::RET002));
@@ -597,10 +599,11 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
     // admit_system_name) and their rejected edges.
     // 2026-12-11: the resident named-Do re-arm calls the iterator binding
     // leave/enter from iteration/vm.rs: RET002 +3, RET003 +2.
-    assert_eq!(bodies, 212);
+    // Guarded integer entry, expansion, checked turns, shared return and live decline.
+    assert_eq!(bodies, 221);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 18), (Kind::RET002, 2740), (Kind::RET003, 88)])
+        BTreeMap::from([(Kind::RET001, 19), (Kind::RET002, 2841), (Kind::RET003, 91)])
     );
 }
 
@@ -799,10 +802,11 @@ fn vm_loop_and_lazy_retention_edges_are_inventoried() {
     // and advance_interior in iteration/vm.rs: bodies +2, RET002 +5.
     // 2026-12-11: the resident named-Do re-arm adds named_trip_due and
     // rearm_named in iteration/vm.rs: bodies +2, RET002 +23, RET003 +1.
-    assert_eq!(bodies, 85);
+    // Ordinary and compact own-value constructors share the live catch lookup.
+    assert_eq!(bodies, 86);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 14), (Kind::RET002, 883), (Kind::RET003, 34)])
+        BTreeMap::from([(Kind::RET001, 14), (Kind::RET002, 884), (Kind::RET003, 34)])
     );
 }
 
@@ -847,6 +851,6 @@ fn vm_package_and_retirement_edges_are_inventoried() {
     assert_eq!(bodies, 49);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET002, 334), (Kind::RET003, 7)])
+        BTreeMap::from([(Kind::RET002, 335), (Kind::RET003, 7)])
     );
 }

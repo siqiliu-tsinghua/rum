@@ -99,6 +99,7 @@ impl Machine {
         request: &RuntimeInputRequest,
         profile: &mut super::profile::Active,
     ) -> Result<bool, EvalError> {
+        self.materialize_guarded_scalar();
         let mut boundary = None;
         for (index, frame) in self.frames.iter().enumerate().rev() {
             let Frame::Scope(scope) = frame else { continue };

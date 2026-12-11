@@ -146,6 +146,7 @@ impl super::machine::Machine {
         &mut self,
         session: &mut Session,
     ) -> Result<bool, super::EvalError> {
+        self.materialize_guarded_scalar();
         if !session.monitor_callbacks_enabled || session.monitor_scopes.is_empty() {
             return Ok(false);
         }

@@ -11,6 +11,7 @@ use crate::runtime::kernel_api::{FrameRootTrace, FrameRootVisitor};
 use crate::runtime::{EvalError, Session};
 use rum_core::{Expr, Symbol};
 
+pub(super) mod guarded_scalar;
 mod instructions;
 #[cfg(test)]
 pub(in crate::runtime) mod probe;
@@ -161,6 +162,7 @@ impl Machine {
         }
         let result = self.run_segment(session, &mut profile);
         if matches!(result, Err(crate::suspended_request_error!(EvalError))) {
+            self.materialize_guarded_scalar();
             self.parked_profile =
                 profile.park(matches!(result, Err(EvalError::InputRequired { .. })));
         }

@@ -16,6 +16,7 @@ pub(in crate::runtime) enum Frame {
     Scope(Box<super::scope::Scope>),
     Library(Box<super::reconstruct::library::LibraryCall>),
     Reconstruct(Box<super::reconstruct::Reconstruction>),
+    GuardedScalar(super::machine::guarded_scalar::GuardedScalar),
 }
 
 #[derive(rum_derive::FrameRootTrace)]

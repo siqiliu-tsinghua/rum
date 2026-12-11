@@ -110,6 +110,8 @@ pub(in crate::runtime) struct Program {
     pub entry: usize,
     pub(super) max_inline_depth: usize,
     pub(super) tracing: bool,
+    /// Headroom at a successful ordinary guarded integer emission (zero until sampled).
+    pub(super) scalar_headroom: u32,
     pub(super) profile: Option<Box<super::profile::Plan>>,
 }
 

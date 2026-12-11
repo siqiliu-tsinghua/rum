@@ -76,10 +76,7 @@ impl Program {
         base: usize,
     ) -> Result<Code, EvalError> {
         let mut code = self.temporary_code(s, value, base, false, None)?;
-        code.catch_return = s
-            .definitions
-            .get(&name)
-            .is_some_and(|d| d.delayed_own_value.is_some());
+        code.catch_return = Self::catches_own_return(s, name);
         let block = &mut self.blocks[code.block];
         let end = block.len();
         block.completions.push((
@@ -88,6 +85,13 @@ impl Program {
             super::super::control::Held::new(&Expr::Atom(Atom::Symbol(name)), &[]),
         ));
         Ok(code)
+    }
+
+    #[inline(always)]
+    pub(in crate::runtime::vm) fn catches_own_return(s: &Session, name: Symbol) -> bool {
+        s.definitions
+            .get(&name)
+            .is_some_and(|d| d.delayed_own_value.is_some())
     }
 }
 

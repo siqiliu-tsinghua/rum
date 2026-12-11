@@ -29,7 +29,10 @@ impl Machine {
         }
         'turn: while !self.frames.is_empty() {
             #[cfg(test)]
-            probe::record(probe::Event::Turn);
+            {
+                probe::record(probe::Event::Turn);
+                probe::observe_turn(self, session)?;
+            }
             poll_interrupt(session)?;
             session.enforce_active_time_limit()?;
             self.check_stack(session)?;
@@ -264,6 +267,11 @@ impl Machine {
                     self.scope_step(session, step)?;
                     continue;
                 }
+                Frame::GuardedScalar(_) if !self.program.scalar_observed(session) => {
+                    self.guarded_scalar_turn(session, profile)?;
+                    continue;
+                }
+                Frame::GuardedScalar(_) => frame.scalar_code(&mut self.program)?,
                 Frame::Code(code) => code,
             };
             let block = &self.program.blocks[code.block];
@@ -288,15 +296,8 @@ impl Machine {
                 }
             }
             if code.pc >= block.len() {
-                if self.values.len().checked_sub(code.base) != Some(1) {
-                    return Err(error("code block must return exactly one value"));
-                }
-                if self.program.profile.is_some() {
-                    profile.returned(depth, None);
-                }
-                self.program.release_block(code.block);
-                self.frames.pop();
-                self.active_evaluations.leave(self.frames.len());
+                let (base, block) = (code.base, code.block);
+                self.return_block(base, block, profile)?;
                 continue;
             }
             if session.engine.pause_before_instruction() {

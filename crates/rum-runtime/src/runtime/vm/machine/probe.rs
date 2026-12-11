@@ -52,3 +52,33 @@ impl std::ops::IndexMut<usize> for Block {
         &mut self.code[pc]
     }
 }
+
+type TurnObserver =
+    Box<dyn FnMut(&mut super::Machine, &mut Session) -> Result<(), super::EvalError>>;
+
+thread_local! {
+    static TURN_OBSERVER: Cell<Option<TurnObserver>> = const { Cell::new(None) };
+}
+
+pub(super) fn observe_turn(
+    m: &mut super::Machine,
+    s: &mut Session,
+) -> Result<(), super::EvalError> {
+    let Some(mut observer) = TURN_OBSERVER.take() else {
+        return Ok(());
+    };
+    let result = observer(m, s);
+    TURN_OBSERVER.set(Some(observer));
+    result
+}
+
+pub(super) fn with_turn_observer<R>(observer: TurnObserver, run: impl FnOnce() -> R) -> R {
+    struct Restore(Option<TurnObserver>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            TURN_OBSERVER.set(self.0.take());
+        }
+    }
+    let _restore = Restore(TURN_OBSERVER.replace(Some(observer)));
+    run()
+}

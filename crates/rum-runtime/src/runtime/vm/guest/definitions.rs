@@ -17,13 +17,23 @@ pub(in crate::runtime::vm) fn own_guard(
     s: &Session,
     name: Symbol,
     body: &Expr,
+    program: &super::super::bytecode::Program,
 ) -> Option<super::super::scope::Next> {
     let guards = s.definitions.get(&name)?.own_value_guards();
-    let first = guards.first()?.clone();
-    Some(super::super::scope::Next::Eval(
-        first,
-        super::super::scope::Phase::OwnGuard(name, body.clone(), guards.to_vec().into(), 1),
-    ))
+    use super::super::scope::{Next, Phase};
+    let first = guards.first()?;
+    let phase = if guards.len() == 1
+        && matches!(
+            body,
+            Expr::Atom(Atom::Integer(rum_core::IntValue::Small(_)))
+        )
+        && !program.scalar_observed(s)
+    {
+        Phase::ScalarGuard(name, body.clone(), first.clone())
+    } else {
+        Phase::OwnGuard(name, body.clone(), guards.to_vec().into(), 1)
+    };
+    Some(Next::Eval(first.clone(), phase))
 }
 
 pub(in crate::runtime::vm) fn has_own_guards(s: &Session, name: Symbol) -> bool {

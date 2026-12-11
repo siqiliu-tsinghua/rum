@@ -50,7 +50,7 @@ impl Machine {
         for frame in &self.frames {
             match frame {
                 Frame::Code(code) => vector(&code.locals, visitor),
-                Frame::Literal(_) => (),
+                Frame::Literal(_) | Frame::GuardedScalar(_) => (),
                 Frame::Each(each) => vector(&each.captures, visitor),
                 Frame::Feedback(f) => f.visit_capacity(visitor),
                 Frame::Prepared(f) => f.visit_capacity(visitor),
@@ -90,10 +90,11 @@ impl Machine {
     }
 
     pub(super) fn charge_active(
-        &self,
+        &mut self,
         session: &mut Session,
         enclosing: usize,
     ) -> Result<(), EvalError> {
+        self.materialize_guarded_scalar();
         let bytes =
             size_of::<Machine>().saturating_add(vm_payload_bytes(|v| self.visit_payload(v)));
         session.set_vm_active_bytes(enclosing.saturating_add(bytes));

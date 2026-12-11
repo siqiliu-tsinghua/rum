@@ -121,6 +121,7 @@ pub(in crate::runtime) enum Next {
     ),
     MonitorEventDone,
     Return(Expr),
+    GuardedScalar(Symbol, Expr),
 }
 
 #[derive(rum_derive::FrameRootTrace)]
@@ -203,6 +204,7 @@ pub(in crate::runtime) enum Phase {
     ),
     Loop(super::loops::ConditionalLoop),
     Iterator(Box<vm_iteration::Iteration>),
+    ScalarGuard(Symbol, Expr, Expr),
 }
 
 #[derive(rum_derive::FrameRootTrace)]
@@ -380,14 +382,17 @@ impl Phase {
         }
         match self {
             Self::Tail => result.map(Next::Return),
+            Self::ScalarGuard(name, body, _snapshot) => {
+                if is_system_symbol_name(&result?, "True") {
+                    Ok(Next::GuardedScalar(name, body))
+                } else {
+                    Ok(declined_own_value(s, name))
+                }
+            }
             Self::OwnGuard(name, body, guards, index) => {
                 let symbol = Expr::Atom(Atom::Symbol(name));
                 if !is_system_symbol_name(&result?, "True") {
-                    let binding = s.dynamic_own_value_binding(&name).flatten();
-                    return Ok(match binding {
-                        Some(value) if value != symbol => Next::OwnValue(name, value),
-                        _ => Next::Return(symbol),
-                    });
+                    return Ok(declined_own_value(s, name));
                 }
                 Ok(if let Some(guard) = guards.get(index) {
                     Next::Eval(guard.clone(), Self::OwnGuard(name, body, guards, index + 1))
@@ -539,6 +544,14 @@ pub(super) fn start(
     }
 }
 
+fn declined_own_value(s: &Session, name: Symbol) -> Next {
+    let symbol = Expr::Atom(Atom::Symbol(name));
+    match s.dynamic_own_value_binding(&name).flatten() {
+        Some(value) if value != symbol => Next::OwnValue(name, value),
+        _ => Next::Return(symbol),
+    }
+}
+
 impl Machine {
     pub(super) fn scope_step(&mut self, s: &mut Session, next: Next) -> Result<(), EvalError> {
         self.program.tracing = s.vm_trace_passes();
@@ -552,6 +565,7 @@ impl Machine {
                 self.enter_scope(s, expr, Phase::Iterator(iter), true)
             }
             Next::OwnValue(name, value) => self.push_own_value(s, name, value),
+            Next::GuardedScalar(name, value) => self.push_guarded_scalar(s, name, value),
             Next::MatchException(pattern, value, continuation) => {
                 self.frames.push(Frame::Reconstruct(Box::new(
                     super::reconstruct::Reconstruction::exception(
@@ -648,6 +662,7 @@ impl Machine {
         mut err: EvalError,
         profile: &mut super::profile::Active,
     ) -> Result<(), EvalError> {
+        self.materialize_guarded_scalar();
         while let Some(frame) = self.frames.pop() {
             self.active_evaluations.leave(self.frames.len());
             if self.program.profile.is_some() {

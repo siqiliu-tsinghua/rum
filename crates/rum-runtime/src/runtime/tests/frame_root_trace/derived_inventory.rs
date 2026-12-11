@@ -742,6 +742,8 @@ pub(super) const DERIVED_FRAME_ROOT_TRACE_TYPES: &[&str] = &[
     "crates/rum-runtime/src/runtime/vm/loops.rs:ConditionalLoop",
     "crates/rum-runtime/src/runtime/vm/loops.rs:Slot",
     "crates/rum-runtime/src/runtime/vm/machine.rs:Machine",
+    "crates/rum-runtime/src/runtime/vm/machine/guarded_scalar.rs:GuardedScalar",
+    "crates/rum-runtime/src/runtime/vm/machine/guarded_scalar.rs:Phase",
     "crates/rum-runtime/src/runtime/vm/prepared/mod.rs:Prepared",
     "crates/rum-runtime/src/runtime/vm/prepared/mod.rs:Selection",
     "crates/rum-runtime/src/runtime/vm/prepared/mod.rs:Visit",
