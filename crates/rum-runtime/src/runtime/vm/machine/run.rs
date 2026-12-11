@@ -1,5 +1,5 @@
 //! Checked VM turns and bounded runs within the current borrowed Code frame.
-use super::instructions::{MAX_SIMPLE_RUN, operand_fault};
+use super::instructions::operand_fault;
 #[cfg(test)]
 use super::probe;
 use super::{Machine, operand_start, pop, take};
@@ -36,6 +36,17 @@ impl Machine {
             poll_interrupt(session)?;
             session.enforce_active_time_limit()?;
             self.check_stack(session)?;
+            if let Some(Frame::Literal(slot)) = self.frames.last_mut() {
+                if let Some((name, head, args)) = guest::take_user_operand(slot) {
+                    if self.issue_operand15(session, name, &args)? {
+                        continue;
+                    }
+                    // Replace the unissued frame at the same checked turn. A newly
+                    // armed meter, monitor or debugger must see the ordinary block.
+                    self.frames.pop();
+                    self.push_expression_compiled(session, Expr::Call { head, args }, false)?;
+                }
+            }
             if session.current_memory_limit.is_some() {
                 self.charge_active(session, active)?;
             }
@@ -692,7 +703,7 @@ impl Machine {
                 }
                 offset += 1;
                 if code.pc >= end
-                    || offset == MAX_SIMPLE_RUN
+                    || offset == Self::MAX_SIMPLE_RUN
                     || session.engine.debugger_needs_turn()
                 {
                     continue 'turn;

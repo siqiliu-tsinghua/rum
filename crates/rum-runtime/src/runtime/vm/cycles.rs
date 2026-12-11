@@ -36,6 +36,10 @@ struct Nested {
 }
 
 impl Active {
+    pub(super) fn is_empty(&self) -> bool {
+        self.first.is_none()
+    }
+
     pub(super) fn enter_unary(
         &mut self,
         depth: usize,

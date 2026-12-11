@@ -599,11 +599,14 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
     // admit_system_name) and their rejected edges.
     // 2026-12-11: the resident named-Do re-arm calls the iterator binding
     // leave/enter from iteration/vm.rs: RET002 +3, RET003 +2.
+    // 2026-12-12: rank 1's empty cycle-key check (vm/cycles.rs) and the
+    // test-visible run boundary (vm/machine/probe.rs) add two bodies; the
+    // checked literal turn and guest entry add edges: RET002 +8, RET003 +1.
     // Guarded integer entry, expansion, checked turns, shared return and live decline.
-    assert_eq!(bodies, 221);
+    assert_eq!(bodies, 223);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 19), (Kind::RET002, 2841), (Kind::RET003, 91)])
+        BTreeMap::from([(Kind::RET001, 19), (Kind::RET002, 2849), (Kind::RET003, 92)])
     );
 }
 
@@ -677,10 +680,13 @@ fn vm_reconstruction_and_comparison_retention_edges_are_inventoried() {
     // RET002 +30.
     // 2026-12-11: the resident collection walk (vm/reconstruct/collect.rs)
     // folds the three moving phases into walk_collect: body +1, RET002 +25.
-    assert_eq!(bodies, 147);
+    // 2026-12-12: the c14 H3 exact matcher (vm/reconstruct/exact.rs) adds
+    // six bodies and their edges: RET002 +46, RET003 +2 (its c14 workspace
+    // run was blocked).
+    assert_eq!(bodies, 153);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 42), (Kind::RET002, 2297), (Kind::RET003, 56)])
+        BTreeMap::from([(Kind::RET001, 42), (Kind::RET002, 2343), (Kind::RET003, 58)])
     );
     // The inherent-method census stops at trait dispatch. Discover the
     // implementations that a saved cursor and its ordered batch plan can call.

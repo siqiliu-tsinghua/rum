@@ -10,8 +10,6 @@ use crate::runtime::vm::{error, guest};
 use crate::runtime::{EvalError, Session, expr_as_symbol, is_system_symbol_name};
 use rum_core::{Atom, Expr, Symbol};
 
-pub(super) const MAX_SIMPLE_RUN: usize = 1024;
-
 impl Code {
     #[inline]
     pub(super) fn issue(&mut self) {
@@ -42,6 +40,8 @@ pub(super) fn operand_fault(session: &Session, offset: usize, message: &str) -> 
 }
 
 impl Machine {
+    pub(in crate::runtime::vm) const MAX_SIMPLE_RUN: usize = 1024;
+
     /// The caller already checked atom stability for the selected symbol.
     pub(super) fn push_unstable_symbol(
         &mut self,

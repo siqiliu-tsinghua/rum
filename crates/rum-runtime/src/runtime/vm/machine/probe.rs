@@ -12,7 +12,17 @@ pub(in crate::runtime) enum Event {
 
 pub(in crate::runtime) type AfterSimple = fn(&mut Session, usize, usize, &Instruction);
 
+/// Expose the stopped machine before the request driver unwinds its callers.
+pub(in crate::runtime::vm) fn run_to_boundary(
+    machine: &mut super::Machine,
+    session: &mut Session,
+    profile: &mut crate::runtime::vm::profile::Active,
+) -> Result<rum_core::Expr, super::EvalError> {
+    machine.run(session, 0, profile)
+}
+
 thread_local! {
+    pub(in crate::runtime::vm) static POLL_HOOK: Cell<Option<fn(&Session)>> = const { Cell::new(None) };
     pub(in crate::runtime) static OBSERVE: Cell<Option<fn(Event)>> = const { Cell::new(None) };
     pub(in crate::runtime) static AFTER_SIMPLE: Cell<Option<AfterSimple>> = const { Cell::new(None) };
 }
@@ -72,7 +82,10 @@ pub(super) fn observe_turn(
     result
 }
 
-pub(super) fn with_turn_observer<R>(observer: TurnObserver, run: impl FnOnce() -> R) -> R {
+pub(in crate::runtime::vm) fn with_turn_observer<R>(
+    observer: TurnObserver,
+    run: impl FnOnce() -> R,
+) -> R {
     struct Restore(Option<TurnObserver>);
     impl Drop for Restore {
         fn drop(&mut self) {

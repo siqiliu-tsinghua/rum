@@ -17,9 +17,11 @@ use std::collections::BTreeSet;
 
 mod arithmetic;
 mod callable;
+mod operand15;
 pub(super) use arithmetic::algebraic_term;
 pub(super) use callable::check_head;
 pub(super) use callable::supported_user_attributes;
+pub(super) use operand15::take_user_operand;
 mod definitions;
 pub(in crate::runtime) use definitions::own_value;
 pub(super) use definitions::{
@@ -200,7 +202,7 @@ impl Machine {
             self.frames.push(Frame::Literal(Some(expr)));
             return Ok(());
         }
-        self.push_expression_compiled(session, expr, top)
+        self.push_operand(session, expr, top)
     }
 
     /// Compiles `expr` into a child block without re-running the literal

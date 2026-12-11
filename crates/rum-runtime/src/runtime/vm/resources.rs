@@ -11,7 +11,12 @@ use std::time::Instant;
 #[inline(always)]
 pub(super) fn poll_interrupt(session: &Session) -> Result<(), EvalError> {
     #[cfg(test)]
-    super::reconstruct::probe::exact::poll(session);
+    {
+        super::reconstruct::probe::exact::poll(session);
+        if let Some(observe) = super::machine::probe::POLL_HOOK.get() {
+            observe(session);
+        }
+    }
     if session.interrupt_armed {
         if session.active_accepted_request_is_cancelled() {
             return Err(EvalError::Cancelled);
@@ -104,6 +109,10 @@ impl Machine {
     }
 
     pub(super) fn check_stack(&self, session: &Session) -> Result<(), EvalError> {
+        self.check_stack_at(session, self.frames.len())
+    }
+
+    pub(super) fn check_stack_at(&self, session: &Session, frames: usize) -> Result<(), EvalError> {
         // Calibrated with the staged unary call / CompoundExpression program.
         // Each descent adds a call and a body level. The walker samples actual
         // stack bytes every four levels. Debug / optimized frames differ.
@@ -112,7 +121,7 @@ impl Machine {
         } else {
             14 * 512
         };
-        let depth = self.frames.len().saturating_sub(2).saturating_mul(2);
+        let depth = frames.saturating_sub(2).saturating_mul(2);
         let sampled = depth - depth % NATIVE_STACK_DEPTH_POLL_STRIDE;
         let limit = session.resource_limits.native_stack_limit;
         if sampled > 0
@@ -127,7 +136,7 @@ impl Machine {
         let inline = self.program.max_inline_depth;
         if depth >= limit
             || (inline != 0
-                && depth.saturating_add(self.frames.len().saturating_mul(inline)) >= limit
+                && depth.saturating_add(frames.saturating_mul(inline)) >= limit
                 && depth.saturating_add(self.inline_depth()) >= limit)
         {
             return Err(EvalError::RecursionLimitExceeded {
