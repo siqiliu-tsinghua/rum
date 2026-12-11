@@ -5,9 +5,28 @@ use crate::runtime::tree_walkers::PostOrderPathTraversal;
 pub(super) enum Collect {
     ReadOptions(Symbol, SharedArgs),
     Configure(Symbol, SharedArgs),
-    Scan(Scan),
-    Matched(Scan, Expr, Option<usize>),
-    Append(Scan),
+    Walking(Walking),
+}
+
+/// A walking `Cases`-family scan that stays in its work slot: the phase
+/// changes in place instead of moving the 320-byte scan out and back on
+/// every turn. `candidate` is the raw expression the match was started on;
+/// Position's path rides beside it. The layout keeps `size_of::<Work>()`
+/// unchanged.
+#[derive(rum_derive::FrameRootTrace)]
+pub(super) struct Walking {
+    scan: Scan,
+    candidate: Option<Expr>,
+    path: usize,
+    has_path: bool,
+    phase: WalkingPhase,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, rum_derive::FrameRootTrace)]
+enum WalkingPhase {
+    Scan,
+    Matched,
+    Append,
 }
 
 #[derive(rum_derive::FrameRootTrace)]
@@ -23,7 +42,8 @@ pub(super) struct Scan {
 impl Collect {
     pub(super) fn visit_capacity(&self, v: &mut dyn FrameRootVisitor) {
         match self {
-            Self::Scan(scan) | Self::Matched(scan, ..) | Self::Append(scan) => {
+            Self::Walking(walk) => {
+                let scan = &walk.scan;
                 scan.walker.vm_visit_capacity(v);
                 v.visit_vm_capacity(scan.results.capacity(), size_of::<Expr>());
                 if let CasesSpec::Rule(rule) = &scan.spec {
@@ -131,68 +151,133 @@ impl Reconstruction {
                 } else {
                     CasesSpec::Pattern(spec)
                 };
-                self.work.push(Work::Collect(Collect::Scan(Scan {
-                    name,
-                    spec,
-                    walker: PostOrderPathTraversal::new(target, traversal.include_heads, 0),
-                    traversal,
-                    results: Vec::new(),
-                    count: 0,
+                self.work.push(Work::Collect(Collect::Walking(Walking {
+                    scan: Scan {
+                        name,
+                        spec,
+                        walker: PostOrderPathTraversal::new(target, traversal.include_heads, 0),
+                        traversal,
+                        results: Vec::new(),
+                        count: 0,
+                    },
+                    candidate: None,
+                    path: 0,
+                    has_path: false,
+                    phase: WalkingPhase::Scan,
                 })));
             }
-            Collect::Scan(mut scan) => {
-                if !scan.traversal.limit_reached(scan.count) {
-                    if let Some(node) = scan.walker.next() {
-                        if scan.traversal.levels.matches(node.level, node.depth) {
-                            let (plan, candidate) = match &scan.spec {
+            Collect::Walking(_) => {
+                return Err(error("resident collection left its work slot"));
+            }
+        }
+        Ok(())
+    }
+
+    /// Advance a resident `Cases`-family walk one checked turn. The scan,
+    /// candidate and path stay in the work slot; only the small phase tag
+    /// changes. Work this turn schedules (the match test, an RHS Eval) is
+    /// pushed after the slot borrow ends.
+    pub(super) fn walk_collect(
+        &mut self,
+        s: &mut Session,
+        values: &mut Vec<Expr>,
+    ) -> Result<(), EvalError> {
+        enum Action {
+            Continue,
+            Match(MatcherNode, Expr),
+            Eval(Expr),
+            Finish,
+        }
+        let action = {
+            let Some(Work::Collect(Collect::Walking(walk))) = self.work.last_mut() else {
+                return Err(error("expected a walking collection"));
+            };
+            match walk.phase {
+                WalkingPhase::Scan => {
+                    if walk.scan.traversal.limit_reached(walk.scan.count) {
+                        Action::Finish
+                    } else if let Some(node) = walk.scan.walker.next() {
+                        if !walk.scan.traversal.levels.matches(node.level, node.depth) {
+                            Action::Continue
+                        } else {
+                            let (plan, value) = match &walk.scan.spec {
                                 CasesSpec::Pattern(p) => (
-                                    super::matching::compile_prepared_pattern(s, p),
+                                    matching::compile_prepared_pattern(s, p),
                                     s.normalize_match_expr(&node.expr),
                                 ),
                                 CasesSpec::Rule(r) => {
                                     (r.matcher.clone(), s.normalize_match_expr(&node.expr))
                                 }
                             };
-                            self.work
-                                .push(Work::Collect(Collect::Matched(scan, node.expr, node.path)));
-                            self.begin_compiled_match(plan, candidate);
-                        } else {
-                            self.work.push(Work::Collect(Collect::Scan(scan)));
+                            walk.candidate = Some(node.expr);
+                            walk.path = node.path.unwrap_or(0);
+                            walk.has_path = node.path.is_some();
+                            walk.phase = WalkingPhase::Matched;
+                            Action::Match(plan, value)
                         }
-                        return Ok(());
+                    } else {
+                        Action::Finish
                     }
                 }
+                WalkingPhase::Matched => {
+                    let matched = is_system_symbol_name(&pop(values, self.base)?, "True");
+                    if !matched {
+                        walk.candidate = None;
+                        walk.phase = WalkingPhase::Scan;
+                        Action::Continue
+                    } else {
+                        walk.scan.count += 1;
+                        if let CasesSpec::Rule(rule) = &walk.scan.spec {
+                            let rhs = substitute_rule_bindings_for_rhs(
+                                &rule.rhs,
+                                &self.bindings,
+                                rule.rhs_may_splice_without_bindings,
+                            );
+                            walk.candidate = None;
+                            walk.phase = WalkingPhase::Append;
+                            Action::Eval(rhs)
+                        } else {
+                            match walk.scan.name.name() {
+                                "Position" => walk.scan.results.push(
+                                    walk.scan
+                                        .walker
+                                        .position_expr(walk.has_path.then_some(walk.path)),
+                                ),
+                                "Cases" => {
+                                    if let Some(candidate) = walk.candidate.take() {
+                                        walk.scan.results.push(candidate);
+                                    }
+                                }
+                                _ => walk.candidate = None,
+                            }
+                            walk.phase = WalkingPhase::Scan;
+                            Action::Continue
+                        }
+                    }
+                }
+                WalkingPhase::Append => {
+                    let value = pop(values, self.base)?;
+                    walk.scan.results.push(value);
+                    walk.phase = WalkingPhase::Scan;
+                    Action::Continue
+                }
+            }
+        };
+        match action {
+            Action::Continue => (),
+            Action::Match(plan, value) => self.begin_compiled_match(plan, value),
+            Action::Eval(expr) => self.work.push(Work::Eval(expr)),
+            Action::Finish => {
+                let Some(Work::Collect(Collect::Walking(walk))) = self.work.pop() else {
+                    return Err(error("expected a walking collection"));
+                };
+                let scan = walk.scan;
                 values.push(match scan.name.name() {
                     "Count" => Expr::integer(scan.count.into()),
                     "MemberQ" => boolean(scan.count != 0),
                     "FreeQ" => boolean(scan.count == 0),
                     _ => Expr::call(system_expr("List"), scan.results),
                 });
-            }
-            Collect::Matched(mut scan, candidate, path) => {
-                if is_system_symbol_name(&pop(values, self.base)?, "True") {
-                    scan.count += 1;
-                    if let CasesSpec::Rule(rule) = &scan.spec {
-                        let rhs = substitute_rule_bindings_for_rhs(
-                            &rule.rhs,
-                            &self.bindings,
-                            rule.rhs_may_splice_without_bindings,
-                        );
-                        self.work.push(Work::Collect(Collect::Append(scan)));
-                        self.work.push(Work::Eval(rhs));
-                        return Ok(());
-                    }
-                    match scan.name.name() {
-                        "Position" => scan.results.push(scan.walker.position_expr(path)),
-                        "Cases" => scan.results.push(candidate),
-                        _ => (),
-                    }
-                }
-                self.work.push(Work::Collect(Collect::Scan(scan)));
-            }
-            Collect::Append(mut scan) => {
-                scan.results.push(pop(values, self.base)?);
-                self.work.push(Work::Collect(Collect::Scan(scan)));
             }
         }
         Ok(())

@@ -756,6 +756,8 @@ pub(super) const DERIVED_FRAME_ROOT_TRACE_TYPES: &[&str] = &[
     "crates/rum-runtime/src/runtime/vm/reconstruct/choices.rs:Lengths",
     "crates/rum-runtime/src/runtime/vm/reconstruct/collect.rs:Collect",
     "crates/rum-runtime/src/runtime/vm/reconstruct/collect.rs:Scan",
+    "crates/rum-runtime/src/runtime/vm/reconstruct/collect.rs:Walking",
+    "crates/rum-runtime/src/runtime/vm/reconstruct/collect.rs:WalkingPhase",
     "crates/rum-runtime/src/runtime/vm/reconstruct/definitions.rs:Candidate",
     "crates/rum-runtime/src/runtime/vm/reconstruct/definitions.rs:Matched",
     "crates/rum-runtime/src/runtime/vm/reconstruct/definitions.rs:Scan",

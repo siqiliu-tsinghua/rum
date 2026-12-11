@@ -191,19 +191,52 @@ impl Reconstruction {
         s: &mut Session,
         values: &mut Vec<Expr>,
     ) -> Result<Step, EvalError> {
-        // An exact leaf on top of the work stack compares in place: the work
-        // item is dropped where it sits instead of moving the matcher node
-        // out of the stack, and the match state updates exactly as `test`.
-        if let Some(Work::Match(matching::Test::Node(MatcherNode::Exact(pattern), value))) =
-            self.work.last()
-        {
-            let equal = self.matched && pattern == value;
-            if self.matched {
-                self.matched = equal;
+        // Leaf comparisons, Boolean deliveries and a resident collection walk
+        // finish where their work item sits instead of moving a 368-byte item.
+        // One discriminant dispatch decides all three.
+        enum InPlace {
+            Leaf(bool),
+            Boolean,
+            Walking,
+        }
+        let in_place = match self.work.last() {
+            Some(Work::Match(matching::Test::Node(MatcherNode::Exact(pattern), value))) => {
+                Some(InPlace::Leaf(pattern == value))
             }
-            let len = self.work.len() - 1;
-            self.work.truncate(len);
-            return Ok(Step::Continue);
+            Some(Work::Match(matching::Test::Node(
+                MatcherNode::Blank { head_constraint },
+                value,
+            ))) => Some(InPlace::Leaf(match_blank(head_constraint.as_ref(), value))),
+            Some(Work::Boolean) => Some(InPlace::Boolean),
+            Some(Work::Collect(collect::Collect::Walking(_))) => Some(InPlace::Walking),
+            _ => None,
+        };
+        match in_place {
+            Some(InPlace::Leaf(verdict)) => {
+                #[cfg(test)]
+                probe::note_in_place_leaf();
+                if self.matched {
+                    self.matched = verdict;
+                }
+                let len = self.work.len() - 1;
+                self.work.truncate(len);
+                return Ok(Step::Continue);
+            }
+            Some(InPlace::Boolean) => {
+                #[cfg(test)]
+                probe::note_in_place_boolean();
+                let len = self.work.len() - 1;
+                self.work.truncate(len);
+                self.finish_match(values);
+                return Ok(Step::Continue);
+            }
+            Some(InPlace::Walking) => {
+                #[cfg(test)]
+                probe::note_resident_collect();
+                self.walk_collect(s, values)?;
+                return Ok(Step::Continue);
+            }
+            None => {}
         }
         let Some(work) = self.work.pop() else {
             if values.len().checked_sub(self.base) != Some(1) {
@@ -493,4 +526,15 @@ fn boolean(value: bool) -> Expr {
         (&FALSE, "False")
     };
     Expr::Atom(Atom::Symbol(*cell.get_or_init(|| Symbol::system(name))))
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use super::*;
+
+    #[test]
+    fn the_work_item_keeps_its_accounted_size() {
+        assert_eq!(size_of::<Work>(), 368);
+        assert_eq!(size_of::<collect::Walking>(), 368);
+    }
 }

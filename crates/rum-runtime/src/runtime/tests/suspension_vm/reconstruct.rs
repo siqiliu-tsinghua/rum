@@ -155,3 +155,50 @@ fn a_suspending_guard_after_an_exact_prefix_prompts_once() {
     assert_eq!(matched, Some(system_expr("True")));
     assert_eq!(prompts, ["g?"], "the exact prefix does not re-prompt");
 }
+
+#[test]
+fn a_wide_collection_keeps_its_walk_in_the_work_slot() {
+    let _entry = NativeStackEntry::enter();
+    let mut s = session();
+    let items: Vec<String> = (1..=64).map(|i| i.to_string()).collect();
+    let list = items.join(",");
+    let source = format!("Count[{{{list}}}, _String, {{1}}]");
+    crate::runtime::vm::reconstruct::probe::reset_transitions();
+    let value = run(&mut s, &source);
+    assert_eq!(value, s.lower_text("0").unwrap());
+    assert_eq!(
+        crate::runtime::vm::reconstruct::probe::in_place_leaves(),
+        64,
+        "each element's Blank leaf compares where it sits"
+    );
+    assert_eq!(
+        crate::runtime::vm::reconstruct::probe::in_place_booleans(),
+        64,
+        "each verdict is delivered where it sits"
+    );
+    assert_eq!(
+        crate::runtime::vm::reconstruct::probe::resident_collect_steps(),
+        130,
+        "64 matched scan turns, 64 verdict turns and 2 non-matching nodes stay in the slot"
+    );
+}
+
+#[test]
+fn resident_collections_keep_their_values() {
+    let _entry = NativeStackEntry::enter();
+    let mut s = session();
+    for (source, expected) in [
+        ("Count[{1,2,3}, _Integer]", "3"),
+        ("Count[{1,2,3}, _String]", "0"),
+        ("MemberQ[{1,2,3}, 2]", "True"),
+        ("MemberQ[{1,2,3}, 9]", "False"),
+        ("FreeQ[{1,2,3}, 9]", "True"),
+        ("FreeQ[{1,2,3}, 2]", "False"),
+    ] {
+        assert_eq!(
+            run(&mut s, source),
+            s.lower_text(expected).unwrap(),
+            "{source}"
+        );
+    }
+}

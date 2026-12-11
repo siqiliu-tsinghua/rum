@@ -670,10 +670,12 @@ fn vm_reconstruction_and_comparison_retention_edges_are_inventoried() {
     // 2026-12-11: the reserved rewrite expansion (vm/reconstruct/rewrite.rs)
     // adds its selected-mask filter body and the capacity check: body +1,
     // RET002 +30.
-    assert_eq!(bodies, 146);
+    // 2026-12-11: the resident collection walk (vm/reconstruct/collect.rs)
+    // folds the three moving phases into walk_collect: body +1, RET002 +25.
+    assert_eq!(bodies, 147);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 42), (Kind::RET002, 2272), (Kind::RET003, 56)])
+        BTreeMap::from([(Kind::RET001, 42), (Kind::RET002, 2297), (Kind::RET003, 56)])
     );
     // The inherent-method census stops at trait dispatch. Discover the
     // implementations that a saved cursor and its ordered batch plan can call.
