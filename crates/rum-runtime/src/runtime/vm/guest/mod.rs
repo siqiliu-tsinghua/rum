@@ -8,7 +8,7 @@ use super::frames::{Code, Each, Frame};
 use super::machine::{Machine, pop, take};
 use crate::runtime::kernel_api::{FrameRootTrace, FrameRootVisitor};
 use crate::runtime::{
-    Attribute, EvalError, FunctionSpec, Session, call_items_with_head, expr_as_symbol,
+    Attribute, BuiltinFn, EvalError, FunctionSpec, Session, call_items_with_head, expr_as_symbol,
     is_system_symbol_name, parse_function, substitute_lexical_bindings, substitute_slots,
     system_expr,
 };
@@ -244,7 +244,7 @@ impl Machine {
         args: Vec<Expr>,
     ) -> Result<(), EvalError> {
         if name.is_system_name("Association") {
-            let value = match admitted(s, "Association")? {
+            let value = match admit_system_name(s, name)? {
                 Ok(_) => return self.association(s, name, args.into()),
                 Err(denied) => denied,
             };
@@ -560,6 +560,37 @@ impl Code {
     }
 }
 
+/// An identity-free System symbol already is the canonical System symbol:
+/// both are the same interned `(context, name)` pair. Generated identities
+/// and other contexts keep the historical text canonicalization.
+fn is_plain_system_symbol(name: &Symbol) -> bool {
+    name.is_system() && name.identity().is_none()
+}
+
+/// The head expression that normalizes prepared arguments. An identity-free
+/// System handle can stand in for the canonical lookup; anything else keeps
+/// the historical text path.
+fn normalized_call_head(name: Symbol) -> Expr {
+    if is_plain_system_symbol(&name) {
+        return Expr::Atom(Atom::Symbol(name));
+    }
+    #[cfg(test)]
+    record_text_head_lookup();
+    system_expr(name.name())
+}
+
+/// Live sandbox admission switch for a System builtin name. The admitted
+/// handler, definitions check and attribute read stay inside the called
+/// routine; only the redundant canonical symbol lookup is skipped.
+fn admit_system_name(s: &mut Session, name: Symbol) -> Result<Result<BuiltinFn, Expr>, EvalError> {
+    if is_plain_system_symbol(&name) {
+        return admitted_symbol(s, name);
+    }
+    #[cfg(test)]
+    record_text_head_lookup();
+    admitted(s, name.name())
+}
+
 pub(super) fn dispatch_arguments(
     s: &mut Session,
     name: Symbol,
@@ -575,7 +606,7 @@ pub(super) fn dispatch_arguments(
     for (arg, &splice) in args.into_iter().zip(splice) {
         crate::runtime::append_prepared_argument(&mut prepared, arg, splice, attrs.sequence_hold());
     }
-    s.normalize_call_args_shared(&system_expr(name.name()), prepared.into(), attrs)
+    s.normalize_call_args_shared(&normalized_call_head(name), prepared.into(), attrs)
 }
 
 pub(super) fn list_arguments(args: Vec<Expr>) -> Vec<Expr> {
@@ -592,4 +623,75 @@ pub(super) fn user_arguments(args: Vec<Expr>) -> SharedArgs {
         crate::runtime::append_prepared_argument(&mut prepared, value, true, false);
     }
     prepared.into()
+}
+
+#[cfg(test)]
+thread_local! {
+    static TEXT_HEAD_LOOKUPS: std::cell::Cell<usize> = std::cell::Cell::new(0);
+}
+
+#[cfg(test)]
+fn record_text_head_lookup() {
+    TEXT_HEAD_LOOKUPS.with(|lookups| lookups.set(lookups.get() + 1));
+}
+
+#[cfg(test)]
+pub(in crate::runtime) fn text_head_lookups() -> usize {
+    TEXT_HEAD_LOOKUPS.with(std::cell::Cell::get)
+}
+
+#[cfg(test)]
+pub(in crate::runtime) fn reset_text_head_lookups() {
+    TEXT_HEAD_LOOKUPS.with(|lookups| lookups.set(0));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rum_core::SYSTEM_CONTEXT;
+
+    fn plus_args() -> Vec<Expr> {
+        let nested = Expr::call(
+            system_expr("Plus"),
+            vec![Expr::integer(2_i64.into()), Expr::integer(3_i64.into())],
+        );
+        vec![Expr::integer(1_i64.into()), nested]
+    }
+
+    #[test]
+    fn identity_free_system_head_skips_the_text_lookup() {
+        let mut session = Session::new();
+        reset_text_head_lookups();
+        let normalized = dispatch_arguments(
+            &mut session,
+            Symbol::system("Plus"),
+            plus_args(),
+            &[false, false],
+            true,
+        );
+        assert_eq!(normalized.as_ref().len(), 3);
+        assert_eq!(text_head_lookups(), 0);
+    }
+
+    #[test]
+    fn identity_bearing_system_head_keeps_the_canonical_lookup() {
+        let mut session = Session::new();
+        reset_text_head_lookups();
+        let identity = Symbol::with_identity(SYSTEM_CONTEXT, "Plus", 7);
+        let normalized =
+            dispatch_arguments(&mut session, identity, plus_args(), &[false, false], true);
+        assert_eq!(normalized.as_ref().len(), 3);
+        assert_eq!(text_head_lookups(), 1);
+    }
+
+    #[test]
+    fn admission_reuses_an_identity_free_handle() {
+        reset_text_head_lookups();
+        let mut session = Session::new();
+        let _ = admit_system_name(&mut session, Symbol::system("Association"));
+        assert_eq!(text_head_lookups(), 0);
+        let identity = Symbol::with_identity(SYSTEM_CONTEXT, "Association", 9);
+        let _ = admit_system_name(&mut session, identity);
+        assert_eq!(text_head_lookups(), 1);
+    }
 }

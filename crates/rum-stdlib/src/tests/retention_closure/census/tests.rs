@@ -592,10 +592,13 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
     // literal_rearm_hostable in vm/machine.rs and its rejected edges.
     // Iterator scope entry and owner transfer, with temporary emission in bytecode/iterator.rs.
     // Bounded dispatch and the operand-specific guest handlers are part of this frontier.
-    assert_eq!(bodies, 209);
+    // 2026-12-11: the canonical System-head reuse adds three helpers in
+    // vm/guest/mod.rs (is_plain_system_symbol, normalized_call_head and
+    // admit_system_name) and their rejected edges.
+    assert_eq!(bodies, 212);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 18), (Kind::RET002, 2730), (Kind::RET003, 86)])
+        BTreeMap::from([(Kind::RET001, 18), (Kind::RET002, 2737), (Kind::RET003, 86)])
     );
 }
 
