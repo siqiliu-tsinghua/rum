@@ -195,6 +195,58 @@ impl Iteration {
         }
     }
 
+    /// True when an interior trip of a named `Do` may keep its hosted scope:
+    /// a binding is installed, no compiled block is owned, the delivered atom
+    /// is the stored body and another iterator value is due.
+    pub(in crate::runtime) fn named_trip_due(&self, child: &Expr) -> bool {
+        if !matches!(child, Expr::Atom(_)) {
+            return false;
+        }
+        if self.name.name() != "Do" || self.block.is_some() || self.binding.is_none() {
+            return false;
+        }
+        let Pending::Body {
+            body, spec, next, ..
+        } = &self.pending
+        else {
+            return false;
+        };
+        let DoSpec::Iterator { values, .. } = spec else {
+            return false;
+        };
+        child == body && *next < values.len()
+    }
+
+    /// Re-arm a named `Do` in its hosted scope: leave the binding the
+    /// delivered trip used, install the next iterator value and advance the
+    /// index once. Every fallible check runs before the first session
+    /// mutation, so a declined call leaves the iteration untouched.
+    pub(in crate::runtime) fn rearm_named(&mut self, s: &mut Session, child: &Expr) -> bool {
+        if !self.named_trip_due(child) {
+            return false;
+        }
+        let Pending::Body { next, spec, .. } = &self.pending else {
+            return false;
+        };
+        let DoSpec::Iterator { symbol, values } = spec else {
+            return false;
+        };
+        let Some(value) = values.get(*next).cloned() else {
+            return false;
+        };
+        let symbol = *symbol;
+        let next = *next;
+        let Some(binding) = self.binding.take() else {
+            return false;
+        };
+        binding.leave(s);
+        self.binding = Some(Binding::enter(s, symbol, value));
+        if let Pending::Body { next: slot, .. } = &mut self.pending {
+            *slot = next + 1;
+        }
+        true
+    }
+
     fn advance(
         &mut self,
         s: &mut Session,

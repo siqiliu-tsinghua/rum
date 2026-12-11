@@ -595,10 +595,12 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
     // 2026-12-11: the canonical System-head reuse adds three helpers in
     // vm/guest/mod.rs (is_plain_system_symbol, normalized_call_head and
     // admit_system_name) and their rejected edges.
+    // 2026-12-11: the resident named-Do re-arm calls the iterator binding
+    // leave/enter from iteration/vm.rs: RET002 +3, RET003 +2.
     assert_eq!(bodies, 212);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 18), (Kind::RET002, 2737), (Kind::RET003, 86)])
+        BTreeMap::from([(Kind::RET001, 18), (Kind::RET002, 2740), (Kind::RET003, 88)])
     );
 }
 
@@ -795,10 +797,12 @@ fn vm_loop_and_lazy_retention_edges_are_inventoried() {
     // its rejected edges.
     // 2026-12-11: the interior counted-Do transition adds interior_trip_due
     // and advance_interior in iteration/vm.rs: bodies +2, RET002 +5.
-    assert_eq!(bodies, 83);
+    // 2026-12-11: the resident named-Do re-arm adds named_trip_due and
+    // rearm_named in iteration/vm.rs: bodies +2, RET002 +23, RET003 +1.
+    assert_eq!(bodies, 85);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 14), (Kind::RET002, 860), (Kind::RET003, 33)])
+        BTreeMap::from([(Kind::RET001, 14), (Kind::RET002, 883), (Kind::RET003, 34)])
     );
 }
 

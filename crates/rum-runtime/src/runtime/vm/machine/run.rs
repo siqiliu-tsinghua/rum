@@ -203,28 +203,58 @@ impl Machine {
                     {
                         self.program.body_deliveries += 1;
                     }
-                    // An interior counted-Do trip that delivered the stored
-                    // body atom advances in place: the scope keeps its box and
+                    // An interior `Do` trip that delivered the stored body
+                    // atom advances in place: the scope keeps its box and
                     // frame slot and the delivered atom stays pending, so the
                     // next checked turn revalidates it as an ordinary
-                    // delivery. Bounds, the last trip, stale symbols, compiled
-                    // bodies and errors keep the ordinary transitions below.
-                    if hosted
-                        && match &scope.phase {
-                            scope::Phase::Iterator(iter) => iter.interior_trip_due(&value),
-                            _ => false,
+                    // delivery. A named trip additionally performs the real
+                    // rebinding here. Bounds, the last trip, stale symbols,
+                    // compiled bodies and errors keep the ordinary transitions
+                    // below.
+                    enum Interior {
+                        None,
+                        Counted,
+                        Named,
+                    }
+                    let interior = if hosted && matches!(value, Expr::Atom(_)) {
+                        match &scope.phase {
+                            scope::Phase::Iterator(iter) => {
+                                if iter.interior_trip_due(&value) {
+                                    Interior::Counted
+                                } else if iter.named_trip_due(&value) {
+                                    Interior::Named
+                                } else {
+                                    Interior::None
+                                }
+                            }
+                            _ => Interior::None,
                         }
+                    } else {
+                        Interior::None
+                    };
+                    if !matches!(interior, Interior::None)
                         && Self::literal_rearm_admitted(&mut self.program, session)
                     {
-                        if let scope::Phase::Iterator(iter) = &mut scope.phase {
-                            iter.advance_interior();
+                        let advanced = if let scope::Phase::Iterator(iter) = &mut scope.phase {
+                            match interior {
+                                Interior::Counted => {
+                                    iter.advance_interior();
+                                    true
+                                }
+                                Interior::Named => iter.rearm_named(session, &value),
+                                Interior::None => false,
+                            }
+                        } else {
+                            false
+                        };
+                        if advanced {
+                            #[cfg(test)]
+                            {
+                                self.program.interior_advances += 1;
+                            }
+                            scope.pending = Some(value);
+                            continue;
                         }
-                        #[cfg(test)]
-                        {
-                            self.program.interior_advances += 1;
-                        }
-                        scope.pending = Some(value);
-                        continue;
                     }
                     let Some(Frame::Scope(mut scope)) = self.frames.pop() else {
                         return Err(error("missing scope frame"));
