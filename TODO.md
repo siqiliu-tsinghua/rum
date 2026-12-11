@@ -348,9 +348,32 @@ v0.3.0 was tagged 2026-12-01 at `72b3e5d3`; release notes are in `CHANGELOG.md`.
     (stale since H3, whose workspace gate had been blocked); workspace
     4,430 passed / 1 failed (documented environment-dependent) / 67
     ignored.
-  - R2 (fresh immediate rule-list read) and R3 (named-Do small-List
-    re-arm) are priced and staged in the plan but paused: cdx quota is
-    nearly exhausted (user instruction 2026-12-12).
+  - rank 2 `7e108ed9` selected immediate rule-list read: after the atom
+    and closed-value-cache returns, a flat List of 1-16 immediate
+    Rule[key, small-int] pairs is rebuilt fresh instead of compiled;
+    admission checks the live binding, List/Rule attributes and
+    dispatch, capability, observers, the 24-frame / inline-8 /
+    recursion-512 / 512 KiB domain and the projected depth; delivery
+    enters the ordinary cycle key, reserves the Code frame before poll
+    one and Prepared after it, warms each key at its ordinary turn,
+    replays caller value growth and returns fresh Rule/List storage;
+    12/28/132 checked turns, declines fall back to the source value.
+    Window replaceall-simple 285.96M -> 156.17M (cut 129.79M; 2.71M
+    under the 158.89M ceiling, 1.57M above the walker x2 instruction
+    bar; director re-acquisition 156.23M); same-image off->on 290.24M ->
+    156.87M, isolated read 198.27M -> 63.48M, inline +400 Ir with zero
+    reads, 7x1,000 admissions and zero on the other 119 labels. The six
+    committed memory tests plus the literal control agree in both hash
+    configurations (83,093/88,650/88,388 and 82,537/88,094/87,832;
+    literal 75,204/80,238 and 74,648/79,682); CLI 86,484/85,807/78,458;
+    324 caller schedules; 21/28/7,514 owner parity; seven falsifiers
+    red; default CLI byte-identical; workspace 4,449/1/67 (documented
+    failure only). Focused target -17.93/-31.51% vs rank 1 and
+    +77.61/+98.51% vs walker; wide Replace miss is the open elapsed
+    risk (candidate +99.68%, rank 1 +109.07%, zero helper entries), for
+    the D rounds. Landed from the pi worker's first production run.
+  - R3 (named-Do small-List re-arm) is priced and staged in the plan;
+    dispatch next.
 - D (cutover + walker/568-frame deletion) is blocked on performance. Bar
   confirmed by the user 2026-12-05: no panel label >2x slower, per-label
   median ≤10%. Checklist: `.temp/director/stage-d-checklist.md`.
