@@ -372,8 +372,27 @@ v0.3.0 was tagged 2026-12-01 at `72b3e5d3`; release notes are in `CHANGELOG.md`.
     +77.61/+98.51% vs walker; wide Replace miss is the open elapsed
     risk (candidate +99.68%, rank 1 +109.07%, zero helper entries), for
     the D rounds. Landed from the pi worker's first production run.
-  - R3 (named-Do small-List re-arm) is priced and staged in the plan;
-    dispatch next.
+  - rank 3 `d0ce6fec` named-Do small-List re-arm: on the hosted
+    scope-pending delivery, after the stability verdict and before the
+    interior transitions, a named Do whose next body is the same
+    ordinary System List of 1-4 small integers re-enters its binding
+    for the next trip in place and keeps the literal pending for the
+    next checked turn; the last trip, a counted Do, nonliteral bodies
+    and every observed, profiled or paused session keep the ordinary
+    path, and the named-atom interior path now shares the rebinding.
+    Window list-literal-small 24.77M -> 17.18M (cut 7.59M against a
+    required 1.24M; director re-acquisition 17,184,612; 6.35M under
+    the 23.53M ceiling); counting image 7x1,999 advances and zero on
+    the other 119 labels; same-image off->on 25.06M -> 17.27M.
+    Memory edges equal (75,204/80,238; CLI 78,458; owners
+    812/7,890); focused target -49.67/-48.34% vs rank 2 and causal
+    -48.08/-52.28%; neighbours neutral (named/null -4.52/-2.39%
+    elapsed with +0.85% Ir, pair Table at noise); suppression mutant
+    red; default CLI byte-identical; workspace 4,454/1/67 (documented
+    failure only). Landed from the pi worker's second production run
+    (42m47s, exit 0, zero git attempts).
+  - Next: the three independent four-pair 120-label D rounds against
+    the pinned walker (director-run) on the final image.
 - D (cutover + walker/568-frame deletion) is blocked on performance. Bar
   confirmed by the user 2026-12-05: no panel label >2x slower, per-label
   median ≤10%. Checklist: `.temp/director/stage-d-checklist.md`.
