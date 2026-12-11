@@ -391,8 +391,18 @@ v0.3.0 was tagged 2026-12-01 at `72b3e5d3`; release notes are in `CHANGELOG.md`.
     red; default CLI byte-identical; workspace 4,454/1/67 (documented
     failure only). Landed from the pi worker's second production run
     (42m47s, exit 0, zero git attempts).
-  - Next: the three independent four-pair 120-label D rounds against
-    the pinned walker (director-run) on the final image.
+  - D rounds (director, 2026-12-12): three independent four-pair
+    120-label rounds on the R3 image (`d3294eee`) against the pinned
+    walker: medians **+1.058 / +0.840 / +1.629%**, labels >2x **0 / 0 /
+    1**; round 3 crosses on `replace-wide-no-match` **+102.81%**
+    (isolated median +93.54%, pairs 85.0/90.6/102.6/96.5), a
+    zero-admission boundary label whose Ir is unchanged by c15;
+    merge-nested-small stays at +97.1/+98.2/+99.8%. The other 119
+    labels are inside the bar in every round (named Do −8.6…−15.6%,
+    counted Do −49.6…−51.2%, pair Table −1.0…−1.5%, counted Table
+    −13.1…−17.5%, literals −5.3…+5.2%, GC batch +58.0…+65.0%). **D not
+    crossed**: the bar requires every round. That timer needs its own
+    measured replacement price before a further rank.
 - D (cutover + walker/568-frame deletion) is blocked on performance. Bar
   confirmed by the user 2026-12-05: no panel label >2x slower, per-label
   median ≤10%. Checklist: `.temp/director/stage-d-checklist.md`.
