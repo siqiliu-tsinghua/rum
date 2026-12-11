@@ -242,6 +242,28 @@ v0.3.0 was tagged 2026-12-01 at `72b3e5d3`; release notes are in `CHANGELOG.md`.
     tiny/wide-small/wide-large +167-180% (25-29%), guarded own-value
     ~+127-130% (12%); threshold churn: Cases/DeleteCases/Merge/
     Module-small/loop-empty +102-110%. D stays blocked.
+- Resident-work round (c12; plan `.temp/vm-c12/round-plan.md`), all
+  VM-gated with the default CLI byte-identical to C8:
+  - rank 1 `3a66f120` canonical System-head reuse at call preparation and
+    association admission: Module-small Ir -5.49%, Module-large -5.70%,
+    Merge -3.28%; causal -7.28/-6.25/-2.67%, overall median -0.88%. D
+    median +3.97%, >2x 6.
+  - rank 2 `d978cb31` resident collection walk: Cases/Count/Position Ir
+    -34.06%, DeleteCases -9.79%; causal -44.64/-43.77/-43.16/-10.03%
+    (0/4 slower). D Cases +104.83% -> +11.27%, Count +87.99% -> +9.25%,
+    Position +52.25% -> -12.98%; median +2.43%, >2x 5.
+  - rank 3 `4f28fdc0` hosted named-Do re-arm after the real rebinding:
+    loop-empty/do-named-control Ir -30.75%, literal-integer -21.56%,
+    literal-string -23.53%, do-iterator-null -16.20%; causal
+    -38.74/-37.79/-32.39/-37.38%, median +0.64%. D loop-empty +57.35% ->
+    -13.83%, literal-integer +80.32% -> +6.87%, do-iterator-null +58.64%
+    -> +23.83%, literal-string +76.63% -> +22.34%; median +3.32%, >2x 6
+    (merge-nested-small at +100.82% with its Ir unchanged at -0.03%).
+  - D stays blocked: the per-label >2x bar fails, and the plan's modeled
+    B median (+11.88%) with it. Remaining >2x: scalar ReplaceAll (~43%
+    cut needed), the three structural MatchQs (27-30%) and guarded
+    own-value (11%), plus merge-nested-small at the boundary; no measured
+    design remains for the five structural labels.
 - D (cutover + walker/568-frame deletion) is blocked on performance. Bar
   confirmed by the user 2026-12-05: no panel label >2x slower, per-label
   median ≤10%. Checklist: `.temp/director/stage-d-checklist.md`.
