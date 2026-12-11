@@ -328,6 +328,29 @@ v0.3.0 was tagged 2026-12-01 at `72b3e5d3`; release notes are in `CHANGELOG.md`.
     the bar. H1/H2 reopen only as new designs with their own measured
     replacement cost and exact memory accounting; the small-List lever
     is unpriced.
+- Private-path round (c15; plan `.temp/vm-c15/round-plan.md`), VM-gated,
+  default CLI byte-identical to C8:
+  - rank 1 `abff8c75` fresh cache-neutral user operand: a read-only push
+    screen admits a bare non-System head with small-integer arguments;
+    the checked literal turn rechecks the live head and observers, copies
+    fresh integer storage while replaying the caller growth at each
+    batch, warms the ordinary stable-symbol cache (plus the preparation
+    metadata and two scan turns with unrelated upvalues), and delivers a
+    fresh call; an occupied cycle key takes the ordinary call, a stale or
+    observed verdict the compiled path. Windows tiny 333.88M -> 209.79M
+    (cut 124.09M against 120.67M; director re-acquisition 207.35M),
+    wide-small 7.34M -> 1.35M (5.98M against 4.36M), wide-large 14.58M
+    -> 2.55M (12.03M against 8.79M); 28,000/14/14 admissions, zero
+    elsewhere; operand/rule-list memory thresholds equal in both hash
+    configurations, 148-stop owner/capacity parity, six mutants red;
+    focused causal tiny -16.0/-19.3%, wides -75/-77%. The ownership
+    inventory and the two VM retention census pins were regenerated
+    (stale since H3, whose workspace gate had been blocked); workspace
+    4,430 passed / 1 failed (documented environment-dependent) / 67
+    ignored.
+  - R2 (fresh immediate rule-list read) and R3 (named-Do small-List
+    re-arm) are priced and staged in the plan but paused: cdx quota is
+    nearly exhausted (user instruction 2026-12-12).
 - D (cutover + walker/568-frame deletion) is blocked on performance. Bar
   confirmed by the user 2026-12-05: no panel label >2x slower, per-label
   median ≤10%. Checklist: `.temp/director/stage-d-checklist.md`.
