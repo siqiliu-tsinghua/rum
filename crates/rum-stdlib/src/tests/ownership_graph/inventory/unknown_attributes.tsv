@@ -1862,7 +1862,7 @@ UnknownConstruct	crates/rum-runtime/src/runtime/vm/frames.rs	9	1	unresolved attr
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/frames.rs	22	1	unresolved attribute/expansion derive (rum_derive :: FrameRootTrace)
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/frames.rs	54	1	unresolved attribute/expansion derive (rum_derive :: FrameRootTrace)
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/frames.rs	63	1	unresolved attribute/expansion derive (rum_derive :: FrameRootTrace)
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/guest/mod.rs	127	1	unresolved attribute/expansion derive (Debug , rum_derive :: FrameRootTrace)
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/guest/mod.rs	128	1	unresolved attribute/expansion derive (Debug , rum_derive :: FrameRootTrace)
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/loops.rs	20	1	unresolved attribute/expansion derive (rum_derive :: FrameRootTrace)
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/loops.rs	32	1	unresolved attribute/expansion derive (rum_derive :: FrameRootTrace)
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/machine.rs	29	1	unresolved attribute/expansion derive (rum_derive :: FrameRootTrace)

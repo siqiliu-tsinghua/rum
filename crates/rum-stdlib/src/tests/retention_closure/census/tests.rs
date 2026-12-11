@@ -792,6 +792,9 @@ fn vm_loop_and_lazy_retention_edges_are_inventoried() {
             || path.contains("/lazy/vm/")
             || path.ends_with("/vm/guest/arithmetic.rs")
             || path.ends_with("/vm/guest/callable.rs")
+            || path.ends_with("/vm/guest/rules15.rs")
+            || path.ends_with("/vm/guest/operand15.rs")
+                && (f.id.ends_with("::reserve_pushes") || f.id.ends_with("::unobserved"))
             || f.id.ends_with("::call_resolved_unary")
             || f.id.ends_with("::vm_lazy_take_limit")
     }) {
@@ -809,10 +812,14 @@ fn vm_loop_and_lazy_retention_edges_are_inventoried() {
     // 2026-12-11: the resident named-Do re-arm adds named_trip_due and
     // rearm_named in iteration/vm.rs: bodies +2, RET002 +23, RET003 +1.
     // Ordinary and compact own-value constructors share the live catch lookup.
-    assert_eq!(bodies, 86);
+    // The selected rule-list read is reachable from the C5 own-value caller.
+    // Its selection adds two RET002 (operator, Try) and one RET003 (matches!).
+    // Include the new body (1/93/1) and the observer and growth helpers it
+    // shares with operand delivery (9 + 10 RET002). All remain rejections.
+    assert_eq!(bodies, 89);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 14), (Kind::RET002, 884), (Kind::RET003, 34)])
+        BTreeMap::from([(Kind::RET001, 15), (Kind::RET002, 998), (Kind::RET003, 36)])
     );
 }
 

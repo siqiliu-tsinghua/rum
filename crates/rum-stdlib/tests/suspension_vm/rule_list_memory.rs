@@ -65,6 +65,19 @@ fn after_input(s: &mut Session, read: &str, budget: &str) -> SessionEvalResponse
 }
 
 #[test]
+fn literal_list_control_preserves_next_and_resumed_thresholds() {
+    let body = "Do[{1,2,3,4},{i,1,8}]";
+    check_budget("literal list next", "i=99", |s, budget| {
+        s.eval_request(body).unwrap();
+        assert_eq!(s.eval_request("i").unwrap().value, int(99));
+        s.eval_request(budget).unwrap()
+    });
+    check_budget("literal list resumed", "i=99", |s, budget| {
+        after_input(s, body, budget)
+    });
+}
+
+#[test]
 fn repeated_immediate_rule_reads_preserve_the_next_requests_memory_threshold() {
     check_budget("four stores, next request", RULES, |s, budget| {
         assert_eq!(

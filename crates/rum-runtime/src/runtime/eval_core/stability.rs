@@ -377,7 +377,10 @@ impl Session {
         stable
     }
 
-    fn symbol_is_atom_evaluation_stable_uncached(&self, symbol: &Symbol) -> bool {
+    pub(in crate::runtime) fn symbol_is_atom_evaluation_stable_uncached(
+        &self,
+        symbol: &Symbol,
+    ) -> bool {
         if symbol.context() == SYSTEM_CONTEXT
             && matches!(
                 symbol.name(),

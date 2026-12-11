@@ -18,6 +18,7 @@ use std::collections::BTreeSet;
 mod arithmetic;
 mod callable;
 mod operand15;
+mod rules15;
 pub(super) use arithmetic::algebraic_term;
 pub(super) use callable::check_head;
 pub(super) use callable::supported_user_attributes;

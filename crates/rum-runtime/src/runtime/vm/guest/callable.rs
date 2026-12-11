@@ -98,7 +98,7 @@ impl Program {
 impl Machine {
     pub(in crate::runtime::vm) fn push_own_value(
         &mut self,
-        s: &Session,
+        s: &mut Session,
         name: Symbol,
         value: Expr,
     ) -> Result<(), EvalError> {
@@ -127,6 +127,12 @@ impl Machine {
                 })
             {
                 self.values.push(value);
+                return Ok(());
+            }
+            // Only a binary first child can start a list of immediate rules.
+            if matches!(&value, Expr::Call { args, .. } if matches!(args.first(), Some(Expr::Call { args, .. }) if args.len() == 2))
+                && self.read_rules15(s, name, &value)?
+            {
                 return Ok(());
             }
             if super::closed_data(s, &value) {

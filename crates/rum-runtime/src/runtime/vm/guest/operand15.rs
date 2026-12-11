@@ -22,7 +22,7 @@ fn live_head(session: &Session, name: &Symbol) -> bool {
         && session.builtin_dispatch_spec_for_symbol(name).is_none()
 }
 
-fn unobserved(program: &Program, session: &Session) -> bool {
+pub(super) fn unobserved(program: &Program, session: &Session) -> bool {
     !program.scalar_observed(session)
         && session.monitor_scopes.is_empty()
         && session.engine.debugger_unobserved()
@@ -120,7 +120,7 @@ impl Machine {
                 };
                 fresh.push(Expr::small_integer(*n));
             }
-            self.reserve_operand_values(fresh.len());
+            reserve_pushes(&mut self.values, fresh.len());
         }
         // The Call instruction starts after the last run of integer pushes.
         poll_interrupt(session)?;
@@ -145,18 +145,19 @@ impl Machine {
         }
         Ok(true)
     }
+}
 
-    /// Preserve the capacity that successive individual Push instructions would
-    /// have reached, including a partially filled caller at an interrupted batch.
-    fn reserve_operand_values(&mut self, additional: usize) {
-        let required = self.values.len() + additional;
-        let mut capacity = self.values.capacity();
-        if required > capacity {
-            while capacity < required {
-                capacity = (capacity * 2).max(4);
-            }
-            self.values.reserve_exact(capacity - self.values.len());
+/// Preserve the Rust 1.85 high-water capacity of individual value/frame pushes,
+/// including a partially filled caller interrupted before the private result.
+#[inline]
+pub(super) fn reserve_pushes<T>(slots: &mut Vec<T>, additional: usize) {
+    let required = slots.len() + additional;
+    let mut capacity = slots.capacity();
+    if required > capacity {
+        while capacity < required {
+            capacity = (capacity * 2).max(4);
         }
+        slots.reserve_exact(capacity - slots.len());
     }
 }
 

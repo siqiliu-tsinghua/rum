@@ -78,7 +78,7 @@ impl Machine {
     #[inline(never)]
     pub(in crate::runtime::vm) fn push_guarded_scalar(
         &mut self,
-        s: &Session,
+        s: &mut Session,
         name: Symbol,
         value: Expr,
     ) -> Result<(), EvalError> {
