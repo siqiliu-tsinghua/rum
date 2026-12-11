@@ -22,7 +22,7 @@ fn live_head(session: &Session, name: &Symbol) -> bool {
         && session.builtin_dispatch_spec_for_symbol(name).is_none()
 }
 
-pub(super) fn unobserved(program: &Program, session: &Session) -> bool {
+pub(in crate::runtime::vm) fn unobserved(program: &Program, session: &Session) -> bool {
     !program.scalar_observed(session)
         && session.monitor_scopes.is_empty()
         && session.engine.debugger_unobserved()

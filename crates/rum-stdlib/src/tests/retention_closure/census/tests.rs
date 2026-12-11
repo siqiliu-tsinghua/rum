@@ -603,10 +603,12 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
     // test-visible run boundary (vm/machine/probe.rs) add two bodies; the
     // checked literal turn and guest entry add edges: RET002 +8, RET003 +1.
     // Guarded integer entry, expansion, checked turns, shared return and live decline.
+    // The checked List re-arm adds eight RET002 and one RET003 at delivery;
+    // its selection, rebinding and observer predicate are inventoried in C5.
     assert_eq!(bodies, 223);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 19), (Kind::RET002, 2849), (Kind::RET003, 92)])
+        BTreeMap::from([(Kind::RET001, 19), (Kind::RET002, 2857), (Kind::RET003, 93)])
     );
 }
 
@@ -816,10 +818,12 @@ fn vm_loop_and_lazy_retention_edges_are_inventoried() {
     // Its selection adds two RET002 (operator, Try) and one RET003 (matches!).
     // Include the new body (1/93/1) and the observer and growth helpers it
     // shares with operand delivery (9 + 10 RET002). All remain rejections.
-    assert_eq!(bodies, 89);
+    // named_list_due and the shared rearm_known_named add two bodies. The
+    // List proof and factored call add 19 RET002 and one RET003 rejection.
+    assert_eq!(bodies, 91);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 15), (Kind::RET002, 998), (Kind::RET003, 36)])
+        BTreeMap::from([(Kind::RET001, 15), (Kind::RET002, 1017), (Kind::RET003, 37)])
     );
 }
 

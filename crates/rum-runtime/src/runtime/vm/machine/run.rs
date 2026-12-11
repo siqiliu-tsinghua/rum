@@ -217,6 +217,24 @@ impl Machine {
                     {
                         self.program.body_deliveries += 1;
                     }
+                    // Keep the hosted List, not its stability verdict. Each trip
+                    // still gets a checked delivery under its own real binding.
+                    if hosted && matches!(value, Expr::Call { .. }) {
+                        if let scope::Phase::Iterator(iter) = &mut scope.phase {
+                            if guest::unobserved(&self.program, session)
+                                && iter.named_list_due(&value)
+                                && Self::literal_rearm_admitted(&mut self.program, session)
+                                && iter.rearm_known_named(session)
+                            {
+                                #[cfg(test)]
+                                {
+                                    self.program.interior_advances += 1;
+                                }
+                                scope.pending = Some(value);
+                                continue;
+                            }
+                        }
+                    }
                     // An interior `Do` trip that delivered the stored body
                     // atom advances in place: the scope keeps its box and
                     // frame slot and the delivered atom stays pending, so the

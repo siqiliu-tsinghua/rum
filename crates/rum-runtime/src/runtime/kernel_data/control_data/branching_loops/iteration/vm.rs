@@ -217,14 +217,42 @@ impl Iteration {
         child == body && *next < values.len()
     }
 
-    /// Re-arm a named `Do` in its hosted scope: leave the binding the
-    /// delivered trip used, install the next iterator value and advance the
-    /// index once. Every fallible check runs before the first session
-    /// mutation, so a declined call leaves the iteration untouched.
-    pub(in crate::runtime) fn rearm_named(&mut self, s: &mut Session, child: &Expr) -> bool {
-        if !self.named_trip_due(child) {
+    /// A checked, hosted small List can use the same real rebinding as an atom.
+    pub(in crate::runtime) fn named_list_due(&self, child: &Expr) -> bool {
+        let Pending::Body {
+            body,
+            spec: DoSpec::Iterator { values, .. },
+            next,
+            ..
+        } = &self.pending
+        else {
+            return false;
+        };
+        if self.name.name() != "Do"
+            || self.block.is_some()
+            || self.binding.is_none()
+            || *next >= values.len()
+        {
             return false;
         }
+        let Expr::Call { head, args } = child else {
+            return false;
+        };
+        matches!(head.as_ref(), Expr::Atom(Atom::Symbol(h)) if h.is_system_name("List") && h.identity().is_none())
+            && (1..=4).contains(&args.len())
+            && args
+                .iter()
+                .all(|a| matches!(a, Expr::Atom(Atom::Integer(rum_core::IntValue::Small(_)))))
+            && child == body
+    }
+
+    pub(in crate::runtime) fn rearm_named(&mut self, s: &mut Session, child: &Expr) -> bool {
+        self.named_trip_due(child) && self.rearm_known_named(s)
+    }
+
+    /// Leave the delivered trip's binding, then enter the next one. A failed
+    /// check must not mutate the session or consume an iterator value.
+    pub(in crate::runtime) fn rearm_known_named(&mut self, s: &mut Session) -> bool {
         let Pending::Body { next, spec, .. } = &self.pending else {
             return false;
         };

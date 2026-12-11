@@ -22,7 +22,7 @@ mod rules15;
 pub(super) use arithmetic::algebraic_term;
 pub(super) use callable::check_head;
 pub(super) use callable::supported_user_attributes;
-pub(super) use operand15::take_user_operand;
+pub(super) use operand15::{take_user_operand, unobserved};
 mod definitions;
 pub(in crate::runtime) use definitions::own_value;
 pub(super) use definitions::{

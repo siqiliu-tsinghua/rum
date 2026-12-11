@@ -82,7 +82,7 @@ pub(super) fn observe_turn(
     result
 }
 
-pub(in crate::runtime::vm) fn with_turn_observer<R>(
+pub(in crate::runtime) fn with_turn_observer<R>(
     observer: TurnObserver,
     run: impl FnOnce() -> R,
 ) -> R {

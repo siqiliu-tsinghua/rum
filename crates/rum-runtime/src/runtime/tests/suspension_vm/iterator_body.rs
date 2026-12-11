@@ -2,6 +2,7 @@ use super::*;
 
 mod guards;
 mod lifetime;
+mod list_rearm;
 mod rearm;
 
 fn session() -> Session {
