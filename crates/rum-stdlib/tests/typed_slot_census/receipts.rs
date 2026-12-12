@@ -113,9 +113,12 @@ pub(super) fn baseline(facts: &Facts, report: &Report) -> Result<(), String> {
         counts[0].2 + counts[1].2,
         counts[0].3 + counts[1].3
     );
-    if counts[0] != (462, 50, 612, 537, 336, 201) || counts[1] != (11, 5, 16, 11, 3, 8) {
+    // 2026-12-12: P1's test-gated direct-input insert in retire_child adds the
+    // one production macro/insert counted here; the scanner classifies by the
+    // enclosing function, not by the statement cfg.
+    if counts[0] != (462, 50, 612, 538, 336, 202) || counts[1] != (11, 5, 16, 11, 3, 8) {
         return Err(
-            "G15-C1 baseline requires production 612/537 and test-only 16/11; combined 628/548"
+            "G15-C1 baseline requires production 612/538 and test-only 16/11; combined 628/549"
                 .into(),
         );
     }
@@ -184,8 +187,10 @@ pub(super) fn baseline(facts: &Facts, report: &Report) -> Result<(), String> {
     let receipts = rows(RECEIPTS);
     for (kind, count) in [
         ("F", 631), // F0273 merged; F0275P splits the prepared consumer; F0248 has a retained removal receipt; G15-C2 adds the profiled consumer; StageB adds the VM input frame.
-        ("M", 616), // Seven LP03 macro receipts move to witnessed cold-helper calls; old rows stay removed.
+        ("M", 617), // Seven LP03 macro receipts move to witnessed cold-helper calls; old rows stay removed.
         // M0282S/M0283S complete the two looping stage consumers; Stage B parks the VM and C6 inserts child abandonment markers.
+        // The #[cfg(test)] direct-input insert in retire_child shifts the scope insert to #2.
+        // Both macro sites count as production by the enclosing function.
         ("Chain", 62),
         ("Obligation", 14),
         ("Route", 10),

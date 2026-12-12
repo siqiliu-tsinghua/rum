@@ -159,14 +159,13 @@ fn borrowed_frame_executes_the_fast_set_and_preserves_the_logical_prefix() {
     }
     let mut s = vm_session();
     test_builtins::register_test_control_builtins(&mut s);
-    s.register_builtin(BuiltinSpec::ordinary_with_hold(
+    s.register_vm_fixture(BuiltinSpec::ordinary_with_hold(
         "And",
         "",
         HoldAttribute::HoldAll,
-        |_, _, _| panic!("entered native logical loop"),
+        |s, h, _| s.vm_forbidden_native(h, "entered native logical loop"),
         MemoryGrowthContract::NonAmplifying,
     ));
-    s.bind_core_vm_builtins();
     let _probe = Probe::install(|_, _, offset, op| {
         let name = match op {
             Instruction::Push(_) => "push",

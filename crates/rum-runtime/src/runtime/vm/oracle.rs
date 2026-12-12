@@ -1,60 +1,174 @@
-//! Explicit test adapters for native oracle witnesses. A native return may
-//! suspend. An observer compiles its held child on the current machine.
+//! Explicit per-installation test adapters. Observing an instruction does not
+//! authorize it; a native fixture can only be invoked by its own prepared ABI.
 use super::{
     Mode, error,
     scope::{Next, Phase},
 };
-use crate::runtime::{BuiltinFn, EvalError, RuntimeInputRequest, Session};
-use rum_core::{Expr, SharedArgs, Symbol};
+use crate::runtime::{
+    AttributeSet, BuiltinSpec, EvalError, RuntimeInputRequest, Session,
+    kernel_api::{FrameRootTrace, FrameRootVisitor},
+};
+#[cfg(test)]
+use rum_core::Expr;
+use rum_core::{SharedArgs, Symbol};
+use std::sync::atomic::{AtomicU64, Ordering};
 type OnInput = fn(&mut Session, &RuntimeInputRequest);
 
-pub(super) struct Observer {
+#[cfg(test)]
+pub(in crate::runtime) mod events;
+#[cfg(test)]
+pub(in crate::runtime) use events::Event;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, FrameRootTrace)]
+pub(in crate::runtime) struct Key {
     symbol: Symbol,
-    handler: BuiltinFn,
-    on_input: Option<OnInput>,
+    installation: u64,
+}
+
+#[derive(Clone, Copy, FrameRootTrace)]
+pub(in crate::runtime) struct Waiting {
+    witness: Key,
+    #[cfg(test)]
+    pub(super) listener: Option<Key>,
+}
+
+mod input;
+
+#[derive(Clone, Copy)]
+enum Adapter {
+    Native,
+    Input(OnInput),
+    #[cfg(test)]
+    Tail(fn(&Expr, &SharedArgs) -> std::ops::ControlFlow<Expr, Expr>),
+    #[cfg(test)]
+    Events(events::Hooks),
+}
+
+pub(super) struct Observer {
+    key: Key,
+    spec: BuiltinSpec,
+    bound_at: u64,
+    attributes: AttributeSet,
+    adapter: Adapter,
+}
+
+impl Observer {
+    pub(super) fn is_for(&self, symbol: Symbol) -> bool {
+        self.key.symbol == symbol
+    }
+    fn live(&self, s: &Session) -> bool {
+        Some(self.spec) == s.builtin_dispatch_spec_for_symbol(&self.key.symbol)
+            && self.attributes == s.attribute_set_for_symbol(&self.key.symbol)
+    }
+}
+impl Adapter {
+    fn grants_abi(self) -> bool {
+        match self {
+            #[cfg(test)]
+            Adapter::Events(_) => false,
+            _ => true,
+        }
+    }
 }
 
 impl Session {
-    /// Opts an installed integration-test witness into the VM. Passing an
-    /// observer declares an identity tail on its single held argument.
+    fn vm_watch(&mut self, symbol: Symbol, adapter: Adapter) -> Option<Key> {
+        if !self.engine.enabled() {
+            return None;
+        }
+        let spec = self.builtin_dispatch_spec_for_symbol(&symbol)?;
+        spec.handler?;
+        let attributes = self.attribute_set_for_symbol(&symbol);
+        let Mode::Vm(debug) = &mut self.engine.mode else {
+            return None;
+        };
+        // A parked token cannot alias a newer subscription, even on the same
+        // function address or in another session. Mint only on explicit opt-in.
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let installation = NEXT
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
+            .expect("VM test subscriptions exhausted");
+        let key = Key {
+            symbol,
+            installation,
+        };
+        if adapter.grants_abi() {
+            debug.bindings.advance();
+        }
+        let bound_at = debug.bindings.generation;
+        debug.observers.push(Observer {
+            key,
+            spec,
+            bound_at,
+            attributes,
+            adapter,
+        });
+        self.refresh_memory_owner(crate::runtime::debug_tools::resources::MemoryOwner::VmExecution);
+        Some(key)
+    }
+    /// A native witness or an identity tail around a single held child. This
+    /// existing integration-test API cannot reinstate a withdrawn instruction.
     #[doc(hidden)]
     pub fn test_vm_bind_oracle_witness(&mut self, name: &str, on_input: Option<OnInput>) {
+        if !self.engine.enabled() {
+            return;
+        }
         let symbol = Symbol::system(name);
-        let handler = self
-            .builtin_dispatch_spec_for_symbol(&symbol)
-            .and_then(|s| s.handler);
-        if let (Mode::Vm(debug), Some(handler)) = (&mut self.engine.mode, handler) {
-            debug.observers.push(Observer {
-                symbol,
-                handler,
-                on_input,
-            });
+        if super::routes::descriptor(&symbol).is_none() {
+            self.vm_watch(symbol, on_input.map_or(Adapter::Native, Adapter::Input));
         }
     }
-    fn vm_observer(&self, name: Symbol) -> Option<&Observer> {
+    #[cfg(test)]
+    pub(in crate::runtime) fn register_vm_test_callback(&mut self, spec: BuiltinSpec) {
+        self.register_builtin(spec);
+        self.vm_watch(Symbol::system(spec.name), Adapter::Native);
+    }
+    #[cfg(test)]
+    pub(in crate::runtime) fn register_vm_test_tail(
+        &mut self,
+        spec: BuiltinSpec,
+        tail: fn(&Expr, &SharedArgs) -> std::ops::ControlFlow<Expr, Expr>,
+    ) {
+        self.register_builtin(spec);
+        self.vm_watch(Symbol::system(spec.name), Adapter::Tail(tail));
+    }
+    fn vm_observer(&self, key: Key) -> Option<&Observer> {
         let Mode::Vm(debug) = &self.engine.mode else {
             return None;
         };
-        let handler = self.builtin_dispatch_spec_for_symbol(&name)?.handler?;
         debug
             .observers
             .iter()
-            .find(|o| o.symbol == name && std::ptr::fn_addr_eq(o.handler, handler))
+            .rev()
+            .find(|o| o.key == key && o.live(self))
+    }
+    fn vm_witness(&self, name: Symbol) -> Option<&Observer> {
+        let Mode::Vm(debug) = &self.engine.mode else {
+            return None;
+        };
+        debug
+            .observers
+            .iter()
+            .rev()
+            .find(|o| o.is_for(name) && o.adapter.grants_abi() && o.live(self))
     }
     pub(super) fn vm_is_witness(&self, name: Symbol) -> bool {
-        self.vm_observer(name).is_some()
+        self.vm_witness(name).is_some()
+    }
+    pub(super) fn vm_witness_epoch(&self, name: Symbol) -> Option<u64> {
+        self.vm_witness(name).map(|o| o.bound_at)
     }
     pub(super) fn vm_observe_input(
         &mut self,
-        name: Symbol,
+        key: Key,
         request: &RuntimeInputRequest,
-    ) -> Result<(), EvalError> {
-        let observe = self
-            .vm_observer(name)
-            .and_then(|o| o.on_input)
-            .ok_or_else(|| error("missing VM input witness"))?;
-        observe(self, request);
-        Ok(())
+        #[cfg(test)] discard: Option<crate::runtime::suspension::AbandonReason>,
+    ) {
+        if let Some(Adapter::Input(observe)) = self.vm_observer(key).map(|o| o.adapter) {
+            observe(self, request);
+        }
+        #[cfg(test)]
+        self.vm_note_input(key, request, discard);
     }
     pub(super) fn vm_run_witness(
         &mut self,
@@ -62,24 +176,52 @@ impl Session {
         args: &SharedArgs,
     ) -> Result<Next, EvalError> {
         let witness = self
-            .vm_observer(name)
+            .vm_witness(name)
             .ok_or_else(|| error("unregistered VM witness"))?;
-        if witness.on_input.is_some() {
-            let [child] = args.as_ref() else {
-                return Err(error("an input witness takes one held child"));
-            };
-            return Ok(Next::Eval(child.clone(), Phase::ObserveInput(name)));
+        #[cfg(test)]
+        let head = Expr::system_symbol(name.name());
+        match witness.adapter {
+            Adapter::Input(_) => {
+                let [child] = args.as_ref() else {
+                    return Err(error("an input witness takes one held child"));
+                };
+                let waiting = Waiting {
+                    witness: witness.key,
+                    #[cfg(test)]
+                    listener: self.vm_event_key(name),
+                };
+                Ok(Next::Eval(child.clone(), Phase::ObserveInput(waiting)))
+            }
+            #[cfg(test)]
+            Adapter::Tail(tail) => {
+                self.vm_issue_event(name, Event::Callback)?;
+                Ok(match tail(&head, args) {
+                    std::ops::ControlFlow::Continue(child) => Next::Eval(child, Phase::Tail),
+                    std::ops::ControlFlow::Break(value) => Next::Return(value),
+                })
+            }
+            #[cfg(test)]
+            Adapter::Events(_) => Err(error("a VM listener cannot grant a native ABI")),
+            Adapter::Native => {
+                let handler = witness
+                    .spec
+                    .handler
+                    .ok_or_else(|| error("missing fixture handler"))?;
+                let key = witness.key;
+                let outcome = self.invoke_vm_handler(handler, name, args);
+                if matches!(outcome, Err(EvalError::InputRequired { .. })) {
+                    self.insert_evaluation_return();
+                } else if let Ok(value) = &outcome {
+                    if self.vm_observer(key).is_none() {
+                        return Err(error("fixture binding changed during native callback"));
+                    }
+                    self.enforce_active_resource_limits_for_expr(value)?;
+                }
+                outcome.map(Next::Return)
+            }
         }
-        let outcome =
-            self.run_builtin_handler(witness.handler, &Expr::system_symbol(name.name()), args);
-        if matches!(outcome, Err(EvalError::InputRequired { .. })) {
-            // The native handler has already installed its continuation. Check
-            // its completed value under the active limits before it enters the
-            // machine's operand stack. This widens a populated legacy queue.
-            self.insert_evaluation_return();
-        } else if let Ok(value) = &outcome {
-            self.enforce_active_resource_limits_for_expr(value)?;
-        }
-        outcome.map(Next::Return)
     }
 }
+
+#[cfg(test)]
+mod tests;

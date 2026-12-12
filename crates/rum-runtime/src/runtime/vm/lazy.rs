@@ -22,10 +22,6 @@ pub(super) const SUPPORT: &[&str] = &[
     "UpTo",
 ];
 
-pub(super) fn admits(name: &str) -> bool {
-    FAMILY.contains(&name) || SUPPORT.contains(&name)
-}
-
 pub(super) fn needs_cursor(name: &str) -> bool {
     matches!(name, "First" | "LazyTable" | "Normal" | "Take")
 }

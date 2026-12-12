@@ -215,9 +215,21 @@ impl Machine {
         expr: Expr,
         top: bool,
     ) -> Result<(), EvalError> {
+        #[cfg(test)]
+        let watch = self.frames.last().and_then(|frame| match frame {
+            Frame::Scope(scope) => match scope.phase {
+                super::scope::Phase::ObservedFunction(key) => Some((key, expr.clone())),
+                _ => None,
+            },
+            _ => None,
+        });
         let code = self
             .program
             .temporary_code(session, expr, self.values.len(), top, None)?;
+        #[cfg(test)]
+        if let Some((key, body)) = watch {
+            self.program.blocks[code.block].body_listener = session.vm_compiled_key(key, &body);
+        }
         self.frames.push(Frame::Code(code));
         Ok(())
     }
@@ -316,43 +328,40 @@ impl Machine {
         if s.vm_unregistered_head(&name) {
             return self.general_call(s, name, args);
         }
-        if s.builtin_dispatch_spec_for_symbol(&name)
-            .is_none_or(|spec| spec.handler.is_none())
-            && matches!(
-                name.name(),
-                "Blank"
-                    | "Pattern"
-                    | "PatternTest"
-                    | "Condition"
-                    | "Exception"
-                    | "OptionsPattern"
-                    | "Hold"
-                    | "HoldComplete"
-                    | "LazyList"
-                    | "Style"
-                    | "UpTo"
-                    | "File"
-            )
+        use super::routes::{Issue, State, descriptor};
+        let route = descriptor(&name);
+        if s.engine
+            .state(route, s.builtin_dispatch_spec_for_symbol(&name))
+            == State::Structural
         {
             self.values
                 .push(Expr::call_with_shared_args(system_expr(name.name()), args));
             return Ok(());
         }
-        let value = match admitted_symbol(s, name)? {
-            Err(denied) => denied,
-            Ok(_)
-                if super::comparison::FAMILY.contains(&name.name())
-                    || super::lazy::needs_cursor(name.name()) =>
-            {
+        let fixture = s.vm_witness_admitted(name);
+        let handler = match super::dispatch::admit_route(s, name, fixture)? {
+            Err(denied) => {
+                self.values.push(denied);
+                return Ok(());
+            }
+            Ok(handler) => handler,
+        };
+        #[cfg(any(test, feature = "test-continuation-slots"))]
+        if fixture {
+            let step = s.vm_run_witness(name, &args)?;
+            return self.scope_step(s, step);
+        }
+        let value = match route.and_then(|d| d.issue) {
+            Some(Issue::Library) => {
                 self.frames.push(Frame::Library(Box::new(
                     super::reconstruct::library::LibraryCall::new(name, args, self.values.len()),
                 )));
                 return Ok(());
             }
-            Ok(_) if name.is_system_name("Association") => {
+            Some(Issue::Association) => {
                 return self.association(s, name, args);
             }
-            Ok(handler) if super::catalog::NATIVE.contains(&name.name()) => {
+            Some(Issue::Native) => {
                 let head = Expr::Atom(Atom::Symbol(name));
                 let attrs = s.attribute_set_for_symbol(&name);
                 match s.dispatch_listable_stage(&head, &args, attrs)? {
@@ -363,17 +372,12 @@ impl Machine {
                         Expr::call_with_shared_args(head, args)
                     }
                     crate::runtime::ThreadingDispatch::NotApplicable => {
-                        s.run_builtin_handler(handler, &head, &args)?
+                        s.invoke_vm_handler(handler, name, &args)?
                     }
                 }
             }
-            Ok(handler) if super::lazy::admits(name.name()) => {
-                s.run_builtin_handler(handler, &system_expr(name.name()), &args)?
-            }
-            Ok(_)
-                if name.is_system_name("Inner")
-                    || super::catalog::CURSORS.contains(&name.name()) =>
-            {
+            Some(Issue::LazyConstructor) => s.invoke_vm_handler(handler, name, &args)?,
+            Some(Issue::Feedback) => {
                 self.frames.push(Frame::Feedback(Box::new(Feedback {
                     name,
                     args,
@@ -383,13 +387,13 @@ impl Machine {
                 })));
                 return Ok(());
             }
-            Ok(_) if super::reconstruct::FAMILY.contains(&name.name()) => {
+            Some(Issue::Reconstruct) => {
                 self.frames.push(Frame::Reconstruct(Box::new(
                     super::reconstruct::Reconstruction::new(name, args, self.values.len()),
                 )));
                 return Ok(());
             }
-            Ok(_) if name.is_system_name("If") => {
+            Some(Issue::If) => {
                 if !(2..=4).contains(&args.len()) {
                     s.invalid_call_with_arg_range("If", &args, 2, 4)
                 } else {
@@ -398,7 +402,8 @@ impl Machine {
                     return Ok(());
                 }
             }
-            Ok(handler) => {
+            None => return Err(error("instruction has no prepared route")),
+            Some(Issue::Scope) => {
                 let step = super::scope::start(s, name, args, handler)?;
                 return self.scope_step(s, step);
             }

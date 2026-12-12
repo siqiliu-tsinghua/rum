@@ -19,7 +19,7 @@ fn coincident_ends_deliver_separate_passes_only_when_entered() {
     for skip in [false, true] {
         let mut s = vm_session();
         s.enable_tracing(true);
-        s.register_builtin(BuiltinSpec::ordinary(
+        s.register_vm_test_callback(BuiltinSpec::ordinary(
             "Echo",
             "",
             |s, _, _| {
@@ -30,7 +30,6 @@ fn coincident_ends_deliver_separate_passes_only_when_entered() {
             },
             MemoryGrowthContract::NonAmplifying,
         ));
-        s.bind_core_vm_builtins();
         let display_expr = s.lower_text("Echo[]").unwrap();
         s.push_accounted_monitor_scope(MonitorScope {
             display_expr,

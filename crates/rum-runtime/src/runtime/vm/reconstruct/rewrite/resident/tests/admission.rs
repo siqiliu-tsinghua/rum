@@ -149,10 +149,11 @@ fn qualification_checks_live_dispatch_and_both_forms_of_the_rule() {
                 if setting.starts_with("denied") {
                     spec.capability = Capability::FileRead;
                 }
-                s.register_builtin(spec);
                 if setting.starts_with("denied") {
-                    s.bind_core_vm_builtins();
+                    s.register_vm_fixture(spec);
                     s.set_capability_policy(CapabilityPolicy::allow([Capability::Pure]));
+                } else {
+                    s.register_builtin(spec);
                 }
             }
             _ => (),

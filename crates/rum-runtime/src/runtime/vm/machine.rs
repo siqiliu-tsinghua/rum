@@ -96,6 +96,12 @@ impl Machine {
             if !input {
                 session.begin_vm_pause();
             }
+            #[cfg(any(test, feature = "test-continuation-slots"))]
+            let listeners = if input {
+                self.input_listeners(session, 0)
+            } else {
+                Vec::new()
+            };
             let guards = self
                 .frames
                 .iter()
@@ -120,6 +126,13 @@ impl Machine {
                     }
                 }
             }
+            #[cfg(test)]
+            let guards = input
+                .then(|| self.direct_input_listener(session))
+                .flatten()
+                .map(super::scope::Retirement::Observed)
+                .into_iter()
+                .chain(guards);
             let caller = session.evaluation_depth;
             let leaf_depth = caller.get().saturating_add(self.frames.len());
             let boundary = Boundary::Machine {
@@ -135,6 +148,17 @@ impl Machine {
                 crate::resume_or_suspend!(insert session, BoundaryFrame { payload });
             }
             session.evaluation_depth = caller;
+            #[cfg(any(test, feature = "test-continuation-slots"))]
+            if let Err(EvalError::InputRequired { request }) = &outcome {
+                for key in listeners {
+                    session.vm_observe_input(
+                        key,
+                        request,
+                        #[cfg(test)]
+                        None,
+                    );
+                }
+            }
             return outcome;
         }
         if parent == super::pause::Segment::Idle && !native_resume {
@@ -204,6 +228,48 @@ impl Machine {
         }
         session.set_vm_active_bytes(active);
         result
+    }
+
+    /// In particular a native callback can re-register a parent while its
+    /// Prepared/Reconstruct/Each driver is waiting for the child's answer.
+    /// A synchronous cursor drive can call back into the session. Its answer
+    /// or requested child must not use a route withdrawn by that callback.
+    fn after_advance(
+        s: &mut Session,
+        step: super::feedback::Step,
+        parents: &[Frame],
+        blocks: &[super::bytecode::Block],
+        at: super::bytecode::Stamp,
+        #[cfg(test)] listener: Option<super::oracle::Key>,
+    ) -> Result<super::feedback::Step, EvalError> {
+        if at != super::bytecode::Stamp::new(s) {
+            Self::check_waiting(parents, blocks, s)?;
+        }
+        #[cfg(test)]
+        if let (Some(key), super::feedback::Step::Evaluate(expr)) = (listener, &step) {
+            s.vm_issue_key(key, super::oracle::Event::ChildIssue(expr))?;
+            if at != super::bytecode::Stamp::new(s) {
+                Self::check_waiting(parents, blocks, s)?;
+            }
+        }
+        Ok(step)
+    }
+    pub(in crate::runtime::vm) fn recheck_callers(&self, s: &Session) -> Result<(), EvalError> {
+        Self::check_waiting(&self.frames, &self.program.blocks, s)
+    }
+    pub(in crate::runtime::vm) fn check_waiting(
+        frames: &[Frame],
+        blocks: &[super::bytecode::Block],
+        s: &Session,
+    ) -> Result<(), EvalError> {
+        for frame in frames {
+            if let Frame::Code(code) = frame {
+                if code.pc != 0 {
+                    blocks[code.block].check_issue(s, code.last_pc)?;
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Re-evaluate the conditions an in-place literal transition inherits

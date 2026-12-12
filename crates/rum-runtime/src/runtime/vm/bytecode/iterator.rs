@@ -70,6 +70,7 @@ impl Program {
         s: &Session,
         expr: Expr,
         base: usize,
+        #[cfg(test)] name: Option<rum_core::Symbol>,
         owner: &mut Option<Box<BodyBlock>>,
     ) -> Result<Code, EvalError> {
         let headroom = if self.tracing || self.profile.is_some() || s.current_memory_limit.is_some()
@@ -84,13 +85,19 @@ impl Program {
                     .push((body.block, body.after.0, body.after.1));
                 return Ok(Code::new(body.block, base, Vec::new(), None));
             }
-        } else if let Some(bytes) = headroom {
-            return self.temporary_code(s, expr, base, false, Some((owner, bytes)));
         }
+        let retain = owner.is_none().then_some(headroom).flatten();
         if let Some(stale) = owner.take() {
             stale.release(self);
         }
-        self.temporary_code(s, expr, base, false, None)
+        #[cfg(test)]
+        let watch = name.and_then(|name| s.vm_event_key(name).map(|_| (name, expr.clone())));
+        let code = self.temporary_code(s, expr, base, false, retain.map(|bytes| (owner, bytes)))?;
+        #[cfg(test)]
+        if let Some((name, expr)) = watch {
+            self.blocks[code.block].body_listener = s.vm_body_compiled(name, &expr);
+        }
+        Ok(code)
     }
 }
 
@@ -119,7 +126,7 @@ mod tests {
                     }
                 }
                 let code = program
-                    .iterator_code(&s, expr.clone(), 0, &mut owner)
+                    .iterator_code(&s, expr.clone(), 0, None, &mut owner)
                     .unwrap();
                 if turn == 0 {
                     assert!(owner.is_some());
@@ -152,7 +159,9 @@ mod tests {
             .unwrap();
         let before = p.watermark();
         let mut owner = None;
-        let code = p.iterator_code(&s, lhs.clone(), 0, &mut owner).unwrap();
+        let code = p
+            .iterator_code(&s, lhs.clone(), 0, None, &mut owner)
+            .unwrap();
         let after = p.watermark();
         p.definition(&s, &lhs, &Expr::small_integer(9), None)
             .unwrap();

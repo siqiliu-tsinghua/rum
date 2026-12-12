@@ -58,7 +58,6 @@ fn session() -> Session {
     test_builtins::register_test_control_builtins(&mut s);
     test_builtins::register_test_arithmetic_builtins(&mut s);
     test_builtins::register_test_rewrite_builtins(&mut s);
-    s.bind_core_vm_builtins();
     s
 }
 

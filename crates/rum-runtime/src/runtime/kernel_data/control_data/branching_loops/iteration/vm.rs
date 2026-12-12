@@ -147,6 +147,11 @@ impl Iteration {
         }
     }
 
+    #[cfg(test)]
+    pub(in crate::runtime) fn observation_head(&self) -> Symbol {
+        self.name
+    }
+
     pub(in crate::runtime) fn awaiting_body(&self) -> bool {
         matches!(self.pending, Pending::Body { .. })
     }

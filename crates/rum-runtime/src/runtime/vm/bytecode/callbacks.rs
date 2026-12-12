@@ -12,6 +12,7 @@ impl Compiler<'_, '_> {
         &mut self,
         function: &Expr,
         arity: usize,
+        #[cfg(test)] owner: Symbol,
     ) -> Result<usize, EvalError> {
         let mut locals = self.locals.to_vec();
         let body = match canonical_call_args(function, "Function") {
@@ -32,18 +33,38 @@ impl Compiler<'_, '_> {
             }
             _ => return Err(error("expected a Function callback")),
         };
-        self.program.block(self.reads, body, &locals, false)
+        if let Expr::Call { head, .. } = function {
+            if let Some(name) = expr_as_symbol(head) {
+                self.checked_route(*name)?;
+            }
+        }
+        let block = self.program.block(self.reads, body, &locals, false)?;
+        #[cfg(test)]
+        {
+            self.program.blocks[block].callback_body = true;
+            self.program.blocks[block].body_listener =
+                self.reads.session.vm_body_compiled(owner, body);
+        }
+        Ok(block)
     }
 
     pub(super) fn emit_traversal(
         &mut self,
+        name: Symbol,
         mode: Traversal,
         function: &Expr,
         seed: Option<&Expr>,
         source: &Expr,
     ) -> Result<(), EvalError> {
         let arity = if seed.is_some() { 2 } else { 1 };
-        let block = self.callback_block(function, arity)?;
+        let block = self.callback_block(
+            function,
+            arity,
+            #[cfg(test)]
+            name,
+        )?;
+        #[cfg(not(test))]
+        let _ = name;
         if let Some(seed) = seed {
             self.child(seed, 1, false)?;
         }

@@ -97,12 +97,6 @@ pub(super) const SUPPORT: &[&str] = &[
     "ClearAttributes",
 ];
 
-pub(super) fn admits(symbol: &Symbol) -> bool {
-    // These families share the Scoped opcode and occupy the suffix of the
-    // installed binding index. Registration and attribute checks still run at dispatch.
-    super::binding_index(symbol).is_some_and(|index| index >= super::FIRST_SCOPE_BINDING)
-}
-
 pub(super) fn is_status(value: &Expr) -> bool {
     use crate::runtime::kernel_data::control_data::{is_failure_expr, is_success_expr};
     is_failure_expr(value) || is_success_expr(value)
@@ -145,11 +139,14 @@ pub(in crate::runtime) enum Phase {
     EmitMessage(MessageNameKey, SharedArgs),
     Status(Box<crate::runtime::kernel_data::control_data::VmStatus>),
     FunctionResult,
+    /// Same return contract; the prepared callback owns the body's observation.
+    #[cfg(test)]
+    ObservedFunction(super::oracle::Key),
     OwnGuard(Symbol, Expr, SharedArgs, usize),
     Monitor(Box<crate::runtime::debug_tools::VmMonitor>),
     Trial(Expr, super::retirement::Trial),
     #[cfg(any(test, feature = "test-continuation-slots"))]
-    ObserveInput(Symbol),
+    ObserveInput(super::oracle::Waiting),
     File(Box<FileCursor>),
     Loader(Box<loading::Loader>),
     SetOptions(Vec<Symbol>, bool, SharedArgs),
@@ -209,6 +206,8 @@ pub(in crate::runtime) enum Phase {
 
 #[derive(rum_derive::FrameRootTrace)]
 pub(in crate::runtime) enum Retirement {
+    #[cfg(test)]
+    Observed(super::oracle::Key),
     Monitor,
     MonitorCallbacks,
     Trial(super::retirement::Trial),
@@ -244,6 +243,8 @@ impl Retirement {
 
     pub(super) fn restore(&self, c: &mut AbandonmentContext<'_>) {
         match self {
+            #[cfg(test)]
+            Self::Observed(key) => c.notify_vm_retirement(*key),
             Self::AbortCheckpoint(depth) => c.restore_abort_checkpoint(*depth),
             Self::Reap => c.pop_reap_scope(),
             Self::Trial(trial) => c.restore_vm_trial(trial),
@@ -316,6 +317,8 @@ impl Scope {
 impl Phase {
     pub(super) fn retirement(&self) -> Option<Retirement> {
         Some(match self {
+            #[cfg(test)]
+            Self::ObserveInput(wait) => return wait.listener.map(Retirement::Observed),
             Self::CleanupInit(_, cleanup) | Self::CleanupPrimary(cleanup) => {
                 Retirement::Cleanup(cleanup.clone())
             }
@@ -402,6 +405,8 @@ impl Phase {
                     Next::OwnValue(name, body)
                 })
             }
+            #[cfg(test)]
+            Self::ObservedFunction(_) => s.vm_finish_function_application(result).map(Next::Return),
             Self::FunctionResult => s.vm_finish_function_application(result).map(Next::Return),
             Self::AssertFunction(args) => s.vm_assert_test(args, result?),
             Self::AssertTest(args, function) => s.vm_assert_finish(args, function, result?),
@@ -489,10 +494,6 @@ pub(super) fn start(
     args: SharedArgs,
     handler: BuiltinFn,
 ) -> Result<Next, EvalError> {
-    #[cfg(any(test, feature = "test-continuation-slots"))]
-    if s.vm_is_witness(name) {
-        return s.vm_run_witness(name, &args);
-    }
     match name.name() {
         n if super::loops::FAMILY.contains(&n) => super::loops::start(s, name, args),
         "Catch" | "CatchExceptions" | "Reap" | "Sow" => matches::start(s, name, args),
@@ -624,9 +625,14 @@ impl Machine {
         if let Some(Frame::Scope(scope)) = self.frames.last_mut() {
             if let Phase::Iterator(iter) = &mut scope.phase {
                 if iter.awaiting_body() {
-                    let code =
-                        self.program
-                            .iterator_code(s, expr, self.values.len(), &mut iter.block)?;
+                    let code = self.program.iterator_code(
+                        s,
+                        expr,
+                        self.values.len(),
+                        #[cfg(test)]
+                        Some(iter.observation_head()),
+                        &mut iter.block,
+                    )?;
                     self.frames.push(Frame::Code(code));
                     return Ok(());
                 }

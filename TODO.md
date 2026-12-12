@@ -448,7 +448,22 @@ v0.3.0 was tagged 2026-12-01 at `72b3e5d3`; release notes are in `CHANGELOG.md`.
   2026-12-12: option A — port the missing language surface first, then
   flip. The user confirmed the P1-P10 plan, its budget (318/59; 3x
   954/177; through D1 493/64; through D2 1,033/72) and the override
-  contract on 2026-12-12; P1 started. Design note
+  contract on 2026-12-12; P1 landed 2026-12-13 at 63 files (57 modified,
+  6 new; nominal 22/5, stop 66/15). P1 ported route exclusivity (owner /
+  issue / opcode / state, per-block revalidation guards), typed observers
+  and fixture-only bindings; the four ordinary Cases/DeleteCases/Replace
+  reds closed, the 65 canaries stayed green on real VM paths, and the four
+  observer falsifiers fired red. Gate-found repairs in the same commit:
+  Prepared compile/issue attribute split; grant slots 72->16 B; replaced
+  Feedback refusal moved to issue; `Protected` normalization in the stale
+  attribute guard; host-input deadline before conversion while the generic
+  typed resume keeps slot validation first. Default CLI stayed
+  `dab750bb...`. Four `restore_boundary` rehearsal names are a pinned
+  walker / census-flip construction deviation reproduced identically on
+  pristine HEAD plus the same glue; accepted as a D1 adaptation obligation
+  (`.temp/vm-d/port/director/P1-adjudication.md`; user confirmation
+  pending). Open residual: the guard's non-`Protected` attribute-change
+  branch has no direct falsifier. Design note
   `docs/dev/suspension-vm-stage-d-port-2026-12-12.md`; evidence and
   planning appendix in `.temp/vm-d/port/` and
   `.temp/vm-d/step0/analysis-feature/verdict.md`.

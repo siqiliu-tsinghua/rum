@@ -666,7 +666,7 @@ fn dropped_accepted_ticket_and_generation_rotation_retire_handles() {
 #[test]
 fn accepted_script_and_file_stop_before_later_forms_after_cancellation() {
     let mut script_session = session_with_test_control_builtins();
-    script_session.register_builtin(BuiltinSpec::ordinary(
+    script_session.register_vm_test_callback(BuiltinSpec::ordinary(
         "TestEvaluationStarted",
         "Marks the accepted script's first form as started.",
         mark_file_request_evaluation_started,
@@ -703,7 +703,7 @@ fn accepted_script_and_file_stop_before_later_forms_after_cancellation() {
         "TestEvaluationStarted[]\nlaterFileForm404 = 1",
     );
     let mut file_session = session_with_test_control_builtins();
-    file_session.register_builtin(BuiltinSpec::ordinary(
+    file_session.register_vm_test_callback(BuiltinSpec::ordinary(
         "TestEvaluationStarted",
         "Marks the accepted file's first form as started.",
         mark_file_request_evaluation_started,
@@ -813,7 +813,7 @@ fn file_request_maps_resource_limit_exit_and_cancel_errors() {
     let dir = TempDirGuard::new("request-cancel");
     let file = dir.write("cancel.rum", "TestEvaluationStarted[]; Do[x = 1, 50000000]");
     let mut session = session_with_test_control_builtins();
-    session.register_builtin(BuiltinSpec::ordinary(
+    session.register_vm_test_callback(BuiltinSpec::ordinary(
         "TestEvaluationStarted",
         "Marks that a cancellation-test file evaluation reached builtin dispatch.",
         mark_file_request_evaluation_started,

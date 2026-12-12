@@ -11,7 +11,10 @@ pub type Preflight = fn(&Session, &[Expr], bool, bool) -> Result<(), EvalError>;
 impl Session {
     #[doc(hidden)]
     pub fn install_vm_iterator_preflight(&mut self, check: Preflight) {
-        if self.engine.enabled() {
+        if let super::Mode::Vm(debug) = &mut self.engine.mode {
+            debug
+                .bindings
+                .installed_driver(super::routes::DriverKind::Iterator);
             self.engine.iterator_preflight = Some(check);
         }
     }
@@ -46,6 +49,8 @@ pub(super) fn start(s: &mut Session, name: Symbol, args: SharedArgs) -> Result<N
                     .engine
                     .iterator_preflight
                     .ok_or_else(|| super::error("missing stdlib iterator preflight"))?;
+                #[cfg(test)]
+                s.vm_issue_event(name, super::oracle::Event::DriverCallback)?;
                 check(
                     s,
                     &args,

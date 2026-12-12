@@ -303,12 +303,12 @@ pub(in crate::runtime) fn register_test_arithmetic_builtins(session: &mut Sessio
     ];
 
     for spec in specs {
-        session.register_builtin(spec);
+        session.register_vm_fixture(spec);
     }
 }
 
 pub(in crate::runtime) fn register_test_compound_expression_builtin(session: &mut Session) {
-    session.register_builtin(BuiltinSpec::ordinary_with_hold(
+    session.register_vm_fixture(BuiltinSpec::ordinary_with_hold(
         "CompoundExpression",
         "Test-local control builtin.",
         HoldAttribute::HoldAll,
@@ -318,7 +318,7 @@ pub(in crate::runtime) fn register_test_compound_expression_builtin(session: &mu
 }
 
 pub(in crate::runtime) fn register_test_if_builtin(session: &mut Session) {
-    session.register_builtin(BuiltinSpec::ordinary_with_hold(
+    session.register_vm_fixture(BuiltinSpec::ordinary_with_hold(
         "If",
         "Test-local control builtin.",
         HoldAttribute::HoldRest,
@@ -328,7 +328,7 @@ pub(in crate::runtime) fn register_test_if_builtin(session: &mut Session) {
 }
 
 pub(in crate::runtime) fn register_test_return_builtin(session: &mut Session) {
-    session.register_builtin(BuiltinSpec::ordinary(
+    session.register_vm_fixture(BuiltinSpec::ordinary(
         "Return",
         "Test-local control builtin.",
         test_control_return,
@@ -337,7 +337,8 @@ pub(in crate::runtime) fn register_test_return_builtin(session: &mut Session) {
 }
 
 pub(in crate::runtime) fn register_test_sameq_builtin(session: &mut Session) {
-    session.register_builtin(BuiltinSpec::ordinary(
+    // The primitive calls this actual handler; do not substitute stdlib equality.
+    session.register_vm_fixture(BuiltinSpec::ordinary(
         "SameQ",
         "Test-local structural equality builtin.",
         test_same_q,
@@ -346,13 +347,16 @@ pub(in crate::runtime) fn register_test_sameq_builtin(session: &mut Session) {
 }
 
 pub(in crate::runtime) fn register_test_first_builtin(session: &mut Session) {
-    session.register_builtin(BuiltinSpec::ordinary_with_hold(
-        "First",
-        "Test-local structural first builtin.",
-        HoldAttribute::HoldRest,
-        test_first,
-        MemoryGrowthContract::NonAmplifying,
-    ));
+    session.register_vm_test_tail(
+        BuiltinSpec::ordinary_with_hold(
+            "First",
+            "Test-local structural first builtin.",
+            HoldAttribute::HoldRest,
+            test_first,
+            MemoryGrowthContract::NonAmplifying,
+        ),
+        first_step,
+    );
 }
 
 pub(in crate::runtime) fn register_test_vm_template_builtins(session: &mut Session) {
@@ -450,7 +454,7 @@ pub(in crate::runtime) fn register_test_control_builtins(session: &mut Session) 
     ];
 
     for spec in specs {
-        session.register_builtin(spec);
+        session.register_vm_fixture(spec);
     }
 }
 
@@ -466,7 +470,7 @@ pub(in crate::runtime) fn register_test_rewrite_builtins(session: &mut Session) 
     ];
 
     for spec in specs {
-        session.register_builtin(spec);
+        session.register_vm_fixture(spec);
     }
 }
 
@@ -501,13 +505,17 @@ fn test_same_q(_session: &mut Session, _head: &Expr, args: &SharedArgs) -> Resul
 }
 
 fn test_first(session: &mut Session, head: &Expr, args: &SharedArgs) -> Result<Expr, EvalError> {
-    let args = args.as_ref();
-    let [expr] = args else {
-        return Ok(Expr::call(head.clone(), args.to_vec()));
-    };
-
-    match expr {
-        Expr::Call { args, .. } if !args.is_empty() => session.evaluate(args[0].clone()),
-        _ => Ok(Expr::call(head.clone(), args.to_vec())),
+    match first_step(head, args) {
+        std::ops::ControlFlow::Break(value) => Ok(value),
+        std::ops::ControlFlow::Continue(child) => session.evaluate(child),
     }
+}
+
+fn first_step(head: &Expr, args: &SharedArgs) -> std::ops::ControlFlow<Expr, Expr> {
+    if let [Expr::Call { args: items, .. }] = args.as_ref() {
+        if let Some(child) = items.first() {
+            return std::ops::ControlFlow::Continue(child.clone());
+        }
+    }
+    std::ops::ControlFlow::Break(Expr::call_with_shared_args(head.clone(), args.clone()))
 }

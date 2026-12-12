@@ -56,7 +56,6 @@ impl Machine {
         };
         if !rule.is_system_name("Rule")
             || rule.identity().is_some()
-            || !s.engine.supports(&rule)
             || s.attribute_set_for_symbol(&rule) != default_system_attribute_set(&rule)
             || !s
                 .builtin_dispatch_spec_for_symbol(&rule)

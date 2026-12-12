@@ -534,7 +534,7 @@ impl Session {
     #[cfg(any(test, feature = "suspension-vm"))]
     pub(in crate::runtime) fn resume_lone_vm(
         &mut self,
-        reply: Option<String>,
+        reply: Option<impl Into<String>>,
     ) -> Result<Expr, EvalError> {
         let _entry = NativeStackEntry::enter();
         let mut owner = self
@@ -564,7 +564,7 @@ impl Session {
         // acknowledgement is discarded by the VM before touching the operands.
         let wake = self
             .poll_resumed_native_stack()
-            .map(|()| reply.map_or_else(|| system_expr("Null"), Expr::string));
+            .and_then(|()| self.checked_vm_reply(reply));
         match frame.resume(self, wake) {
             FrameAction::Complete(outcome) => {
                 if matches!(outcome, Err(crate::suspended_request_error!(EvalError))) {
@@ -756,7 +756,102 @@ impl Session {
             None
         };
         let outcome = Ok(Slot::Value(Expr::string(input.into())));
+        let result = self.drive_resuming_frames::<O>(outcome);
+        if result.is_err() {
+            self.unwind_continuation_fault();
+        }
+        self.guest_form = previous_guest_form;
 
+        self.replace_accounted_evaluation_stack(saved_stack);
+        self.evaluation_depth = saved_depth;
+
+        match result {
+            Err(fault) => {
+                if let Some(displaced) = displaced_guest_environment {
+                    displaced.restore(self);
+                }
+                Err(fault.into_error())
+            }
+            Ok(Ok(value)) => {
+                self.finish_completed_resumption();
+                Ok(value)
+            }
+            Ok(Err(EvalError::InputRequired { request })) => {
+                debug_assert!(self.resuming_suspension.is_none());
+                if let Some(displaced) = displaced_guest_environment {
+                    displaced.restore(self);
+                }
+                Err(EvalError::InputRequired { request })
+            }
+            #[cfg(any(test, feature = "suspension-vm"))]
+            Ok(Err(EvalError::VmPaused)) => {
+                if let Some(displaced) = displaced_guest_environment {
+                    displaced.restore(self);
+                }
+                Err(EvalError::VmPaused)
+            }
+            Ok(Err(error)) => {
+                self.finish_completed_resumption();
+                Err(error)
+            }
+        }
+    }
+
+    /// Host input wakes check cancel/deadline before converting or delivering
+    /// the reply. Kept separate from the generic typed resume so its slot
+    /// validation order is unchanged. The default build does not compile it.
+    #[inline(always)]
+    #[cfg(any(test, feature = "suspension-vm"))]
+    fn resume_suspended_slot_host_input<O: SlotValue>(
+        &mut self,
+        input: impl Into<String>,
+    ) -> Result<O, EvalError> {
+        let _entry = NativeStackEntry::enter();
+        debug_assert!(
+            self.resuming_suspension.is_none(),
+            "a Session resumes only one suspended evaluation at a time"
+        );
+        self.resuming_suspension = Some(
+            self.take_accounted_pending_suspension_for_resume()
+                .expect("resume requires a pending suspended evaluation"),
+        );
+        self.refresh_memory_owner(
+            crate::runtime::debug_tools::resources::MemoryOwner::ResumingSuspension,
+        );
+        let active_stack = std::mem::take(
+            &mut self
+                .resuming_suspension
+                .as_mut()
+                .expect("resuming suspension was just installed")
+                .active_stack,
+        );
+        self.refresh_memory_owner(
+            crate::runtime::debug_tools::resources::MemoryOwner::ResumingSuspension,
+        );
+        let saved_stack = self.replace_accounted_evaluation_stack(active_stack);
+        // The first queue cell restores its independently captured logical depth.
+        let saved_depth = self.evaluation_depth;
+        self.pending_input_request = None;
+        self.refresh_memory_owner(
+            crate::runtime::debug_tools::resources::MemoryOwner::PendingInputRequest,
+        );
+        let previous_guest_form = self.guest_form;
+        let displaced_guest_environment = if let Some(environment) = self
+            .resuming_suspension
+            .as_mut()
+            .expect("resuming owner is installed")
+            .guest_form_environment
+            .take()
+        {
+            Some(environment.install_for_resume(self))
+        } else {
+            None
+        };
+        let outcome = if self.engine.enabled() {
+            self.checked_vm_reply(Some(input)).map(Slot::Value)
+        } else {
+            Ok(Slot::Value(Expr::string(input.into())))
+        };
         let result = self.drive_resuming_frames::<O>(outcome);
         if result.is_err() {
             self.unwind_continuation_fault();
@@ -854,6 +949,10 @@ impl<'a> AbandonmentContext<'a> {
 
 #[cfg(any(test, feature = "suspension-vm"))]
 impl AbandonmentContext<'_> {
+    #[cfg(test)]
+    pub(in crate::runtime) fn notify_vm_retirement(&self, key: crate::runtime::vm::oracle::Key) {
+        self.session.vm_note_retirement(key, self.reason);
+    }
     pub(in crate::runtime) fn restore_vm_trial(
         &mut self,
         trial: &crate::runtime::vm::retirement::Trial,
@@ -896,7 +995,7 @@ impl SuspendedEvaluation {
 impl Session {
     pub(in crate::runtime) fn resume_vm_boundary(
         &mut self,
-        reply: Option<String>,
+        reply: Option<impl Into<String>>,
     ) -> Result<Expr, EvalError> {
         let wait = self
             .pending_suspension
@@ -920,7 +1019,51 @@ impl Session {
         }
         // The native continuation consumes its reply at the head of the queue.
         // The validated result reaches the machine in its expression slot.
-        self.resume_suspended_evaluation(reply.unwrap_or_default())
+        // A host input wake checks cancel/deadline before conversion; the
+        // generic typed resume keeps its own continuation slot validation
+        // order, so an error identity survives an expired success check.
+        match reply {
+            Some(line) => self.resume_suspended_slot_host_input(line),
+            None => self.resume_suspended_evaluation(""),
+        }
+    }
+
+    #[cfg(test)]
+    pub(in crate::runtime) fn pending_vm_return_slots(&self) -> usize {
+        let mut count = 0;
+        if let Some(owner) = self.pending_suspension.as_ref() {
+            owner.frames.visit(|entry| {
+                if matches!(entry, EntryRef::Legacy(f) if f.vm_role() == VmRole::Machine) {
+                    count += 1;
+                }
+            });
+        }
+        count
+    }
+
+    /// Convert host input at the wake slot, after reinstalling the original
+    /// guest environment. Keep diagnostic text only if it was really read.
+    pub(in crate::runtime) fn resume_vm_with_input(
+        &mut self,
+        raw: impl Into<String>,
+    ) -> (Result<Expr, EvalError>, Option<String>) {
+        struct Reply<F>(F);
+        impl<F: FnOnce() -> String> From<Reply<F>> for String {
+            fn from(reply: Reply<F>) -> Self {
+                reply.0()
+            }
+        }
+        let mut text = None;
+        let outcome = self.resume_vm_boundary(Some(Reply(|| text.insert(raw.into()).clone())));
+        (outcome, text)
+    }
+
+    fn checked_vm_reply(&self, raw: Option<impl Into<String>>) -> Result<Expr, EvalError> {
+        self.poll_vm_wake()?;
+        let value = raw.map_or_else(|| system_expr("Null"), |line| Expr::string(line.into()));
+        // Into<String> is host code; it may itself signal a cancellation.
+        self.poll_vm_wake()?;
+        Ok(value)
     }
 
     fn park_vm_caller_suffix(&mut self) -> Result<(), EvalError> {

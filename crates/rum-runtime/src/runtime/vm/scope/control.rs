@@ -43,9 +43,7 @@ pub(super) fn start(
             "Evaluate" | "ReleaseHold" | "Map" | "MapIndexed" | "MapAll" | "MapThread" | "KeyMap"
             | "KeyValueMap" | "Values" | "Attributes" | "Failure",
             _,
-        ) => s
-            .run_builtin_handler(handler, &system_expr(n), &args)
-            .map(Next::Return),
+        ) => s.invoke_vm_handler(handler, name, &args).map(Next::Return),
         (
             "Blank" | "PatternTest" | "Pattern" | "Condition" | "Exception" | "OptionsPattern"
             | "Hold" | "HoldComplete",
@@ -60,9 +58,9 @@ pub(super) fn start(
             | "RandomInteger" | "Pause" | "DeclarePackage" | "End" | "EndPackage",
             _,
         )
-        | ("WithCleanup" | "BlockRandom" | "AbortProtect" | "Message" | "SetOptions", _) => s
-            .run_builtin_handler(handler, &system_expr(n), &args)
-            .map(Next::Return),
+        | ("WithCleanup" | "BlockRandom" | "AbortProtect" | "Message" | "SetOptions", _) => {
+            s.invoke_vm_handler(handler, name, &args).map(Next::Return)
+        }
         _ => Err(error(&format!("unsupported VM scope {name}"))),
     }
 }

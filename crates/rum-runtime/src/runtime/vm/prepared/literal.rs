@@ -74,13 +74,24 @@ impl Machine {
                                     update
                                 }
                                 _ => {
+                                    #[cfg(test)]
+                                    let listener = s.vm_event_key(name);
                                     let frame = Prepared {
+                                        #[cfg(test)]
+                                        listener,
                                         apply: false,
                                         base: self.values.len(),
                                         work: vec![Work::StoreUpdate(store)],
                                         original: Some(call),
                                     };
                                     self.frames.push(Frame::Prepared(Box::new(frame)));
+                                    #[cfg(test)]
+                                    if let Some(key) = listener {
+                                        s.vm_issue_key(
+                                            key,
+                                            super::super::oracle::Event::ChildIssue(&update),
+                                        )?;
+                                    }
                                     return self.push_expression(s, update, false);
                                 }
                             };

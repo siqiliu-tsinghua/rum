@@ -5,7 +5,6 @@ use std::time::{Duration, Instant};
 fn exact_session() -> Session {
     let mut s = session();
     test_builtins::register_test_rewrite_builtins(&mut s);
-    s.bind_core_vm_builtins();
     s
 }
 

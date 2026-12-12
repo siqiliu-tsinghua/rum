@@ -9,14 +9,13 @@ fn session() -> Session {
     let mut s = vm_session();
     test_builtins::register_test_control_builtins(&mut s);
     test_builtins::register_test_arithmetic_builtins(&mut s);
-    s.register_builtin(BuiltinSpec::ordinary(
+    s.register_vm_fixture(BuiltinSpec::ordinary(
         "Fold",
         "",
-        |_, _, _| panic!("entered native Fold"),
+        |s, h, _| s.vm_forbidden_native(h, "entered native Fold"),
         MemoryGrowthContract::Incremental,
     ));
     s.install_vm_iterator_preflight(|_, _, _, _| Ok(()));
-    s.bind_core_vm_builtins();
     s
 }
 

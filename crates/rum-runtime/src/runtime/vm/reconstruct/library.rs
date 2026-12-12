@@ -42,6 +42,8 @@ enum Phase {
 pub(in crate::runtime) struct LibraryCall {
     base: usize,
     phase: Phase,
+    #[cfg(test)]
+    pub(in crate::runtime::vm) origin: Symbol,
 }
 
 impl LibraryCall {
@@ -49,6 +51,8 @@ impl LibraryCall {
         Self {
             base,
             phase: Phase::Start(name, args),
+            #[cfg(test)]
+            origin: name,
         }
     }
 
@@ -63,13 +67,20 @@ impl LibraryCall {
         }
         let answer = if waiting { values.pop() } else { None };
         let next = match std::mem::replace(&mut self.phase, Phase::Tail) {
-            Phase::Start(name, args) => s
-                .engine
-                .library
-                .ok_or_else(|| error("missing stdlib cursor driver"))?(
-                s, name, args
-            )?,
-            Phase::Cursor(c, _) => c.advance(s, answer)?,
+            Phase::Start(name, args) => {
+                let drive = s
+                    .engine
+                    .library
+                    .ok_or_else(|| error("missing stdlib cursor driver"))?;
+                #[cfg(test)]
+                s.vm_issue_event(name, super::super::oracle::Event::DriverCallback)?;
+                drive(s, name, args)?
+            }
+            Phase::Cursor(c, _) => {
+                #[cfg(test)]
+                s.vm_issue_event(self.origin, super::super::oracle::Event::DriverCallback)?;
+                c.advance(s, answer)?
+            }
             Phase::Tail => {
                 return answer
                     .map(Step::Return)

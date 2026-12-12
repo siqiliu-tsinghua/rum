@@ -139,7 +139,7 @@ fn child_retirement_then_second_cancel_preserves_caller_and_releases_both_owners
     for (checked, again) in [(false, false), (true, false), (false, true), (true, true)] {
         let mut s = vm_session();
         test_builtins::register_test_control_builtins(&mut s);
-        s.register_builtin(BuiltinSpec::ordinary(
+        s.register_vm_test_callback(BuiltinSpec::ordinary(
             "Echo",
             "",
             |s, _, args| {
@@ -164,7 +164,6 @@ fn child_retirement_then_second_cancel_preserves_caller_and_releases_both_owners
             },
             MemoryGrowthContract::NonAmplifying,
         ));
-        s.bind_core_vm_builtins();
         s.eval_request("x=41").unwrap();
         if checked {
             s.current_time_deadline = Some(Instant::now() + std::time::Duration::from_secs(3600));

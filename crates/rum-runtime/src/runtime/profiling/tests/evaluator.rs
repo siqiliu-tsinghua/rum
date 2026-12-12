@@ -334,7 +334,7 @@ fn lp657_session() -> Session {
         "LpProbeGeneration",
         "LpProbeRollover",
     ] {
-        s.register_builtin(BuiltinSpec::ordinary(
+        s.register_vm_test_callback(BuiltinSpec::ordinary(
             name,
             "Disposable execution-context falsifier.",
             lp657_handler,
@@ -807,7 +807,7 @@ fn lp658_nested_rollover_handler(
 fn lp658_nested_same_session_rollover() {
     let _enabled = test_support::enabled();
     let mut s = lp657_session();
-    s.register_builtin(BuiltinSpec::ordinary(
+    s.register_vm_test_callback(BuiltinSpec::ordinary(
         "LpNestedRollover",
         "Disposable nested execution guard rollover.",
         lp658_nested_rollover_handler,
@@ -849,13 +849,13 @@ fn lp658_observe_deferred_compound(
 fn lp658_deferred_exact_record() {
     let _enabled = test_support::enabled();
     let mut s = lp657_session();
-    s.register_builtin(BuiltinSpec::ordinary(
+    s.register_vm_test_callback(BuiltinSpec::ordinary(
         "RumProfileReset",
         "Actual reset.",
         |s, _, args| s.eval_rum_profile_reset(args.as_ref()),
         MemoryGrowthContract::NonAmplifying,
     ));
-    s.register_builtin(BuiltinSpec::ordinary(
+    s.register_vm_test_callback(BuiltinSpec::ordinary(
         "LpObserveDeferred",
         "Observe the real compound phase.",
         lp658_observe_deferred_compound,
@@ -926,7 +926,7 @@ fn lp660_session() -> Session {
         ("Lp660DeferredNested", lp660_deferred_nested),
         ("Lp660NestedResume", lp660_nested_resume),
     ] {
-        s.register_builtin(BuiltinSpec::ordinary(
+        s.register_vm_test_callback(BuiltinSpec::ordinary(
             name,
             "Disposable combined context falsifier.",
             handler,
@@ -1096,7 +1096,7 @@ fn lp664_carrier_observe(s: &mut Session, _: &Expr, _: &SharedArgs) -> Result<Ex
 fn lp664_carrier_rollover_handoff_reset_private_resume() {
     let enabled = test_support::enabled();
     let mut s = lp657_session();
-    s.register_builtin(BuiltinSpec::ordinary(
+    s.register_vm_test_callback(BuiltinSpec::ordinary(
         "Lp664CarrierObserve",
         "Disposable carrier falsifier.",
         lp664_carrier_observe,
@@ -1152,7 +1152,7 @@ fn lp664_carrier_unwind_restores_outer() {
     assert!(nested.eval_request("InputString[];LpProbePanic[]").is_err());
     LP664_PANIC_RESUME.with_borrow_mut(|slot| *slot = Some(nested));
     let mut outer = lp657_session();
-    outer.register_builtin(BuiltinSpec::ordinary(
+    outer.register_vm_test_callback(BuiltinSpec::ordinary(
         "Lp664CatchResume",
         "Disposable resume unwind falsifier.",
         lp664_catch_resume,
@@ -1186,7 +1186,7 @@ fn lp664_rare_rollover_cost() {
     let enabled = std::env::var_os("LP664_ROLLOVER_ENABLED").is_some();
     let _enabled = enabled.then(test_support::enabled);
     let mut session = lp657_session();
-    session.register_builtin(BuiltinSpec::ordinary(
+    session.register_vm_test_callback(BuiltinSpec::ordinary(
         "Lp664RolloverLoop",
         "Disposable cold-path cost probe.",
         lp664_rollover_loop,
@@ -1303,7 +1303,7 @@ fn lp665_carrier_cap_nested_rollover_external_reset() {
     LP665_CAP_NESTED.with_borrow_mut(|cell| *cell = Some(nested));
     let mut outer = lp660_session();
     outer.eval_rum_profile_reset(&[]).unwrap();
-    outer.register_builtin(BuiltinSpec::ordinary(
+    outer.register_vm_test_callback(BuiltinSpec::ordinary(
         "Lp665NestedCapResume",
         "Disposable exact resumed owner falsifier.",
         lp665_nested_cap_resume,
@@ -1381,7 +1381,7 @@ fn lp665_carrier_cap_unwind_restores_outer() {
     LP664_PANIC_RESUME.with_borrow_mut(|cell| *cell = Some(nested));
     let mut outer = lp657_session();
     outer.eval_rum_profile_reset(&[]).unwrap();
-    outer.register_builtin(BuiltinSpec::ordinary(
+    outer.register_vm_test_callback(BuiltinSpec::ordinary(
         "Lp665CapUnwindObserve",
         "Disposable cap and unwind carrier falsifier.",
         lp665_cap_unwind_observe,

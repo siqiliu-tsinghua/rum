@@ -30,6 +30,7 @@ pub(super) enum Segment {
 
 #[derive(Default)]
 pub(super) struct DebugControl {
+    pub(super) bindings: super::routes::Bindings,
     handle: VmPauseHandle,
     exported: std::cell::Cell<bool>,
     step: Option<u8>,
@@ -39,6 +40,19 @@ pub(super) struct DebugControl {
     monitor_events: std::collections::VecDeque<bool>,
     #[cfg(any(test, feature = "test-continuation-slots"))]
     pub(super) observers: Vec<super::oracle::Observer>,
+}
+
+impl DebugControl {
+    fn test_observer_bytes(&self) -> usize {
+        #[cfg(any(test, feature = "test-continuation-slots"))]
+        {
+            self.observers.capacity() * size_of::<super::oracle::Observer>()
+        }
+        #[cfg(not(any(test, feature = "test-continuation-slots")))]
+        {
+            0
+        }
+    }
 }
 
 impl Engine {
@@ -55,8 +69,23 @@ impl Engine {
             Mode::Vm(debug) => debug
                 .active_bytes
                 .saturating_add(std::mem::size_of::<[usize; 3]>())
-                .saturating_add(debug.monitor_events.capacity()),
+                .saturating_add(debug.monitor_events.capacity())
+                .saturating_add(debug.bindings.bytes())
+                .saturating_add(debug.test_observer_bytes()),
             Mode::Walker => 0,
+        }
+    }
+
+    // Layout inputs to the independent occurrence walk, not the maintained sum.
+    #[cfg(test)]
+    pub(in crate::runtime) fn storage_layout(&self) -> [(usize, usize); 3] {
+        match &self.mode {
+            Mode::Vm(d) => [
+                d.bindings.layout(),
+                (d.monitor_events.capacity(), 1),
+                (d.observers.capacity(), size_of::<super::oracle::Observer>()),
+            ],
+            Mode::Walker => [(0, 0); 3],
         }
     }
 

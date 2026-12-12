@@ -216,6 +216,14 @@ pub(super) fn admitted_symbol(
     session: &mut Session,
     symbol: Symbol,
 ) -> Result<Result<BuiltinFn, Expr>, EvalError> {
+    admit_route(session, symbol, false)
+}
+
+pub(super) fn admit_route(
+    session: &mut Session,
+    symbol: Symbol,
+    fixture_abi: bool,
+) -> Result<Result<BuiltinFn, Expr>, EvalError> {
     let name = symbol.name();
     if session
         .definitions
@@ -230,18 +238,9 @@ pub(super) fn admitted_symbol(
     let handler = spec
         .handler
         .ok_or_else(|| error(&format!("builtin {name} has no handler")))?;
-    let mut attributes = if spec.attributes.is_empty() {
-        crate::runtime::default_system_attribute_set(&symbol)
-    } else {
-        spec.attributes
-    };
-    let mut actual = session.attribute_set_for_symbol(&symbol);
-    if actual != attributes && super::scope::admits(&symbol) {
-        actual.remove(crate::runtime::Attribute::Protected);
-        attributes.remove(crate::runtime::Attribute::Protected);
-    }
-    if !(session.engine.supports(&symbol) || session.vm_witness_admitted(symbol))
-        || actual != attributes
+    let desc = super::routes::descriptor(&symbol);
+    if !(session.engine.state(desc, Some(spec)) == super::routes::State::Canonical || fixture_abi)
+        || !attributes_match(session, symbol, desc, spec)
     {
         return Err(error(&format!(
             "unsupported handler or attributes for {name}"
@@ -252,15 +251,47 @@ pub(super) fn admitted_symbol(
         .map(|()| handler))
 }
 
+pub(super) fn attributes_match(
+    session: &Session,
+    symbol: Symbol,
+    desc: Option<super::routes::Descriptor>,
+    spec: crate::runtime::BuiltinSpec,
+) -> bool {
+    let mut attributes = if spec.attributes.is_empty() {
+        crate::runtime::default_system_attribute_set(&symbol)
+    } else {
+        spec.attributes
+    };
+    let mut actual = session.attribute_set_for_symbol(&symbol);
+    if actual != attributes && desc.is_some_and(|d| d.scoped()) {
+        actual.remove(crate::runtime::Attribute::Protected);
+        attributes.remove(crate::runtime::Attribute::Protected);
+    }
+    actual == attributes
+}
+
+impl Session {
+    /// Enter this already-admitted native ABI. Neither subscribing to the
+    /// event nor having a registered handler is admission.
+    pub(in crate::runtime::vm) fn invoke_vm_handler(
+        &mut self,
+        handler: BuiltinFn,
+        name: Symbol,
+        args: &SharedArgs,
+    ) -> Result<Expr, EvalError> {
+        #[cfg(test)]
+        self.vm_issue_event(name, super::oracle::Event::NativeHandler)?;
+        self.run_builtin_handler(handler, &Expr::Atom(Atom::Symbol(name)), args)
+    }
+}
+
 pub(super) fn dispatch(
     session: &mut Session,
     symbol: Symbol,
     args: SharedArgs,
 ) -> Result<Expr, EvalError> {
     match admitted_symbol(session, symbol)? {
-        Ok(handler) => {
-            session.run_builtin_handler(handler, &Expr::Atom(Atom::Symbol(symbol)), &args)
-        }
+        Ok(handler) => session.invoke_vm_handler(handler, symbol, &args),
         Err(denied) => Ok(denied),
     }
 }

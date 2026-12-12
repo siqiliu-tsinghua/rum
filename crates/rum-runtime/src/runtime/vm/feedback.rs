@@ -130,6 +130,8 @@ impl Feedback {
         if values.len().checked_sub(self.base) != Some(usize::from(self.awaiting_answer)) {
             return Err(super::error("invalid feedback return slot"));
         }
+        #[cfg(test)]
+        session.vm_issue_event(self.name, super::oracle::Event::DriverCallback)?;
         let answer = if self.awaiting_answer {
             values.pop()
         } else {

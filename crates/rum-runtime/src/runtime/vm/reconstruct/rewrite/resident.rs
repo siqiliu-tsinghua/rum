@@ -36,7 +36,6 @@ fn bare(s: &Session, name: &Symbol) -> bool {
 
 fn standard(s: &Session, name: &Symbol) -> bool {
     bare(s, name)
-        && s.engine.supports(name)
         && s.builtin_dispatch_spec_for_symbol(name)
             .is_some_and(|spec| {
                 let attrs = if spec.attributes.is_empty() {
@@ -44,7 +43,9 @@ fn standard(s: &Session, name: &Symbol) -> bool {
                 } else {
                     spec.attributes
                 };
-                spec.handler.is_some()
+                s.engine
+                    .state(crate::runtime::vm::routes::descriptor(name), Some(spec))
+                    == crate::runtime::vm::routes::State::Canonical
                     && spec.dispatch != BuiltinDispatch::Ordinary
                     && s.capability_policy().allows(spec.capability)
                     && s.attribute_set_for_symbol(name) == attrs

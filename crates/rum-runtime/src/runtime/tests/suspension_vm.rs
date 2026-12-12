@@ -14,21 +14,20 @@ fn vm_session() -> Session {
     // The runtime crate has no stdlib dependency. Its Map instruction must
     // drive the callback itself. The session/trace tests install the real spec.
     for name in ["Map", "Scan"] {
-        session.register_builtin(BuiltinSpec::ordinary(
+        session.register_vm_fixture(BuiltinSpec::ordinary(
             name,
             "",
-            |_, _, _| panic!("VM entered a native callback loop"),
+            |s, h, _| s.vm_forbidden_native(h, "VM entered a native callback loop"),
             MemoryGrowthContract::Incremental,
         ));
     }
-    session.register_builtin(BuiltinSpec::ordinary_with_hold(
+    session.register_vm_fixture(BuiltinSpec::ordinary_with_hold(
         "Table",
         "",
         HoldAttribute::HoldAll,
-        |_, _, _| panic!("VM entered native iterator"),
+        |s, h, _| s.vm_forbidden_native(h, "VM entered native iterator"),
         MemoryGrowthContract::Incremental,
     ));
-    session.bind_core_vm_builtins();
     session
 }
 
@@ -166,7 +165,6 @@ fn active_vm_bytes_transfer_to_pending_and_release_on_completion_and_cancel() {
             Session::new()
         };
         test_builtins::register_test_vm_template_builtins(&mut s);
-        s.bind_core_vm_builtins();
         s.resource_limits.eval_memory_limit = Some(usize::MAX);
         s
     };
@@ -236,13 +234,12 @@ fn feedback_driver_parks_a_typed_cursor_and_one_child_return_slot() {
     use crate::runtime::vm::feedback::{Cursor, Driver, Predicate, Step};
     let _entry = NativeStackEntry::enter();
     let mut s = vm_session();
-    s.register_builtin(BuiltinSpec::ordinary(
+    s.register_vm_fixture(BuiltinSpec::ordinary(
         "Select",
         "",
-        |_, _, _| panic!("entered native predicate loop"),
+        |s, h, _| s.vm_forbidden_native(h, "entered native predicate loop"),
         MemoryGrowthContract::Incremental,
     ));
-    s.bind_core_vm_builtins();
     let driver: Driver = |session, _, args, cursor, answer| match (cursor, answer) {
         (start @ Cursor::Start, None) => {
             let Expr::Call { args: items, .. } = &args[0] else {
@@ -355,7 +352,6 @@ fn nested_scopes_park_on_the_vm_and_disarm_in_return_order() {
     let _entry = NativeStackEntry::enter();
     let mut session = vm_session();
     test_builtins::register_test_control_builtins(&mut session);
-    session.bind_core_vm_builtins();
     let expr=session.lower_text(r#"WithCleanup[WithCleanup[InputString["body"], InputString["inner"]], InputString["outer"]]"#).unwrap();
     let mut machine = Machine::new(&session, expr).unwrap();
     for (prompt, arms) in [("body", 2), ("inner", 1), ("outer", 0)] {
@@ -402,13 +398,12 @@ fn reconstruction_and_comparison_charge_the_parked_cursor_and_release_it() {
         let mut small = 0;
         for (capacity, cancel) in [(1, false), (256, false), (256, true)] {
             let mut s = vm_session();
-            s.register_builtin(BuiltinSpec::ordinary(
+            s.register_vm_fixture(BuiltinSpec::ordinary(
                 name,
                 "",
-                |_, _, _| panic!("entered native cursor"),
+                |s, h, _| s.vm_forbidden_native(h, "entered native cursor"),
                 MemoryGrowthContract::Incremental,
             ));
-            s.bind_core_vm_builtins();
             s.install_vm_cursor_driver(|_, _, args| {
                 let Expr::Atom(Atom::Integer(n)) = &args[0] else {
                     panic!("cursor capacity")

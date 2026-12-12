@@ -204,6 +204,7 @@ impl Machine {
         s: &mut Session,
         function: Expr,
         args: Vec<Expr>,
+        #[cfg(test)] listener: Option<super::super::oracle::Key>,
     ) -> Result<(), EvalError> {
         if let Some(&name) = expr_as_symbol(&function).filter(|n| !n.is_system()) {
             return match <[Expr; 1]>::try_from(args) {
@@ -258,9 +259,17 @@ impl Machine {
                 substitute_lexical_bindings(body, &bindings, &BTreeSet::new())
             }
         };
-        self.scope_step(
-            s,
-            super::super::scope::Next::Eval(body, super::super::scope::Phase::FunctionResult),
-        )
+        use super::super::scope::{Next, Phase};
+        let phase = Phase::FunctionResult;
+        #[cfg(test)]
+        let phase = if let Some(key) = listener {
+            // This is the application, not the preparation of its arguments.
+            s.vm_issue_key(key, super::super::oracle::Event::Callback)?;
+            self.recheck_callers(s)?;
+            Phase::ObservedFunction(key)
+        } else {
+            phase
+        };
+        self.scope_step(s, Next::Eval(body, phase))
     }
 }

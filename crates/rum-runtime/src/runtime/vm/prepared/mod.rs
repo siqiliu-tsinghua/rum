@@ -104,6 +104,9 @@ enum Work {
 pub(in crate::runtime) struct Prepared {
     base: usize,
     work: Vec<Work>,
+    /// Starts only when argument preparation has finished and admission succeeded.
+    #[cfg(test)]
+    pub(super) listener: Option<super::oracle::Key>,
     pub(super) original: Option<Expr>,
     pub(super) apply: bool,
 }
@@ -120,6 +123,8 @@ impl Prepared {
             work: Vec::new(),
             original: None,
             apply: false,
+            #[cfg(test)]
+            listener: None,
         };
         if s.builtin_dispatch_spec_for_symbol(&name)
             .is_some_and(|spec| spec.dispatch == BuiltinDispatch::Ordinary)
@@ -148,6 +153,8 @@ impl Prepared {
             work: Vec::new(),
             original: None,
             apply: true,
+            #[cfg(test)]
+            listener: None,
         };
         frame.arguments(head, args, attrs, false);
         frame
@@ -288,6 +295,10 @@ impl Prepared {
             values.push(denied);
             return Ok(());
         }
+        #[cfg(test)]
+        {
+            self.listener = s.vm_event_key(name);
+        }
         match (name.name(), args.as_ref()) {
             ("Set", [lhs, rhs]) => {
                 self.work.push(Work::Set(lhs.clone()));
@@ -363,6 +374,8 @@ fn association_stage(
         .engine
         .association
         .ok_or_else(|| error("missing stdlib association driver"))?;
+    #[cfg(test)]
+    s.vm_issue_event(name, super::oracle::Event::DriverCallback)?;
     driver(s, name, args, stage)
 }
 

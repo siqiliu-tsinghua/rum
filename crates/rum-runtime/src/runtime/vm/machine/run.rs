@@ -18,6 +18,13 @@ use crate::runtime::{
 use rum_core::{Atom, Expr, Symbol};
 
 impl Machine {
+    fn literal_stable(s: &mut Session, value: &Expr) -> bool {
+        match value {
+            Expr::Atom(Atom::Symbol(name)) => s.symbol_is_atom_evaluation_stable(name),
+            Expr::Atom(_) => true,
+            Expr::Call { .. } => s.cached_expr_is_evaluation_stable(value),
+        }
+    }
     pub(super) fn run(
         &mut self,
         session: &mut Session,
@@ -27,6 +34,8 @@ impl Machine {
         if session.has_up_value_definitions && !guest::supported_upvalues(session) {
             return Err(error("unsupported session upvalues"));
         }
+        // Start a new validation interval on every wake, including a thread handoff.
+        let mut checked = None;
         'turn: while !self.frames.is_empty() {
             #[cfg(test)]
             {
@@ -36,6 +45,11 @@ impl Machine {
             poll_interrupt(session)?;
             session.enforce_active_time_limit()?;
             self.check_stack(session)?;
+            let stamp = crate::runtime::vm::bytecode::Stamp::new(session);
+            if checked != Some(stamp) {
+                self.recheck_callers(session)?;
+                checked = Some(stamp);
+            }
             if let Some(Frame::Literal(slot)) = self.frames.last_mut() {
                 if let Some((name, head, args)) = guest::take_user_operand(slot) {
                     if self.issue_operand15(session, name, &args)? {
@@ -54,9 +68,9 @@ impl Machine {
                 continue;
             }
             let depth = self.frames.len();
-            let frame = self
+            let (frame, parents) = self
                 .frames
-                .last_mut()
+                .split_last_mut()
                 .ok_or_else(|| error("missing current frame"))?;
             let code = match frame {
                 Frame::Literal(slot) => {
@@ -68,14 +82,7 @@ impl Machine {
                         // when the frame was pushed; a host API (install an own
                         // value, set a context symbol) can reverse it while the
                         // machine is parked. Recheck as the compiled path does.
-                        let stale = match &value {
-                            Expr::Atom(Atom::Symbol(name)) => {
-                                !session.symbol_is_atom_evaluation_stable(name)
-                            }
-                            Expr::Atom(_) => false,
-                            Expr::Call { .. } => !session.cached_expr_is_evaluation_stable(&value),
-                        };
-                        if stale {
+                        if !Self::literal_stable(session, &value) {
                             // Re-enter the normal path; the empty literal frame
                             // still yields its return boundary behind the result.
                             self.push_expression(session, value, false)?;
@@ -101,11 +108,20 @@ impl Machine {
                     if session.engine.pause_before_instruction() {
                         return Err(EvalError::VmPaused);
                     }
-                    match f.advance(session, &mut self.values)? {
+                    #[cfg(test)]
+                    let listener = session.vm_event_key(f.name);
+                    let step = f.advance(session, &mut self.values)?;
+                    match Self::after_advance(
+                        session,
+                        step,
+                        parents,
+                        &self.program.blocks,
+                        stamp,
+                        #[cfg(test)]
+                        listener,
+                    )? {
                         Step::Continue => (),
-                        Step::Evaluate(expr) => {
-                            self.push_expression(session, expr, false)?;
-                        }
+                        Step::Evaluate(expr) => self.push_expression(session, expr, false)?,
                         Step::Return(value) => {
                             self.frames.pop();
                             self.values.push(value);
@@ -117,7 +133,16 @@ impl Machine {
                     if session.engine.pause_before_instruction() {
                         return Err(EvalError::VmPaused);
                     }
-                    match f.advance(session, &mut self.values)? {
+                    let step = f.advance(session, &mut self.values)?;
+                    match Self::after_advance(
+                        session,
+                        step,
+                        parents,
+                        &self.program.blocks,
+                        stamp,
+                        #[cfg(test)]
+                        f.listener,
+                    )? {
                         Step::Continue => (),
                         Step::Evaluate(expr) => self.push_expression(session, expr, false)?,
                         Step::Return(value) => {
@@ -145,7 +170,18 @@ impl Machine {
                     if session.engine.pause_before_instruction() {
                         return Err(EvalError::VmPaused);
                     }
-                    match cursor.advance(session, &mut self.values, &self.program)? {
+                    #[cfg(test)]
+                    let listener = cursor.origin.and_then(|n| session.vm_event_key(n));
+                    let step = cursor.advance(session, &mut self.values, &self.program)?;
+                    match Self::after_advance(
+                        session,
+                        step,
+                        parents,
+                        &self.program.blocks,
+                        stamp,
+                        #[cfg(test)]
+                        listener,
+                    )? {
                         Step::Continue => (),
                         Step::Evaluate(expr) => {
                             if let Some(scope) = cursor.option_scope.take() {
@@ -176,7 +212,18 @@ impl Machine {
                     if session.engine.pause_before_instruction() {
                         return Err(EvalError::VmPaused);
                     }
-                    match cursor.advance(session, &mut self.values)? {
+                    #[cfg(test)]
+                    let listener = session.vm_event_key(cursor.origin);
+                    let step = cursor.advance(session, &mut self.values)?;
+                    match Self::after_advance(
+                        session,
+                        step,
+                        parents,
+                        &self.program.blocks,
+                        stamp,
+                        #[cfg(test)]
+                        listener,
+                    )? {
                         Step::Continue => (),
                         Step::Evaluate(expr) => self.push_expression(session, expr, false)?,
                         Step::Return(value) => {
@@ -193,15 +240,24 @@ impl Machine {
                     }
                     let hosted = scope.pending.is_some();
                     let value = if let Some(expr) = scope.pending.take() {
-                        let stable = match &expr {
-                            Expr::Atom(Atom::Symbol(name)) => {
-                                session.symbol_is_atom_evaluation_stable(name)
-                            }
-                            Expr::Atom(_) => true,
-                            Expr::Call { .. } => session.cached_expr_is_evaluation_stable(&expr),
+                        let stable = Self::literal_stable(session, &expr);
+                        #[cfg(test)]
+                        let noted = stable && session.vm_hosted_entry(scope)?;
+                        #[cfg(test)]
+                        let stable = if noted {
+                            Self::check_waiting(parents, &self.program.blocks, session)?;
+                            Self::literal_stable(session, &expr)
+                        } else {
+                            stable
                         };
                         if !stable {
                             self.push_scope_code(session, expr)?;
+                            #[cfg(test)]
+                            if noted {
+                                if let Some(Frame::Code(code)) = self.frames.last_mut() {
+                                    code.entry_noted = true;
+                                }
+                            }
                             continue;
                         }
                         expr
@@ -342,8 +398,10 @@ impl Machine {
             // Frame-producing arms end the borrow here. Push their result
             // at one outer edge, sharing the large Frame return slot.
             let next_frame = loop {
+                block.check_issue(session, code.pc)?;
                 #[cfg(test)]
                 if code.pc == 0 {
+                    session.vm_code_entry(code, parents, &self.program.blocks)?;
                     if let Some((watched, _, entries)) = &mut self.program.observed_body {
                         *entries += usize::from(block.root.as_ref() == Some(watched));
                     }
@@ -432,7 +490,18 @@ impl Machine {
                             code.issue_cold(session, offset)?;
                             let args = take(values, base, *n)?;
                             let function = pop(values, base)?;
-                            self.apply_head(session, function, args)?;
+                            #[cfg(test)]
+                            let listener = block
+                                .callback_apply
+                                .filter(|(pc, _)| *pc == code.last_pc)
+                                .map(|(_, key)| key);
+                            self.apply_head(
+                                session,
+                                function,
+                                args,
+                                #[cfg(test)]
+                                listener,
+                            )?;
                             continue 'turn;
                         }
                         Op::PrepareArguments(source, end) => {
@@ -699,6 +768,11 @@ impl Machine {
                     }
                     Instruction::Reject(message) => {
                         code.issue_cold(session, offset)?;
+                        // A cached refusal is a decision, too. Never claim an
+                        // old installation's diagnostic for a new binding.
+                        if !block.guards.current(session) {
+                            return Err(error("stale negative VM emission"));
+                        }
                         return Err(EvalError::VmError(message.clone()));
                     }
                 }

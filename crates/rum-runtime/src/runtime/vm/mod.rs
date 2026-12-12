@@ -35,7 +35,7 @@ pub(super) mod machine;
     any(test, feature = "suspension-vm"),
     any(test, feature = "test-continuation-slots")
 ))]
-mod oracle;
+pub(in crate::runtime) mod oracle;
 #[cfg(any(test, feature = "suspension-vm"))]
 mod pause;
 #[cfg(any(test, feature = "suspension-vm"))]
@@ -100,20 +100,7 @@ const BUILTINS: &[&str] = &[
 ];
 
 #[cfg(any(test, feature = "suspension-vm"))]
-const FIRST_SCOPE_BINDING: usize = BUILTINS.len() + feedback::FAMILY.len() + prepared::FAMILY.len();
-#[cfg(any(test, feature = "suspension-vm"))]
-const BINDING_COUNT: usize = FIRST_SCOPE_BINDING
-    + scope::FAMILY.len()
-    + scope::SUPPORT.len()
-    + reconstruct::FAMILY.len()
-    + comparison::FAMILY.len()
-    + loops::FAMILY.len()
-    + lazy::FAMILY.len()
-    + lazy::SUPPORT.len()
-    + super::builtins_context_loader::vm::FAMILY.len()
-    + retirement::FAMILY.len()
-    + catalog::NATIVE.len()
-    + catalog::CURSORS.len();
+mod routes;
 
 #[cfg(any(test, feature = "suspension-vm"))]
 enum Mode {
@@ -121,66 +108,11 @@ enum Mode {
     Vm(pause::DebugControl),
 }
 
-#[cfg(any(test, feature = "suspension-vm"))]
-#[derive(Clone, Copy)]
-enum Binding {
-    Core,
-    Replaced,
-}
-
-#[cfg(any(test, feature = "suspension-vm"))]
-fn binding_index(symbol: &Symbol) -> Option<usize> {
-    use std::{collections::HashMap, hash::BuildHasherDefault, sync::OnceLock};
-    type Sparse = HashMap<u32, usize, BuildHasherDefault<super::RuntimeCacheHasher>>;
-    static INDICES: OnceLock<(Box<[Option<usize>]>, Sparse)> = OnceLock::new();
-    if symbol.identity().is_some() {
-        return None;
-    }
-    let (dense, sparse) = INDICES.get_or_init(|| {
-        // Host interning before VM installation can place core symbols arbitrarily
-        // high. Bound the direct index by catalog size and keep late IDs sparse.
-        let mut dense = vec![None; BINDING_COUNT * 8];
-        let mut sparse = Sparse::default();
-        for (index, &name) in BUILTINS
-            .iter()
-            .chain(feedback::FAMILY)
-            .chain(prepared::FAMILY)
-            .chain(scope::FAMILY)
-            .chain(scope::SUPPORT)
-            .chain(reconstruct::FAMILY)
-            .chain(comparison::FAMILY)
-            .chain(loops::FAMILY)
-            .chain(lazy::FAMILY)
-            .chain(lazy::SUPPORT)
-            .chain(super::builtins_context_loader::vm::FAMILY)
-            .chain(retirement::FAMILY)
-            .chain(catalog::NATIVE)
-            .chain(catalog::CURSORS)
-            .enumerate()
-        {
-            let id = Symbol::system(name).interned_id();
-            if let Some(slot) = dense.get_mut(id as usize) {
-                *slot = Some(index);
-            } else {
-                sparse.insert(id, index);
-            }
-        }
-        (dense.into_boxed_slice(), sparse)
-    });
-    let id = symbol.interned_id();
-    match dense.get(id as usize) {
-        Some(slot) => *slot,
-        None => sparse.get(&id).copied(),
-    }
-}
-
 /// Only construction selects the mode. Replacing one of the registered
 /// handlers withdraws that instruction until the stdlib installs its core again.
 pub(in crate::runtime) struct Engine {
     #[cfg(any(test, feature = "suspension-vm"))]
     mode: Mode,
-    #[cfg(any(test, feature = "suspension-vm"))]
-    bindings: [Binding; BINDING_COUNT],
     #[cfg(any(test, feature = "suspension-vm"))]
     feedback: Option<feedback::Driver>,
     #[cfg(any(test, feature = "suspension-vm"))]
@@ -200,8 +132,6 @@ impl Engine {
     pub(super) const WALKER: Self = Self {
         #[cfg(any(test, feature = "suspension-vm"))]
         mode: Mode::Walker,
-        #[cfg(any(test, feature = "suspension-vm"))]
-        bindings: [Binding::Core; BINDING_COUNT],
         #[cfg(any(test, feature = "suspension-vm"))]
         feedback: None,
         #[cfg(any(test, feature = "suspension-vm"))]
@@ -226,17 +156,14 @@ impl Engine {
     #[inline]
     pub(super) fn registering_builtin(&mut self, spec: &BuiltinSpec) -> Symbol {
         #[cfg(any(test, feature = "suspension-vm"))]
-        if matches!(self.mode, Mode::Vm(_)) && spec.handler.is_some() {
-            if let Some(index) = binding_index(&Symbol::system(spec.name)) {
-                self.bindings[index] = Binding::Replaced;
-            }
+        if let Mode::Vm(debug) = &mut self.mode {
+            let symbol = Symbol::system(spec.name);
+            debug.bindings.withdraw(&symbol);
+            #[cfg(any(test, feature = "test-continuation-slots"))]
+            debug.observers.retain(|w| !w.is_for(symbol));
+            return symbol;
         }
         Symbol::system(spec.name)
-    }
-
-    #[cfg(any(test, feature = "suspension-vm"))]
-    fn supports(&self, symbol: &Symbol) -> bool {
-        binding_index(symbol).is_some_and(|i| matches!(self.bindings[i], Binding::Core))
     }
 }
 
@@ -253,7 +180,10 @@ impl Session {
     #[doc(hidden)]
     #[cfg(any(test, feature = "suspension-vm"))]
     pub fn install_vm_feedback_driver(&mut self, driver: feedback::Driver) {
-        if self.engine.enabled() {
+        if let Mode::Vm(debug) = &mut self.engine.mode {
+            debug
+                .bindings
+                .installed_driver(routes::DriverKind::Feedback);
             self.engine.feedback = Some(driver);
         }
     }
@@ -261,7 +191,10 @@ impl Session {
     #[doc(hidden)]
     #[cfg(any(test, feature = "suspension-vm"))]
     pub fn install_vm_association_driver(&mut self, driver: prepared::AssociationDriver) {
-        if self.engine.enabled() {
+        if let Mode::Vm(debug) = &mut self.engine.mode {
+            debug
+                .bindings
+                .installed_driver(routes::DriverKind::Association);
             self.engine.association = Some(driver);
         }
     }
@@ -272,7 +205,7 @@ impl Session {
     pub fn bind_core_vm_builtins(&mut self) {
         #[cfg(any(test, feature = "suspension-vm"))]
         {
-            self.engine.bindings = [Binding::Core; BINDING_COUNT];
+            self.bind_vm_catalog();
         }
     }
 }
@@ -286,13 +219,15 @@ pub(in crate::runtime) fn error(message: &str) -> EvalError {
 impl Session {
     #[doc(hidden)]
     pub fn install_vm_cursor_driver(&mut self, driver: reconstruct::library::Driver) {
-        if self.engine.enabled() {
+        if let Mode::Vm(debug) = &mut self.engine.mode {
+            debug.bindings.installed_driver(routes::DriverKind::Library);
             self.engine.library = Some(driver);
         }
     }
     #[doc(hidden)]
     pub fn install_vm_array_plan(&mut self, plan: reconstruct::ArrayPlan) {
-        if self.engine.enabled() {
+        if let Mode::Vm(debug) = &mut self.engine.mode {
+            debug.bindings.installed_driver(routes::DriverKind::Array);
             self.engine.array_plan = Some(plan);
         }
     }
@@ -300,6 +235,11 @@ impl Session {
 
 #[cfg(any(test, feature = "suspension-vm"))]
 impl Session {
+    pub(in crate::runtime) fn poll_vm_wake(&self) -> Result<(), EvalError> {
+        resources::poll_interrupt(self)?;
+        self.enforce_active_time_limit()
+    }
+
     fn vm_witness_admitted(&self, name: Symbol) -> bool {
         #[cfg(any(test, feature = "test-continuation-slots"))]
         {

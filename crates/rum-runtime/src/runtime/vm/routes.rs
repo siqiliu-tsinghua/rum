@@ -1,0 +1,359 @@
+//! Static ownership is a property of a qualified symbol, not of the order in
+//! which installers or opcode families are visited. Installation is a separate,
+//! session-local question; owning a form does not make a handler available.
+use super::{BUILTINS, BuiltinSpec, Engine, Mode, Session, Symbol};
+use crate::runtime::BuiltinDispatch;
+use std::{collections::HashMap, hash::BuildHasherDefault, sync::OnceLock};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Owner {
+    Instruction,
+    Structural,
+    Feedback,
+    Prepared,
+    Scope,
+    Reconstruct,
+    Library,
+    Native,
+    Lazy,
+}
+
+// The auxiliary syntax heads have compiler forms but no callable VM primitive.
+const SYNTAX: &[&str] = &["List", "Derivative", "Slot", "Default"];
+const GROUPS: &[(Owner, &[&str])] = &[
+    (Owner::Instruction, BUILTINS),
+    (Owner::Structural, SYNTAX),
+    (Owner::Feedback, super::feedback::FAMILY),
+    (Owner::Prepared, super::prepared::FAMILY),
+    (Owner::Scope, super::scope::FAMILY),
+    (Owner::Scope, super::scope::SUPPORT),
+    (Owner::Reconstruct, super::reconstruct::FAMILY),
+    (Owner::Library, super::comparison::FAMILY),
+    (Owner::Scope, super::loops::FAMILY),
+    (Owner::Lazy, super::lazy::FAMILY),
+    (Owner::Lazy, super::lazy::SUPPORT),
+    (
+        Owner::Scope,
+        crate::runtime::builtins_context_loader::vm::FAMILY,
+    ),
+    (Owner::Scope, super::retirement::FAMILY),
+    (Owner::Native, super::catalog::NATIVE),
+    (Owner::Feedback, super::catalog::CURSORS),
+];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Issue {
+    Scope,
+    Reconstruct,
+    Library,
+    Feedback,
+    Native,
+    LazyConstructor,
+    Association,
+    If,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Descriptor {
+    slot: usize,
+    pub owner: Owner,
+    /// Which operation may consume an already prepared call. None means the
+    /// owner has an instruction-specific ABI; it isn't a default native leaf.
+    pub issue: Option<Issue>,
+    /// The compiler may select specialized forms only within this owner.
+    pub opcode: Option<&'static str>,
+    pub structural_form: bool,
+    drivers: u8,
+}
+
+impl Descriptor {
+    fn new(slot: usize, owner: Owner, name: &'static str) -> Self {
+        // Secondary forms stay *inside* their primary owner's entry. E.g.
+        // Fold with a compiled accumulator is not a second native Fold.
+        let issue = match (owner, name) {
+            (Owner::Instruction, "If") => Some(Issue::If),
+            (Owner::Instruction, "Association") => Some(Issue::Association),
+            (Owner::Instruction, "Map" | "Values") | (Owner::Scope, _) => Some(Issue::Scope),
+            (Owner::Reconstruct, "Inner") => Some(Issue::Feedback),
+            (Owner::Reconstruct, _) => Some(Issue::Reconstruct),
+            (Owner::Library, _) => Some(Issue::Library),
+            (Owner::Lazy, n) if super::lazy::needs_cursor(n) => Some(Issue::Library),
+            (Owner::Lazy, _) => Some(Issue::LazyConstructor),
+            (Owner::Native, _) => Some(Issue::Native),
+            (Owner::Feedback, n) if super::catalog::CURSORS.contains(&n) => Some(Issue::Feedback),
+            _ => None,
+        };
+        Self {
+            slot,
+            owner,
+            issue,
+            drivers: driver_dependencies(owner, issue, name),
+            opcode: match (owner, name) {
+                (Owner::Instruction | Owner::Structural, _)
+                | (Owner::Feedback, "Fold")
+                | (Owner::Prepared, "Rule" | "SetDelayed")
+                | (Owner::Native, "Stack") => Some(name),
+                _ => None,
+            },
+            structural_form: owner == Owner::Structural
+                || matches!(
+                    name,
+                    "Blank"
+                        | "Pattern"
+                        | "PatternTest"
+                        | "Condition"
+                        | "Exception"
+                        | "OptionsPattern"
+                        | "Hold"
+                        | "HoldComplete"
+                        | "LazyList"
+                        | "Style"
+                        | "UpTo"
+                        | "File"
+                ),
+        }
+    }
+
+    pub fn scoped(self) -> bool {
+        self.issue.is_some() && self.owner != Owner::Instruction
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum DriverKind {
+    Feedback,
+    Library,
+    Association,
+    Array,
+    Iterator,
+}
+impl DriverKind {
+    fn bit(self) -> u8 {
+        1 << self as u8
+    }
+}
+fn driver_dependencies(owner: Owner, issue: Option<Issue>, name: &str) -> u8 {
+    let mut bits = 0;
+    if owner == Owner::Feedback || matches!(issue, Some(Issue::Feedback | Issue::Association)) {
+        bits |= DriverKind::Feedback.bit();
+    }
+    if matches!(issue, Some(Issue::Library)) || owner == Owner::Reconstruct || name == "Map" {
+        bits |= DriverKind::Library.bit();
+    }
+    if owner == Owner::Prepared {
+        bits |= DriverKind::Association.bit();
+    }
+    if matches!(name, "Table" | "Do" | "Product" | "Sum") {
+        bits |= DriverKind::Iterator.bit();
+    }
+    if name == "ArrayQ" {
+        bits |= DriverKind::Array.bit();
+    }
+    bits
+}
+
+struct Index {
+    dense: Box<[Option<Descriptor>]>,
+    sparse: HashMap<u32, Descriptor, BuildHasherDefault<crate::runtime::RuntimeCacheHasher>>,
+}
+const COUNT: usize = {
+    let mut i = 0;
+    let mut n = 0;
+    while i < GROUPS.len() {
+        n += GROUPS[i].1.len();
+        i += 1;
+    }
+    n
+};
+
+impl Index {
+    fn new(groups: &[(Owner, &[&'static str])]) -> Self {
+        let mut index = Self {
+            dense: vec![None; COUNT * 8].into_boxed_slice(),
+            sparse: Default::default(),
+        };
+        let mut slot = 0;
+        for &(owner, names) in groups {
+            for &name in names {
+                let id = Symbol::system(name).interned_id();
+                let d = Descriptor::new(slot, owner, name);
+                let old = match index.dense.get_mut(id as usize) {
+                    Some(cell) => cell.replace(d),
+                    None => index.sparse.insert(id, d),
+                };
+                assert!(old.is_none(), "duplicate VM route owner: {name}");
+                slot += 1;
+            }
+        }
+        index
+    }
+}
+
+pub(super) fn descriptor(symbol: &Symbol) -> Option<Descriptor> {
+    static INDEX: OnceLock<Index> = OnceLock::new();
+    if symbol.identity().is_some() || !symbol.is_system() {
+        return None;
+    }
+    let index = INDEX.get_or_init(|| Index::new(GROUPS));
+    let id = symbol.interned_id();
+    match index.dense.get(id as usize) {
+        Some(slot) => *slot,
+        None => index.sparse.get(&id).copied(),
+    }
+}
+
+#[derive(Default, Clone, Copy)]
+struct Binding {
+    generation: u64,
+    /// A trusted installer attested the symbol's effective spec at this
+    /// generation. `Session::register_builtin` is the sole writer of the
+    /// builtins map and withdraws before it merges or inserts, so no later
+    /// spec change can inherit an older attestation.
+    attested: bool,
+}
+
+/// Only a VM has a grants table. Generation zero denotes the trusted initial
+/// constructor (no public registration could intervene). A write withdraws
+/// the grant even when the kernel merges a handlerless spec with its fallback.
+pub(super) struct Bindings {
+    pub generation: u64,
+    drivers: [u64; 5],
+    slots: Box<[Binding]>,
+}
+
+impl Default for Bindings {
+    fn default() -> Self {
+        Self {
+            generation: 0,
+            drivers: [0; 5],
+            slots: vec![Binding::default(); COUNT].into_boxed_slice(),
+        }
+    }
+}
+
+impl Bindings {
+    #[cfg(test)]
+    pub fn layout(&self) -> (usize, usize) {
+        (self.slots.len(), size_of::<Binding>())
+    }
+    pub fn bytes(&self) -> usize {
+        std::mem::size_of_val(self.slots.as_ref())
+    }
+    pub(super) fn advance(&mut self) {
+        self.generation = self
+            .generation
+            .checked_add(1)
+            .expect("VM binding generation exhausted");
+    }
+    pub fn installed_driver(&mut self, kind: DriverKind) {
+        self.advance();
+        self.drivers[kind as usize] = self.generation;
+    }
+    pub fn withdraw(&mut self, symbol: &Symbol) {
+        self.advance();
+        if let Some(d) = descriptor(symbol) {
+            self.slots[d.slot] = Binding {
+                generation: self.generation,
+                attested: false,
+            };
+        }
+    }
+    fn bind(&mut self, d: Descriptor) {
+        self.advance();
+        self.slots[d.slot] = Binding {
+            generation: self.generation,
+            attested: true,
+        };
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum State {
+    Canonical,
+    Absent,
+    Structural,
+    Dynamic,
+    Replaced,
+}
+
+impl Engine {
+    pub(super) fn generation(&self) -> u64 {
+        match &self.mode {
+            Mode::Vm(debug) => debug.bindings.generation,
+            Mode::Walker => 0,
+        }
+    }
+    pub(super) fn head_generation(&self, d: Descriptor) -> u64 {
+        let Mode::Vm(debug) = &self.mode else {
+            return 0;
+        };
+        let bindings = &debug.bindings;
+        let mut version = bindings.slots[d.slot].generation;
+        for (i, at) in bindings.drivers.iter().enumerate() {
+            if d.drivers & (1 << i) != 0 {
+                version = version.max(*at);
+            }
+        }
+        version
+    }
+    pub(super) fn state(&self, desc: Option<Descriptor>, spec: Option<BuiltinSpec>) -> State {
+        let Some(d) = desc else {
+            return if spec.is_some() {
+                State::Dynamic
+            } else {
+                State::Absent
+            };
+        };
+        if let Mode::Vm(debug) = &self.mode {
+            let grant = &debug.bindings.slots[d.slot];
+            if grant.generation != 0 && !grant.attested {
+                return State::Replaced;
+            }
+        }
+        match spec {
+            Some(s) if s.handler.is_some() && s.dispatch != BuiltinDispatch::None => {
+                State::Canonical
+            }
+            _ if d.structural_form => State::Structural,
+            _ => State::Absent,
+        }
+    }
+}
+
+impl Session {
+    pub(super) fn bind_vm_catalog(&mut self) {
+        let Mode::Vm(debug) = &mut self.engine.mode else {
+            return;
+        };
+        for sym in self.builtins.keys() {
+            if let Some(d) = descriptor(sym) {
+                debug.bindings.bind(d);
+            }
+        }
+    }
+    /// Attest exactly the effective spec just installed by the test fixture.
+    /// Not an API for host overrides and never resets another symbol's grant.
+    #[cfg(test)]
+    pub(in crate::runtime) fn register_vm_fixture(&mut self, spec: BuiltinSpec) {
+        self.register_builtin(spec);
+        if let Mode::Vm(debug) = &mut self.engine.mode {
+            let sym = Symbol::system(spec.name);
+            if let Some(d) = descriptor(&sym) {
+                debug.bindings.bind(d);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    #[should_panic(expected = "duplicate VM route owner: MatchQ")]
+    fn a_second_owner_cannot_steal_an_installed_route() {
+        Index::new(&[
+            (Owner::Reconstruct, &["MatchQ"]),
+            (Owner::Native, &["MatchQ"]),
+        ]);
+    }
+}

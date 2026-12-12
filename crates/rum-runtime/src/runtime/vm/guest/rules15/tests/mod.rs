@@ -13,7 +13,6 @@ fn session() -> Session {
     test_builtins::register_test_vm_template_builtins(&mut s);
     test_builtins::register_test_arithmetic_builtins(&mut s);
     s.install_vm_iterator_preflight(|_, _, _, _| Ok(()));
-    s.bind_core_vm_builtins();
     s
 }
 
@@ -133,10 +132,11 @@ fn live_binding_and_pair_checks_decline_before_warming_any_key() {
                 if setting == "denied" {
                     spec.capability = Capability::FileRead;
                 }
-                s.register_builtin(spec);
                 if setting == "denied" {
-                    s.bind_core_vm_builtins();
+                    s.register_vm_fixture(spec);
                     s.set_capability_policy(CapabilityPolicy::allow([Capability::Pure]));
+                } else {
+                    s.register_builtin(spec);
                 }
             }
             "wide" => (),

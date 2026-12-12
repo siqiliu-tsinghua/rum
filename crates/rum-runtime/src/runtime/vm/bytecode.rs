@@ -10,6 +10,8 @@ use super::error;
 mod branches;
 mod callbacks;
 mod feedback;
+mod guards;
+pub(super) use guards::Stamp;
 mod iterator;
 mod reads;
 use callbacks::slot_index;
@@ -27,6 +29,16 @@ pub(in crate::runtime) enum Traversal {
     Map,
     Scan,
     Fold,
+}
+
+impl Traversal {
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            Self::Map => "Map",
+            Self::Scan => "Scan",
+            Self::Fold => "Fold",
+        }
+    }
 }
 
 #[derive(Debug, rum_derive::FrameRootTrace)]
@@ -67,12 +79,19 @@ pub(super) struct Definition {
 /// Several nested expressions can return at the same instruction offset.
 #[derive(Default, rum_derive::FrameRootTrace)]
 pub(in crate::runtime) struct Block {
+    #[cfg(test)]
+    pub(super) body_listener: Option<super::oracle::Key>,
+    #[cfg(test)]
+    pub(super) callback_body: bool,
+    #[cfg(test)]
+    pub(super) callback_apply: Option<(usize, super::oracle::Key)>,
     pub(super) code: Vec<Instruction>,
     pub(super) completions: Vec<(usize, usize, Held)>,
     pub(super) root: Option<Expr>,
     pub(super) sources: Vec<(usize, usize, Expr)>,
     pub(super) parameters: Vec<Parameter>,
     pub(super) operand_depths: Vec<usize>,
+    pub(super) guards: guards::Guards,
 }
 
 impl std::ops::Deref for Block {
@@ -156,11 +175,15 @@ impl Program {
         top: bool,
     ) -> Result<usize, EvalError> {
         let checkpoint = self.watermark();
+        let guards = guards::Guards::new(reads.session);
         let mut block = Compiler {
             program: self,
             reads,
             locals,
-            code: Block::default(),
+            code: Block {
+                guards,
+                ..Default::default()
+            },
             path: Vec::new(),
             profile_ranges: Vec::new(),
             has_inline_arguments: false,
@@ -209,11 +232,12 @@ impl Program {
         rhs: &Expr,
         parameter: Option<Parameter>,
     ) -> Result<usize, EvalError> {
-        if let Some(id) = self
-            .definitions
-            .iter()
-            .position(|d| d.traced == self.tracing && &d.lhs == lhs && &d.rhs == rhs)
-        {
+        if let Some(id) = self.definitions.iter().position(|d| {
+            d.traced == self.tracing
+                && &d.lhs == lhs
+                && &d.rhs == rhs
+                && self.blocks[d.body].guards.current(reads.session)
+        }) {
             // A previously installed definition has no emission transcript here.
             reads.fresh_only();
             return Ok(id);
@@ -449,7 +473,9 @@ impl Compiler<'_, '_> {
                     )));
             }
         } else {
-            match (name.name(), args) {
+            let route = self.checked_route(*name)?;
+            let opcode = route.and_then(|d| d.opcode).unwrap_or("");
+            match (opcode, args) {
                 ("Slot", [index]) => {
                     let slot = crate::runtime::expr_as_non_negative_usize(index)
                         .filter(|&i| i > 0)
@@ -471,7 +497,7 @@ impl Compiler<'_, '_> {
                     let mut emitted = false;
                     for (i, arg) in args.iter().enumerate() {
                         if let Some(items) = canonical_call_args(arg, "Sequence")
-                            .filter(|_| !self.reads.attributes(*name).sequence_hold())
+                            .filter(|_| !self.attributes(*name).sequence_hold())
                         {
                             self.path.push(i);
                             for (j, item) in items.iter().enumerate() {
@@ -493,7 +519,7 @@ impl Compiler<'_, '_> {
                 }
                 ("If", _) if args.iter().any(|arg| matches!(arg, Expr::Call { head, .. }
                     if expr_as_symbol(head).is_some_and(|sym| sym.is_system() && matches!(sym.name(), "Evaluate" | "Unevaluated" | "Sequence")))) => {
-                    self.extended(*name, expr, args, top)?;
+                    self.extended(route, *name, expr, args)?;
                     return Ok(());
                 }
                 ("If", [_, _, ..]) if args.len() <= 4 => self.emit_if(expr, *name, args, top)?,
@@ -531,11 +557,11 @@ impl Compiler<'_, '_> {
                     } else {
                         Traversal::Scan
                     };
-                    self.emit_traversal(mode, function, None, source)?;
+                    self.emit_traversal(*name, mode, function, None, source)?;
                     return Ok(());
                 }
                 ("Fold", [function, seed, source]) if !self.reads.feedback(*name) => {
-                    self.emit_traversal(Traversal::Fold, function, Some(seed), source)?;
+                    self.emit_traversal(*name, Traversal::Fold, function, Some(seed), source)?;
                     return Ok(());
                 }
                 ("InputString", [] | [_]) => {
@@ -544,7 +570,7 @@ impl Compiler<'_, '_> {
                     }
                     self.code.push(Instruction::InputString(args.len()));
                 }
-                _ if self.extended(*name, expr, args, top)? => {
+                _ if self.extended(route, *name, expr, args)? => {
                     if matches!(
                         self.code.last(),
                         Some(Instruction::Guest(

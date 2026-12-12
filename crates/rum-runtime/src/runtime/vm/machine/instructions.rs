@@ -146,11 +146,7 @@ impl Code {
         path: &[usize],
         values: &mut Vec<Expr>,
     ) -> Result<Option<Frame>, EvalError> {
-        let name = match mode {
-            Traversal::Map => "Map",
-            Traversal::Scan => "Scan",
-            Traversal::Fold => "Fold",
-        };
+        let name = mode.name();
         let list = pop(values, self.base)?;
         if let Err(denied) = admitted(session, name)? {
             if mode == Traversal::Fold {

@@ -413,7 +413,10 @@ fn baseline(source: &Source) {
     // three lines; the anchor and every later line move with it.
     // 2026-12-11: the guarded-scalar headroom field adds two lines above the
     // profile-plan anchor in bytecode.rs.
-    for (file, line) in [("/vm/machine.rs", 22), ("/vm/bytecode.rs", 122)] {
+    // 2026-12-12: P1's guards module, Traversal name and Block fields move
+    // the profile-plan site from 122 to 141. The machine entry stays at 22;
+    // all 1236 common and 1262 VM rejection rows pair through the diff.
+    for (file, line) in [("/vm/machine.rs", 22), ("/vm/bytecode.rs", 141)] {
         assert!(vm.rejected.iter().any(|r| r.site.file.ends_with(file)
             && r.site.start.0 == line
             && r.kind == Kind::RET002));
@@ -508,11 +511,14 @@ fn vm_prepared_target_retention_edges_are_inventoried() {
         }
     }
     println!("C2 prepared target retention bodies={bodies} rejected={rejected:?}");
+    // 2026-12-12: P1's listener capture and child issue add seven RET002
+    // sites on edited lines. In prepared_call, new and start, the cfg sites
+    // also leave fifteen formerly resolved method calls rejected.
     assert_eq!(bodies, 31);
     assert_eq!(
         rejected,
         // Literal updates retain the resolved operation head through dispatch.
-        BTreeMap::from([(Kind::RET001, 3), (Kind::RET002, 508), (Kind::RET003, 33)])
+        BTreeMap::from([(Kind::RET001, 3), (Kind::RET002, 530), (Kind::RET003, 33)])
     );
 }
 
@@ -608,10 +614,15 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
     // Guarded integer entry, expansion, checked turns, shared return and live decline.
     // The checked List re-arm adds eight RET002 and one RET003 at delivery;
     // its selection, rebinding and observer predicate are inventoried in C5.
-    assert_eq!(bodies, 223);
+    // 2026-12-12: P1 replaces scope::admits with eight counted bodies:
+    // admit_route, attributes_match, invoke_vm_handler, after_advance,
+    // recheck_callers, check_waiting, literal_stable and test_observer_bytes.
+    // drive_segment's listener Vec adds RET001; routed compilation/issue,
+    // scope retirement and changed method resolution net +98 RET002, -1 RET003.
+    assert_eq!(bodies, 230);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 19), (Kind::RET002, 2857), (Kind::RET003, 93)])
+        BTreeMap::from([(Kind::RET001, 20), (Kind::RET002, 2955), (Kind::RET003, 92)])
     );
 }
 
@@ -691,10 +702,13 @@ fn vm_reconstruction_and_comparison_retention_edges_are_inventoried() {
     // The resident Replace domain and its checked turn add seven bodies in
     // rewrite/resident.rs. Include their rejections and the dispatch and
     // qualification callers (RET002 +107, RET003 +4); unobserved stays in C5.
+    // 2026-12-12: P1's driver installation, cursor issue hooks and resident
+    // route check add 16 and retire seven RET002 sites on edited spans.
+    // Six retained calls in Reconstruction::start also stop resolving.
     assert_eq!(bodies, 160);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 42), (Kind::RET002, 2450), (Kind::RET003, 62)])
+        BTreeMap::from([(Kind::RET001, 42), (Kind::RET002, 2465), (Kind::RET003, 62)])
     );
     // The inherent-method census stops at trait dispatch. Discover the
     // implementations that a saved cursor and its ordered batch plan can call.
@@ -826,10 +840,14 @@ fn vm_loop_and_lazy_retention_edges_are_inventoried() {
     // shares with operand delivery (9 + 10 RET002). All remain rejections.
     // named_list_due and the shared rearm_known_named add two bodies. The
     // List proof and factored call add 19 RET002 and one RET003 rejection.
+    // 2026-12-12: P1 adds Traversal::name and removes lazy::admits. Route
+    // selection, guarded block/iterator emission and callback issue add 57
+    // and retire 24 RET002 on edited spans; eleven calls in emit_traversal,
+    // loop start and apply_head change from resolved to rejected (+44 net).
     assert_eq!(bodies, 91);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 15), (Kind::RET002, 1017), (Kind::RET003, 37)])
+        BTreeMap::from([(Kind::RET001, 15), (Kind::RET002, 1061), (Kind::RET003, 37)])
     );
 }
 
@@ -871,9 +889,12 @@ fn vm_package_and_retirement_edges_are_inventoried() {
         }
     }
     println!("C6 package/retirement retention bodies={bodies} rejected={rejected:?}");
+    // 2026-12-12: P1 moves input notification out of retire_child's frame
+    // search. Its listener walk and direct-input marker net two RET002 and
+    // one RET003 (the insert); the emit_list changes have zero net effect.
     assert_eq!(bodies, 49);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET002, 335), (Kind::RET003, 7)])
+        BTreeMap::from([(Kind::RET002, 337), (Kind::RET003, 8)])
     );
 }

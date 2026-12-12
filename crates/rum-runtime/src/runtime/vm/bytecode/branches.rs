@@ -162,7 +162,10 @@ impl Program {
             program: self,
             reads: &mut Reads::plain(s),
             locals: &[],
-            code: Block::default(),
+            code: Block {
+                guards: guards::Guards::new(s),
+                ..Default::default()
+            },
             path: Vec::new(),
             profile_ranges: Vec::new(),
             has_inline_arguments: false,

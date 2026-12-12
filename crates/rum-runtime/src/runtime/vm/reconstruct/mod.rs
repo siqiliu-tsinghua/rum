@@ -58,6 +58,8 @@ pub type ArrayPlan = fn(&Expr, bool) -> Option<(usize, Vec<Expr>)>;
 #[derive(rum_derive::FrameRootTrace)]
 pub(in crate::runtime) struct Reconstruction {
     base: usize,
+    #[cfg(test)]
+    pub(super) origin: Option<Symbol>,
     work: Vec<Work>,
     bindings: SymbolExprMap,
     rewrite: Option<Box<rewrite::Rewrite>>,
@@ -101,6 +103,11 @@ impl Reconstruction {
     fn with_work(work: Work, base: usize) -> Self {
         Self {
             base,
+            #[cfg(test)]
+            origin: match &work {
+                Work::Start(name, _) => Some(*name),
+                _ => None,
+            },
             work: vec![work],
             bindings: SymbolExprMap::default(),
             rewrite: None,
@@ -121,6 +128,8 @@ impl Reconstruction {
     ) -> Self {
         let mut frame = Self {
             base,
+            #[cfg(test)]
+            origin: None,
             work: Vec::new(),
             bindings: Default::default(),
             rewrite: None,
@@ -273,6 +282,10 @@ impl Reconstruction {
                 } else {
                     None
                 };
+                #[cfg(test)]
+                if let Some(name) = self.origin {
+                    s.vm_issue_event(name, super::oracle::Event::DriverCallback)?;
+                }
                 let next = cursor.advance(s, value)?;
                 return Ok(self.library_step(next, values));
             }
@@ -444,6 +457,8 @@ impl Reconstruction {
                     .engine
                     .array_plan
                     .ok_or_else(|| error("missing stdlib ArrayQ plan"))?;
+                #[cfg(test)]
+                s.vm_issue_event(name, super::oracle::Event::DriverCallback)?;
                 match (plan(array, args.len() == 3), args.get(1)) {
                     (None, _) => values.push(boolean(false)),
                     (Some(_), None) => values.push(boolean(true)),
@@ -462,6 +477,8 @@ impl Reconstruction {
                     .engine
                     .library
                     .ok_or_else(|| error("missing stdlib reconstruction driver"))?;
+                #[cfg(test)]
+                s.vm_issue_event(name, super::oracle::Event::DriverCallback)?;
                 let next = driver(s, name, args)?;
                 match self.library_step(next, values) {
                     Step::Continue => (),

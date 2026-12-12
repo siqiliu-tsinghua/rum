@@ -96,7 +96,7 @@ impl Machine {
     pub(super) fn retire_child(
         &mut self,
         s: &mut Session,
-        request: &RuntimeInputRequest,
+        _request: &RuntimeInputRequest,
         profile: &mut super::profile::Active,
     ) -> Result<bool, EvalError> {
         self.materialize_guarded_scalar();
@@ -104,8 +104,6 @@ impl Machine {
         for (index, frame) in self.frames.iter().enumerate().rev() {
             let Frame::Scope(scope) = frame else { continue };
             match &scope.phase {
-                #[cfg(any(test, feature = "test-continuation-slots"))]
-                Phase::ObserveInput(name) => s.vm_observe_input(*name, request)?,
                 Phase::Trial(..) => {
                     boundary = Some((index, AbandonReason::CheckpointRollbackDiscard));
                     break;
@@ -122,6 +120,19 @@ impl Machine {
         };
         if self.program.profile.is_some() {
             profile.retire(index + 1, reason);
+        }
+        #[cfg(any(test, feature = "test-continuation-slots"))]
+        for key in self.input_listeners(s, index + 1) {
+            s.vm_observe_input(
+                key,
+                _request,
+                #[cfg(test)]
+                Some(reason),
+            );
+        }
+        #[cfg(test)]
+        if let Some(key) = self.direct_input_listener(s) {
+            crate::resume_or_suspend!(insert s, BoundaryFrame {payload: Boundary::Scope(super::scope::Retirement::Observed(key))});
         }
         while self.frames.len() > index + 1 {
             match self.frames.pop() {
@@ -149,7 +160,7 @@ impl Machine {
         let next = scope.phase.resume(
             s,
             Err(EvalError::InputRequired {
-                request: request.clone(),
+                request: _request.clone(),
             }),
             &mut self.program,
         )?;

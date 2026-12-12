@@ -14,6 +14,7 @@ struct Queries {
 
 #[derive(Default, FrameRootTrace)]
 pub(super) struct Decisions {
+    generation: u64,
     heads: [Option<(Symbol, Queries)>; 4],
     fresh_only: bool,
 }
@@ -24,25 +25,27 @@ impl Decisions {
     }
 
     pub(super) fn matches(&self, s: &Session) -> bool {
-        self.heads
-            .iter()
-            .map_while(Option::as_ref)
-            .all(|(name, q)| {
-                q.attributes
-                    .is_none_or(|a| s.attribute_set_for_symbol(name) == a)
-                    && q.dispatch.is_none_or(|d| {
-                        s.builtin_dispatch_spec_for_symbol(name)
-                            .is_some_and(|spec| spec.dispatch == d)
-                    })
-                    && q.feedback
-                        .is_none_or(|on| s.engine.feedback.is_some() == on)
-                    && q.library.is_none_or(|on| s.engine.library.is_some() == on)
-            })
+        self.generation == s.engine.generation()
+            && self
+                .heads
+                .iter()
+                .map_while(Option::as_ref)
+                .all(|(name, q)| {
+                    q.attributes
+                        .is_none_or(|a| s.attribute_set_for_symbol(name) == a)
+                        && q.dispatch.is_none_or(|d| {
+                            s.builtin_dispatch_spec_for_symbol(name)
+                                .is_some_and(|spec| spec.dispatch == d)
+                        })
+                        && q.feedback
+                            .is_none_or(|on| s.engine.feedback.is_some() == on)
+                        && q.library.is_none_or(|on| s.engine.library.is_some() == on)
+                })
     }
 }
 
 pub(super) struct Reads<'s> {
-    session: &'s Session,
+    pub(super) session: &'s Session,
     decisions: Option<&'s mut Decisions>,
 }
 
@@ -55,6 +58,7 @@ impl<'s> Reads<'s> {
     }
 
     pub(super) fn recording(session: &'s Session, decisions: &'s mut Decisions) -> Self {
+        decisions.generation = session.engine.generation();
         Self {
             session,
             decisions: Some(decisions),

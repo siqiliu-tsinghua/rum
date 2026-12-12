@@ -71,6 +71,7 @@ impl Machine {
         vector(&self.program.blocks, visitor);
         for block in &self.program.blocks {
             vector(&block.code, visitor);
+            block.guards.visit_capacity(visitor);
             vector(&block.completions, visitor);
             vector(&block.sources, visitor);
             vector(&block.operand_depths, visitor);

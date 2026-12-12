@@ -24,6 +24,9 @@ pub(in crate::runtime) struct Code {
     pub(super) block: usize,
     pub(super) pc: usize,
     pub(super) catch_return: bool,
+    /// This hosted trip already entered before its body became unstable.
+    #[cfg(test)]
+    pub(super) entry_noted: bool,
     pub(super) last_pc: usize,
     pub(super) next_completion: usize,
     pub(super) base: usize,
@@ -42,6 +45,8 @@ impl Code {
             block,
             pc: 0,
             catch_return: false,
+            #[cfg(test)]
+            entry_noted: false,
             last_pc: 0,
             next_completion: 0,
             base,
@@ -172,9 +177,22 @@ impl Each {
                     }) =>
                 {
                     let call = Expr::call(function.clone(), arguments.to_vec());
-                    return program
-                        .temporary_code(session, call, values.len(), false, None)
-                        .map(Some);
+                    let code = program.temporary_code(session, call, values.len(), false, None)?;
+                    #[cfg(test)]
+                    if let Some(key) = program.blocks[self.body].body_listener {
+                        let block = &mut program.blocks[code.block];
+                        let apply = block
+                            .iter()
+                            .rposition(|i| {
+                                matches!(
+                                    i,
+                                    super::bytecode::Instruction::Guest(super::guest::Op::Apply(_))
+                                )
+                            })
+                            .ok_or_else(|| error("missing prepared callback application"))?;
+                        block.callback_apply = Some((apply, key));
+                    }
+                    return Ok(Some(code));
                 }
                 _ => None,
             };

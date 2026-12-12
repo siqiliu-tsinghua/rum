@@ -13,14 +13,13 @@ fn session() -> Session {
         "ReplaceRepeated",
         "ReplaceAt",
     ] {
-        s.register_builtin(BuiltinSpec::ordinary(
+        s.register_vm_fixture(BuiltinSpec::ordinary(
             name,
             "",
-            |_, _, _| panic!("entered native rewrite builtin"),
+            |s, h, _| s.vm_forbidden_native(h, "entered native rewrite builtin"),
             MemoryGrowthContract::Incremental,
         ));
     }
-    s.bind_core_vm_builtins();
     s
 }
 

@@ -1,11 +1,14 @@
 use super::*;
-use crate::runtime::vm::{feedback::FAMILY, guest::Op};
+use crate::runtime::vm::{
+    guest::Op,
+    routes::{Descriptor, Owner},
+};
 use crate::runtime::{CallArgumentMode, parse_function, plan_call_argument_preparation};
 
 impl Compiler<'_, '_> {
     pub(super) fn emit_list(&mut self, name: Symbol, args: &[Expr]) -> Result<(), EvalError> {
         // An integer or string gives the same operand under every hold mode.
-        let attrs = (!scalar_literals(args)).then(|| self.reads.attributes(name));
+        let attrs = (!scalar_literals(args)).then(|| self.attributes(name));
         if let Some(held) =
             attrs.filter(|a| a.hold_attribute() != crate::runtime::HoldAttribute::None)
         {
@@ -34,15 +37,23 @@ impl Compiler<'_, '_> {
 
     pub(super) fn extended(
         &mut self,
+        route: Option<Descriptor>,
         name: Symbol,
         expr: &Expr,
         args: &[Expr],
-        _top: bool,
     ) -> Result<bool, EvalError> {
         let n = name.name();
-        if FAMILY.contains(&n) && self.reads.feedback(name) {
+        let opcode = route.and_then(|d| d.opcode).unwrap_or("");
+        if route.is_some_and(|d| d.owner == Owner::Feedback && d.issue.is_none())
+            && self.reads.feedback(name)
+        {
             let body = if let ("Fold", [function, _, _], false) = (n, args, self.program.tracing) {
-                match self.callback_block(function, 2) {
+                match self.callback_block(
+                    function,
+                    2,
+                    #[cfg(test)]
+                    name,
+                ) {
                     Ok(body) => Some(body),
                     Err(_) => {
                         self.reads.fresh_only();
@@ -65,7 +76,7 @@ impl Compiler<'_, '_> {
                     return Ok(true);
                 }
             }
-            let attrs = self.reads.attributes(name);
+            let attrs = self.attributes(name);
             for (i, arg) in args.iter().enumerate() {
                 let plan = plan_call_argument_preparation(attrs, i, arg.clone());
                 match plan.mode {
@@ -89,7 +100,7 @@ impl Compiler<'_, '_> {
             self.code
                 .push(Instruction::Guest(Op::Feedback(name, args.len(), body)));
         } else {
-            match (n, args) {
+            match (opcode, args) {
                 ("Function", _) if parse_function(expr).is_some() => {
                     self.code.push(Instruction::Guest(Op::Function(Held::new(
                         expr,
@@ -113,7 +124,7 @@ impl Compiler<'_, '_> {
                     if args.iter().all(|arg| {
                         canonical_call_args(arg, "Rule").is_some_and(|a| a.len() == 2)
                             || canonical_call_args(arg, "RuleDelayed").is_some_and(|a| a.len() == 2)
-                    }) && self.reads.attributes(name).hold_attribute()
+                    }) && self.attributes(name).hold_attribute()
                         == crate::runtime::HoldAttribute::None =>
                 {
                     // A literal rule always produces one operand. A computed entry
@@ -139,7 +150,7 @@ impl Compiler<'_, '_> {
                     ))));
                     self.finish_guard(guard, name);
                 }
-                _ if super::super::prepared::FAMILY.contains(&n) => {
+                _ if route.is_some_and(|d| d.owner == Owner::Prepared) => {
                     self.code.push(Instruction::Guest(Op::Prepared(Held::new(
                         expr,
                         self.locals,
@@ -147,7 +158,7 @@ impl Compiler<'_, '_> {
                 }
                 ("Stack", []) => self.code.push(Instruction::Guest(Op::Stack)),
                 ("Default", _) => {
-                    let attrs = self.reads.attributes(name);
+                    let attrs = self.attributes(name);
                     for (i, raw) in args.iter().enumerate() {
                         let plan = plan_call_argument_preparation(attrs, i, raw.clone());
                         if matches!(plan.mode, CallArgumentMode::Evaluate) {
@@ -178,13 +189,13 @@ impl Compiler<'_, '_> {
                         super::super::profile::Site::Builtin(name, args.len()),
                     );
                 }
-                _ if super::super::scope::admits(&name)
+                _ if route.is_some_and(|d| d.scoped())
                     || self.reads.unclassified().vm_unregistered_head(&name)
                     || self.reads.unclassified().vm_witness_admitted(name)
-                    || matches!(n, "If" | "Values" | "Association")
-                    || (n == "Map" && self.reads.library(name)) =>
+                    || matches!(opcode, "If" | "Values" | "Association")
+                    || (opcode == "Map" && self.reads.library(name)) =>
                 {
-                    let attrs = self.reads.attributes(name);
+                    let attrs = self.attributes(name);
                     // Heads without an installed handler still have ordinary argument
                     // preparation (e.g. Condition inside an ordinary rank argument).
                     let ordinary = self.reads.ordinary(name);

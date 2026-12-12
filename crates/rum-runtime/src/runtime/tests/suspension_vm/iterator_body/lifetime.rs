@@ -178,7 +178,7 @@ fn limit_armed_in_the_body_charges_the_retained_handle() {
 fn accounting_transfers_from_live_body_to_park_and_releases_on_wake_or_cancel() {
     for cancel in [false, true] {
         let mut s = session();
-        s.register_builtin(BuiltinSpec::ordinary(
+        s.register_vm_test_callback(BuiltinSpec::ordinary(
             "Echo",
             "",
             |s, _, args| {
@@ -193,7 +193,6 @@ fn accounting_transfers_from_live_body_to_park_and_releases_on_wake_or_cancel() 
             },
             MemoryGrowthContract::NonAmplifying,
         ));
-        s.bind_core_vm_builtins();
         s.eval_request("i=73").unwrap();
         s.iteration_product_budget.set((7, 99));
         let wait = s

@@ -15,8 +15,8 @@ struct RequestCheckpoint {
 }
 
 #[cfg(any(test, feature = "suspension-vm"))]
-enum ResumeRequest {
-    Input(String),
+enum ResumeRequest<I> {
+    Input(I),
     Paused,
 }
 
@@ -369,7 +369,7 @@ impl Session {
         #[cfg(any(test, feature = "suspension-vm"))]
         let input = {
             self.engine.resume_step(false);
-            ResumeRequest::Input(input.into())
+            ResumeRequest::Input(input)
         };
         #[cfg(not(any(test, feature = "suspension-vm")))]
         let input = input.into();
@@ -391,7 +391,8 @@ impl Session {
         }
         let pending = self.take_resumable_report()?;
         self.engine.resume_step(single_step);
-        let result = self.resume_eval_request_from_checkpoint(ResumeRequest::Paused, pending);
+        let result =
+            self.resume_eval_request_from_checkpoint(ResumeRequest::<String>::Paused, pending);
         self.package_eval_request_outcome(result)
     }
 
@@ -420,7 +421,7 @@ impl Session {
     fn resume_eval_request_from_checkpoint(
         &mut self,
         #[cfg(not(any(test, feature = "suspension-vm")))] input: String,
-        #[cfg(any(test, feature = "suspension-vm"))] wake: ResumeRequest,
+        #[cfg(any(test, feature = "suspension-vm"))] wake: ResumeRequest<impl Into<String>>,
         pending: PendingReport,
     ) -> Result<SessionEvalResponse, SessionRequestFailure> {
         let checkpoint = RequestCheckpoint { mark: pending.mark };
@@ -436,17 +437,16 @@ impl Session {
         #[cfg(not(any(test, feature = "suspension-vm")))]
         let outcome = self.resume_suspended_evaluation(input.clone());
         #[cfg(any(test, feature = "suspension-vm"))]
-        let (outcome, input) = match &wake {
-            ResumeRequest::Paused => (self.resume_vm_boundary(None), None),
-            ResumeRequest::Input(line) if self.engine.enabled() => (
-                self.resume_vm_boundary(Some(line.clone())),
-                Some(line.as_str()),
-            ),
-            ResumeRequest::Input(line) => (
-                self.resume_suspended_evaluation(line.clone()),
-                Some(line.as_str()),
-            ),
+        let (outcome, converted) = match wake {
+            ResumeRequest::Paused => (self.resume_vm_boundary(None::<String>), None),
+            ResumeRequest::Input(line) if self.engine.enabled() => self.resume_vm_with_input(line),
+            ResumeRequest::Input(line) => {
+                let text = line.into();
+                (self.resume_suspended_evaluation(text.clone()), Some(text))
+            }
         };
+        #[cfg(any(test, feature = "suspension-vm"))]
+        let input = converted.as_deref();
         let outcome = match outcome {
             Err(error @ suspended_request_error!(EvalError)) => {
                 if self.cancels_owned_request(owner) {

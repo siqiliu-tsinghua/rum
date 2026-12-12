@@ -21,7 +21,6 @@ fn session(vm: bool) -> Session {
     test_builtins::register_test_arithmetic_builtins(&mut s);
     if vm {
         s.install_vm_iterator_preflight(|_, _, _, _| Ok(()));
-        s.bind_core_vm_builtins();
     }
     s
 }
