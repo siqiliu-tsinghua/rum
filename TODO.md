@@ -431,8 +431,11 @@ v0.3.0 was tagged 2026-12-01 at `72b3e5d3`; release notes are in `CHANGELOG.md`.
     measured replacement price before a further rank.
 - D (cutover + walker/568-frame deletion): the performance bar (user,
   2026-12-05: no panel label >2x, median of per-label medians ≤10%) is
-  crossed on the rank-4 image; the cutover and walker deletion await the
-  user's go. Checklist: `.temp/director/stage-d-checklist.md`.
+  crossed on the rank-4 image. User ruling 2026-12-12: start D1 and take
+  the one-step split — D1 and D2 in one cycle, no release between them;
+  the v0.4.0 tag is deferred. D0: pi drafts the D design note
+  (`.temp/vm-d/`); the director reviews and the user confirms before D1.
+  Checklist: `.temp/director/stage-d-checklist.md`.
 
 ## Standing engineering debt
 
