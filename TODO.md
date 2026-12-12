@@ -444,11 +444,11 @@ v0.3.0 was tagged 2026-12-01 at `72b3e5d3`; release notes are in `CHANGELOG.md`.
   harness shadowing core handlers after the flip (`Binding::Replaced`);
   ~280 more are semantic gaps (computed head, delayed definition, Set/
   Power/listable/Function/upvalue, association read, matcher
-  preparation). Verdict: a semantic port is required, so D1 stopped
-  pending a ruling (A port-then-flip under a new plan; B keep the VM
-  opt-in and defer D1/D2; C flip with a bounded acceptance list,
-  overriding the non-narrowing bar; D abandon the cutover).
-  Evidence: `.temp/vm-d/step0/analysis-feature/verdict.md`.
+  preparation). Verdict: a semantic port is required. User ruling
+  2026-12-12: option A — port the missing language surface first, then
+  flip; D1 stays stopped until the user confirms a new staged plan and
+  its budget. Evidence:
+  `.temp/vm-d/step0/analysis-feature/verdict.md`.
   Checklist: `.temp/director/stage-d-checklist.md`.
 
 ## Standing engineering debt
