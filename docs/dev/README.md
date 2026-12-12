@@ -22,6 +22,10 @@ designed and executed at a point in time, and may lag the current code.
 - **[suspension-vm-stage-d-design-2026-12-12.md](./suspension-vm-stage-d-design-2026-12-12.md)**
   — the confirmed stage-D design: cut the default over to the VM and delete
   the walker, with the step-0 compatibility census and its stop rule.
+- **[suspension-vm-stage-d-port-2026-12-12.md](./suspension-vm-stage-d-port-2026-12-12.md)**
+  — the confirmed compatibility-port plan (option A) that runs before the
+  stage-D cutover: admission contract, observation model, P1-P10 packages,
+  gates, budget and the override decision.
 - **Design docs, contracts, and surveys** (this directory's top level) — per-line
   design documents and behavioral contracts (for example
   `lazy-sequences-design.md`, `sealed-scoping-design.md`,

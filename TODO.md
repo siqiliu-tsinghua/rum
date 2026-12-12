@@ -446,8 +446,11 @@ v0.3.0 was tagged 2026-12-01 at `72b3e5d3`; release notes are in `CHANGELOG.md`.
   Power/listable/Function/upvalue, association read, matcher
   preparation). Verdict: a semantic port is required. User ruling
   2026-12-12: option A — port the missing language surface first, then
-  flip; D1 stays stopped until the user confirms a new staged plan and
-  its budget. Evidence:
+  flip. The user confirmed the P1-P10 plan, its budget (318/59; 3x
+  954/177; through D1 493/64; through D2 1,033/72) and the override
+  contract on 2026-12-12; P1 started. Design note
+  `docs/dev/suspension-vm-stage-d-port-2026-12-12.md`; evidence and
+  planning appendix in `.temp/vm-d/port/` and
   `.temp/vm-d/step0/analysis-feature/verdict.md`.
   Checklist: `.temp/director/stage-d-checklist.md`.
 
