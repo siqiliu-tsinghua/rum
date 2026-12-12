@@ -435,6 +435,20 @@ v0.3.0 was tagged 2026-12-01 at `72b3e5d3`; release notes are in `CHANGELOG.md`.
   the one-step split — D1 and D2 in one cycle, no release between them;
   the v0.4.0 tag is deferred. D0: pi drafts the D design note
   (`.temp/vm-d/`); the director reviews and the user confirms before D1.
+  D1 step 0 (compatibility census, 2026-12-12): on the D1 end state
+  (feature on plus the scratch default flip) the workspace suite is
+  3,152 passed / 1,348 failed / 67 ignored against the 4,468/0 walker
+  baseline. 156 documented builtins (Abs, Expand, Factorial, Join,
+  Span, ...) have no VM implementation; 177 of the 179 rejected symbols
+  are absent from every VM table. 543 failures are the runtime test
+  harness shadowing core handlers after the flip (`Binding::Replaced`);
+  ~280 more are semantic gaps (computed head, delayed definition, Set/
+  Power/listable/Function/upvalue, association read, matcher
+  preparation). Verdict: a semantic port is required, so D1 stopped
+  pending a ruling (A port-then-flip under a new plan; B keep the VM
+  opt-in and defer D1/D2; C flip with a bounded acceptance list,
+  overriding the non-narrowing bar; D abandon the cutover).
+  Evidence: `.temp/vm-d/step0/analysis-feature/verdict.md`.
   Checklist: `.temp/director/stage-d-checklist.md`.
 
 ## Standing engineering debt
