@@ -19,6 +19,9 @@ designed and executed at a point in time, and may lag the current code.
 - **[suspension-vm-staged-plan-2026-12-02.md](./suspension-vm-staged-plan-2026-12-02.md)**
   — the confirmed stage plan for the route-B port: stage 0 guard, B core,
   C families, D cutover; E (Layer C) is a separate ruling.
+- **[suspension-vm-stage-d-design-2026-12-12.md](./suspension-vm-stage-d-design-2026-12-12.md)**
+  — the confirmed stage-D design: cut the default over to the VM and delete
+  the walker, with the step-0 compatibility census and its stop rule.
 - **Design docs, contracts, and surveys** (this directory's top level) — per-line
   design documents and behavioral contracts (for example
   `lazy-sequences-design.md`, `sealed-scoping-design.md`,
