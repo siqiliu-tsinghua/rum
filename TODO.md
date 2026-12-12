@@ -391,6 +391,32 @@ v0.3.0 was tagged 2026-12-01 at `72b3e5d3`; release notes are in `CHANGELOG.md`.
     red; default CLI byte-identical; workspace 4,454/1/67 (documented
     failure only). Landed from the pi worker's second production run
     (42m47s, exit 0, zero git attempts).
+  - rank 4 `76d2b0b8` resident rejected Replace leaf: after the ordinary
+    target/rule/options evaluation, a canonical Replace of a flat List
+    of 1-4,096 small integers under one immediate inert non-System
+    symbol->small-integer rule at exact level 1 completes each rejected
+    leaf's Visit/Scan turns in its cursor slot; the normalizer and shape
+    prefilter still run, a could-match declines, and observers, bindings,
+    attributes, dispatch, capabilities and cancellation keep their
+    checks; no frame, cached result or cycle key is added. Window
+    replace-wide-no-match 42.70M -> 33.53M (cut 9.16M, 21.5%; ceiling
+    38.43M, margin 4.89M; director re-acquisition 33.53M, cut 21.48%);
+    counting 7x(1,3200,3200,3200) and zero on the other 119 labels;
+    focused clocks -35.5/-36.1% vs R3 and +30.0% vs walker; memory edges
+    equal in both hash configurations; default CLI/.text/.rodata
+    byte-identical; workspace 4,468/0/67; oracle 507; 13 new witnesses
+    with the select-off red observed; the frame-root and VM census pins
+    regenerated. Landed from the pi worker's fourth production run
+    (30m07s, exit 0, zero git attempts; its same-tier clock stop was not
+    confirmed by the director's A/A controls or the D panel).
+  - D rounds on the rank-4 image (director, 2026-12-12): three
+    independent four-pair 120-label rounds on `a5231c38` against the
+    pinned walker: medians **+1.134 / +1.923 / +1.599%**, labels >2x
+    **0 / 0 / 0**; `replace-wide-no-match` **+34.22 / +29.61 / +28.29%**
+    (from +102.81%); the wide MatchQ labels stay at -74…-76%.
+    merge-nested-small **96.1 / 94.7 / 96.9** and matchq-integer-fail
+    94.6/98.3/97.1 are the near-bar watch. **D bar crossed** (each
+    round: no label >2x and median of the 120 medians <=+10%).
   - D rounds (director, 2026-12-12): three independent four-pair
     120-label rounds on the R3 image (`d3294eee`) against the pinned
     walker: medians **+1.058 / +0.840 / +1.629%**, labels >2x **0 / 0 /
@@ -403,9 +429,10 @@ v0.3.0 was tagged 2026-12-01 at `72b3e5d3`; release notes are in `CHANGELOG.md`.
     −13.1…−17.5%, literals −5.3…+5.2%, GC batch +58.0…+65.0%). **D not
     crossed**: the bar requires every round. That timer needs its own
     measured replacement price before a further rank.
-- D (cutover + walker/568-frame deletion) is blocked on performance. Bar
-  confirmed by the user 2026-12-05: no panel label >2x slower, per-label
-  median ≤10%. Checklist: `.temp/director/stage-d-checklist.md`.
+- D (cutover + walker/568-frame deletion): the performance bar (user,
+  2026-12-05: no panel label >2x, median of per-label medians ≤10%) is
+  crossed on the rank-4 image; the cutover and walker deletion await the
+  user's go. Checklist: `.temp/director/stage-d-checklist.md`.
 
 ## Standing engineering debt
 
