@@ -6,8 +6,11 @@ use crate::runtime::kernel_api::{
     exact_expr_at_path, exact_position_paths_from_expr, replace_exact_path,
 };
 
+mod resident;
+
 #[derive(rum_derive::FrameRootTrace)]
 pub(super) struct Rewrite {
+    domain: resident::Domain,
     source: RuleApplicationSource,
     rules: Vec<RewriteRule>,
     levels: Option<CasesLevelSpec>,
@@ -118,6 +121,7 @@ impl Reconstruction {
             }
         }
         self.rewrite = Some(Box::new(Rewrite {
+            domain: resident::Domain::for_head(&name),
             source,
             rules: Vec::new(),
             levels: None,
@@ -149,6 +153,7 @@ impl Reconstruction {
         s: &mut Session,
         task: Task,
         values: &mut Vec<Expr>,
+        program: &super::super::bytecode::Program,
     ) -> Result<(), EvalError> {
         use RuleApplicationSource as Source;
         let r = self
@@ -264,6 +269,7 @@ impl Reconstruction {
                     };
                     r.levels = Some(levels);
                     r.heads = heads;
+                    r.qualify_resident(s, program, &target, &args);
                     self.task(Task::Finish);
                     self.task(Task::Visit(target, 0));
                 }

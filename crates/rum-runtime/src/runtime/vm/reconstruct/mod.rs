@@ -196,9 +196,8 @@ impl Reconstruction {
         values: &mut Vec<Expr>,
         program: &super::bytecode::Program,
     ) -> Result<Step, EvalError> {
-        // Leaf comparisons, Boolean deliveries and a resident collection walk
-        // finish where their work item sits instead of moving a 368-byte item.
-        // One discriminant dispatch decides all three.
+        // Finish resident turns where their work item sits instead of moving
+        // a 368-byte item. A decline leaves the item for ordinary dispatch.
         enum InPlace {
             Leaf(bool),
             Boolean,
@@ -218,6 +217,17 @@ impl Reconstruction {
             ))) => Some(InPlace::Leaf(match_blank(head_constraint.as_ref(), value))),
             Some(Work::Boolean) => Some(InPlace::Boolean),
             Some(Work::Collect(collect::Collect::Walking(_))) => Some(InPlace::Walking),
+            Some(Work::Rewrite(rewrite::Task::Visit(_, 1) | rewrite::Task::Scan(_, 1, 0 | 1)))
+                if self
+                    .rewrite
+                    .as_deref()
+                    .is_some_and(rewrite::Rewrite::admits_resident_leaf) =>
+            {
+                if self.resident_leaf_turn(s, program) {
+                    return Ok(Step::Continue);
+                }
+                None
+            }
             _ => None,
         };
         match in_place {
@@ -286,7 +296,7 @@ impl Reconstruction {
                     }
                 }
             }
-            Work::Rewrite(t) => self.rewrite_step(s, t, values)?,
+            Work::Rewrite(t) => self.rewrite_step(s, t, values, program)?,
             Work::Collect(c) => self.collect(s, c, values)?,
             Work::Start(name, args) => self.start(s, name, args, values, program)?,
             Work::Eval(expr) => return Ok(Step::Evaluate(expr)),

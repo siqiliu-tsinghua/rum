@@ -423,12 +423,15 @@ fn baseline(source: &Source) {
         kinds,
         BTreeMap::from([(Kind::RET001, 14), (Kind::RET002, 1183), (Kind::RET003, 39)])
     );
+    // 2026-12-12: the resident Replace domain and its checked turns add four
+    // rejection rows under /runtime/vm/ (and two net in the VM frontier);
+    // derived from the scanner output, no hand typing.
     assert_eq!(
         vm.rejected
             .iter()
             .filter(|row| row.site.file.contains("/runtime/vm/"))
             .count(),
-        24
+        28
     );
     // C3b puts lexical restoration on the frame stack. Machine.scopes is gone.
     assert_eq!(
@@ -440,14 +443,14 @@ fn baseline(source: &Source) {
             .count(),
         3
     );
-    assert_eq!(vm.rejected.len(), 1260);
+    assert_eq!(vm.rejected.len(), 1262);
     let mut vm_kinds = BTreeMap::new();
     for row in &vm.rejected {
         *vm_kinds.entry(row.kind).or_insert(0) += 1;
     }
     assert_eq!(
         vm_kinds,
-        BTreeMap::from([(Kind::RET001, 17), (Kind::RET002, 1203), (Kind::RET003, 40)])
+        BTreeMap::from([(Kind::RET001, 17), (Kind::RET002, 1205), (Kind::RET003, 40)])
     );
 
     // Root dispatch now reaches the walker's scope, depth and profile sites
@@ -685,10 +688,13 @@ fn vm_reconstruction_and_comparison_retention_edges_are_inventoried() {
     // 2026-12-12: the c14 H3 exact matcher (vm/reconstruct/exact.rs) adds
     // six bodies and their edges: RET002 +46, RET003 +2 (its c14 workspace
     // run was blocked).
-    assert_eq!(bodies, 153);
+    // The resident Replace domain and its checked turn add seven bodies in
+    // rewrite/resident.rs. Include their rejections and the dispatch and
+    // qualification callers (RET002 +107, RET003 +4); unobserved stays in C5.
+    assert_eq!(bodies, 160);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 42), (Kind::RET002, 2343), (Kind::RET003, 58)])
+        BTreeMap::from([(Kind::RET001, 42), (Kind::RET002, 2450), (Kind::RET003, 62)])
     );
     // The inherent-method census stops at trait dispatch. Discover the
     // implementations that a saved cursor and its ordered batch plan can call.

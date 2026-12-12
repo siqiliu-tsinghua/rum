@@ -777,39 +777,40 @@ UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/mod.rs	92	36	rum_
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/mod.rs	93	17	rum_runtime::runtime::vm::reconstruct::Work.ArrayLeaves.0: unresolved conditional storage: Option < Expr >
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/mod.rs	93	31	rum_runtime::runtime::vm::reconstruct::Work.ArrayLeaves.1: unresolved conditional storage: SharedArgs
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/mod.rs	93	43	rum_runtime::runtime::vm::reconstruct::Work.ArrayLeaves.2: unresolved conditional storage: usize
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/mod.rs	203	18	rum_runtime::runtime::vm::reconstruct::impl(Reconstruction)@96::advance::block@198:34::InPlace.Leaf.0: unresolved conditional storage: bool
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	11	13	rum_runtime::runtime::vm::reconstruct::rewrite::Rewrite.source: unresolved conditional storage: RuleApplicationSource
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	12	12	rum_runtime::runtime::vm::reconstruct::rewrite::Rewrite.rules: unresolved conditional storage: Vec < RewriteRule >
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	13	13	rum_runtime::runtime::vm::reconstruct::rewrite::Rewrite.levels: unresolved conditional storage: Option < CasesLevelSpec >
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	14	12	rum_runtime::runtime::vm::reconstruct::rewrite::Rewrite.heads: unresolved conditional storage: bool
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	15	12	rum_runtime::runtime::vm::reconstruct::rewrite::Rewrite.limit: unresolved conditional storage: usize
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	16	12	rum_runtime::runtime::vm::reconstruct::rewrite::Rewrite.paths: unresolved conditional storage: Vec < Vec < isize > >
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	17	16	rum_runtime::runtime::vm::reconstruct::rewrite::Rewrite.completed: unresolved conditional storage: Vec < (Expr , bool) >
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	22	17	rum_runtime::runtime::vm::reconstruct::rewrite::Task.AtPositions.0: unresolved conditional storage: SharedArgs
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	23	15	rum_runtime::runtime::vm::reconstruct::rewrite::Task.ListLimit.0: unresolved conditional storage: SharedArgs
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	24	11	rum_runtime::runtime::vm::reconstruct::rewrite::Task.Rules.0: unresolved conditional storage: SharedArgs
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	25	13	rum_runtime::runtime::vm::reconstruct::rewrite::Task.Options.0: unresolved conditional storage: Expr
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	25	19	rum_runtime::runtime::vm::reconstruct::rewrite::Task.Options.1: unresolved conditional storage: SharedArgs
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	25	31	rum_runtime::runtime::vm::reconstruct::rewrite::Task.Options.2: unresolved conditional storage: usize
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	26	11	rum_runtime::runtime::vm::reconstruct::rewrite::Task.Visit.0: unresolved conditional storage: Expr
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	26	17	rum_runtime::runtime::vm::reconstruct::rewrite::Task.Visit.1: unresolved conditional storage: usize
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	27	10	rum_runtime::runtime::vm::reconstruct::rewrite::Task.Scan.0: unresolved conditional storage: Expr
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	27	16	rum_runtime::runtime::vm::reconstruct::rewrite::Task.Scan.1: unresolved conditional storage: usize
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	27	23	rum_runtime::runtime::vm::reconstruct::rewrite::Task.Scan.2: unresolved conditional storage: usize
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	28	13	rum_runtime::runtime::vm::reconstruct::rewrite::Task.Matched.0: unresolved conditional storage: Expr
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	28	19	rum_runtime::runtime::vm::reconstruct::rewrite::Task.Matched.1: unresolved conditional storage: usize
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	28	26	rum_runtime::runtime::vm::reconstruct::rewrite::Task.Matched.2: unresolved conditional storage: usize
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	29	11	rum_runtime::runtime::vm::reconstruct::rewrite::Task.Build.0: unresolved conditional storage: Expr
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	29	17	rum_runtime::runtime::vm::reconstruct::rewrite::Task.Build.1: unresolved conditional storage: Vec < bool >
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	30	8	rum_runtime::runtime::vm::reconstruct::rewrite::Task.At.0: unresolved conditional storage: Expr
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	30	14	rum_runtime::runtime::vm::reconstruct::rewrite::Task.At.1: unresolved conditional storage: usize
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	31	13	rum_runtime::runtime::vm::reconstruct::rewrite::Task.StoreAt.0: unresolved conditional storage: Expr
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	31	19	rum_runtime::runtime::vm::reconstruct::rewrite::Task.StoreAt.1: unresolved conditional storage: usize
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	32	20	rum_runtime::runtime::vm::reconstruct::rewrite::Task.EvaluateResult.0: unresolved conditional storage: Expr
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	32	26	rum_runtime::runtime::vm::reconstruct::rewrite::Task.EvaluateResult.1: unresolved conditional storage: Expr
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	32	32	rum_runtime::runtime::vm::reconstruct::rewrite::Task.EvaluateResult.2: unresolved conditional storage: Expr
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	35	11	rum_runtime::runtime::vm::reconstruct::rewrite::Task.Again.0: unresolved conditional storage: Expr
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	35	17	rum_runtime::runtime::vm::reconstruct::rewrite::Task.Again.1: unresolved conditional storage: usize
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/mod.rs	202	18	rum_runtime::runtime::vm::reconstruct::impl(Reconstruction)@96::advance::block@198:34::InPlace.Leaf.0: unresolved conditional storage: bool
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	13	13	rum_runtime::runtime::vm::reconstruct::rewrite::Rewrite.domain: unresolved conditional storage: resident :: Domain
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	14	13	rum_runtime::runtime::vm::reconstruct::rewrite::Rewrite.source: unresolved conditional storage: RuleApplicationSource
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	15	12	rum_runtime::runtime::vm::reconstruct::rewrite::Rewrite.rules: unresolved conditional storage: Vec < RewriteRule >
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	16	13	rum_runtime::runtime::vm::reconstruct::rewrite::Rewrite.levels: unresolved conditional storage: Option < CasesLevelSpec >
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	17	12	rum_runtime::runtime::vm::reconstruct::rewrite::Rewrite.heads: unresolved conditional storage: bool
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	18	12	rum_runtime::runtime::vm::reconstruct::rewrite::Rewrite.limit: unresolved conditional storage: usize
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	19	12	rum_runtime::runtime::vm::reconstruct::rewrite::Rewrite.paths: unresolved conditional storage: Vec < Vec < isize > >
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	20	16	rum_runtime::runtime::vm::reconstruct::rewrite::Rewrite.completed: unresolved conditional storage: Vec < (Expr , bool) >
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	25	17	rum_runtime::runtime::vm::reconstruct::rewrite::Task.AtPositions.0: unresolved conditional storage: SharedArgs
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	26	15	rum_runtime::runtime::vm::reconstruct::rewrite::Task.ListLimit.0: unresolved conditional storage: SharedArgs
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	27	11	rum_runtime::runtime::vm::reconstruct::rewrite::Task.Rules.0: unresolved conditional storage: SharedArgs
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	28	13	rum_runtime::runtime::vm::reconstruct::rewrite::Task.Options.0: unresolved conditional storage: Expr
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	28	19	rum_runtime::runtime::vm::reconstruct::rewrite::Task.Options.1: unresolved conditional storage: SharedArgs
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	28	31	rum_runtime::runtime::vm::reconstruct::rewrite::Task.Options.2: unresolved conditional storage: usize
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	29	11	rum_runtime::runtime::vm::reconstruct::rewrite::Task.Visit.0: unresolved conditional storage: Expr
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	29	17	rum_runtime::runtime::vm::reconstruct::rewrite::Task.Visit.1: unresolved conditional storage: usize
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	30	10	rum_runtime::runtime::vm::reconstruct::rewrite::Task.Scan.0: unresolved conditional storage: Expr
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	30	16	rum_runtime::runtime::vm::reconstruct::rewrite::Task.Scan.1: unresolved conditional storage: usize
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	30	23	rum_runtime::runtime::vm::reconstruct::rewrite::Task.Scan.2: unresolved conditional storage: usize
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	31	13	rum_runtime::runtime::vm::reconstruct::rewrite::Task.Matched.0: unresolved conditional storage: Expr
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	31	19	rum_runtime::runtime::vm::reconstruct::rewrite::Task.Matched.1: unresolved conditional storage: usize
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	31	26	rum_runtime::runtime::vm::reconstruct::rewrite::Task.Matched.2: unresolved conditional storage: usize
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	32	11	rum_runtime::runtime::vm::reconstruct::rewrite::Task.Build.0: unresolved conditional storage: Expr
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	32	17	rum_runtime::runtime::vm::reconstruct::rewrite::Task.Build.1: unresolved conditional storage: Vec < bool >
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	33	8	rum_runtime::runtime::vm::reconstruct::rewrite::Task.At.0: unresolved conditional storage: Expr
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	33	14	rum_runtime::runtime::vm::reconstruct::rewrite::Task.At.1: unresolved conditional storage: usize
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	34	13	rum_runtime::runtime::vm::reconstruct::rewrite::Task.StoreAt.0: unresolved conditional storage: Expr
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	34	19	rum_runtime::runtime::vm::reconstruct::rewrite::Task.StoreAt.1: unresolved conditional storage: usize
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	35	20	rum_runtime::runtime::vm::reconstruct::rewrite::Task.EvaluateResult.0: unresolved conditional storage: Expr
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	35	26	rum_runtime::runtime::vm::reconstruct::rewrite::Task.EvaluateResult.1: unresolved conditional storage: Expr
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	35	32	rum_runtime::runtime::vm::reconstruct::rewrite::Task.EvaluateResult.2: unresolved conditional storage: Expr
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	38	11	rum_runtime::runtime::vm::reconstruct::rewrite::Task.Again.0: unresolved conditional storage: Expr
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs	38	17	rum_runtime::runtime::vm::reconstruct::rewrite::Task.Again.1: unresolved conditional storage: usize
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/resources.rs	36	37	rum_runtime::runtime::vm::resources::ParkedMachine.0: unresolved conditional storage: Machine
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/retirement.rs	20	37	rum_runtime::runtime::vm::retirement::Trial.0: unresolved conditional storage: Arc < Mutex < Option < Box < Checkpoint > > > >
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/retirement.rs	23	15	rum_runtime::runtime::vm::retirement::Checkpoint.snapshot: unresolved conditional storage: EvaluationRollbackSnapshot
