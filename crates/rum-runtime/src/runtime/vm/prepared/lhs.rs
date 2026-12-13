@@ -37,8 +37,13 @@ impl Prepared {
         match syntax {
             Children::Hold => values.push(Expr::call_shared(head, args)),
             Children::Ordinary => {
+                // A mutation read must capture the outer argument plan even
+                // when the head and every operand are already stable.
+                let read = matches!(self.work.last(), Some(Work::ReadAssociation(..)));
                 if let Some(sym) = expr_as_symbol(&head).filter(|sym| {
-                    s.symbol_is_atom_evaluation_stable(sym) || s.vm_inert_arithmetic_tag(sym)
+                    !read
+                        && (s.symbol_is_atom_evaluation_stable(sym)
+                            || s.vm_inert_arithmetic_tag(sym))
                 }) {
                     let attrs = s.attribute_set_for_symbol(sym);
                     if args.iter().all(|arg| already_prepared_argument(s, arg)) {

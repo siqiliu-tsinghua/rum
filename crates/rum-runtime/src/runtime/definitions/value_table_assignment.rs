@@ -454,6 +454,19 @@ impl VmValueTable {
         s: &mut Session,
         lhs: Expr,
     ) -> Result<VmTableStep, EvalError> {
+        if self.0.kind == ValueTableKind::UpValues {
+            s.vm_check_upvalue(Some(self.0.target), &lhs)?;
+            if self.0.cursor + 1 == self.0.rules.len() {
+                // A later active lhs can withdraw protection that would
+                // have prevented a prefix entry from ever being stored.
+                // Validate the whole prefix in the commit generation.
+                let mut node = self.0.prepared.tail.as_deref();
+                while let Some(entry) = node {
+                    entry.rule.store.vm_recheck_upvalue(s)?;
+                    node = entry.previous.as_deref();
+                }
+            }
+        }
         let lhs = s.vm_prepared_definition(lhs);
         match s.resume_prepared_value_table_entry(self.0, lhs)? {
             DefinitionLhsPreparationContinuationResult::Complete(value) => {

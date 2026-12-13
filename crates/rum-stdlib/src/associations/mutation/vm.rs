@@ -16,6 +16,21 @@ pub(crate) fn vm_association_stage(
         AssociationPartMutationOperation::KeyDropFrom
     };
     let head = system_expr(op.name());
+    // A selected user definition may protect its owner during the read.
+    // Check the canonical target both before entry and at commit. KeyDropFrom
+    // instead reports Set::write after a successful read in its own finisher.
+    if let AssociationStage::BeforeRead(prepared) | AssociationStage::Store(prepared, _) = &stage {
+        if name.is_system_name("AssociateTo") {
+            if let Some(owner) = s.protected_or_known_prepared_definition_target_symbol(prepared) {
+                s.push_message(
+                    "AssociateTo",
+                    "wrsym",
+                    format!("Symbol {owner} is Protected."),
+                );
+                return Ok(Some(Expr::call_with_shared_args(head, args.clone())));
+            }
+        }
+    }
     match stage {
         AssociationStage::Validate => {
             // These native branches are terminal: validation, plain symbol
@@ -41,21 +56,7 @@ pub(crate) fn vm_association_stage(
             }
             Ok(None)
         }
-        AssociationStage::BeforeRead(prepared) => {
-            if name.is_system_name("AssociateTo") {
-                if let Some(owner) =
-                    s.protected_or_known_prepared_definition_target_symbol(&prepared)
-                {
-                    s.push_message(
-                        "AssociateTo",
-                        "wrsym",
-                        format!("Symbol {owner} is Protected."),
-                    );
-                    return Ok(Some(Expr::call_with_shared_args(head, args.clone())));
-                }
-            }
-            Ok(None)
-        }
+        AssociationStage::BeforeRead(_) => Ok(None),
         AssociationStage::Store(prepared, value) => match op {
             AssociationPartMutationOperation::AssociateTo => {
                 finish_associate_to_value(s, args.clone(), prepared, value)

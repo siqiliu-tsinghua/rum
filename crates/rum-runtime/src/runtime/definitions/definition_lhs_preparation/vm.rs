@@ -61,6 +61,12 @@ impl Session {
         lhs: Expr,
         rhs: Option<Expr>,
     ) -> Result<Expr, EvalError> {
+        if matches!(
+            op.name(),
+            "TagSet" | "TagSetDelayed" | "UpSet" | "UpSetDelayed"
+        ) {
+            self.vm_check_upvalue(tag, &lhs)?;
+        }
         let prepared = self.vm_prepared_definition(lhs);
         match (op.name(), tag, rhs) {
             ("Set" | "SetDelayed", None, Some(rhs)) => self.finish_prepared_definition_assignment(

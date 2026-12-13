@@ -8,6 +8,7 @@ use super::*;
 pub(super) enum Branches {
     Ready(Vec<Vec<Test>>),
     Lengths(Box<Lengths>),
+    Partitions(Box<super::partitions::Partitions>),
 }
 
 #[derive(Clone, FrameRootTrace)]
@@ -42,6 +43,7 @@ impl Branches {
     pub(super) fn pop(&mut self) -> Option<Vec<Test>> {
         match self {
             Self::Ready(branches) => branches.pop(),
+            Self::Partitions(cursor) => cursor.pop(),
             Self::Lengths(plan) => {
                 let len = plan.next?;
                 plan.next = if len < plan.end {
@@ -61,12 +63,14 @@ impl Branches {
     pub(super) fn is_empty(&self) -> bool {
         match self {
             Self::Ready(branches) => branches.is_empty(),
+            Self::Partitions(cursor) => cursor.is_empty(),
             Self::Lengths(plan) => plan.next.is_none(),
         }
     }
 
     pub(super) fn visit_capacity(&self, v: &mut dyn FrameRootVisitor) {
         match self {
+            Self::Partitions(cursor) => cursor.visit_capacity(v),
             Self::Ready(branches) => {
                 v.visit_vm_capacity(branches.capacity(), size_of::<Vec<Test>>());
                 for tests in branches {
@@ -96,7 +100,14 @@ pub(super) fn visit_tests(tests: &Vec<Test>, v: &mut dyn FrameRootVisitor) {
 impl Test {
     pub(super) fn visit_capacity(&self, v: &mut dyn FrameRootVisitor) {
         match self {
-            Self::Node(node, _) => visit_capacity(node, v),
+            Self::Node(node, _) | Self::Item(node, _) => visit_capacity(node, v),
+            Self::Restore(saved) => {
+                v.visit_vm_capacity(saved.capacity(), size_of::<(Symbol, Expr)>())
+            }
+            Self::ScopedGuard(_, scope) => v.visit_vm_capacity(
+                scope.explicit().capacity(),
+                size_of::<crate::runtime::options::SymbolOptionEntry>(),
+            ),
             Self::Argument(arg) => {
                 v.visit_vm_capacity(1, size_of::<Argument>());
                 match arg.as_ref() {
@@ -125,15 +136,22 @@ impl Test {
                         v.visit_vm_capacity(saved.capacity(), size_of::<(Symbol, Expr)>());
                         visit_capacity(node, v);
                     }
-                    Argument::Optional(node, _)
-                    | Argument::DefaultValue(node)
-                    | Argument::DefaultRhs(_, node) => visit_capacity(node, v),
+                    Argument::Optional(_, CompiledOptionalPattern { inner, .. })
+                    | Argument::DefaultValue(_, inner, _) => {
+                        v.visit_vm_capacity(1, size_of::<MatcherArg>());
+                        super::matching::visit_arg(inner, v);
+                    }
+                    Argument::DefaultGuards(_, rest) => {
+                        v.visit_vm_capacity(rest.capacity(), size_of::<(Expr, SharedArgs)>())
+                    }
                 }
             }
             Self::Bind(_, _)
             | Self::Guard(_)
+            | Self::DefaultGuard(_)
+            | Self::MatchLimit
             | Self::Predicate(_, _)
-            | Self::Answer
+            | Self::Answer(_)
             | Self::ArityMismatch => (),
         }
     }

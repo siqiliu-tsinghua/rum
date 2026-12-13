@@ -3,10 +3,15 @@ use super::*;
 #[derive(Clone, rum_derive::FrameRootTrace)]
 pub(super) enum Test {
     Node(MatcherNode, Expr),
+    Item(MatcherNode, Expr),
+    Restore(SymbolExprMap),
     Bind(Symbol, Expr),
     Guard(Expr),
+    ScopedGuard(Expr, OptionValueScope),
+    DefaultGuard(Expr),
+    MatchLimit,
     Predicate(Expr, Expr),
-    Answer,
+    Answer(usize),
     ArityMismatch,
     Argument(Box<super::arguments::Argument>),
 }
@@ -32,19 +37,35 @@ impl Reconstruction {
     ) -> Result<(), EvalError> {
         match test {
             Test::Argument(arg) => return self.run_argument(s, *arg, values),
+            Test::Restore(saved) => self.bindings = saved,
             _ if !self.matched => return Ok(()),
+            Test::Item(matcher, value) => {
+                // Repeated[p] tests every element with the *incoming* bindings.
+                // Only an outer sequence binder captures the whole slice.
+                self.work
+                    .push(Work::Match(Test::Restore(self.bindings.clone())));
+                self.work.push(Work::Match(Test::Node(matcher, value)));
+            }
+            Test::MatchLimit => {
+                return Err(EvalError::MatchRecursionLimitExceeded {
+                    limit: Session::VM_ORDERLESS_LIMIT,
+                });
+            }
             Test::ArityMismatch => self.matched = false,
-            Test::Answer => self.matched = is_system_symbol_name(&pop(values, self.base)?, "True"),
+            Test::DefaultGuard(expr) => {
+                self.work.push(Work::Match(Test::Answer(values.len())));
+                self.work.push(Work::Eval(expr));
+            }
+            Test::Answer(base) => {
+                self.matched = is_system_symbol_name(&answer(values, base)?, "True")
+            }
             Test::Bind(name, value) => {
                 self.matched = bind_pattern_name(&name, value, &mut self.bindings)
             }
-            Test::Guard(expr) => {
-                self.work.push(Work::Match(Test::Answer));
-                self.work
-                    .push(Work::Eval(substitute_bindings(&expr, &self.bindings)));
-            }
+            Test::Guard(expr) => self.guard(expr, None, values.len()),
+            Test::ScopedGuard(expr, scope) => self.guard(expr, Some(scope), values.len()),
             Test::Predicate(f, v) => {
-                self.work.push(Work::Match(Test::Answer));
+                self.work.push(Work::Match(Test::Answer(values.len())));
                 self.work.push(Work::Eval(Expr::call(f, vec![v])));
             }
             Test::Node(node, value) => match node {
@@ -61,13 +82,15 @@ impl Reconstruction {
                     self.work.push(Work::Match(Test::Node(*inner, value)));
                 }
                 MatcherNode::DefinitionCondition(plan) => {
-                    if s.option_value_scope_for_definition(&plan.lhs, &value)
-                        .is_some()
-                    {
-                        return Err(error("unsupported VM rule option scope"));
-                    }
+                    // Capture before the inner match, but do not expose the
+                    // option scope to its predicates or to a declining branch.
+                    let scope = s.option_value_scope_for_definition(&plan.lhs, &value);
                     for guard in plan.guards.into_vec().into_iter().rev() {
-                        self.work.push(Work::Match(Test::Guard(guard)));
+                        let test = match &scope {
+                            None => Test::Guard(guard),
+                            Some(scope) => Test::ScopedGuard(guard, scope.clone()),
+                        };
+                        self.work.push(Work::Match(test));
                     }
                     self.work.push(Work::Match(Test::Node(plan.inner, value)));
                 }
@@ -80,29 +103,38 @@ impl Reconstruction {
                     let flat = matcher_head_has_attribute(&head, s, Attribute::Flat);
                     let orderless = matcher_head_has_attribute(&head, s, Attribute::Orderless);
                     let one_identity = matcher_head_has_attribute(&head, s, Attribute::OneIdentity);
-                    let Expr::Call {
-                        head: candidate_head,
-                        args: parts,
-                    } = value
-                    else {
-                        self.matched = false;
-                        return Ok(());
+                    // OneIdentity only applies to an exact symbol head. On a
+                    // head miss the *entire* value is the sole operand. Do not
+                    // retry a same-head call after its arguments decline.
+                    let (candidate_head, parts) = match (&*head, value) {
+                        (MatcherNode::Exact(h), value)
+                            if one_identity
+                                && !matches!(&value, Expr::Call { head, .. } if head.as_ref() == h) =>
+                        {
+                            (h.clone(), SharedArgs::new(vec![value]))
+                        }
+                        (_, Expr::Call { head, args }) => (head.into_owned(), args),
+                        _ => {
+                            self.matched = false;
+                            return Ok(());
+                        }
                     };
                     if flat || orderless {
                         let state = super::attributed::Head {
-                            flat: flat.then(|| candidate_head.as_ref().clone()),
+                            flat: flat.then(|| candidate_head.clone()),
                             orderless,
                             one_identity,
+                            depth: self.enclosing_depth(),
                         };
                         self.argument(super::arguments::Argument::Attributed(state, args, parts));
                         self.work
-                            .push(Work::Match(Test::Node(*head, candidate_head.into_owned())));
+                            .push(Work::Match(Test::Node(*head, candidate_head)));
                         return Ok(());
                     }
                     if !args.iter().all(|arg| matches!(arg, MatcherArg::Single(_))) {
                         self.argument(super::arguments::Argument::Ordered(args, parts));
                         self.work
-                            .push(Work::Match(Test::Node(*head, candidate_head.into_owned())));
+                            .push(Work::Match(Test::Node(*head, candidate_head)));
                         return Ok(());
                     }
                     if args.len() != parts.len() {
@@ -116,7 +148,7 @@ impl Reconstruction {
                         }
                     }
                     self.work
-                        .push(Work::Match(Test::Node(*head, candidate_head.into_owned())));
+                        .push(Work::Match(Test::Node(*head, candidate_head)));
                 }
                 MatcherNode::Alternatives(nodes) => self.choices(
                     nodes
@@ -144,10 +176,28 @@ impl Reconstruction {
         }
         Ok(())
     }
+
+    fn guard(&mut self, expr: Expr, scope: Option<OptionValueScope>, base: usize) {
+        self.work.push(Work::Match(Test::Answer(base)));
+        self.option_scope = scope;
+        self.work
+            .push(Work::Eval(substitute_bindings(&expr, &self.bindings)));
+    }
+}
+
+pub(super) fn answer(values: &mut Vec<Expr>, base: usize) -> Result<Expr, EvalError> {
+    if values.len().checked_sub(base) != Some(1) {
+        return Err(error("invalid matcher answer slot"));
+    }
+    pop(values, base)
 }
 
 pub(super) fn visit_capacity(node: &MatcherNode, v: &mut dyn FrameRootVisitor) {
     visit_parts(vec![Part::Node(node)], v);
+}
+
+pub(super) fn visit_arg(arg: &MatcherArg, v: &mut dyn FrameRootVisitor) {
+    visit_parts(vec![Part::Argument(arg)], v);
 }
 
 pub(super) fn visit_args(args: &Vec<MatcherArg>, v: &mut dyn FrameRootVisitor) {

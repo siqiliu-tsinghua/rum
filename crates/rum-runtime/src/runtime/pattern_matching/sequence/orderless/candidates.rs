@@ -204,6 +204,15 @@ const _: fn() = || {
 
 #[cfg(any(test, feature = "suspension-vm"))]
 impl Session {
+    pub(in crate::runtime) fn vm_orderless_partition(
+        values: &[Expr],
+        indices: &[usize],
+    ) -> (SharedArgs, SharedArgs) {
+        let choice = build_orderless_partition(values, indices);
+        (choice.selected_values.into(), choice.rest_values.into())
+    }
+
+    #[cfg(test)]
     pub(in crate::runtime) fn vm_orderless_choices(
         pattern: &MatcherArg,
         rest: &[MatcherArg],

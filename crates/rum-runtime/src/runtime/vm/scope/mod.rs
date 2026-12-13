@@ -547,7 +547,7 @@ pub(super) fn start(
 
 fn declined_own_value(s: &Session, name: Symbol) -> Next {
     let symbol = Expr::Atom(Atom::Symbol(name));
-    match s.dynamic_own_value_binding(&name).flatten() {
+    match super::guest::after_stored(s, name) {
         Some(value) if value != symbol => Next::OwnValue(name, value),
         _ => Next::Return(symbol),
     }

@@ -775,6 +775,7 @@ pub(super) const DERIVED_FRAME_ROOT_TRACE_TYPES: &[&str] = &[
     "crates/rum-runtime/src/runtime/vm/reconstruct/matching.rs:Test",
     "crates/rum-runtime/src/runtime/vm/reconstruct/mod.rs:Reconstruction",
     "crates/rum-runtime/src/runtime/vm/reconstruct/mod.rs:Work",
+    "crates/rum-runtime/src/runtime/vm/reconstruct/partitions.rs:Partitions",
     "crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs:Rewrite",
     "crates/rum-runtime/src/runtime/vm/reconstruct/rewrite.rs:Task",
     "crates/rum-runtime/src/runtime/vm/reconstruct/rewrite/resident.rs:Domain",

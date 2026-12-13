@@ -84,6 +84,65 @@ impl Application {
 }
 
 impl Machine {
+    /// Shared by the held-pattern parent and the association definition
+    /// reader. The former plans after the children, the latter retains its
+    /// pre-operand plan, including the unconsumed Unevaluated alternative.
+    pub(in crate::runtime::vm) fn resume_prepared(
+        &mut self,
+        s: &mut Session,
+        call: Expr,
+        captured: Option<Box<Application>>,
+        enclosing: usize,
+    ) -> Result<(), EvalError> {
+        let Expr::Call { head, args } = &call else {
+            return Err(error("invalid prepared call"));
+        };
+        if let Some(&name) = expr_as_symbol(head).filter(|n| n.is_system()) {
+            if let Some(app) = &captured {
+                app.check(s)?;
+            }
+            if s.builtin_dispatch_spec_for_symbol(&name)
+                .is_some_and(|spec| spec.dispatch == BuiltinDispatch::SpecialForm)
+            {
+                // CallDispatchState::from_prepared has no raw arguments.
+                // Special forms consume the raw slot, never the prepared one.
+                return self.push_expression(
+                    s,
+                    Expr::call(head.as_ref().clone(), Vec::new()),
+                    false,
+                );
+            }
+            if s.engine.extension_epoch(name).is_some()
+                || s.vm_witness_admitted(name)
+                || super::super::routes::descriptor(&name).is_some_and(|d| d.issue.is_some())
+            {
+                return self.dispatch_prepared(s, name, args.clone(), enclosing);
+            }
+            if name.is_system_name("Default") && name.identity().is_none() {
+                return self.scan_definitions(s, head.as_ref().clone(), args.clone());
+            }
+            s.vm_build_spec(name)?;
+            let restore = captured.and_then(|app| app.restore);
+            return self.build(
+                s,
+                name,
+                s.attribute_set_for_symbol(&name),
+                args.clone(),
+                restore,
+            );
+        }
+        let app = match captured {
+            Some(app) => app,
+            None => Box::new(Application::capture(
+                s,
+                head,
+                #[cfg(test)]
+                None,
+            )?),
+        };
+        self.prepared_application(s, app, call)
+    }
+
     pub(in crate::runtime::vm) fn prepared_application(
         &mut self,
         s: &mut Session,

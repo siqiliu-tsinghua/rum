@@ -10,7 +10,19 @@ pub(in crate::runtime) fn own_value(s: &Session, name: Symbol) -> Result<Option<
             return Ok(Some(value.clone()));
         }
     }
-    Ok(s.dynamic_own_value_binding(&name).flatten())
+    Ok(after_stored(s, name))
+}
+
+/// A valueless Block entry shadows the outer binding. Removal comes last:
+/// the declaration/load and a stored (possibly guarded) value take priority.
+pub(in crate::runtime::vm) fn after_stored(s: &Session, name: Symbol) -> Option<Expr> {
+    match s.dynamic_own_value_binding(&name) {
+        Some(value) => Some(value.unwrap_or(Expr::Atom(Atom::Symbol(name)))),
+        None if s.removed_symbols.contains(&name) => {
+            Some(crate::runtime::removed_symbol_expr(&name))
+        }
+        None => None,
+    }
 }
 
 pub(in crate::runtime::vm) fn own_guard(
@@ -50,32 +62,71 @@ pub(in crate::runtime::vm) fn supported_upvalues(s: &Session) -> bool {
     })
 }
 
-fn unguarded_target(lhs: &Expr) -> &Expr {
-    match call_items_with_head(lhs, &system_expr("Condition")) {
-        Some([inner, _]) => inner,
-        _ => lhs,
+fn supported_upvalue_target(s: &Session, mut lhs: &Expr) -> bool {
+    loop {
+        lhs = crate::runtime::strip_hold_pattern(lhs);
+        let Expr::Call { head, args } = lhs else {
+            return false;
+        };
+        if let Some(h) = expr_as_symbol(head) {
+            if h.is_system_name("Condition") && args.len() == 2 {
+                lhs = &args[0];
+                continue;
+            }
+            // List has an inline scan. A held Function can be stored and
+            // inspected, but its literal constructor is NOT an application.
+            return !h.is_system()
+                || h.identity().is_none()
+                    && (h.is_system_name("List")
+                        || h.is_system_name("Function") && parse_function(lhs).is_some())
+                || super::super::routes::descriptor(h).is_some_and(|d| d.primitive())
+                || s.vm_build_target(*h);
+        }
+        // Both the compact data application and the general callable route
+        // scan direct argument tags before their subvalue/body stage.
+        return super::data_owner(head).is_some()
+            || matches!(head.as_ref(), Expr::Call {head: ctor, ..} if expr_as_symbol(ctor)
+                .is_some_and(|name| name.identity().is_none() && name.is_system_name("Function")))
+                && parse_function(head).is_some();
     }
 }
 
-pub(in crate::runtime::vm) fn supported_upvalue_target(s: &Session, lhs: &Expr) -> bool {
-    let Expr::Call { head, .. } = unguarded_target(lhs) else {
-        return false;
-    };
-    if let Some(h) = expr_as_symbol(head) {
-        return !h.is_system()
-            || super::super::routes::descriptor(h).is_some_and(|d| d.primitive())
-            || s.vm_build_target(*h);
+impl Session {
+    /// A serialized table and a tagged store must pass the same check
+    /// before either can publish an upvalue. Invalid tags still receive the
+    /// language's tagpos/tagnf diagnostic from the target classifier.
+    pub(in crate::runtime) fn vm_check_upvalue(
+        &self,
+        tag: Option<Symbol>,
+        lhs: &Expr,
+    ) -> Result<(), EvalError> {
+        use crate::runtime::{
+            TaggedDefinitionTarget, classify_tagged_definition, collect_upset_target_symbols,
+        };
+        if !supported_upvalue_target(self, lhs) {
+            let writable = match tag {
+                Some(owner) => {
+                    !self.symbol_is_protected(&owner)
+                        && matches!(
+                            classify_tagged_definition(&owner, lhs),
+                            Ok(TaggedDefinitionTarget::UpValue(_))
+                        )
+                }
+                None => collect_upset_target_symbols(lhs)
+                    .iter()
+                    .any(|t| !self.symbol_is_protected(t)),
+            };
+            if writable {
+                return Err(error("unsupported upvalue target"));
+            }
+        }
+        Ok(())
     }
-    // An applied Function has its own pre-body definition scan. This is not
-    // a grant to intercept the Function constructor or an instruction ABI.
-    matches!(head.as_ref(), Expr::Call {head: ctor, ..} if expr_as_symbol(ctor)
-        .is_some_and(|name| name.identity().is_none() && name.is_system_name("Function")))
-        && parse_function(head).is_some()
 }
 
-// Only these matcher nodes are wholly structural. Guards, option defaults,
-// sequence patterns and pattern tests must wait for their own guest frames.
-fn simple_pattern(expr: &Expr, typed: bool, definitions: bool) -> bool {
+// A synchronous arithmetic hit must be wholly structural. Every other
+// shape (including a guard or option default) goes to the resumable scan.
+fn simple_pattern(expr: &Expr) -> bool {
     let mut pending = vec![expr];
     while let Some(node) = pending.pop() {
         let Expr::Call { head, args } = node else {
@@ -90,44 +141,16 @@ fn simple_pattern(expr: &Expr, typed: bool, definitions: bool) -> bool {
             }
             pending.push(blank);
         } else if is_system_symbol_name(head, "Blank") {
-            if !(args.is_empty() || typed && matches!(args.as_ref(), [Expr::Atom(Atom::Symbol(_))]))
-            {
+            if !matches!(args.as_ref(), [] | [Expr::Atom(Atom::Symbol(_))]) {
                 return false;
             }
-        } else if definitions && is_system_symbol_name(head, "OptionsPattern") && args.is_empty() {
-            continue;
-        } else if definitions
-            && is_system_symbol_name(head, "Optional")
-            && (1..=2).contains(&args.len())
-        {
-            pending.push(&args[0]);
-        } else if definitions && is_system_symbol_name(head, "Condition") && args.len() == 2 {
-            pending.push(&args[0]);
-        } else if definitions && matches!(head.as_ref(), Expr::Call { .. }) {
-            pending.push(head);
-            pending.extend(args.iter());
-        } else if expr_as_symbol(head).is_some_and(|h| {
-            !h.is_system() || h.name() == "List" || definitions && h.name() == "Default"
-        }) {
+        } else if expr_as_symbol(head).is_some_and(|h| !h.is_system() || h.name() == "List") {
             pending.extend(args.iter());
         } else {
             return false;
         }
     }
     true
-}
-
-pub(in crate::runtime::vm) fn supported_definition(s: &Session, lhs: &Expr) -> bool {
-    // A Build can scan the same structural operand patterns as a user
-    // call. Do not widen the pattern subset for ordinary native handlers.
-    if let Expr::Call { head, args } = unguarded_target(lhs) {
-        if expr_as_symbol(head).is_some_and(|h| s.vm_build_target(*h)) {
-            return args.iter().all(|arg| simple_pattern(arg, true, true));
-        }
-    }
-    options_definition(lhs)
-        || simple_pattern(lhs, true, true)
-        || call_items_with_head(lhs, &system_expr("MessageName")).is_some()
 }
 
 /// Apply only a checked structural matcher. The caller schedules the selected
@@ -204,8 +227,7 @@ pub(super) fn structural_upvalue(
                 }
                 continue;
             }
-            if !rule.guards.is_empty() || !slots.iter().all(|arg| simple_pattern(arg, true, false))
-            {
+            if !rule.guards.is_empty() || !slots.iter().all(simple_pattern) {
                 return Ok(Structural::Scan("unsupported upvalue pattern"));
             }
             if let Some(body) = match_rhs(
@@ -223,48 +245,6 @@ pub(super) fn structural_upvalue(
         }
     }
     Ok(Structural::Miss)
-}
-
-pub(in crate::runtime::vm) fn user_rule(
-    s: &mut Session,
-    name: Symbol,
-    args: &SharedArgs,
-) -> Result<Option<Expr>, EvalError> {
-    super::super::dispatch::require_stable_symbol(s, &name)?;
-    if !s.attribute_set_for_symbol(&name).is_empty() {
-        return Err(error("unsupported attributes on user call"));
-    }
-    let head = Expr::Atom(Atom::Symbol(name));
-    if s.has_up_value_definitions {
-        if let Some(body) = upvalue(s, &head, args)? {
-            return Ok(Some(body));
-        }
-    }
-    let Some(def) = s.definitions.get(&name) else {
-        return Ok(None);
-    };
-    if !def.sub_values.is_empty() {
-        return Err(error("unsupported session subvalues"));
-    }
-    let candidate = Expr::call_with_shared_args(head, args.clone());
-    for rule in def.down_values.clone() {
-        if !rule.guards.is_empty() || !simple_pattern(&rule.lhs, false, false) {
-            return Err(error("unsupported session downvalue"));
-        }
-        if let Some(body) = match_rhs(
-            s,
-            &candidate,
-            RuleApplicationSource::DownValue,
-            &rule.lhs,
-            &rule.rhs,
-            rule.matcher,
-            rule.matcher_attribute_revision,
-            rule.rhs_may_splice_without_bindings,
-        )? {
-            return Ok(Some(body));
-        }
-    }
-    Ok(None)
 }
 
 fn options_definition(lhs: &Expr) -> bool {
@@ -289,8 +269,10 @@ impl Machine {
         else {
             return Ok(false);
         };
-        if !rule.guards.is_empty() {
-            return Err(error("unsupported guarded OptionsPattern definition"));
+        if s.has_up_value_definitions || !rule.guards.is_empty() {
+            // Guarded candidates need the full scan: even on a valid option
+            // list the guard can decline, or an argument's tag can win.
+            return Ok(false);
         }
         let call = Expr::call_with_shared_args(Expr::Atom(Atom::Symbol(name)), args.clone());
         let Some(scope) = s.option_value_scope_for_definition(&rule.lhs, &call) else {

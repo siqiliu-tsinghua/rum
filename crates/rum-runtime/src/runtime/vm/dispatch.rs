@@ -9,13 +9,6 @@ use crate::runtime::{
 };
 use rum_core::{Atom, Expr, SharedArgs, Symbol};
 
-pub(super) fn require_stable_symbol(session: &mut Session, name: &Symbol) -> Result<(), EvalError> {
-    if session.symbol_is_atom_evaluation_stable(name) {
-        return Ok(());
-    }
-    require_inert_tag(session, name)
-}
-
 pub(super) fn require_inert_tag(session: &Session, name: &Symbol) -> Result<(), EvalError> {
     // An arithmetic tag alone cannot rewrite a bare user symbol.
     if !session.vm_inert_arithmetic_tag(name) {

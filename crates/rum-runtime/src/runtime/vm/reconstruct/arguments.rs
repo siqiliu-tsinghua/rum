@@ -1,5 +1,6 @@
 //! Choice points retain the bindings from before an argument or alternative.
 //! Each candidate runs on the existing match stack, including its suffix.
+use super::attributed::Head;
 use super::matching::Test;
 use super::*;
 
@@ -14,9 +15,9 @@ pub(super) enum Argument {
 
     Retry(Branches, SymbolExprMap),
     Except(MatcherNode, Expr, SymbolExprMap),
-    Optional(MatcherNode, CompiledOptionalDefault),
-    DefaultValue(MatcherNode),
-    DefaultRhs(Expr, MatcherNode),
+    Optional(Head, CompiledOptionalPattern),
+    DefaultValue(Head, Box<MatcherArg>, usize),
+    DefaultGuards(Expr, Vec<(Expr, SharedArgs)>),
 }
 
 impl Reconstruction {
@@ -61,10 +62,15 @@ impl Reconstruction {
                     self.work.push(Work::Match(Test::Node(inner, value)));
                 }
             }
-            _ if !self.matched => (),
-            Argument::Attributed(head, patterns, parts) => {
-                self.attributed(head, patterns, parts)?
+            Argument::DefaultGuards(rhs, rest) => {
+                if self.matched {
+                    self.work.push(Work::Eval(rhs));
+                } else {
+                    self.next_default(rest);
+                }
             }
+            _ if !self.matched => (),
+            Argument::Attributed(head, patterns, parts) => self.attributed(head, patterns, parts),
             Argument::Keys(mut entries, candidates) => {
                 if entries.is_empty() {
                     return Ok(());
@@ -102,21 +108,7 @@ impl Reconstruction {
                         }
                     }
                     MatcherArg::Optional(optional) => {
-                        let MatcherArg::Single(node) = *optional.inner else {
-                            return Err(error("unsupported grouped optional argument"));
-                        };
-                        let mut choices = Vec::new();
-                        if let Some((first, rest)) = parts.split_first() {
-                            choices.push(vec![
-                                Test::Node(node.clone(), first.clone()),
-                                ordered(patterns.clone(), rest),
-                            ]);
-                        }
-                        choices.push(vec![
-                            Test::Argument(Box::new(Argument::Optional(node, optional.default))),
-                            ordered(patterns, &parts),
-                        ]);
-                        self.choices(choices);
+                        self.optional(Head::default(), optional, patterns, parts);
                     }
                     MatcherArg::Sequence(spec) => {
                         let remaining = min_required_matcher_arg_count(&patterns);
@@ -131,52 +123,18 @@ impl Reconstruction {
                         let branches = Branches::lengths(spec, patterns, parts, max);
                         self.try_choice(branches, self.bindings.clone());
                     }
-                    MatcherArg::PatternSequenceGroup(mut group) => {
+                    MatcherArg::PatternSequenceGroup(mut group)
+                    | MatcherArg::OrderlessPatternSequenceGroup(mut group) => {
                         group.extend(patterns);
                         self.argument(Argument::Ordered(group, parts));
                     }
-                    MatcherArg::OrderlessPatternSequenceGroup(_) => {
-                        return Err(error("unsupported orderless pattern sequence"));
-                    }
                 }
             }
-            Argument::Optional(node, default) => match default {
-                CompiledOptionalDefault::Explicit(value) => {
-                    self.work.push(Work::Match(Test::Node(node, value)))
-                }
-                CompiledOptionalDefault::UnavailableImplicit => self.matched = false,
-                CompiledOptionalDefault::Implicit { head, position } => {
-                    let symbol = Symbol::system("Default");
-                    let Some(d) = s.definitions.get(&symbol) else {
-                        self.matched = false;
-                        return Ok(());
-                    };
-                    let mut choices = Vec::new();
-                    for args in [
-                        vec![head.clone(), Expr::integer(position.into())],
-                        vec![head],
-                    ] {
-                        let lhs = Expr::call(system_expr("Default"), args);
-                        for r in d.down_values.iter().filter(|r| r.lhs == lhs) {
-                            let mut actions: Vec<_> =
-                                r.guards.iter().cloned().map(Test::Guard).collect();
-                            actions.push(Test::Argument(Box::new(Argument::DefaultRhs(
-                                r.rhs.clone(),
-                                node.clone(),
-                            ))));
-                            choices.push(actions);
-                        }
-                    }
-                    self.choices(choices);
-                }
-            },
-            Argument::DefaultRhs(rhs, node) => {
-                self.argument(Argument::DefaultValue(node));
-                self.work.push(Work::Eval(rhs));
+            Argument::Optional(head, optional) => self.omission(s, head, optional, values.len()),
+            Argument::DefaultValue(head, inner, base) => {
+                let default = matching::answer(values, base)?;
+                self.default_value(head, *inner, default);
             }
-            Argument::DefaultValue(node) => self
-                .work
-                .push(Work::Match(Test::Node(node, pop(values, self.base)?))),
         }
         Ok(())
     }
@@ -192,7 +150,12 @@ pub(super) fn ordered(patterns: Vec<MatcherArg>, values: &[Expr]) -> Test {
 pub(super) fn sequence_tests(spec: &CompiledSequencePattern, items: &[Expr]) -> Vec<Test> {
     let mut actions: Vec<_> = items
         .iter()
-        .map(|v| Test::Node(spec.matcher.clone(), v.clone()))
+        .map(|v| match &spec.matcher {
+            MatcherNode::Exact(_) | MatcherNode::Blank { .. } => {
+                Test::Node(spec.matcher.clone(), v.clone())
+            }
+            _ => Test::Item(spec.matcher.clone(), v.clone()),
+        })
         .collect();
     let capture = sequence_expr(items.to_vec());
     if let Some(name) = spec.name {

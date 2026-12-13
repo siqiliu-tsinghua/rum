@@ -675,3 +675,13 @@ fn replace_or_append_default_value(entries: &mut Vec<DownValue>, lhs: &Expr, new
         entries.push(new_entry);
     }
 }
+
+#[cfg(any(test, feature = "suspension-vm"))]
+impl PreparedDefinitionStore {
+    pub(in crate::runtime::definitions) fn vm_recheck_upvalue(
+        &self,
+        s: &Session,
+    ) -> Result<(), EvalError> {
+        s.vm_check_upvalue(Some(*self.symbol()), &self.lhs)
+    }
+}

@@ -1,135 +1,108 @@
 //! Flat and Orderless calls consume candidate partitions in the matcher order.
-use super::arguments::Argument;
+use super::arguments::{Argument, sequence_tests};
 use super::matching::Test;
+use super::partitions::Partitions;
 use super::*;
 
-#[derive(Clone, FrameRootTrace)]
+#[derive(Clone, Default, FrameRootTrace)]
 pub(super) struct Head {
     pub flat: Option<Expr>,
     pub orderless: bool,
     pub one_identity: bool,
+    /// Logical Orderless choice frames enclosing this suffix.
+    pub depth: usize,
 }
 
 impl Head {
-    fn rest(&self, patterns: Vec<MatcherArg>, parts: SharedArgs) -> Test {
-        Test::Argument(Box::new(Argument::Attributed(
-            self.clone(),
-            patterns,
-            parts,
-        )))
+    pub(super) fn rest(&self, patterns: Vec<MatcherArg>, parts: SharedArgs) -> Test {
+        Test::Argument(Box::new(if self.orderless || self.flat.is_some() {
+            Argument::Attributed(self.clone(), patterns, parts)
+        } else {
+            Argument::Ordered(patterns, parts)
+        }))
     }
 
-    fn partitions(
-        &self,
-        arg: &MatcherArg,
-        rest: &[MatcherArg],
-        values: &[Expr],
-    ) -> Vec<(SharedArgs, SharedArgs)> {
-        if self.orderless {
-            return Session::vm_orderless_choices(
-                arg,
-                rest,
-                values,
-                self.flat.as_ref(),
-                self.one_identity,
-            );
-        }
-        let Some(mut max) = values
-            .len()
-            .checked_sub(min_required_matcher_arg_count(rest))
-        else {
-            return Vec::new();
-        };
-        let (min, reverse) = match arg {
-            MatcherArg::Sequence(spec) => {
-                max = max.min(spec.max_len.unwrap_or(max));
-                (spec.min_len, spec.greediness == SequenceGreediness::Longest)
+    /// Match just the selected values. In particular, an orderless optional
+    /// default is already selected; it must not start a fresh partition search.
+    pub(super) fn selected(&self, mut arg: &MatcherArg, parts: SharedArgs) -> Vec<Test> {
+        while let MatcherArg::Optional(optional) = arg {
+            if parts.is_empty() {
+                return vec![Test::Argument(Box::new(Argument::Optional(
+                    self.clone(),
+                    optional.clone(),
+                )))];
             }
-            _ => (1, false),
-        };
-        let mut pairs = Vec::new();
-        for len in min..=max {
-            let group = values[..len].to_vec();
-            let rest: SharedArgs = values[len..].to_vec().into();
-            pairs.push((group.into(), rest.clone()));
-            if len == 1 && !self.one_identity && matches!(arg, MatcherArg::Single(_)) {
-                if let Some(head) = &self.flat {
-                    pairs.push((
-                        vec![Expr::call(head.clone(), vec![values[0].clone()])].into(),
-                        rest,
-                    ));
-                }
+            arg = &optional.inner;
+        }
+        match arg {
+            MatcherArg::Single(node) => {
+                let value = match (parts.as_ref(), &self.flat) {
+                    ([one], _) => one.clone(),
+                    ([_, _, ..], Some(flat)) => Expr::call_with_shared_args(flat.clone(), parts),
+                    _ => return vec![Test::ArityMismatch],
+                };
+                vec![Test::Node(node.clone(), value)]
             }
+            MatcherArg::Sequence(spec)
+                if parts.len() >= spec.min_len
+                    && spec.max_len.is_none_or(|max| parts.len() <= max) =>
+            {
+                sequence_tests(spec, &parts)
+            }
+            MatcherArg::PatternSequenceGroup(items)
+            | MatcherArg::OrderlessPatternSequenceGroup(items) => {
+                let inner = Head {
+                    orderless: matches!(arg, MatcherArg::OrderlessPatternSequenceGroup(_)),
+                    ..self.clone()
+                };
+                vec![inner.rest(items.clone(), parts)]
+            }
+            _ => vec![Test::ArityMismatch],
         }
-        if reverse {
-            pairs.reverse();
-        }
-        pairs
     }
 }
 
 impl Reconstruction {
+    /// A nested matcher executes before the enclosing suffix. When collecting
+    /// all matches that suffix is also part of each saved choice point.
+    pub(super) fn enclosing_depth(&self) -> usize {
+        self.work
+            .iter()
+            .rev()
+            .find_map(|work| match work {
+                Work::Match(Test::Argument(arg)) => match &**arg {
+                    Argument::Attributed(head, ..) => Some(head.depth),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .unwrap_or(0)
+    }
+
     pub(super) fn attributed(
         &mut self,
         head: Head,
         mut patterns: Vec<MatcherArg>,
         values: SharedArgs,
-    ) -> Result<(), EvalError> {
+    ) {
         if patterns.is_empty() {
             self.matched = values.is_empty();
-            return Ok(());
+            return;
         }
-        let first = patterns.remove(0);
-        let (arg, default) = match first {
-            MatcherArg::Optional(optional) => (*optional.inner, Some(optional.default)),
-            arg => (arg, None),
-        };
-        let mut choices = Vec::new();
-        for (selected, rest) in head.partitions(&arg, &patterns, &values) {
-            let mut actions = match &arg {
-                MatcherArg::Single(node) => {
-                    let selected = match selected.as_ref() {
-                        [one] => one.clone(),
-                        _ => {
-                            let Some(flat) = &head.flat else {
-                                return Err(error("invalid orderless single selection"));
-                            };
-                            Expr::call_with_shared_args(flat.clone(), selected)
-                        }
-                    };
-                    vec![Test::Node(node.clone(), selected)]
-                }
-                MatcherArg::Sequence(spec) => super::arguments::sequence_tests(spec, &selected),
-                MatcherArg::PatternSequenceGroup(items) if head.flat.is_none() => {
-                    vec![Test::Argument(Box::new(Argument::Ordered(
-                        items.clone(),
-                        selected,
-                    )))]
-                }
-                MatcherArg::PatternSequenceGroup(items)
-                | MatcherArg::OrderlessPatternSequenceGroup(items) => {
-                    let inner = Head {
-                        flat: head.flat.clone(),
-                        one_identity: head.one_identity,
-                        orderless: matches!(&arg, MatcherArg::OrderlessPatternSequenceGroup(_)),
-                    };
-                    vec![inner.rest(items.clone(), selected)]
-                }
-                MatcherArg::Optional(_) => return Err(error("unsupported nested optional group")),
-            };
-            actions.push(head.rest(patterns.clone(), rest));
-            choices.push(actions);
+        let arg = patterns.remove(0);
+        match arg {
+            MatcherArg::Optional(spec) => return self.optional(head, spec, patterns, values),
+            MatcherArg::PatternSequenceGroup(mut group)
+            | MatcherArg::OrderlessPatternSequenceGroup(mut group)
+                if !head.orderless =>
+            {
+                group.extend(patterns);
+                self.argument(Argument::Attributed(head, group, values));
+                return;
+            }
+            _ => (),
         }
-        if let Some(default) = default {
-            let MatcherArg::Single(node) = arg else {
-                return Err(error("unsupported optional matcher group"));
-            };
-            choices.push(vec![
-                Test::Argument(Box::new(Argument::Optional(node, default))),
-                head.rest(patterns, values),
-            ]);
-        }
-        self.choices(choices);
-        Ok(())
+        let plan = Partitions::new(head, arg, patterns, values, self.collection.is_some());
+        self.try_choice(Branches::Partitions(Box::new(plan)), self.bindings.clone());
     }
 }

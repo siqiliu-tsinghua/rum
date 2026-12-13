@@ -30,7 +30,7 @@ impl Machine {
             }
             ("Set", [lhs, rhs])
                 if expr_as_symbol(lhs).is_some_and(|sym| !sym.is_system())
-                    && literal_value(rhs) =>
+                    && literal_value(s, rhs) =>
             {
                 match admitted_symbol(s, name)? {
                     Ok(_) => s.resume_set_with_rhs(lhs.clone(), rhs.clone())?,
@@ -68,8 +68,7 @@ impl Machine {
                                 }
                                 Some((head, _))
                                     if head.is_system_name("List")
-                                        && (literal_value(&update)
-                                            || s.cached_expr_is_evaluation_stable(&update)) =>
+                                        && s.cached_expr_is_evaluation_stable(&update) =>
                                 {
                                     update
                                 }
@@ -117,7 +116,9 @@ impl Machine {
         result: Expr,
     ) -> Result<(), EvalError> {
         if !s.vm_trace_passes()
-            && literal_value(&result)
+            // List results go through finish_call: the ordinary stability
+            // check also supplies the proof consumed by incremental AppendTo.
+            && expr_is_self_evaluating_atom(&result)
             && self
                 .completing_pass()
                 .is_none_or(|passes| passes < s.resource_limits.evaluation_pass_limit)
@@ -129,7 +130,14 @@ impl Machine {
     }
 }
 
-fn literal_value(value: &Expr) -> bool {
-    expr_is_self_evaluating_atom(value)
-        || matches!(call_items_with_head(value, &system_expr("List")), Some(items) if items.iter().all(expr_is_self_evaluating_atom))
+fn literal_value(s: &mut Session, value: &Expr) -> bool {
+    if expr_is_self_evaluating_atom(value) {
+        return true;
+    }
+    let list = Symbol::system("List");
+    matches!(call_items_with_head(value, &system_expr("List")), Some(items) if items.iter().all(expr_is_self_evaluating_atom))
+        && s.attribute_set_for_symbol(&list) == crate::runtime::default_system_attribute_set(&list)
+        && s.symbol_is_atom_evaluation_stable(&list)
+        && !s.definitions.contains_key(&list)
+        && s.builtin_dispatch_spec_for_symbol(&list).is_none()
 }

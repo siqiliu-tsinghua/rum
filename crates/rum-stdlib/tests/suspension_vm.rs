@@ -485,6 +485,8 @@ mod leaves;
 mod probes;
 #[path = "suspension_vm/resources.rs"]
 mod resources;
+#[path = "suspension_vm/stores.rs"]
+mod stores;
 
 #[cfg(feature = "suspension-vm")]
 #[path = "suspension_vm/feedback.rs"]

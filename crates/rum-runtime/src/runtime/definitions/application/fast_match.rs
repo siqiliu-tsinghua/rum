@@ -288,4 +288,40 @@ impl Session {
             (Expr::Call { .. }, Expr::Atom(_)) => None,
         }
     }
+
+    /// Definition lookup has a distinct structural decision before the
+    /// general (possibly effectful) matcher. In particular a fixed-arity
+    /// nested call can already have missed before OneIdentity promotion.
+    #[cfg(any(test, feature = "suspension-vm"))]
+    pub(in crate::runtime) fn vm_nested_definition_miss(
+        &self,
+        lhs: &Expr,
+        matcher: &MatcherNode,
+        revision: u64,
+        candidate: &Expr,
+    ) -> bool {
+        let MatcherNode::Call { head, args } = matcher else {
+            return false;
+        };
+        let nested = |mut node: &MatcherNode| {
+            while let MatcherNode::Named { inner, .. } = node {
+                node = inner;
+            }
+            matches!(node, MatcherNode::Call { .. })
+        };
+        if !nested(head)
+            && !args
+                .iter()
+                .any(|slot| matches!(slot, MatcherArg::Single(node) if nested(node)))
+        {
+            return false;
+        }
+        // Never substitute a synchronous success for the resumable match.
+        let decision = if revision == self.attribute_revision {
+            self.try_fast_definition_match_compiled(matcher, candidate)
+        } else {
+            self.try_fast_definition_match(lhs, &[], candidate)
+        };
+        decision.is_some_and(|outcome| !outcome.matched)
+    }
 }

@@ -20,6 +20,8 @@ mod collect;
 mod definitions;
 mod exact;
 mod matching;
+mod optional;
+mod partitions;
 #[cfg(test)]
 pub(in crate::runtime) mod probe;
 mod rewrite;
@@ -87,6 +89,9 @@ enum Work {
     Prepare(Expr),
     PrepareChild(Expr),
     Build(usize),
+    /// A pattern parent has consumed the head and every prepared child.
+    /// Only the application (not a second argument pass) is outstanding.
+    PreparedResult(usize),
     MatchPrepared(bool),
     Match(matching::Test),
     Boolean,
@@ -205,6 +210,10 @@ impl Reconstruction {
                 test.visit_capacity(v);
             }
         }
+    }
+
+    pub(super) fn resuming_prepared_call(&self) -> bool {
+        matches!(self.work.last(), Some(Work::PreparedResult(_)))
     }
 
     pub(super) fn advance(
@@ -329,20 +338,19 @@ impl Reconstruction {
             Work::Build(n) => {
                 let args = take(values, self.base, n)?;
                 let head = pop(values, self.base)?;
-                if is_system_symbol_name(&head, "CompoundExpression") {
-                    return Ok(Step::Evaluate(Expr::call(head, args)));
+                if !s.has_up_value_definitions && exact::plain_head(s, &head) {
+                    values.push(Expr::call(head, args));
+                } else {
+                    let attrs = s.call_preparation_metadata(&head).attributes();
+                    let args = s.normalize_call_args_shared(&head, args.into(), attrs);
+                    self.work.push(Work::PreparedResult(values.len()));
+                    return Ok(Step::Evaluate(Expr::call_with_shared_args(head, args)));
                 }
-                let pattern_head = matches!(&head, Expr::Call { head: inner, .. } if matcher_pattern_head(inner).is_some());
-                if !pattern_head
-                    && expr_as_symbol(&head).is_none_or(|h| {
-                        !s.symbol_is_atom_evaluation_stable(h) || s.definitions.contains_key(h)
-                    })
-                {
-                    return Err(error(
-                        "unsupported active head in matcher pattern preparation",
-                    ));
+            }
+            Work::PreparedResult(base) => {
+                if values.len().checked_sub(base) != Some(1) {
+                    return Err(error("invalid prepared pattern result slot"));
                 }
-                values.push(Expr::call(head, args));
             }
             Work::MatchPrepared(raw_exact) => {
                 let pattern = pop(values, self.base)?;
@@ -455,8 +463,15 @@ impl Reconstruction {
             )),
             ("MatchQ", [value, pattern]) => {
                 let raw_exact = exact::raw(s, program, pattern);
-                if !raw_exact && first_invalid_repeated_bounds(pattern).is_some() {
-                    return Err(error("unsupported invalid repetition bound in VM match"));
+                if !raw_exact {
+                    if let Some(invalid) = first_invalid_repeated_bounds(pattern) {
+                        s.push_message(invalid.symbol, "range", format!(
+                            "{} is not a valid repetition bound specification; expected n, {{n}}, or {{min, max}} with 0 <= min <= max, where max may be Infinity.",
+                            invalid.spec
+                        ));
+                        values.push(Expr::call_with_shared_args(system_expr("MatchQ"), args));
+                        return Ok(());
+                    }
                 }
                 self.work.push(Work::MatchPrepared(raw_exact));
                 self.work.push(Work::Prepare(pattern.clone()));

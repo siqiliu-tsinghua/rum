@@ -586,6 +586,38 @@ v0.3.0 was tagged 2026-12-01 at `72b3e5d3`; release notes are in `CHANGELOG.md`.
   before cutover. Released-hold Function differences follow the P3
   live-hold contract; nested TagSetDelayed Function tags remain P6.
   Records: `.temp/vm-d/port/director/P5-boundary-adjudication.md`.
+  P6 landed 2026-12-14 at 41 files plus this TODO (nominal 48/8, stop
+  144/24; pi ran out of credits after seven progress markers, so the
+  director verified the patch and receipts and gated from source).
+  Assignment targets: prepared RHS/lhs/selector/commit for
+  `Set`/`SetDelayed`/`TagSet`/`TagSetDelayed`/`UpSet`/`TagUnset` with
+  exact result-slot accounting before any write; system/special targets
+  (`$Path` et al.) commit once at the end; selectors, associations
+  (`AssociateTo`/`KeyDropFrom`) and compound stores re-validate
+  protection and removal at commit; definitions compile complete delayed
+  patterns (sequences, guards, Optional, OptionsPattern) and keep the RHS
+  held; the reconstruct scan resumes prepared calls (`PreparedResult`),
+  materializes orderless partitions lazily under a match-depth guard,
+  promotes OneIdentity atoms, scopes option values across guard and RHS
+  with pop on decline/throw/cancel, and captures Default lookups before
+  guards can mutate them. The pin ledger was re-audited at first new
+  validity: the Factorial trip and the patterns pin gained their
+  positives with independent negatives (stale override, atomic
+  no-store); 58 faults / 51 observers / 69 predicted named reds were
+  calibrated in disposable copies. Gate P6-g1 (71 min): plain
+  4,582/0/67, feature 4,619/0/67, four oracle arms 527/527 each with
+  profile 858/858, identity bin/.text/.rodata byte-identical, rehearsal
+  1,172 closed / 4 adjudicated exemptions vs R3 and 80 closed / 0 new vs
+  P5-g1, 904 due cases, four parser-loss names proved by an independent
+  serial receipt, focus
+  `downvalue_splices_named_blanksequence_into_rhs_calls`. Boundary
+  adjudications: three names move P6→P7 (Do iterator preflight,
+  ReplaceAllUnheld replaced-constructor binding, ReplaceAll non-rule
+  specification; P6 due 280); the plain-census lifecycle name stays P6
+  with a D1 configuration obligation (stdlib cursor driver); the P5
+  nested `TagSetDelayed[t, Function[t], 7]` item is closed (stored as one
+  `UpValues[t]` entry, the literal constructor not intercepted).
+  Records: `.temp/vm-d/port/director/P6-boundary-adjudication.md`.
   Checklist: `.temp/director/stage-d-checklist.md`.
 
 ## Standing engineering debt

@@ -8,21 +8,19 @@ struct Candidate {
     rhs: Expr,
     splice: bool,
     matcher: MatcherNode,
+    revision: u64,
     source: Option<RuleApplicationSource>,
 }
 
 macro_rules! candidate {
-    ($s:expr, $rule:expr, $source:expr) => {{
+    ($rule:expr, $source:expr) => {{
         let rule = $rule;
         Candidate {
             lhs: rule.lhs.clone(),
             rhs: rule.rhs.clone(),
             splice: rule.rhs_may_splice_without_bindings,
-            matcher: if rule.matcher_attribute_revision == $s.attribute_revision {
-                rule.matcher.clone()
-            } else {
-                $s.compile_down_value_matcher(&rule.lhs, &rule.guards)
-            },
+            matcher: rule.matcher.clone(),
+            revision: rule.matcher_attribute_revision,
             source: $source,
         }
     }};
@@ -70,7 +68,7 @@ impl Scan {
                     prior.extend(
                         d.up_values
                             .iter()
-                            .map(|r| (candidate!(s, r, Some(UpValue)), normalized.clone())),
+                            .map(|r| (candidate!(r, Some(UpValue)), normalized.clone())),
                     );
                 }
             }
@@ -91,7 +89,7 @@ impl Scan {
                     Expr::call(head, vec![owner.clone(), Expr::integer(position.into())]),
                 ] {
                     for rule in definition.down_values.iter().filter(|r| r.lhs == key) {
-                        prior.push((candidate!(s, rule, None), key.clone()));
+                        prior.push((candidate!(rule, None), key.clone()));
                     }
                 }
             }
@@ -114,13 +112,16 @@ impl Scan {
         let index = self.index;
         self.index += 1;
         let rule = match self.table? {
-            Table::Down(name) => candidate!(
-                s,
-                s.definitions.get(&name)?.down_values.get(index)?,
-                Some(RuleApplicationSource::DownValue)
-            ),
+            Table::Down(name) => {
+                let rules = &s.definitions.get(&name)?.down_values;
+                let mut rule = rules.get(index)?;
+                while rule.lhs_is_ground && strip_hold_pattern(&rule.lhs) != &self.normalized {
+                    rule = rules.get(self.index)?;
+                    self.index += 1;
+                }
+                candidate!(rule, Some(RuleApplicationSource::DownValue))
+            }
             Table::Sub(name) => candidate!(
-                s,
                 s.definitions.get(&name)?.sub_values.get(index)?,
                 Some(RuleApplicationSource::SubValue)
             ),
@@ -167,6 +168,20 @@ impl Reconstruction {
             if !s.definition_lhs_could_match_candidate(&rule.lhs, &rule.matcher, &target) {
                 continue;
             }
+            if s.vm_nested_definition_miss(&rule.lhs, &rule.matcher, rule.revision, &target) {
+                continue;
+            }
+            let matcher = if rule.revision == s.attribute_revision {
+                rule.matcher
+            } else {
+                // A suspended earlier guard may have invalidated even a
+                // captured upvalue. Recompile both halves at candidate entry.
+                let guards = match &rule.matcher {
+                    MatcherNode::DefinitionCondition(plan) => plan.guards.as_ref(),
+                    _ => &[],
+                };
+                s.compile_down_value_matcher(&rule.lhs, guards)
+            };
             self.work.push(Work::Matched(Box::new(Matched {
                 scan,
                 lhs: rule.lhs,
@@ -174,7 +189,7 @@ impl Reconstruction {
                 splice: rule.splice,
                 source: rule.source,
             })));
-            self.begin_compiled_match(rule.matcher, target);
+            self.begin_compiled_match(matcher, target);
             return Ok(Step::Continue);
         }
         if let Some((name, restore)) = scan.build {

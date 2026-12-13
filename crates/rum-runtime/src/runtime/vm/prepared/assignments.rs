@@ -28,22 +28,19 @@ impl Prepared {
         lhs: Expr,
         rhs: Expr,
     ) -> Result<(), EvalError> {
-        let set = Symbol::system("Set");
-        if let Some(sym) = expr_as_symbol(&lhs) {
-            if sym.is_system()
-                && !sym.is_system_name("$AssertFunction")
-                && (sym.name().starts_with('$') || !s.vm_build_target(*sym))
-            {
-                return Err(error("unsupported system Set target"));
-            }
+        // Each of these shapes has a terminal, non-evaluating Set branch.
+        // In particular $Path, $Packages and $ContextPath are session fields,
+        // not ownvalues. Do not send arbitrary calls to resume_set_with_rhs.
+        if expr_as_symbol(&lhs).is_some()
+            || s.normalize_options_target_expr(&lhs).is_some()
+            || s.normalize_syntax_information_target_expr(&lhs).is_some()
+        {
             values.push(s.resume_set_with_rhs(lhs, rhs)?);
         } else if let Some((kind, target)) = s.normalize_value_table_target_expr(&lhs) {
             self.table_step(
                 crate::runtime::definitions::VmValueTable::start(s, kind, target, rhs),
                 values,
             );
-        } else if s.normalize_options_target_expr(&lhs).is_some() {
-            values.push(s.resume_set_with_rhs(lhs, rhs)?);
         } else if let Some(items) = call_items_with_head(&lhs, &system_expr("List")) {
             let Expr::Call { args, .. } = &rhs else {
                 return Err(error("invalid destructuring shape"));
@@ -53,42 +50,37 @@ impl Prepared {
                 self.work.push(Work::Discard);
                 self.work.push(Work::Assign(leaf.clone(), value.clone()));
             }
-        } else if let Expr::Call { head, args } = &lhs {
-            let part = part_target(s, &lhs);
-            let owner = part.map(|p| p.0).or_else(|| expr_as_symbol(head).copied());
-            let assoc = owner.is_some_and(|sym| s.association_lvalue_current(&sym).is_some())
-                && !args.is_empty();
-            if let Some(owner) = owner.filter(|_| assoc || part.is_some()) {
-                if assoc && !s.ensure_symbol_not_protected_for_write("Set", &owner) {
-                    values.push(rhs);
-                } else {
-                    let selectors = part.map_or(args.as_ref(), |p| p.1);
-                    let route = match (assoc, part) {
-                        (true, Some(_)) => Selection::AssociationPart,
-                        (true, None) => Selection::AssociationCall,
-                        (false, _) if expr_as_symbol(&args[0]).is_some() => {
-                            Selection::PositionalPart
-                        }
-                        (false, _) => return Err(error("unsupported positional Part owner")),
-                    };
-                    self.work
-                        .push(Work::SetPart(owner, selectors.to_vec().into(), route, rhs));
-                    self.selectors(selectors);
-                }
-            } else {
-                if expr_as_symbol(head).is_some_and(|h| h.is_system() && !s.vm_build_target(*h))
-                    && !is_system_symbol_name(head, "MessageName")
-                    && !is_system_symbol_name(head, "Default")
-                {
-                    return Err(error("unsupported special Set target"));
-                }
+        } else if let Some((owner, selectors, route)) = selection(s, &lhs) {
+            if !matches!(route, Selection::PositionalPart)
+                && !s.ensure_symbol_not_protected_for_write("Set", &owner)
+            {
                 values.push(rhs);
+            } else {
                 self.work
-                    .push(Work::Commit(set, SharedArgs::default(), None));
-                self.work.push(Work::Visit(lhs, Visit::Definition));
+                    .push(Work::SetPart(owner, selectors.to_vec().into(), route, rhs));
+                self.selectors(selectors);
             }
+        } else if let Some(parts) = call_items_with_head(&lhs, &system_expr("Part")) {
+            // No valid owner + selector pair. Do not issue a selector or
+            // fall through to a definition of the protected Part head.
+            let detail = match parts.first() {
+                None => "expected Part assignment to have a symbol owner and at least one selector"
+                    .to_string(),
+                Some(owner) if expr_as_symbol(owner).is_none() => {
+                    format!("expected Part assignment owner to be a symbol, got {owner}")
+                }
+                Some(_) => "expected Part assignment to have at least one selector".to_string(),
+            };
+            s.push_message("Set", "argform", detail);
+            values.push(rhs);
         } else {
-            return Err(error("unsupported Set target"));
+            values.push(rhs);
+            self.work.push(Work::Commit(
+                Symbol::system("Set"),
+                SharedArgs::default(),
+                None,
+            ));
+            self.work.push(Work::Visit(lhs, Visit::Definition));
         }
         Ok(())
     }
@@ -139,6 +131,19 @@ impl Prepared {
         values: &mut Vec<Expr>,
         work: Work,
     ) -> Result<Step, EvalError> {
+        // Detect a missing *or extra* answer before any write, not at
+        // Prepared's final return, by which point the store is visible.
+        // A destructuring sibling lives in Work::Assign, not on this stack.
+        let expected = match &work {
+            Work::Assign(..) | Work::Update(_, _, None) => 0,
+            Work::Commit(op, ..) if !matches!(op.name(), "Unset" | "TagUnset") => 2,
+            Work::SetPart(_, raw, ..) => raw.len(),
+            Work::Update(_, _, Some((_, n))) | Work::AssociationPart(_, _, _, n) => *n,
+            _ => 1,
+        };
+        if values.len().checked_sub(self.base) != Some(expected) {
+            return Err(error("invalid prepared assignment result slots"));
+        }
         match work {
             Work::Set(lhs) => {
                 let rhs = pop(values, self.base)?;
@@ -160,19 +165,6 @@ impl Prepared {
             }
             Work::Commit(op, args, tag) => {
                 let lhs = pop(values, self.base)?;
-                if matches!(
-                    op.name(),
-                    "TagSet" | "TagSetDelayed" | "UpSet" | "UpSetDelayed"
-                ) && matches!(lhs, Expr::Call { .. })
-                    && !super::super::guest::supported_upvalue_target(s, &lhs)
-                {
-                    return Err(error("unsupported upvalue target"));
-                }
-                if op.is_system_name("SetDelayed")
-                    && !super::super::guest::supported_definition(s, &lhs)
-                {
-                    return Err(error("unsupported delayed definition pattern"));
-                }
                 let remove = matches!(op.name(), "Unset" | "TagUnset");
                 let rhs = if remove {
                     None
@@ -201,7 +193,14 @@ impl Prepared {
             }
             Work::SetPart(owner, raw, route, rhs) => {
                 let selectors = take(values, self.base, raw.len())?;
-                let result = if matches!(route, Selection::AssociationCall) {
+                // A selector is guest work: even a successful preflight
+                // cannot authorize a write after a later Protect or Remove.
+                let result = if !matches!(route, Selection::PositionalPart)
+                    && (!s.ensure_symbol_not_protected_for_write("Set", &owner)
+                        || s.removed_symbols.contains(&owner))
+                {
+                    rhs
+                } else if matches!(route, Selection::AssociationCall) {
                     s.finish_association_set_function_lvalue(owner, &raw, selectors, rhs)?
                 } else {
                     let selectors = EvaluatedPartSelectors::from_evaluated(selectors);
@@ -244,29 +243,26 @@ impl Prepared {
             }
             Work::ReadAssociation(name, args) => {
                 let lhs = pop(values, self.base)?;
-                let prepared = s.vm_prepared_definition(lhs.clone());
+                let identity = if let Some(plan) = &self.apply {
+                    plan.check(s)?;
+                    s.normalize_definition_identity_for_matching(&lhs, plan.attrs)
+                } else {
+                    lhs.clone()
+                };
+                let prepared = s.vm_prepared_definition(identity);
                 if let Some(result) = association_stage(
                     s,
                     name,
                     &args,
                     AssociationStage::BeforeRead(prepared.clone()),
                 )? {
+                    self.apply = None;
                     values.push(result);
                 } else {
-                    let Expr::Call { head, args: items } = lhs else {
-                        return Err(error("unsupported association read target"));
-                    };
-                    let owner = expr_as_symbol(&head)
-                        .filter(|h| !h.is_system())
-                        .ok_or_else(|| error("unsupported association read head"))?;
-                    let body = super::super::guest::user_rule(s, *owner, &items)?;
+                    // The outer call is ready, NOT raw syntax. The machine
+                    // consumes its captured application at this child issue.
                     self.work.push(Work::StoreAssociation(name, args, prepared));
-                    // The outer arguments are already prepared. Only a selected
-                    // definition body enters the guest again.
-                    if let Some(body) = body {
-                        return Ok(Step::Evaluate(body));
-                    }
-                    values.push(Expr::call_shared(head, items));
+                    return Ok(Step::Evaluate(lhs));
                 }
             }
             Work::StoreAssociation(name, args, prepared) => {
@@ -281,3 +277,30 @@ impl Prepared {
         Ok(Step::Continue)
     }
 }
+
+/// A Part can name an association by string; a positional Part requires a
+/// literal symbol. In either case capture the owner, not the current value.
+fn selection<'a>(s: &Session, lhs: &'a Expr) -> Option<(Symbol, &'a [Expr], Selection)> {
+    let Expr::Call { head, args } = lhs else {
+        return None;
+    };
+    if is_system_symbol_name(head, "Part") {
+        let (owner, selectors) = part_target(s, lhs)?;
+        let route = if s.association_lvalue_current(&owner).is_some() {
+            Selection::AssociationPart
+        } else {
+            expr_as_symbol(&args[0])?;
+            Selection::PositionalPart
+        };
+        return Some((owner, selectors, route));
+    }
+    let owner = *expr_as_symbol(head)?;
+    (!args.is_empty() && s.association_lvalue_current(&owner).is_some()).then_some((
+        owner,
+        args,
+        Selection::AssociationCall,
+    ))
+}
+
+#[cfg(test)]
+mod tests;

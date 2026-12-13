@@ -515,6 +515,13 @@ fn vm_prepared_target_retention_edges_are_inventoried() {
                 .any(|suffix| f.id.ends_with(suffix))
             || path.ends_with("/definition_lhs_preparation/vm.rs")
             || path.ends_with("/definition_updates/vm.rs")
+            || path.ends_with("/definitions/value_table_assignment.rs")
+            || f.id.ends_with("::vm_recheck_upvalue")
+            || path.ends_with("/definitions/incremental_append.rs")
+            || path.ends_with("/definitions/incremental_mutation.rs")
+            || f.id.ends_with("::resume_set_with_rhs")
+            || f.id.ends_with("::finish_definition_assignment")
+            || f.id.ends_with("::finish_positional_part_assignment")
             || path.ends_with("/associations/mutation/vm.rs")
             || f.id.ends_with("::vm_rule_children")
     }) {
@@ -532,11 +539,13 @@ fn vm_prepared_target_retention_edges_are_inventoried() {
     // callees here too (net +10 RET002, +1 RET003).
     // P5: resolved applications, including the shared Build packer and
     // data-only guard. The restoration alternative survives argument waits.
-    assert_eq!(bodies, 39);
+    // P6: include the table owner, special Set and positional Part finishers,
+    // incremental append and rollback helpers, and the prepared read plan.
+    assert_eq!(bodies, 70);
     assert_eq!(
         rejected,
         // Literal updates retain the resolved operation head through dispatch.
-        BTreeMap::from([(Kind::RET001, 4), (Kind::RET002, 627), (Kind::RET003, 38)])
+        BTreeMap::from([(Kind::RET001, 9), (Kind::RET002, 945), (Kind::RET003, 56)])
     );
 }
 
@@ -656,12 +665,14 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
     // diagnostic and its VM entry, application and primitive turns, inline
     // range guards, callback issue and transfer of displaced operand profiles
     // (including the proof that compact arguments have already run).
-    assert_eq!(bodies, 320);
+    // P6: after_stored and vm_check_upvalue replace four obsolete helpers
+    // (require_stable_symbol, unguarded_target, supported_definition, user_rule).
+    assert_eq!(bodies, 318);
     assert_eq!(
         rejected,
         BTreeMap::from([
             (Kind::RET001, 26),
-            (Kind::RET002, 3982),
+            (Kind::RET002, 3964),
             (Kind::RET003, 128)
         ])
     );
@@ -677,6 +688,9 @@ fn vm_reconstruction_and_comparison_retention_edges_are_inventoried() {
         path.contains("/vm/reconstruct/")
             || path.ends_with("/vm/comparison.rs")
             || f.id.ends_with("::vm_orderless_choices")
+            || f.id.ends_with("::vm_orderless_partition")
+            || f.id.ends_with("::build_orderless_partition")
+            || path.ends_with("/definitions/application/fast_match.rs")
             || path.contains("/vm_cursors")
             || path.ends_with("/associations/vm.rs")
             || path.ends_with("/aggregate/vm.rs")
@@ -752,10 +766,12 @@ fn vm_reconstruction_and_comparison_retention_edges_are_inventoried() {
     // prepared_if) with compound_items add one body and 53 RET002.
     // P5: transfer the parked application on a definition miss, consume it
     // on a hit and charge its allocation in Reconstruction (+3 RET002).
-    assert_eq!(bodies, 161);
+    // P6: include the lazy partition constructor and structural definition
+    // decisions alongside the scoped guards, checked answers, defaults and retry cursors.
+    assert_eq!(bodies, 189);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 42), (Kind::RET002, 2521), (Kind::RET003, 62)])
+        BTreeMap::from([(Kind::RET001, 42), (Kind::RET002, 2788), (Kind::RET003, 72)])
     );
     // The inherent-method census stops at trait dispatch. Discover the
     // implementations that a saved cursor and its ordered batch plan can call.
@@ -901,10 +917,11 @@ fn vm_loop_and_lazy_retention_edges_are_inventoried() {
     // reached from the callable tail, the literal operand, rule-binder and
     // nested call guards, and the shared tag position predicate. All
     // unresolved edges stay rejected.
+    // P6: the named Slot and lexical binder decisions add one net RET002.
     assert_eq!(bodies, 165);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 22), (Kind::RET002, 1459), (Kind::RET003, 55)])
+        BTreeMap::from([(Kind::RET001, 22), (Kind::RET002, 1460), (Kind::RET003, 55)])
     );
 }
 

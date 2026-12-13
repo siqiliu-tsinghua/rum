@@ -151,7 +151,44 @@ fn unsupported_patterns_heads_and_operands_are_rejected() {
         matches!(session.eval_request("Plus[1,Slot[17]]").unwrap_err().error,
         SessionRequestError::Other {message} if message.contains("unbound function slot"))
     );
-    for source in ["f[x__, y_] := x", "Map[g,{1}]", "Scan[Function[x,x], 1]"] {
+    let stored = session.eval_request("f[x__, y_] := x").unwrap();
+    assert_eq!(stored.value, system_expr("Null"));
+    assert!(stored.messages.is_empty());
+    let done = session.eval_request("g[f[1,2,3],9]").unwrap();
+    assert_eq!(done.value, session.lower_text("g[1,2,9]").unwrap());
+    assert!(done.messages.is_empty());
+
+    // An already-issued definition cannot use a replacement that arrived
+    // while its last active lhs child was parked. No partial pattern store.
+    let mut stale = vm_session();
+    let wait = stale
+        .eval_request(r#"h[x__, (InputString["lhs"]; 0)] := x"#)
+        .unwrap_err();
+    assert!(
+        matches!(wait.error, SessionRequestError::InputRequired { request } if request.prompt == "lhs")
+    );
+    stale.register_builtin(BuiltinSpec::ordinary(
+        "SetDelayed",
+        "fresh override",
+        |_, _, _| Ok(Expr::small_integer(41)),
+        MemoryGrowthContract::NonAmplifying,
+    ));
+    let rejected = stale.resume_eval_request_with_input("ok").unwrap_err();
+    assert!(
+        matches!(rejected.error, SessionRequestError::Other { message }
+        if message.contains("stale VM binding for SetDelayed"))
+    );
+    assert!(stale.pending_input_request().is_none());
+    assert_eq!(
+        stale.eval_request("h[1,2,0]").unwrap().value,
+        stale.lower_text("h[1,2,0]").unwrap()
+    );
+    assert_eq!(
+        stale.eval_request("u := 0").unwrap().value,
+        Expr::small_integer(41)
+    );
+
+    for source in ["Map[g,{1}]", "Scan[Function[x,x], 1]"] {
         let failure = session.eval_request(source).unwrap_err();
         assert!(
             matches!(failure.error, SessionRequestError::Other {message} if message.starts_with("suspension VM:")),

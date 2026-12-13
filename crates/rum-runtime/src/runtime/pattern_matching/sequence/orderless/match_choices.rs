@@ -476,3 +476,8 @@ impl crate::runtime::suspension::SuspensionFrame for ContinueOrderlessChoiceRest
         crate::runtime::suspension::FrameAction::complete(resumed)
     }
 }
+
+#[cfg(any(test, feature = "suspension-vm"))]
+impl Session {
+    pub(in crate::runtime) const VM_ORDERLESS_LIMIT: usize = MAX_MATCH_DEPTH;
+}

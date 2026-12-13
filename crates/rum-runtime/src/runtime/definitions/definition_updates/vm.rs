@@ -50,6 +50,14 @@ impl Session {
             _ => return Err(EvalError::VmError("unsupported update operator".into())),
         };
         let operator = operation.name();
+        // The incremental plan accepts only symbols or raw, stable positive
+        // Part paths. It cannot replay a selector. Keep its proof, interrupt
+        // and rollback guards intact; a miss takes the guest update below.
+        if let ("AppendTo", [target, item]) = (operator, args.as_ref()) {
+            if let Some(updated) = self.try_incremental_append_to_plain_list(target, item)? {
+                return Ok(Err(updated));
+            }
+        }
         let state = if let Some((owner, selectors)) = part {
             self.current_part_held_update_value(operator, owner, &selectors, args)
         } else if let Some(owner) = self.normalize_symbol_target_expr(&args[0], true) {

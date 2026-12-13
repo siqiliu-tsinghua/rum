@@ -155,7 +155,13 @@ impl Machine {
                         f.listener,
                     )? {
                         Step::Continue => (),
-                        Step::Evaluate(expr) => self.push_expression(session, expr, false)?,
+                        Step::Evaluate(expr) => {
+                            if let Some(plan) = f.take_read() {
+                                self.resume_prepared(session, expr, Some(plan), active)?;
+                            } else {
+                                self.push_expression(session, expr, false)?;
+                            }
+                        }
                         Step::Return(value) => {
                             let apply = f.apply.take();
                             let original = f.original.take();
@@ -192,7 +198,9 @@ impl Machine {
                     )? {
                         Step::Continue => (),
                         Step::Evaluate(expr) => {
-                            if let Some(scope) = cursor.option_scope.take() {
+                            if cursor.resuming_prepared_call() {
+                                self.resume_prepared(session, expr, None, active)?;
+                            } else if let Some(scope) = cursor.option_scope.take() {
                                 session.option_value_scopes.push(scope);
                                 session.refresh_memory_owner(crate::runtime::debug_tools::resources::MemoryOwner::OptionValueScopes);
                                 self.scope_step(
@@ -758,10 +766,11 @@ impl Machine {
                             }
                             None => args.into(),
                         };
-                        if session
-                            .definitions
-                            .get(name)
-                            .is_some_and(|d| !d.down_values.is_empty())
+                        if guest::may_have_tag(session, &args)
+                            || session
+                                .definitions
+                                .get(name)
+                                .is_some_and(|d| !d.down_values.is_empty())
                         {
                             self.scan_definitions(session, head, args)?;
                         } else {

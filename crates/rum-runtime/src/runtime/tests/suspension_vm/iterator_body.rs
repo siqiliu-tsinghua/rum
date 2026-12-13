@@ -160,6 +160,7 @@ fn nonlocal_exits_release_the_body_and_restore_iteration_state() {
         ),
         ("Table", "Abort[]", Err(EvalError::Abort)),
         ("Table", "System`Factorial[1]", Ok("1")),
+        ("Table", "System`Factorial[3]", Ok("6")),
         (
             "Table",
             "Scan[Function[y,y],{i},{1}]",

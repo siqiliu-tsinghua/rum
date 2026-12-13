@@ -188,6 +188,16 @@ impl Prepared {
         }
     }
 
+    /// Only a store awaiting its read consumes the plan before frame return.
+    /// A nested active operand in this same frame is still raw guest work.
+    pub(super) fn take_read(&mut self) -> Option<Box<Application>> {
+        if matches!(self.work.last(), Some(Work::StoreAssociation(..))) {
+            self.apply.take()
+        } else {
+            None
+        }
+    }
+
     pub(super) fn advance(
         &mut self,
         s: &mut Session,
@@ -220,7 +230,23 @@ impl Prepared {
             Work::Visit(expr, mode) => self.visit(s, expr, mode, values)?,
             Work::DefinitionArgs(args) => {
                 let head = pop(values, self.base)?;
-                let attrs = s.call_preparation_metadata(&head).attributes();
+                let attrs = if matches!(self.work.last(), Some(Work::ReadAssociation(..)))
+                    && !expr_as_symbol(&head)
+                        .and_then(|n| s.builtin_dispatch_spec_for_symbol(n))
+                        .is_some_and(|spec| spec.dispatch == BuiltinDispatch::SpecialForm)
+                {
+                    let plan = Application::capture(
+                        s,
+                        &head,
+                        #[cfg(test)]
+                        None,
+                    )?;
+                    let attrs = plan.attrs;
+                    self.apply = Some(Box::new(plan));
+                    attrs
+                } else {
+                    s.call_preparation_metadata(&head).attributes()
+                };
                 self.arguments(head, args, attrs, true);
             }
             Work::Build(n) => {
@@ -234,13 +260,15 @@ impl Prepared {
                     let plan = plan_argument(attrs, i, arg.clone());
                     (plan.mode, plan.allow_sequence_splice)
                 });
+                let read = matches!(self.work.last(), Some(Work::ReadAssociation(..)));
+                let application = self.apply.as_mut().filter(|_| !definition || read);
                 let (args, restore) =
-                    s.pack_arguments(&head, attrs, items, slots, self.apply.is_some())?;
-                if let Some(app) = &mut self.apply {
+                    s.pack_arguments(&head, attrs, items, slots, application.is_some())?;
+                if let Some(app) = application {
                     app.restore = restore;
                 }
                 let call = Expr::call_with_shared_args(head, args);
-                values.push(if definition {
+                values.push(if definition && !read {
                     s.normalize_definition_identity_for_matching(&call, attrs)
                 } else {
                     call

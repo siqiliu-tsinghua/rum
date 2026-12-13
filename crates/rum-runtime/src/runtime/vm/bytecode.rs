@@ -258,8 +258,8 @@ impl Program {
 }
 
 impl Block {
-    /// A value-position Function in a delayed rule needs the rule's fresh
-    /// binders, not textual substitution of the compiled argument local.
+    /// Lexical scopes in a delayed rule need the rule's fresh binders,
+    /// not textual substitution of the compiled argument local.
     /// Compute this once at emission. Each's callback is a separate block
     /// with its own lexical slots; it isn't a returned constructor.
     fn needs_rule_binders(&self) -> bool {
@@ -267,11 +267,18 @@ impl Block {
         self.iter().any(|i| match i {
             Instruction::Guest(Op::Function(_)) => true,
             Instruction::Guest(Op::Build(name, ..)) => name.is_system_name("Function"),
-            Instruction::EvaluateHeld(held, _) | Instruction::Guest(Op::Literal(held)) => {
+            Instruction::Guest(Op::DispatchPrepared(name, ..)) => {
+                name.is_system_name("Module") || name.is_system_name("With")
+            }
+            Instruction::EvaluateHeld(held, _)
+            | Instruction::Guest(Op::Literal(held) | Op::Prepared(held)) => {
                 let mut work = vec![&held.expr];
                 while let Some(node) = work.pop() {
                     if let Expr::Call { head, args } = node {
-                        if crate::runtime::is_system_symbol_name(head, "Function") {
+                        if expr_as_symbol(head).is_some_and(|name| {
+                            name.is_system()
+                                && matches!(name.name(), "Function" | "With" | "Module")
+                        }) {
                             return true;
                         }
                         work.push(head);
@@ -522,6 +529,9 @@ impl Compiler<'_, '_> {
                 return self.emit_build(*name, expr, args);
             }
             match (opcode, args) {
+                // A named slot with no keyed argument is residual data, not
+                // a read from the compiled callback's positional locals.
+                ("Slot", [Expr::Atom(Atom::String(_))]) => return self.emit_build(*name, expr, args),
                 ("Slot", [index]) => {
                     let slot = crate::runtime::expr_as_non_negative_usize(index)
                         .filter(|&i| i > 0)
