@@ -159,22 +159,33 @@ fn nonlocal_exits_release_the_body_and_restore_iteration_state() {
             }),
         ),
         ("Table", "Abort[]", Err(EvalError::Abort)),
+        ("Table", "System`Factorial[1]", Ok("1")),
         (
             "Table",
-            "System`Factorial[1]",
-            Err(EvalError::VmError(String::new())),
+            "Scan[Function[y,y],{i},{1}]",
+            Err(EvalError::VmError("unsupported call Scan".into())),
         ),
     ] {
         let mut s = session();
         s.eval_request("i=73; n=0; f[0]:=11").unwrap();
         s.iteration_product_budget.set((7, 99));
         let body = format!("(f[0]; n=n+1; {exit})");
-        let mut m = machine(&mut s, &format!("{name}[{body},{{i,3}}]"), &body);
+        // Project the sole result of the successful Table. Keep the original
+        // one-trip state check, also on the failing three-trip plan below.
+        let source = if name == "Table" && expected.is_ok() {
+            format!("Part[Table[{body},{{i,1}}],1]")
+        } else {
+            format!("{name}[{body},{{i,3}}]")
+        };
+        let mut m = machine(&mut s, &source, &body);
         let mark = m.program.watermark();
         let got = m.run_until_input(&mut s);
         match expected {
             Ok(text) => assert_eq!(got.unwrap(), s.lower_text(text).unwrap()),
-            Err(EvalError::VmError(_)) => assert!(matches!(got, Err(EvalError::VmError(_)))),
+            Err(EvalError::VmError(reason)) => assert!(
+                matches!(&got, Err(EvalError::VmError(message)) if message.contains(&reason)),
+                "{exit}: {got:?}"
+            ),
             Err(EvalError::Return { value }) => {
                 assert!(matches!(got, Err(EvalError::Return { value: v }) if v == value))
             }

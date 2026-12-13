@@ -87,8 +87,8 @@ impl Session {
             && self.vm_build_spec(name).is_ok()
     }
 
-    /// No handler is needed for guest data or for metadata. The native
-    /// owner is installation-attested; the kernel wrappers must additionally
+    /// No handler is needed for guest data or for metadata. Native and leaf
+    /// owners are installation-attested; the kernel wrappers must additionally
     /// be the actual core literal/escape specs. A merged fallback is neither.
     pub(super) fn vm_build_spec(&self, name: Symbol) -> Result<Option<BuiltinSpec>, EvalError> {
         use super::routes::{Owner, State, descriptor};
@@ -104,7 +104,7 @@ impl Session {
                 if spec.is_some_and(|s| s.dispatch == BuiltinDispatch::Ordinary)
                     && route.is_some_and(|d| {
                         d.build
-                            && (d.owner == Owner::Native
+                            && (matches!(d.owner, Owner::Native | Owner::Leaf)
                                 || spec
                                     == crate::runtime::default_builtin_dispatch_spec_for_symbol(
                                         &name,

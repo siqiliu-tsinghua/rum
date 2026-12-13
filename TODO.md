@@ -513,7 +513,48 @@ v0.3.0 was tagged 2026-12-01 at `72b3e5d3`; release notes are in `CHANGELOG.md`.
   feature failure was the same pre-existing stack-layout flake (serial
   3/3 green). Design note
   `docs/dev/suspension-vm-stage-d-port-2026-12-12.md`; P3 evidence in
-  `.temp/vm-d/port/director/P3-boundary-adjudication.md`.
+  `.temp/vm-d/port/director/P3-boundary-adjudication.md`. P4 landed 2026-12-13 at 13 files plus this TODO
+  (nominal 32/6, stop 96/18):
+  a new handlerless `Owner::Leaf` route class admits 238 canonical ordinary
+  leaves through the existing live Build plan, grouped by catalog owner
+  (arithmetic, combinatorics, digits, number theory, polynomials, logic,
+  predicates, threading, structure, associations, codecs, bytes/digests,
+  strings, dates, random, debug, contexts, symbols, scoping, control); Leaf
+  means Build only and requires the canonical ordinary spec, never a new
+  primitive opcode or handler; `ParentDirectory` stays outside the 540
+  catalog. `DeleteMissing` is admitted with its finite-target delayed-RHS
+  continuation carried by the existing C7a stdlib typed-frame bridge: all
+  eight due pause/resume/cancel/error/no-replay names are green in both
+  configurations (the inventory's false `NoLocalGuestEffect` row and the
+  P7 VM-owned cursor with effects/descriptor/root-phase evidence are
+  recorded P7 obligations; director ruling, user confirmation pending).
+  The four R4 pins transfer at Factorial admission: the two-argument Table
+  iterator already runs, so the patterns pin becomes
+  `Table[System`Factorial[x],{x,3}] == {1,2,6}` plus independent
+  syntax/Map/Scan/Plus/distinct-identity negatives; the iterator and scope
+  pins keep their watermark/budget/binding/trip and cleanup assertions; the
+  kept pin asserts `Factorial[3]==6` on both engines with a real VM
+  pause/step/rearm control; the P2 feedback pin is unchanged. Five names
+  whose remaining site is P6 (system `Set` on `$Path`) or P9
+  (`RumProfileSnapshot`) move from P4 to those packages in the due ledger
+  (P4's production work closes their P4-side blockers; they stay red
+  exactly as at P3); the feature-off census's ten schema depth names need
+  the stdlib reconstruction driver that only the feature build installs
+  (D1 compiles both engines in both builds). New leaves/effects suites
+  exercise real handlers: arity/list mismatch/Sequence/Unevaluated/upvalue,
+  held and stale Factorial bindings, delayed `DeleteMissing` with two
+  prompts, threaded digits/theory with real input inside produced lists,
+  codec/option errors, digest absence with hash on and off, capability
+  denials before provider access, resource limits before entropy, ValueQ
+  suppression and PRNG rollback, produced-syntax revisits. Gate P4-g2:
+  plain 4,529/0/67, feature 4,562/0/67, four oracle arms, identity
+  bin/.text/.rodata byte-identical, rehearsal 1,018 closed / 4 adjudicated
+  pinned-rehearsal names vs R3 and 441 closed / 0 new vs P3-g2, 546 due
+  cases, three parser-loss names proved by an independent 165.73 s serial
+  receipt (g1's one red was the gate's own due/receipt ordering, now fixed).
+  Both P4 rulings and the gate chronology are in
+  `.temp/vm-d/port/director/P4-boundary-adjudication.md`; the five deferred
+  names are due at P6/P9.
   Checklist: `.temp/director/stage-d-checklist.md`.
 
 ## Standing engineering debt

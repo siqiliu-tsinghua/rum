@@ -146,19 +146,35 @@ fn unsupported_scope_body_is_reported_after_restoring_the_caller() {
     use rum_runtime::{Session, SessionRequestError};
     let mut session = Session::new_suspension_vm();
     rum_stdlib::install_core(&mut session);
-    session.eval_request("x=13; hits=0").unwrap();
-    let failure = session
-        .eval_request("EvaluationData[WithCleanup[Block[{x=5},Table[Factorial[x],{x,2}]],hits++]]")
-        .unwrap_err();
-    assert!(
-        matches!(failure.error,SessionRequestError::Other{ref message} if message.contains("unsupported call") && message.contains("Factorial")),
-        "{:?}",
-        failure.error
-    );
-    assert_eq!(
-        session.eval_request("x+hits").unwrap().value,
-        rum_core::Expr::small_integer(14)
-    );
+    for body in ["Factorial[x]", "Scan[Function[y,y],{x},{1}]"] {
+        session.eval_request("x=13; hits=0").unwrap();
+        let source = format!(
+            r#"EvaluationData[WithCleanup[Block[{{x=5}},Table[{body},{{x,3}}]],hits++],"Result"]"#
+        );
+        let result = session.eval_request(&source);
+        if body == "Factorial[x]" {
+            let done = result.unwrap();
+            assert_eq!(done.value, session.lower_text("{1,2,6}").unwrap());
+            assert!(done.messages.is_empty());
+        } else {
+            // Scan with an explicit level has no VM instruction yet.
+            let failure = result.unwrap_err();
+            assert!(
+                matches!(&failure.error, SessionRequestError::Other { message }
+                    if message.contains("unsupported call Scan with 3 arguments")),
+                "{:?}",
+                failure.error
+            );
+        }
+        assert_eq!(
+            session.eval_request("x+hits").unwrap().value,
+            rum_core::Expr::small_integer(14)
+        );
+        assert_eq!(
+            session.eval_request("hits").unwrap().value,
+            rum_core::Expr::small_integer(1)
+        );
+    }
 }
 
 #[test]

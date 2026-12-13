@@ -133,10 +133,15 @@ fn unsupported_patterns_heads_and_operands_are_rejected() {
         session.eval_request("f[").unwrap_err().error,
         SessionRequestError::Syntax(_)
     ));
+    // Trips 1 and 2 alone would also pass for an identity handler.
+    let table = session
+        .eval_request("Table[System`Factorial[x],{x,3}]")
+        .unwrap();
+    assert_eq!(table.value, session.lower_text("{1,2,6}").unwrap());
+    assert!(table.messages.is_empty());
     for source in [
         "f[x__, y_] := x",
         "Map[g,{1}]",
-        "Table[System`Factorial[x],{x,2}]",
         r#"Plus[1,"x"]"#,
         "Scan[Function[x,x], 1]",
     ] {

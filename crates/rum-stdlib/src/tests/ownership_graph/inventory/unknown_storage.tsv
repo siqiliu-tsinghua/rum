@@ -847,24 +847,24 @@ UnknownConstruct	crates/rum-runtime/src/runtime/vm/retirement.rs	24	11	rum_runti
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/retirement.rs	25	11	rum_runtime::runtime::vm::retirement::Checkpoint.sink: unresolved conditional storage: Option < Box < dyn PrintSink > >
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/retirement.rs	26	13	rum_runtime::runtime::vm::retirement::Checkpoint.policy: unresolved conditional storage: CapabilityPolicy
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/retirement.rs	27	17	rum_runtime::runtime::vm::retirement::Checkpoint.suppressed: unresolved conditional storage: bool
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/routes.rs	59	11	rum_runtime::runtime::vm::routes::Descriptor.slot: unresolved conditional storage: usize
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/routes.rs	60	16	rum_runtime::runtime::vm::routes::Descriptor.owner: unresolved conditional storage: Owner
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/routes.rs	63	16	rum_runtime::runtime::vm::routes::Descriptor.issue: unresolved conditional storage: Option < Issue >
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/routes.rs	65	17	rum_runtime::runtime::vm::routes::Descriptor.opcode: unresolved conditional storage: Option < & 'static str >
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/routes.rs	68	16	rum_runtime::runtime::vm::routes::Descriptor.build: unresolved conditional storage: bool
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/routes.rs	69	14	rum_runtime::runtime::vm::routes::Descriptor.drivers: unresolved conditional storage: u8
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/routes.rs	135	9	conditional public input signature scoped
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/routes.rs	174	12	rum_runtime::runtime::vm::routes::Index.dense: unresolved conditional storage: Box < [Option < Descriptor >] >
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/routes.rs	175	13	rum_runtime::runtime::vm::routes::Index.sparse: unresolved conditional storage: HashMap < u32 , Descriptor , BuildHasherDefault < crate :: runtime :: RuntimeCacheHasher > >
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/routes.rs	239	17	rum_runtime::runtime::vm::routes::Binding.generation: unresolved conditional storage: u64
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/routes.rs	240	9	rum_runtime::runtime::vm::routes::Binding.id: unresolved conditional storage: u32
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/routes.rs	241	12	rum_runtime::runtime::vm::routes::Binding.grant: unresolved conditional storage: Grant
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/routes.rs	248	21	rum_runtime::runtime::vm::routes::Bindings.generation: unresolved conditional storage: u64
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/routes.rs	249	14	rum_runtime::runtime::vm::routes::Bindings.drivers: unresolved conditional storage: [u64 ; 5]
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/routes.rs	252	12	rum_runtime::runtime::vm::routes::Bindings.slots: unresolved conditional storage: Vec < Binding >
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/routes.rs	270	9	conditional public input signature bytes
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/routes.rs	279	9	conditional public input signature installed_driver
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/routes.rs	289	9	conditional public input signature withdraw
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/routes.rs	93	11	rum_runtime::runtime::vm::routes::Descriptor.slot: unresolved conditional storage: usize
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/routes.rs	94	16	rum_runtime::runtime::vm::routes::Descriptor.owner: unresolved conditional storage: Owner
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/routes.rs	97	16	rum_runtime::runtime::vm::routes::Descriptor.issue: unresolved conditional storage: Option < Issue >
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/routes.rs	99	17	rum_runtime::runtime::vm::routes::Descriptor.opcode: unresolved conditional storage: Option < & 'static str >
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/routes.rs	102	16	rum_runtime::runtime::vm::routes::Descriptor.build: unresolved conditional storage: bool
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/routes.rs	103	14	rum_runtime::runtime::vm::routes::Descriptor.drivers: unresolved conditional storage: u8
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/routes.rs	170	9	conditional public input signature scoped
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/routes.rs	209	12	rum_runtime::runtime::vm::routes::Index.dense: unresolved conditional storage: Box < [Option < Descriptor >] >
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/routes.rs	210	13	rum_runtime::runtime::vm::routes::Index.sparse: unresolved conditional storage: HashMap < u32 , Descriptor , BuildHasherDefault < crate :: runtime :: RuntimeCacheHasher > >
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/routes.rs	274	17	rum_runtime::runtime::vm::routes::Binding.generation: unresolved conditional storage: u64
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/routes.rs	275	9	rum_runtime::runtime::vm::routes::Binding.id: unresolved conditional storage: u32
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/routes.rs	276	12	rum_runtime::runtime::vm::routes::Binding.grant: unresolved conditional storage: Grant
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/routes.rs	283	21	rum_runtime::runtime::vm::routes::Bindings.generation: unresolved conditional storage: u64
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/routes.rs	284	14	rum_runtime::runtime::vm::routes::Bindings.drivers: unresolved conditional storage: [u64 ; 5]
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/routes.rs	287	12	rum_runtime::runtime::vm::routes::Bindings.slots: unresolved conditional storage: Vec < Binding >
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/routes.rs	305	9	conditional public input signature bytes
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/routes.rs	314	9	conditional public input signature installed_driver
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/routes.rs	324	9	conditional public input signature withdraw
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/bindings.rs	8	11	rum_runtime::runtime::vm::scope::bindings::Restore.Block.0: unresolved conditional storage: Arc < Vec < (Symbol , BlockSymbolState , usize) > >
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/bindings.rs	9	12	rum_runtime::runtime::vm::scope::bindings::Restore.Module.0: unresolved conditional storage: usize
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/bindings.rs	40	25	rum_runtime::runtime::vm::scope::bindings::Bindings.restore: unresolved conditional storage: Restore

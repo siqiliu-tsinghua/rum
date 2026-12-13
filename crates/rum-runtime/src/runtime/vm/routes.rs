@@ -5,6 +5,8 @@ use super::{BUILTINS, BuiltinSpec, Engine, Mode, Session, Symbol};
 use crate::runtime::BuiltinDispatch;
 use std::{collections::HashMap, hash::BuildHasherDefault, sync::OnceLock};
 
+mod leaves;
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Owner {
     Instruction,
@@ -15,6 +17,8 @@ pub(super) enum Owner {
     Reconstruct,
     Library,
     Native,
+    /// Ordinary, installation-attested handler behind the full Build plan.
+    Leaf,
     Lazy,
 }
 
@@ -40,6 +44,36 @@ const GROUPS: &[(Owner, &[&str])] = &[
     (Owner::Scope, super::retirement::FAMILY),
     (Owner::Native, super::catalog::NATIVE),
     (Owner::Feedback, super::catalog::CURSORS),
+    (Owner::Leaf, leaves::ARITHMETIC),
+    (Owner::Leaf, leaves::COMBINATORICS),
+    (Owner::Leaf, leaves::INTEGER_DIGITS),
+    (Owner::Leaf, leaves::NUMBER_THEORY),
+    (Owner::Leaf, leaves::POLYNOMIALS),
+    (Owner::Leaf, leaves::LOGIC),
+    (Owner::Leaf, leaves::PREDICATES),
+    (Owner::Leaf, leaves::THREADING),
+    (Owner::Leaf, leaves::FUNCTIONAL),
+    (Owner::Leaf, leaves::STRUCTURE),
+    (Owner::Leaf, leaves::STRUCTURE_ORDERING),
+    (Owner::Leaf, leaves::ASSOCIATIONS),
+    (Owner::Leaf, leaves::ASSOCIATIONS_TRANSFORM),
+    (Owner::Leaf, leaves::CSV),
+    (Owner::Leaf, leaves::INI),
+    (Owner::Leaf, leaves::JSON),
+    (Owner::Leaf, leaves::TOML),
+    (Owner::Leaf, leaves::YAML),
+    (Owner::Leaf, leaves::BYTES),
+    (Owner::Leaf, leaves::DIGESTS),
+    (Owner::Leaf, leaves::STRINGS),
+    (Owner::Leaf, leaves::STRINGS_MATCH),
+    (Owner::Leaf, leaves::STRINGS_TEXT),
+    (Owner::Leaf, leaves::DATETIME),
+    (Owner::Leaf, leaves::RANDOM),
+    (Owner::Leaf, leaves::DEBUG),
+    (Owner::Leaf, leaves::CONTEXTS),
+    (Owner::Leaf, leaves::SYMBOLS),
+    (Owner::Leaf, leaves::SCOPING),
+    (Owner::Leaf, leaves::CONTROL),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,6 +110,7 @@ impl Descriptor {
         // Existing support names keep their single slot. The preparation
         // plan does not confer a handler ABI on absent or metadata heads.
         let build = match owner {
+            Owner::Leaf => true,
             Owner::Structural => !SYNTAX.contains(&name),
             Owner::Instruction => name == "Sequence",
             // These selectors and XML conversions need the same live plan

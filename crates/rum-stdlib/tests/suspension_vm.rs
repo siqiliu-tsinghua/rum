@@ -321,13 +321,18 @@ fn definitions_and_engine_survive_request_boundaries_and_abandonment() {
         vm.inspect_definition_catalog("f"),
         walker.inspect_definition_catalog("f")
     );
-    // C1 admits integer Times for tensor terms and projector callbacks.
-    // Factorial distinguishes the pinned engines after a resume.
     assert_eq!(vm.eval_request("Times[2,3]").unwrap().value, int(6));
     assert_eq!(walker.eval_request("Factorial[3]").unwrap().value, int(6));
-    assert!(
-        matches!(vm.eval_request("Factorial[3]").unwrap_err().error,SessionRequestError::Other {message} if message.starts_with("suspension VM:"))
-    );
+    assert_eq!(vm.eval_request("Factorial[3]").unwrap().value, int(6));
+    // Distinguish the pinned VM by actual instruction stops, not by a
+    // language feature that both engines support after a resume.
+    vm.vm_pause_handle().unwrap().request_pause();
+    let stop = vm.eval_request("f[2]").unwrap_err();
+    assert_eq!(stop.error, SessionRequestError::Paused);
+    let step = vm.resume_paused_vm_request(true).unwrap_err();
+    assert_eq!(step.error, SessionRequestError::Paused);
+    assert_eq!(vm.resume_paused_vm_request(false).unwrap().value, int(9));
+    assert!(vm.pending_input_request().is_none());
     compare(
         r#"f[0] := InputString["bottom"]; f[n_] := (f[Plus[n,-1]]; n); f[3]"#,
         &[("bottom", "ok")],
@@ -448,6 +453,8 @@ fn replacement_handlers_cannot_run_with_standard_vm_semantics() {
 
 #[path = "suspension_vm/control.rs"]
 mod control;
+#[path = "suspension_vm/leaves.rs"]
+mod leaves;
 #[path = "suspension_vm/probes.rs"]
 mod probes;
 #[path = "suspension_vm/resources.rs"]
