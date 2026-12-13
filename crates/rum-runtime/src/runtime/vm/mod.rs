@@ -152,27 +152,50 @@ impl Engine {
             Mode::Vm(_) => true,
         }
     }
-
-    #[inline]
-    pub(super) fn registering_builtin(&mut self, spec: &BuiltinSpec) -> Symbol {
-        #[cfg(any(test, feature = "suspension-vm"))]
-        if let Mode::Vm(debug) = &mut self.mode {
-            let symbol = Symbol::system(spec.name);
-            debug.bindings.withdraw(&symbol);
-            #[cfg(any(test, feature = "test-continuation-slots"))]
-            debug.observers.retain(|w| !w.is_for(symbol));
-            return symbol;
-        }
-        Symbol::system(spec.name)
-    }
 }
 
 impl Session {
+    #[inline(always)]
+    pub(super) fn discard_nested_input(&mut self) {
+        #[cfg(any(test, feature = "suspension-vm"))]
+        self.detach_native_child();
+        self.abandon_pending_suspension(super::AbandonReason::HelperBestEffortDiscard);
+    }
+
+    #[inline]
+    pub(super) fn registering_builtin(&mut self, spec: &BuiltinSpec) -> Symbol {
+        let symbol = Symbol::system(spec.name);
+        #[cfg(any(test, feature = "suspension-vm"))]
+        if let Mode::Vm(debug) = &mut self.engine.mode {
+            let bytes = debug.bindings.bytes();
+            debug
+                .bindings
+                .withdraw(symbol, *spec, self.builtins.get(&symbol).copied());
+            #[cfg(any(test, feature = "test-continuation-slots"))]
+            debug.observers.retain(|w| !w.is_for(symbol));
+            if bytes != debug.bindings.bytes() {
+                self.refresh_memory_owner(
+                    crate::runtime::debug_tools::resources::MemoryOwner::VmExecution,
+                );
+            }
+        }
+        symbol
+    }
+
     /// Constructs a session pinned to the experimental bytecode evaluator.
     #[doc(hidden)]
     #[cfg(any(test, feature = "suspension-vm"))]
     pub fn new_suspension_vm() -> Self {
         let mut session = Self::new();
+        session.engine.mode = Mode::Vm(pause::DebugControl::default());
+        session
+    }
+
+    /// Configured counterpart of `with_config`: no implicit kernel catalog.
+    #[doc(hidden)]
+    #[cfg(any(test, feature = "suspension-vm"))]
+    pub fn suspension_vm_with_config(config: super::SessionConfig) -> Self {
+        let mut session = Self::with_config(config);
         session.engine.mode = Mode::Vm(pause::DebugControl::default());
         session
     }
@@ -199,14 +222,16 @@ impl Session {
         }
     }
 
-    /// The stdlib installer calls this after registering its canonical handlers.
+    /// The trusted stdlib installation attests only its own writes. A host
+    /// extension already in the session must not inherit a catalog grant.
     #[doc(hidden)]
-    #[inline]
-    pub fn bind_core_vm_builtins(&mut self) {
+    #[inline(always)]
+    pub fn bind_core_vm_builtins(&mut self, install: fn(&mut Self)) {
         #[cfg(any(test, feature = "suspension-vm"))]
-        {
-            self.bind_vm_catalog();
-        }
+        let since = self.engine.generation();
+        install(self);
+        #[cfg(any(test, feature = "suspension-vm"))]
+        self.bind_vm_catalog(since);
     }
 }
 

@@ -250,7 +250,7 @@ impl Session {
 
     #[cold]
     #[inline(never)]
-    fn validate_builtin_memory_growth_slow(
+    pub(super) fn validate_builtin_memory_growth_slow(
         &mut self,
         name: &'static str,
         contract: MemoryGrowthContract,

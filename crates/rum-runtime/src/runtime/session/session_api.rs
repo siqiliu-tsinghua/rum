@@ -347,7 +347,7 @@ impl Session {
     }
 
     pub fn register_builtin(&mut self, spec: BuiltinSpec) {
-        let symbol = self.engine.registering_builtin(&spec);
+        let symbol = self.registering_builtin(&spec);
         if let Some(route) = &mut self.accounting_route {
             route
                 .adapters

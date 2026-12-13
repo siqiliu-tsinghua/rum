@@ -1028,6 +1028,15 @@ impl Session {
         }
     }
 
+    /// While the VM is still in the native ABI, the leaf owns the input
+    /// queue. A newly appended consumer cannot run ahead of its VM child.
+    pub(in crate::runtime) fn vm_input_slot(&self) -> Option<(SuspensionGeneration, usize)> {
+        let owner = self.pending_suspension.as_ref()?;
+        let mut entries = 0;
+        owner.frames.visit(|_| entries += 1);
+        Some((owner.generation, entries))
+    }
+
     #[cfg(test)]
     pub(in crate::runtime) fn pending_vm_return_slots(&self) -> usize {
         let mut count = 0;

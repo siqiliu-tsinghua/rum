@@ -43,7 +43,7 @@ impl Session {
                 return EvalError::NestedEvaluationInputBoundary;
             }
             if self.evaluation_depth.get() != 0 {
-                self.abandon_pending_suspension(AbandonReason::HelperBestEffortDiscard);
+                self.discard_nested_input();
                 return EvalError::NestedEvaluationInputBoundary;
             }
         }

@@ -695,6 +695,14 @@ impl Machine {
                     }
                     self.program.release_block(code.block);
                 }
+                Frame::NativeReturn(slot) => {
+                    self.values.truncate(slot.base);
+                    if slot.calling() {
+                        // The live ABI, not a caller's guest catch, owns this exit.
+                        self.frames.push(Frame::NativeReturn(slot));
+                        return Err(err);
+                    }
+                }
                 Frame::Prepared(mut target) => {
                     if target.recover_cycle(&err, &mut self.values) {
                         self.frames.push(Frame::Prepared(target));

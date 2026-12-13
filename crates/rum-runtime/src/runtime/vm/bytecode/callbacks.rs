@@ -35,7 +35,9 @@ impl Compiler<'_, '_> {
         };
         if let Expr::Call { head, .. } = function {
             if let Some(name) = expr_as_symbol(head) {
-                self.checked_route(*name)?;
+                if self.checked_route(*name)?.and_then(|d| d.opcode) != Some("Function") {
+                    return Err(error("unsupported handler or attributes for Function"));
+                }
             }
         }
         let block = self.program.block(self.reads, body, &locals, false)?;

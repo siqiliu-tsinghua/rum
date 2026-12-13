@@ -13,12 +13,16 @@ use rum_core::{Expr, Symbol};
 
 pub(super) mod guarded_scalar;
 mod instructions;
+pub(in crate::runtime::vm) mod native;
 #[cfg(test)]
 pub(in crate::runtime) mod probe;
 mod run;
 
 pub(in crate::runtime) fn evaluate(session: &mut Session, expr: Expr) -> Result<Expr, EvalError> {
     poll_interrupt(session)?;
+    if let Some(caller) = session.engine.take_native() {
+        return caller.evaluate_child(session, expr);
+    }
     let _execution = crate::runtime::profiling::logical::ExecutionScope::enter(session);
     let machine = Machine::new(session, expr)?;
     // Resuming a native return slot can itself read another guest option.
@@ -26,7 +30,7 @@ pub(in crate::runtime) fn evaluate(session: &mut Session, expr: Expr) -> Result<
     machine.drive_segment(session, None, native_resume)
 }
 
-#[derive(rum_derive::FrameRootTrace)]
+#[derive(Default, rum_derive::FrameRootTrace)]
 pub(in crate::runtime) struct Machine {
     pub(in crate::runtime) program: Program,
     pub(in crate::runtime) frames: Vec<Frame>,
@@ -77,11 +81,17 @@ impl Machine {
         native_resume: bool,
     ) -> Result<Expr, EvalError> {
         let parent = session.engine.enter_segment(native_resume);
+        // An explicit resume from a callback runs the already published
+        // owner, not a low-level child of the borrowing native handler.
+        let caller = session.engine.take_native();
         let active = session.engine.active_bytes();
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             self.run_after_wake(session, wake_error)
         }));
         session.engine.leave_segment(parent);
+        if let Some(caller) = caller {
+            session.engine.lend_native(caller)?;
+        }
         let outcome = match outcome {
             Ok(result) => result,
             Err(payload) => {
@@ -184,11 +194,13 @@ impl Machine {
         if let Some(error) = wake_error {
             self.raise(session, error, &mut profile)?;
         }
-        let result = self.run_segment(session, &mut profile);
+        let result = self.run_segment(session, &mut profile, session.engine.active_bytes());
         if matches!(result, Err(crate::suspended_request_error!(EvalError))) {
             self.materialize_guarded_scalar();
-            self.parked_profile =
-                profile.park(matches!(result, Err(EvalError::InputRequired { .. })));
+            self.park_profile(
+                &mut profile,
+                matches!(result, Err(EvalError::InputRequired { .. })),
+            );
         }
         result
     }
@@ -197,8 +209,8 @@ impl Machine {
         &mut self,
         session: &mut Session,
         profile: &mut super::profile::Active,
+        active: usize,
     ) -> Result<Expr, EvalError> {
-        let active = session.engine.active_bytes();
         let mut result = self.run(session, active, profile);
         while let Err(err) = result {
             if let EvalError::InputRequired { request } = &err {

@@ -104,6 +104,17 @@ impl Machine {
                     }
                     continue;
                 }
+                Frame::NativeReturn(slot) => {
+                    slot.check_operand(self.values.len())?;
+                    if slot.calling() {
+                        return pop(&mut self.values, slot.base);
+                    }
+                    let result = pop(&mut self.values, slot.base)?;
+                    let result = slot.finish(session, result)?;
+                    self.frames.pop();
+                    self.values.push(result);
+                    continue;
+                }
                 Frame::Feedback(f) => {
                     if session.engine.pause_before_instruction() {
                         return Err(EvalError::VmPaused);
@@ -543,7 +554,7 @@ impl Machine {
                             let args = take(values, base, splice.len())?;
                             let args =
                                 guest::dispatch_arguments(session, *name, args, splice, *ordinary);
-                            self.dispatch_prepared(session, *name, args)?;
+                            self.dispatch_prepared(session, *name, args, active)?;
                             continue 'turn;
                         }
                     },

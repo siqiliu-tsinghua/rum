@@ -192,6 +192,12 @@ impl Compiler<'_, '_> {
                 _ if route.is_some_and(|d| d.scoped())
                     || self.reads.unclassified().vm_unregistered_head(&name)
                     || self.reads.unclassified().vm_witness_admitted(name)
+                    || self
+                        .reads
+                        .unclassified()
+                        .engine
+                        .extension_epoch(name)
+                        .is_some()
                     || matches!(opcode, "If" | "Values" | "Association")
                     || (opcode == "Map" && self.reads.library(name)) =>
                 {

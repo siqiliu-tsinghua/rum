@@ -251,6 +251,19 @@ impl Active {
     }
 }
 
+impl super::machine::Machine {
+    /// A synchronous callback's child parks first. Keep its records after
+    /// the caller's without ever putting thread-local segments in Session.
+    pub(super) fn park_profile(&mut self, active: &mut Active, input: bool) {
+        if let Some(mut parent) = active.park(input) {
+            if let Some(mut child) = self.parked_profile.take() {
+                parent.0.append(&mut child.0);
+            }
+            self.parked_profile = Some(parent);
+        }
+    }
+}
+
 impl Parked {
     pub(super) fn abandon(&self, reason: AbandonReason) {
         for (_, record) in self.0.iter().rev() {

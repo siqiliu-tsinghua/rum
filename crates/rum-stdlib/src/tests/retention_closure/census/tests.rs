@@ -429,12 +429,13 @@ fn baseline(source: &Source) {
     // 2026-12-12: the resident Replace domain and its checked turns add four
     // rejection rows under /runtime/vm/ (and two net in the VM frontier);
     // derived from the scanner output, no hand typing.
+    // 2026-12-13: P2's extension/native-return sites add two more.
     assert_eq!(
         vm.rejected
             .iter()
             .filter(|row| row.site.file.contains("/runtime/vm/"))
             .count(),
-        28
+        30
     );
     // C3b puts lexical restoration on the frame stack. Machine.scopes is gone.
     assert_eq!(
@@ -446,14 +447,15 @@ fn baseline(source: &Source) {
             .count(),
         3
     );
-    assert_eq!(vm.rejected.len(), 1262);
+    // 2026-12-13: P2's two extension/native-return rows are RET002.
+    assert_eq!(vm.rejected.len(), 1264);
     let mut vm_kinds = BTreeMap::new();
     for row in &vm.rejected {
         *vm_kinds.entry(row.kind).or_insert(0) += 1;
     }
     assert_eq!(
         vm_kinds,
-        BTreeMap::from([(Kind::RET001, 17), (Kind::RET002, 1205), (Kind::RET003, 40)])
+        BTreeMap::from([(Kind::RET001, 17), (Kind::RET002, 1207), (Kind::RET003, 40)])
     );
 
     // Root dispatch now reaches the walker's scope, depth and profile sites
@@ -619,10 +621,12 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
     // recheck_callers, check_waiting, literal_stable and test_observer_bytes.
     // drive_segment's listener Vec adds RET001; routed compilation/issue,
     // scope retirement and changed method resolution net +98 RET002, -1 RET003.
-    assert_eq!(bodies, 230);
+    // 2026-12-13: P2's native-return boundary, extension dispatch and
+    // bindings witness add thirteen bodies and net +152 RET002, +4 RET003.
+    assert_eq!(bodies, 243);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 20), (Kind::RET002, 2955), (Kind::RET003, 92)])
+        BTreeMap::from([(Kind::RET001, 20), (Kind::RET002, 3107), (Kind::RET003, 96)])
     );
 }
 
@@ -844,10 +848,11 @@ fn vm_loop_and_lazy_retention_edges_are_inventoried() {
     // selection, guarded block/iterator emission and callback issue add 57
     // and retire 24 RET002 on edited spans; eleven calls in emit_traversal,
     // loop start and apply_head change from resolved to rejected (+44 net).
+    // 2026-12-13: P2's native-return and extension edges add four RET002.
     assert_eq!(bodies, 91);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 15), (Kind::RET002, 1061), (Kind::RET003, 37)])
+        BTreeMap::from([(Kind::RET001, 15), (Kind::RET002, 1065), (Kind::RET003, 37)])
     );
 }
 
@@ -892,9 +897,11 @@ fn vm_package_and_retirement_edges_are_inventoried() {
     // 2026-12-12: P1 moves input notification out of retire_child's frame
     // search. Its listener walk and direct-input marker net two RET002 and
     // one RET003 (the insert); the emit_list changes have zero net effect.
-    assert_eq!(bodies, 49);
+    // 2026-12-13: P2 extracts detach_above and adds the native return slot:
+    // one body, two RET002 and one RET003.
+    assert_eq!(bodies, 50);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET002, 337), (Kind::RET003, 8)])
+        BTreeMap::from([(Kind::RET002, 339), (Kind::RET003, 9)])
     );
 }

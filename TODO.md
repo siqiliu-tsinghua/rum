@@ -461,12 +461,34 @@ v0.3.0 was tagged 2026-12-01 at `72b3e5d3`; release notes are in `CHANGELOG.md`.
   `dab750bb...`. Four `restore_boundary` rehearsal names are a pinned
   walker / census-flip construction deviation reproduced identically on
   pristine HEAD plus the same glue; accepted as a D1 adaptation obligation
-  (`.temp/vm-d/port/director/P1-adjudication.md`; user confirmation
-  pending). Open residual: the guard's non-`Protected` attribute-change
-  branch has no direct falsifier. Design note
-  `docs/dev/suspension-vm-stage-d-port-2026-12-12.md`; evidence and
-  planning appendix in `.temp/vm-d/port/` and
-  `.temp/vm-d/step0/analysis-feature/verdict.md`.
+  (`.temp/vm-d/port/director/P1-adjudication.md`; user confirmed option A
+  on 2026-12-13). Open residual: the guard's non-`Protected`
+  attribute-change branch has no direct falsifier. P2 landed 2026-12-13 at
+  33 files (32 modified, 1 new; nominal 26/5, stop 78/15). Session bindings
+  classify canonical / installed / absent: a fresh valid downstream override
+  (ordinary or explicit native-return) runs by its own contract, and
+  replacing a canonical instruction never runs the replacement as that
+  instruction. `Catalog/Extension/Withdrawn/Inherited` grants with an
+  interned-id sparse suffix; catalog attestation covers only the installer
+  passed to `bind_core_vm_builtins`; a `NativeReturn` frame lends the one
+  machine through the handler ABI with operand-base, binding, input-
+  generation and queue checks; stale bindings are refused at issue with no
+  input or store. No-core sessions keep Plus / Association /
+  RightComposition symbolic; installer order/reset/restore and the
+  accounting-companion removal keep their contracts. The approved feedback
+  pin became positive + stale negatives; by user ruling 2026-12-13 the two
+  fresh-call refusals (Scan and six held rows) moved to 41/42 positives plus
+  paused-then-replaced stale-binding negatives with the queue empty; pins
+  1-3 remain genuine rejections and the Factorial pin waits for its package.
+  Ledgers replayed from the tests' own diffs (frame-root, typed-slot, four
+  ownership partitions, retention counts, companion scan). Gate P2-g4:
+  plain 4,487/0/67, feature 4,520/0/67, four oracle arms, default CLI
+  byte-identical, census rehearsal 518 closed / 4 pinned-rehearsal names /
+  66 closed and 0 new vs P1, 74 due names, 4 parser-loss names proved by
+  independent serial receipts. g2's one feature failure was a pre-existing
+  stack-layout flake (serial 3/3 green). Design note
+  `docs/dev/suspension-vm-stage-d-port-2026-12-12.md`; P2 evidence in
+  `.temp/vm-d/port/director/P2-boundary-adjudication.md`.
   Checklist: `.temp/director/stage-d-checklist.md`.
 
 ## Standing engineering debt

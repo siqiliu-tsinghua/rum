@@ -41,7 +41,8 @@ mod yaml;
 #[doc(hidden)]
 pub mod docgen;
 
-pub fn install_core(session: &mut Session) {
+#[inline(always)]
+fn install_specs(session: &mut Session) {
     session.install_option_reentry_domain(option_domain::DECLARATION);
     for spec in core_builtin_specs() {
         session.register_builtin(*spec);
@@ -148,7 +149,10 @@ pub fn install_core(session: &mut Session) {
         session.register_builtin(*spec);
     }
     character_classes::install(session);
-    session.bind_core_vm_builtins();
+}
+
+pub fn install_core(session: &mut Session) {
+    session.bind_core_vm_builtins(install_specs);
     #[cfg(any(test, feature = "suspension-vm"))]
     session.install_vm_feedback_driver(functional_ops::feedback::advance);
 

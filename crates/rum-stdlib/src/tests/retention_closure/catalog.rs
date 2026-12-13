@@ -108,6 +108,21 @@ pub(super) fn attachments(source: &Source) -> BTreeMap<String, BTreeSet<Attachme
     }
     impl<'ast> Visit<'ast> for Companion<'_> {
         fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
+            // P2 moves the catalog installation into an installer function
+            // passed to bind_core_vm_builtins; follow the actual callee.
+            if call.method == "bind_core_vm_builtins" {
+                if let Some(syn::Expr::Path(p)) = call.args.first() {
+                    let id = resolve::path(self.source, self.module, &p.path)
+                        .expect("resolve core installer");
+                    let installer =
+                        resolve::function(self.source, &id).expect("installer body exists");
+                    assert_eq!(
+                        installer.site.file, self.file,
+                        "core installer must live beside install_core"
+                    );
+                    self.visit_block(&installer.body());
+                }
+            }
             if call.method == "register_accounting_builtin" {
                 if let Some(syn::Expr::Path(p)) = call.args.last() {
                     let id = resolve::path(self.source, self.module, &p.path)

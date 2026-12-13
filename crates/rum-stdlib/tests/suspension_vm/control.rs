@@ -237,6 +237,8 @@ fn held_row_denials_precede_guest_work_and_handler_replacements_fail_closed() {
             assert!(s.pending_input_request().is_none());
         }
         assert_eq!(runs[0], runs[1]);
+        // A fresh ordinary override at the held row runs by its own
+        // contract: 42, without the canonical held branch or its guest work.
         let mut vm = session(true);
         vm.register_builtin(BuiltinSpec::ordinary(
             name,
@@ -244,11 +246,37 @@ fn held_row_denials_precede_guest_work_and_handler_replacements_fail_closed() {
             |_, _, _| Ok(int(42)),
             MemoryGrowthContract::NonAmplifying,
         ));
-        assert!(
-            matches!(vm.eval_request(&source).unwrap_err().error, SessionRequestError::Other{message} if message.contains("unsupported handler"))
-        );
+        let done = vm.eval_request(&source).unwrap();
+        assert_eq!(done.value, int(42));
         assert!(vm.pending_input_request().is_none());
     }
+    // A compiled held row replaced after the pause is refused at issue; the
+    // canonical denial and the guest read never run.
+    let mut vm = session(true);
+    vm.vm_pause_handle().unwrap().request_pause();
+    let paused = vm.eval_request("If[True,InputString[]]").unwrap_err();
+    assert_eq!(paused.error, SessionRequestError::Paused);
+    vm.register_builtin(BuiltinSpec::ordinary(
+        "If",
+        "",
+        |_, _, _| Ok(int(42)),
+        MemoryGrowthContract::NonAmplifying,
+    ));
+    let mut stale = vm.resume_paused_vm_request(true);
+    let mut steps = 0;
+    while matches!(&stale, Err(wait) if wait.error == SessionRequestError::Paused) {
+        steps += 1;
+        assert!(steps < 50, "paused held row did not advance");
+        stale = vm.resume_paused_vm_request(true);
+    }
+    let stale = stale.unwrap_err();
+    assert!(
+        matches!(stale.error, SessionRequestError::Other { ref message }
+            if message.contains("stale VM binding for If")),
+        "{:?}",
+        stale.error
+    );
+    assert!(vm.pending_input_request().is_none());
 }
 
 #[test]

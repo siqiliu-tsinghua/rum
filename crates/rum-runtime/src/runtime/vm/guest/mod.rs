@@ -27,7 +27,7 @@ mod definitions;
 pub(in crate::runtime) use definitions::own_value;
 pub(super) use definitions::{
     arithmetic_rule, has_own_guards, own_guard, supported_definition, supported_upvalue_target,
-    supported_upvalues, user_rule,
+    supported_upvalues, upvalue, user_rule,
 };
 
 /// A cheap sufficient fixed-point condition for evaluated data expressions.
@@ -324,6 +324,7 @@ impl Machine {
         s: &mut Session,
         name: Symbol,
         args: SharedArgs,
+        enclosing: usize,
     ) -> Result<(), EvalError> {
         if s.vm_unregistered_head(&name) {
             return self.general_call(s, name, args);
@@ -339,6 +340,11 @@ impl Machine {
             return Ok(());
         }
         let fixture = s.vm_witness_admitted(name);
+        if !fixture {
+            if let Some(binding) = s.engine.extension_epoch(name) {
+                return self.extension(s, name, args, binding, enclosing);
+            }
+        }
         let handler = match super::dispatch::admit_route(s, name, fixture)? {
             Err(denied) => {
                 self.values.push(denied);

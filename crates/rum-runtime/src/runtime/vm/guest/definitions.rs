@@ -133,7 +133,11 @@ fn match_rhs(
     Ok(Some(body))
 }
 
-fn upvalue(s: &mut Session, head: &Expr, args: &SharedArgs) -> Result<Option<Expr>, EvalError> {
+pub(in crate::runtime::vm) fn upvalue(
+    s: &mut Session,
+    head: &Expr,
+    args: &SharedArgs,
+) -> Result<Option<Expr>, EvalError> {
     let candidate = Expr::call_with_shared_args(head.clone(), args.clone());
     for symbol in collect_upvalue_candidate_symbols(args) {
         let Some(d) = s.definitions.get(&symbol) else {

@@ -31,6 +31,9 @@ pub(super) enum Segment {
 #[derive(Default)]
 pub(super) struct DebugControl {
     pub(super) bindings: super::routes::Bindings,
+    /// The one machine, lent to a synchronous downstream handler. Its
+    /// allocation and roots remain part of active_bytes during the loan.
+    pub(super) native: Option<Box<super::machine::Machine>>,
     handle: VmPauseHandle,
     exported: std::cell::Cell<bool>,
     step: Option<u8>,

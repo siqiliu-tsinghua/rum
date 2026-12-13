@@ -42,14 +42,12 @@ impl Guards {
                 // subsequent real registration or a newly bound test adapter.
                 None => {
                     #[cfg(any(test, feature = "test-continuation-slots"))]
-                    if let Some(epoch) = s.vm_witness_epoch(*name) {
-                        epoch > self.at.0
-                    } else {
-                        s.builtin_dispatch_spec_for_symbol(name).is_some()
-                    }
+                    let witness = s.vm_witness_epoch(*name);
                     #[cfg(not(any(test, feature = "test-continuation-slots")))]
-                    {
-                        s.builtin_dispatch_spec_for_symbol(name).is_some()
+                    let witness = None;
+                    match witness.or_else(|| s.engine.extension_epoch(*name)) {
+                        Some(epoch) => epoch > self.at.0,
+                        None => s.builtin_dispatch_spec_for_symbol(name).is_some(),
                     }
                 }
             };
@@ -118,19 +116,19 @@ impl Compiler<'_, '_> {
         let Some(d) = route else { return Ok(None) };
         let s = self.reads.session;
         let spec = s.builtin_dispatch_spec_for_symbol(&name);
-        if s.engine.state(route, spec) == State::Replaced {
-            if s.vm_witness_admitted(name) {
-                return Ok(None);
-            }
-            // Feedback prepares its operands before its frame admits the head
-            // (guest::feedback), so its refusal belongs there, after the
-            // observable argument preparation.
-            if d.owner != Owner::Feedback {
+        match s.engine.state(route, spec) {
+            State::Replaced => {
+                if s.vm_witness_admitted(name) || s.engine.extension_epoch(name).is_some() {
+                    // No opcode, callback speculation, or canonical preparation.
+                    return Ok(None);
+                }
                 return Err(error(&format!(
                     "unsupported handler or attributes for {}",
                     name.name()
                 )));
             }
+            State::Absent if spec.is_none() && s.vm_unregistered_head(&name) => return Ok(None),
+            _ => (),
         }
         if d.owner == Owner::Structural && spec.is_some_and(|spec| spec.handler.is_some()) {
             return Err(error(&format!(

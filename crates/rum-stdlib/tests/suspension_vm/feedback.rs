@@ -55,7 +55,7 @@ fn replacement_feedback_handler_and_unsupported_selected_callback_fail_on_vm() {
     s.register_builtin(BuiltinSpec::ordinary(
         "FoldList",
         "replacement",
-        |_, _, _| panic!("entered replaced native loop"),
+        |_, _, _| Ok(int(99)),
         MemoryGrowthContract::Incremental,
     ));
     let wait = s
@@ -65,10 +65,19 @@ fn replacement_feedback_handler_and_unsupported_selected_callback_fail_on_vm() {
         wait.error,
         SessionRequestError::InputRequired { .. }
     ));
-    let rejected = s.resume_eval_request_with_input("seed").unwrap_err();
-    assert!(
-        matches!(rejected.error,SessionRequestError::Other{message} if message.contains("unsupported handler"))
-    );
+    // The fresh replacement runs by its own contract after the read: 99 is
+    // not a fold result, so the canonical loop did not run.
+    let done = s.resume_eval_request_with_input("seed").unwrap();
+    assert_eq!(done.value, int(99));
+    assert!(done.messages.is_empty());
+    // The replaced Factorial runs by its own contract in the resumed
+    // predicate; 6 is not True, so the element is dropped.
+    s.register_builtin(BuiltinSpec::ordinary(
+        "Factorial",
+        "replacement",
+        |_, _, _| Ok(int(6)),
+        MemoryGrowthContract::Incremental,
+    ));
     let wait = s
         .eval_request(r#"Select[{1},Function[x,(InputString["predicate"];Factorial[x])]]"#)
         .unwrap_err();
@@ -76,29 +85,60 @@ fn replacement_feedback_handler_and_unsupported_selected_callback_fail_on_vm() {
         wait.error,
         SessionRequestError::InputRequired { .. }
     ));
-    let rejected = s.resume_eval_request_with_input("").unwrap_err();
-    assert!(
-        matches!(rejected.error,SessionRequestError::Other{message} if message.contains("unsupported call") && message.contains("Factorial"))
-    );
+    let done = s.resume_eval_request_with_input("").unwrap();
+    assert_eq!(done.value, list(vec![]));
     assert!(s.pending_input_request().is_none());
 
-    for head in ["Fold", "Function"] {
-        let mut s = session(true);
-        s.enable_tracing(false);
-        s.register_builtin(BuiltinSpec::ordinary(
-            head,
-            "replacement",
-            |_, _, _| panic!("entered replaced compiled callback"),
-            MemoryGrowthContract::Incremental,
-        ));
-        let failure = s
-            .eval_request("Fold[Function[{a,b},a+b],0,{1,2}]")
-            .unwrap_err();
-        assert!(
-            matches!(failure.error, SessionRequestError::Other { message }
-            if message.contains("unsupported handler") && message.contains(head))
-        );
-    }
+    // A deliberate post-read fault still fails the resumed predicate and
+    // leaves no pending request behind.
+    use rum_runtime::EvalError;
+    s.register_builtin(BuiltinSpec::ordinary(
+        "Factorial",
+        "replacement",
+        |_, _, _| Err(EvalError::Abort),
+        MemoryGrowthContract::Incremental,
+    ));
+    let wait = s
+        .eval_request(r#"Select[{1},Function[x,(InputString["predicate"];Factorial[x])]]"#)
+        .unwrap_err();
+    assert!(matches!(
+        wait.error,
+        SessionRequestError::InputRequired { .. }
+    ));
+    let faulted = s.resume_eval_request_with_input("").unwrap();
+    assert_eq!(faulted.value, Expr::system_symbol("$Aborted"));
+    assert!(s.pending_input_request().is_none());
+
+    // A fresh Fold replacement runs by its own contract; the canonical fold
+    // loop never runs. A replaced Function head is refused before any body.
+    let mut s = session(true);
+    s.enable_tracing(false);
+    s.register_builtin(BuiltinSpec::ordinary(
+        "Fold",
+        "replacement",
+        |_, _, _| Ok(int(77)),
+        MemoryGrowthContract::Incremental,
+    ));
+    let done = s.eval_request("Fold[Function[{a,b},a+b],0,{1,2}]").unwrap();
+    assert_eq!(done.value, int(77));
+
+    let mut s = session(true);
+    s.enable_tracing(false);
+    s.register_builtin(BuiltinSpec::ordinary(
+        "Function",
+        "replacement",
+        |_, _, _| Ok(int(5)),
+        MemoryGrowthContract::Incremental,
+    ));
+    // The replacement returns 5 instead of a function; the canonical fold
+    // sees a computed head and refuses before any body or loop runs.
+    let failure = s
+        .eval_request("Fold[Function[{a,b},a+b],0,{1,2}]")
+        .unwrap_err();
+    assert!(
+        matches!(failure.error, SessionRequestError::Other { message }
+        if message.contains("unsupported computed head"))
+    );
 }
 
 #[test]

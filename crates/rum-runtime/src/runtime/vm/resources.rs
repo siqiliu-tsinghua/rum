@@ -57,7 +57,7 @@ impl Machine {
         for frame in &self.frames {
             match frame {
                 Frame::Code(code) => vector(&code.locals, visitor),
-                Frame::Literal(_) | Frame::GuardedScalar(_) => (),
+                Frame::Literal(_) | Frame::GuardedScalar(_) | Frame::NativeReturn(_) => (),
                 Frame::Each(each) => vector(&each.captures, visitor),
                 Frame::Feedback(f) => f.visit_capacity(visitor),
                 Frame::Prepared(f) => f.visit_capacity(visitor),

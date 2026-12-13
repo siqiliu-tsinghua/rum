@@ -746,6 +746,7 @@ pub(super) const DERIVED_FRAME_ROOT_TRACE_TYPES: &[&str] = &[
     "crates/rum-runtime/src/runtime/vm/machine.rs:Machine",
     "crates/rum-runtime/src/runtime/vm/machine/guarded_scalar.rs:GuardedScalar",
     "crates/rum-runtime/src/runtime/vm/machine/guarded_scalar.rs:Phase",
+    "crates/rum-runtime/src/runtime/vm/machine/native.rs:NativeReturn",
     "crates/rum-runtime/src/runtime/vm/oracle.rs:Key",
     "crates/rum-runtime/src/runtime/vm/oracle.rs:Waiting",
     "crates/rum-runtime/src/runtime/vm/prepared/mod.rs:Prepared",

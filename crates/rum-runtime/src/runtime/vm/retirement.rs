@@ -102,6 +102,10 @@ impl Machine {
         self.materialize_guarded_scalar();
         let mut boundary = None;
         for (index, frame) in self.frames.iter().enumerate().rev() {
+            if matches!(frame, Frame::NativeReturn(slot) if slot.calling()) {
+                // A Rust caller has not yet decided to forward the wait.
+                break;
+            }
             let Frame::Scope(scope) = frame else { continue };
             match &scope.phase {
                 Phase::Trial(..) => {
@@ -134,20 +138,7 @@ impl Machine {
         if let Some(key) = self.direct_input_listener(s) {
             crate::resume_or_suspend!(insert s, BoundaryFrame {payload: Boundary::Scope(super::scope::Retirement::Observed(key))});
         }
-        while self.frames.len() > index + 1 {
-            match self.frames.pop() {
-                Some(Frame::Scope(mut scope)) => {
-                    if let Some(block) = scope.phase.take_iterator_block() {
-                        block.release(&mut self.program);
-                    }
-                    if let Some(guard) = scope.phase.retirement() {
-                        crate::resume_or_suspend!(insert s, BoundaryFrame { payload: Boundary::Scope(guard) });
-                    }
-                }
-                Some(Frame::Code(code)) => self.program.release_block(code.block),
-                _ => (),
-            }
-        }
+        self.detach_above(s, index + 1);
         let Some(Frame::Scope(scope)) = self.frames.pop() else {
             return Err(super::error("missing child retirement boundary"));
         };
@@ -166,6 +157,26 @@ impl Machine {
         )?;
         self.scope_step(s, next)?;
         Ok(true)
+    }
+
+    /// Transfer only the child's retirement actions, in unwind order. The
+    /// caller, including any older native return boundary, is still live.
+    pub(super) fn detach_above(&mut self, s: &mut Session, floor: usize) {
+        while self.frames.len() > floor {
+            match self.frames.pop() {
+                Some(Frame::Scope(mut scope)) => {
+                    if let Some(block) = scope.phase.take_iterator_block() {
+                        block.release(&mut self.program);
+                    }
+                    if let Some(guard) = scope.phase.retirement() {
+                        crate::resume_or_suspend!(insert s, BoundaryFrame { payload: Boundary::Scope(guard) });
+                    }
+                }
+                Some(Frame::Code(code)) => self.program.release_block(code.block),
+                _ => (),
+            }
+        }
+        self.active_evaluations.leave(floor);
     }
 }
 

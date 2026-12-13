@@ -184,9 +184,9 @@ impl HostSession {
         let mut session = Session::with_config(config.runtime_config());
         #[cfg(feature = "suspension-vm")]
         let mut session = if suspension_vm {
-            let mut vm = Session::new_suspension_vm();
-            vm.apply_config(config.runtime_config());
-            vm
+            // Mirror with_config even on the explicit VM: only the optional
+            // installer below may supply the catalog.
+            Session::suspension_vm_with_config(config.runtime_config())
         } else {
             Session::with_config(config.runtime_config())
         };

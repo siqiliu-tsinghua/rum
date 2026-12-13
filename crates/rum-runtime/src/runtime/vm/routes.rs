@@ -202,14 +202,23 @@ pub(super) fn descriptor(symbol: &Symbol) -> Option<Descriptor> {
     }
 }
 
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+enum Grant {
+    #[default]
+    Catalog,
+    /// A supplied handler and dispatch kind, never an instruction grant.
+    Extension,
+    /// Re-registering the catalog implementation is not a new host handler.
+    Withdrawn,
+    /// A metadata overlay may not promote a fallback handler at bind time.
+    Inherited,
+}
+
 #[derive(Default, Clone, Copy)]
 struct Binding {
     generation: u64,
-    /// A trusted installer attested the symbol's effective spec at this
-    /// generation. `Session::register_builtin` is the sole writer of the
-    /// builtins map and withdraws before it merges or inserts, so no later
-    /// spec change can inherit an older attestation.
-    attested: bool,
+    id: u32,
+    grant: Grant,
 }
 
 /// Only a VM has a grants table. Generation zero denotes the trusted initial
@@ -218,7 +227,9 @@ struct Binding {
 pub(super) struct Bindings {
     pub generation: u64,
     drivers: [u64; 5],
-    slots: Box<[Binding]>,
+    /// Static descriptors index the prefix. Only downstream installations
+    /// outside that index need the sorted, interned-id suffix.
+    slots: Vec<Binding>,
 }
 
 impl Default for Bindings {
@@ -226,7 +237,7 @@ impl Default for Bindings {
         Self {
             generation: 0,
             drivers: [0; 5],
-            slots: vec![Binding::default(); COUNT].into_boxed_slice(),
+            slots: vec![Binding::default(); COUNT],
         }
     }
 }
@@ -234,10 +245,10 @@ impl Default for Bindings {
 impl Bindings {
     #[cfg(test)]
     pub fn layout(&self) -> (usize, usize) {
-        (self.slots.len(), size_of::<Binding>())
+        (self.slots.capacity(), size_of::<Binding>())
     }
     pub fn bytes(&self) -> usize {
-        std::mem::size_of_val(self.slots.as_ref())
+        self.slots.capacity() * size_of::<Binding>()
     }
     pub(super) fn advance(&mut self) {
         self.generation = self
@@ -249,21 +260,57 @@ impl Bindings {
         self.advance();
         self.drivers[kind as usize] = self.generation;
     }
-    pub fn withdraw(&mut self, symbol: &Symbol) {
-        self.advance();
-        if let Some(d) = descriptor(symbol) {
-            self.slots[d.slot] = Binding {
-                generation: self.generation,
-                attested: false,
-            };
-        }
+    fn sparse(&self, id: u32) -> Result<usize, usize> {
+        self.slots[COUNT..]
+            .binary_search_by_key(&id, |b| b.id)
+            .map(|i| COUNT + i)
+            .map_err(|i| COUNT + i)
     }
-    fn bind(&mut self, d: Descriptor) {
+    pub fn withdraw(&mut self, symbol: Symbol, spec: BuiltinSpec, prior: Option<BuiltinSpec>) {
         self.advance();
-        self.slots[d.slot] = Binding {
-            generation: self.generation,
-            attested: true,
+        let id = symbol.interned_id();
+        let slot = match descriptor(&symbol) {
+            Some(d) => d.slot,
+            None => self.sparse(id).unwrap_or_else(|i| {
+                self.slots.insert(i, Binding::default());
+                i
+            }),
         };
+        // Test the supplied spec, not the post-merge handler. Equality can
+        // only veto reuse; neither it nor a matching name grants an opcode.
+        let grant = if spec.handler.is_none() && prior.is_some_and(|s| s.handler.is_some()) {
+            Grant::Inherited
+        } else if spec.handler.is_none()
+            || spec.dispatch == BuiltinDispatch::None
+            || (prior == Some(spec) && self.slots[slot].grant != Grant::Extension)
+        {
+            Grant::Withdrawn
+        } else {
+            Grant::Extension
+        };
+        self.slots[slot] = Binding {
+            generation: self.generation,
+            id,
+            grant,
+        };
+    }
+
+    fn attest(&mut self, since: u64) {
+        self.advance();
+        for slot in &mut self.slots[..COUNT] {
+            if slot.generation > since && slot.grant != Grant::Inherited {
+                slot.generation = self.generation;
+                slot.grant = Grant::Catalog;
+            }
+        }
+        // A catalog handler without a VM owner is *not* a host extension.
+        // Preserve earlier host registrations not touched by this installer.
+        let mut i = 0;
+        self.slots.retain(|slot| {
+            i += 1;
+            i <= COUNT || slot.generation <= since
+        });
+        self.slots.shrink_to_fit();
     }
 }
 
@@ -288,13 +335,32 @@ impl Engine {
             return 0;
         };
         let bindings = &debug.bindings;
-        let mut version = bindings.slots[d.slot].generation;
+        let slot = bindings.slots[d.slot];
+        if slot.grant != Grant::Catalog {
+            return slot.generation;
+        }
+        let mut version = slot.generation;
         for (i, at) in bindings.drivers.iter().enumerate() {
             if d.drivers & (1 << i) != 0 {
                 version = version.max(*at);
             }
         }
         version
+    }
+    pub(super) fn extension_epoch(&self, name: Symbol) -> Option<u64> {
+        let Mode::Vm(debug) = &self.mode else {
+            return None;
+        };
+        if !name.is_system() || name.identity().is_some() {
+            return None;
+        }
+        let bindings = &debug.bindings;
+        let slot = match descriptor(&name) {
+            Some(d) => d.slot,
+            None => bindings.sparse(name.interned_id()).ok()?,
+        };
+        let binding = bindings.slots[slot];
+        (binding.grant == Grant::Extension).then_some(binding.generation)
     }
     pub(super) fn state(&self, desc: Option<Descriptor>, spec: Option<BuiltinSpec>) -> State {
         let Some(d) = desc else {
@@ -306,7 +372,7 @@ impl Engine {
         };
         if let Mode::Vm(debug) = &self.mode {
             let grant = &debug.bindings.slots[d.slot];
-            if grant.generation != 0 && !grant.attested {
+            if grant.grant != Grant::Catalog {
                 return State::Replaced;
             }
         }
@@ -321,27 +387,21 @@ impl Engine {
 }
 
 impl Session {
-    pub(super) fn bind_vm_catalog(&mut self) {
-        let Mode::Vm(debug) = &mut self.engine.mode else {
-            return;
-        };
-        for sym in self.builtins.keys() {
-            if let Some(d) = descriptor(sym) {
-                debug.bindings.bind(d);
-            }
+    pub(super) fn bind_vm_catalog(&mut self, since: u64) {
+        if let Mode::Vm(debug) = &mut self.engine.mode {
+            debug.bindings.attest(since);
+            self.refresh_memory_owner(
+                crate::runtime::debug_tools::resources::MemoryOwner::VmExecution,
+            );
         }
     }
     /// Attest exactly the effective spec just installed by the test fixture.
     /// Not an API for host overrides and never resets another symbol's grant.
     #[cfg(test)]
     pub(in crate::runtime) fn register_vm_fixture(&mut self, spec: BuiltinSpec) {
+        let since = self.engine.generation();
         self.register_builtin(spec);
-        if let Mode::Vm(debug) = &mut self.engine.mode {
-            let sym = Symbol::system(spec.name);
-            if let Some(d) = descriptor(&sym) {
-                debug.bindings.bind(d);
-            }
-        }
+        self.bind_vm_catalog(since);
     }
 }
 

@@ -4,8 +4,8 @@ use super::error;
 use super::frames::{Code, Frame};
 use super::machine::Machine;
 use crate::runtime::{
-    BuiltinFn, EvalError, RuleApplicationSource, Session, SymbolExprMap,
-    substitute_rule_bindings_for_rhs,
+    BuiltinDispatch, BuiltinFn, BuiltinSpec, EvalError, RuleApplicationSource, Session,
+    SymbolExprMap, substitute_rule_bindings_for_rhs,
 };
 use rum_core::{Atom, Expr, SharedArgs, Symbol};
 
@@ -25,14 +25,15 @@ pub(super) fn require_inert_tag(session: &Session, name: &Symbol) -> Result<(), 
 }
 
 impl Session {
-    /// A qualified, unregistered symbol is guest data even in the System
-    /// context. An installed or reserved head still requires VM admission.
+    /// Static spelling and default attributes do not install a builtin. Even
+    /// in a bare session its arguments still use those live attributes.
     pub(super) fn vm_unregistered_head(&self, name: &Symbol) -> bool {
         name.is_system()
             && name.identity().is_none()
             && self.builtin_dispatch_spec_for_symbol(name).is_none()
-            && !crate::runtime::is_known_system_symbol(name)
-            && self.attribute_set_for_symbol(name).is_empty()
+            && !self.removed_symbols.contains(name)
+            && !self.declared_stubs.contains(name)
+            && self.dynamic_own_value_binding(name).is_none()
             && self.definitions.get(name).is_none_or(|d| d.is_empty())
     }
 
@@ -268,6 +269,74 @@ pub(super) fn attributes_match(
         attributes.remove(crate::runtime::Attribute::Protected);
     }
     actual == attributes
+}
+
+impl Session {
+    /// Only an explicit registration has this ABI. The catalog admission
+    /// routine above remains closed to replacements, including at implicit
+    /// instruction sites such as the scalar Increment store.
+    pub(super) fn extension_spec(
+        &self,
+        name: Symbol,
+        binding: u64,
+    ) -> Result<BuiltinSpec, EvalError> {
+        if self.engine.extension_epoch(name) != Some(binding) {
+            return Err(error(&format!("stale VM binding for {name}")));
+        }
+        self.builtin_dispatch_spec_for_symbol(&name)
+            .filter(|spec| spec.handler.is_some() && spec.dispatch != BuiltinDispatch::None)
+            .ok_or_else(|| error(&format!("invalid VM registration for {name}")))
+    }
+}
+
+impl Machine {
+    pub(super) fn extension(
+        &mut self,
+        s: &mut Session,
+        name: Symbol,
+        args: SharedArgs,
+        binding: u64,
+        enclosing: usize,
+    ) -> Result<(), EvalError> {
+        let spec = s.extension_spec(name, binding)?;
+        if spec.dispatch == BuiltinDispatch::Ordinary {
+            let head = Expr::Atom(Atom::Symbol(name));
+            let attrs = s.attribute_set_for_symbol(&name);
+            match s.dispatch_listable_stage(&head, &args, attrs)? {
+                crate::runtime::ThreadingDispatch::Threaded(call) => {
+                    return self.push_expression(s, call, false);
+                }
+                crate::runtime::ThreadingDispatch::Mismatch => {
+                    self.values.push(Expr::call_with_shared_args(head, args));
+                    return Ok(());
+                }
+                crate::runtime::ThreadingDispatch::NotApplicable => (),
+            }
+            if s.has_up_value_definitions
+                && !attrs.contains(crate::runtime::Attribute::HoldAllComplete)
+            {
+                if let Some(body) = super::guest::upvalue(s, &head, &args)? {
+                    return self.push_rule_rhs(s, body);
+                }
+            }
+            if s.definitions.get(&name).is_some_and(|d| !d.is_empty()) {
+                return Err(error(&format!("unsupported definitions on {name}")));
+            }
+        }
+        if s.value_q_refuses_capability(spec.capability)
+            && !s.capability_policy.allows(spec.capability)
+        {
+            return Err(EvalError::Cancelled);
+        }
+        if let Err(denied) = s.ensure_capability_allowed(spec.name, spec.capability) {
+            self.values.push(denied);
+            return Ok(());
+        }
+        let handler = spec
+            .handler
+            .ok_or_else(|| error("missing extension handler"))?;
+        self.native_call(s, name, binding, handler, args, enclosing)
+    }
 }
 
 impl Session {

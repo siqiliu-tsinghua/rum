@@ -388,6 +388,8 @@ fn unsupported_work_after_a_read_fails_on_the_pinned_engine() {
 #[test]
 fn replacement_handlers_cannot_run_with_standard_vm_semantics() {
     use rum_runtime::{BuiltinSpec, kernel_api::MemoryGrowthContract};
+    // A fresh Scan override runs by its own contract: 41, not the canonical
+    // callback, and the InputString in the abandoned body never runs.
     let replacement = BuiltinSpec::ordinary(
         "Scan",
         "Host override",
@@ -396,14 +398,40 @@ fn replacement_handlers_cannot_run_with_standard_vm_semantics() {
     );
     let mut s = session(true);
     s.register_builtin(replacement);
-    let err = s
+    let done = s
+        .eval_request("Scan[Function[x, InputString[]], {1}]")
+        .unwrap();
+    assert_eq!(done.value, int(41));
+    assert!(s.pending_input_request().is_none());
+
+    // Compiled work made stale by a later replacement is refused at issue:
+    // neither handler runs, no input is consumed and nothing is stored.
+    let mut s = session(true);
+    s.vm_pause_handle().unwrap().request_pause();
+    let paused = s
         .eval_request("Scan[Function[x, InputString[]], {1}]")
         .unwrap_err();
+    assert_eq!(paused.error, SessionRequestError::Paused);
+    s.register_builtin(replacement);
+    let mut stale = s.resume_paused_vm_request(true);
+    let mut steps = 0;
+    while matches!(&stale, Err(wait) if wait.error == SessionRequestError::Paused) {
+        steps += 1;
+        assert!(steps < 50, "paused Scan did not advance");
+        stale = s.resume_paused_vm_request(true);
+    }
+    let stale = stale.unwrap_err();
     assert!(
-        matches!(err.error, SessionRequestError::Other {message} if message.contains("unsupported handler or attributes for Scan"))
+        matches!(stale.error, SessionRequestError::Other { ref message }
+            if message.contains("stale VM binding for Scan")),
+        "{:?}",
+        stale.error
     );
     assert!(s.pending_input_request().is_none());
 
+    // An implicit instruction site stays closed: a replaced Plus must not
+    // run inside the canonical Increment, and x keeps its value.
+    let mut s = session(true);
     s.enable_tracing(false);
     s.eval_request("x=7").unwrap();
     s.register_builtin(BuiltinSpec::ordinary(
