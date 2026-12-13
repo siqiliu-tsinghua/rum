@@ -527,7 +527,7 @@ v0.3.0 was tagged 2026-12-01 at `72b3e5d3`; release notes are in `CHANGELOG.md`.
   eight due pause/resume/cancel/error/no-replay names are green in both
   configurations (the inventory's false `NoLocalGuestEffect` row and the
   P7 VM-owned cursor with effects/descriptor/root-phase evidence are
-  recorded P7 obligations; director ruling, user confirmation pending).
+  recorded P7 obligations; director rulings, confirmed by the user 2026-12-13).
   The four R4 pins transfer at Factorial admission: the two-argument Table
   iterator already runs, so the patterns pin becomes
   `Table[System`Factorial[x],{x,3}] == {1,2,6}` plus independent
@@ -554,7 +554,13 @@ v0.3.0 was tagged 2026-12-01 at `72b3e5d3`; release notes are in `CHANGELOG.md`.
   receipt (g1's one red was the gate's own due/receipt ordering, now fixed).
   Both P4 rulings and the gate chronology are in
   `.temp/vm-d/port/director/P4-boundary-adjudication.md`; the five deferred
-  names are due at P6/P9.
+  names are due at P6/P9. P5's first dispatch stopped at step 1 with zero
+  changes: two named tests fail first at P6 mechanisms (sequence-pattern
+  definition refused by `Work::Commit`; the Reconstruct matcher lacks
+  OneIdentity atom promotion), so both move P5→P6 in the due ledger (P5
+  81→79); P5b was re-dispatched on the remaining 79 under the per-name
+  deferral rule, all three boundary rulings confirmed by the user 2026-12-13
+  (`.temp/vm-d/port/director/P5-boundary-adjudication.md`).
   Checklist: `.temp/director/stage-d-checklist.md`.
 
 ## Standing engineering debt
