@@ -167,6 +167,39 @@ impl Descriptor {
         }
     }
 
+    /// Ordinary terminal opcodes. They keep their compact instructions for
+    /// eager operands, but may use exactly the same Build tail as a leaf.
+    /// Not a grant for the held/special instructions in the same family.
+    pub fn primitive(self) -> bool {
+        matches!(
+            self.opcode,
+            Some(
+                "Plus"
+                    | "Print"
+                    | "Times"
+                    | "Min"
+                    | "Equal"
+                    | "Less"
+                    | "LessEqual"
+                    | "EvenQ"
+                    | "OddQ"
+                    | "IntegerQ"
+                    | "Throw"
+                    | "Subtract"
+                    | "Divide"
+                    | "Length"
+                    | "SameQ"
+                    | "Reverse"
+                    | "Unequal"
+                    | "ToUpperCase"
+                    | "Power"
+                    | "Greater"
+                    | "Mod"
+                    | "Identity"
+            )
+        )
+    }
+
     pub fn scoped(self) -> bool {
         self.issue.is_some() && self.owner != Owner::Instruction
     }

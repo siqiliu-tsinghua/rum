@@ -96,7 +96,7 @@ impl Machine {
                 }
                 Frame::Each(each) => {
                     if let Some(code) =
-                        each.advance(session, &mut self.values, &mut self.program)?
+                        each.advance(session, &mut self.values, &mut self.program, parents.last())?
                     {
                         self.frames.push(Frame::Code(code));
                     } else {
@@ -157,17 +157,14 @@ impl Machine {
                         Step::Continue => (),
                         Step::Evaluate(expr) => self.push_expression(session, expr, false)?,
                         Step::Return(value) => {
-                            let apply = f.apply;
+                            let apply = f.apply.take();
                             let original = f.original.take();
                             self.frames.pop();
-                            if apply {
-                                let Expr::Call { head, args } = value else {
-                                    return Err(error("invalid prepared application"));
-                                };
-                                let Some(&name) = expr_as_symbol(&head) else {
-                                    return Err(error("invalid prepared user head"));
-                                };
-                                self.general_call(session, name, args)?;
+                            if let Some(app) = apply {
+                                if self.program.profile.is_some() {
+                                    profile.returned(depth, None);
+                                }
+                                self.prepared_application(session, app, value)?;
                             } else if let Some(call) = original {
                                 self.finish_prepared_call(session, &call, value)?;
                             } else {
@@ -208,9 +205,12 @@ impl Machine {
                         }
                         Step::Return(value) => {
                             let next = cursor.finish_exception(session, &value);
+                            let application = cursor.application.take();
                             self.frames.pop();
                             self.active_evaluations.leave(self.frames.len());
-                            if let Some(next) = next {
+                            if let Some(app) = application {
+                                self.apply_callable(session, *app, value)?;
+                            } else if let Some(next) = next {
                                 self.scope_step(session, next?)?;
                             } else {
                                 self.values.push(value);
@@ -380,16 +380,44 @@ impl Machine {
                             .values
                             .last()
                             .ok_or_else(|| error("missing completed expression"))?;
+                        // A compound-head call is never cache-stable. An
+                        // unchanged answer is already its fixed point.
+                        if matches!(result, Expr::Call {head,..} if matches!(head.as_ref(), Expr::Call {..}))
+                            && code.locals.is_empty()
+                            && result == &source.expr
+                        {
+                            continue;
+                        }
                         let stable = guest::stable_data(session, result)
                             || session.cached_expr_is_evaluation_stable(result);
-                        if self.program.tracing || !stable {
+                        if self.program.tracing
+                            || !stable
+                            || code.passes >= session.resource_limits.evaluation_pass_limit
+                        {
                             let source = source.instantiate(&code.locals);
                             let value = pop(&mut self.values, code.base)?;
                             self.finish_call(session, &source, value)?;
+                        } else if code.pc == block.len()
+                            && code.next_completion == block.completions.len()
+                            && session.current_memory_limit.is_none()
+                            && self.program.profile.is_none()
+                            && matches!(block.last(), Some(Instruction::Guest(Op::Primitive(name, _))
+                                | Instruction::Plus(name, _))
+                                if matches!(&source.expr, Expr::Call {head,..} if expr_as_symbol(head) == Some(name)))
+                        {
+                            // Keep the original terminal primitive's return turn.
+                            // There is no outer completion or instruction left,
+                            // and this unmetered stable answer cannot revisit.
+                            let (base, block) = (code.base, code.block);
+                            self.return_block(base, block, profile)?;
                         }
                     }
                     continue;
                 }
+            }
+            let pass_limit = session.resource_limits.evaluation_pass_limit;
+            if code.passes >= pass_limit {
+                code.check_compact_pass(block, &self.values, pass_limit)?;
             }
             if code.pc >= block.len() {
                 let (base, block) = (code.base, code.block);
@@ -417,12 +445,25 @@ impl Machine {
                         *entries += usize::from(block.root.as_ref() == Some(watched));
                     }
                 }
-                if let Some(i) = block.check_issue(session, code.pc)? {
-                    let (_, end, source) = &block.completions[i];
+                if let Some(plan) = block.check_issue(session, code.pc)? {
+                    use crate::runtime::vm::bytecode::Redirect;
                     code.issue_cold(session, offset)?;
-                    let call = source.instantiate(&code.locals);
-                    code.pc = *end;
-                    code.next_completion = i + 1;
+                    let call = match plan {
+                        Redirect::Completion(i) => {
+                            let (_, end, source) = &block.completions[i];
+                            code.pc = *end;
+                            code.next_completion = i + 1;
+                            source.instantiate(&code.locals)
+                        }
+                        Redirect::Map(expr, end) => {
+                            code.pc = end;
+                            crate::runtime::vm::control::Held::instantiate_source(
+                                expr,
+                                &block.parameters,
+                                &code.locals,
+                            )
+                        }
+                    };
                     self.push_expression_compiled(session, call, false)?;
                     continue 'turn;
                 }
@@ -441,6 +482,7 @@ impl Machine {
                         }
                         Op::FinishCall(held) => {
                             if !self.program.tracing
+                                && code.passes < session.resource_limits.evaluation_pass_limit
                                 && values.len() > base
                                 && matches!(
                                     values.last(),
@@ -458,7 +500,18 @@ impl Machine {
                         }
                         Op::Function(held) => {
                             code.issue_cold(session, offset)?;
-                            let result = match admitted(session, "Function")? {
+                            let name = Symbol::system("Function");
+                            if block.guards.needs_replan(session, &name) {
+                                // No constructor operand has run. Recompile
+                                // the whole constructor under its live ABI.
+                                let call = held.instantiate(&code.locals);
+                                if matches!(block.get(code.pc), Some(Instruction::TracePass(_))) {
+                                    code.pc += 1;
+                                }
+                                self.push_expression_compiled(session, call, false)?;
+                                continue 'turn;
+                            }
+                            let result = match admitted_symbol(session, name)? {
                                 Ok(_) => held.instantiate(&code.locals),
                                 Err(denied) => denied,
                             };
@@ -502,26 +555,39 @@ impl Machine {
                         }
                         Op::Primitive(name, n) => {
                             code.issue_cold(session, offset)?;
+                            if let Some(args) =
+                                guest::literal_operands(completion, code.pc, *name, *n)
+                                    .filter(|_| session.current_memory_limit.is_none())
+                            {
+                                let start = operand_start(values.len(), base, *n)
+                                    .ok_or_else(|| error("missing operands"))?;
+                                values.truncate(start);
+                                values.push(dispatch(session, *name, args.clone())?);
+                                continue 'turn;
+                            }
                             let args = take(values, base, *n)?;
-                            self.primitive(session, *name, args)?;
+                            if !block.guards.current(session)
+                                && name.is_system_name("Print")
+                                && block.guards.needs_replan(session, name)
+                            {
+                                // Only compact literal Print has no replan
+                                // range. Holds do not change scalar literals,
+                                // but normalization still needs live attributes.
+                                let attrs = session.attribute_set_for_symbol(name);
+                                let head = Expr::Atom(Atom::Symbol(*name));
+                                let args =
+                                    session.normalize_call_args_shared(&head, args.into(), attrs);
+                                self.build(session, *name, attrs, args, None)?;
+                            } else {
+                                self.primitive(session, *name, args)?;
+                            }
                             continue 'turn;
                         }
                         Op::Apply(n) => {
                             code.issue_cold(session, offset)?;
                             let args = take(values, base, *n)?;
                             let function = pop(values, base)?;
-                            #[cfg(test)]
-                            let listener = block
-                                .callback_apply
-                                .filter(|(pc, _)| *pc == code.last_pc)
-                                .map(|(_, key)| key);
-                            self.apply_head(
-                                session,
-                                function,
-                                args,
-                                #[cfg(test)]
-                                listener,
-                            )?;
+                            self.apply_inline(session, function, args)?;
                             continue 'turn;
                         }
                         Op::PrepareArguments(source, end) => {
@@ -529,22 +595,35 @@ impl Machine {
                             if values
                                 .last()
                                 .and_then(expr_as_symbol)
-                                .is_some_and(|h| session.vm_build_target(*h))
+                                .is_some_and(Symbol::is_system)
                             {
                                 let head = pop(values, base)?;
                                 let call = code.redirect_build(source, *end, head)?;
-                                self.push_expression_compiled(session, call, false)?;
+                                self.push_call_stage(session, call)?;
                                 continue 'turn;
                             }
-                            break code.prepare_arguments(session, source, *end, values)?;
-                        }
-                        Op::CheckHead => {
-                            code.issue_cold(session, offset)?;
-                            let head = values
-                                .last()
-                                .ok_or_else(|| error("missing callable head"))?;
-                            guest::check_head(session, head)?;
-                            continue 'turn;
+                            #[cfg(test)]
+                            let listener = block
+                                .callback_apply
+                                .filter(|(pc, _)| *pc == code.last_pc)
+                                .map(|(_, key)| key);
+                            let prepared = code.prepare_arguments(
+                                session,
+                                source,
+                                *end,
+                                values,
+                                #[cfg(test)]
+                                listener,
+                            )?;
+                            if self.program.profile.as_ref().is_some_and(|plan| {
+                                prepared.is_some()
+                                    && matches!(&source.expr, Expr::Call { args, .. } if !args.is_empty())
+                                    && plan.transfers_arguments(code.block, code.last_pc + 1, *end)
+                            })
+                            {
+                                profile.application_arguments(session, depth + 1);
+                            }
+                            break prepared;
                         }
                         Op::Input(n) => {
                             code.issue_cold(session, offset)?;
@@ -572,7 +651,7 @@ impl Machine {
                             code.issue_cold(session, offset)?;
                             let head = pop(values, base)?;
                             if let Some(expr) = code.resolve_build(session, block, *end, head)? {
-                                self.push_expression_compiled(session, expr, false)?;
+                                self.push_call_stage(session, expr)?;
                             }
                             continue 'turn;
                         }
@@ -693,7 +772,7 @@ impl Machine {
                     Instruction::Plus(name, n) => {
                         code.issue_cold(session, offset)?;
                         let args = take(values, base, *n)?;
-                        self.plus(session, *name, args)?;
+                        self.eager_primitive(session, *name, args)?;
                         continue 'turn;
                     }
                     Instruction::Define(id) => {
@@ -814,7 +893,9 @@ impl Machine {
                             .as_ref()
                             .ok_or_else(|| error("missing trace source"))?;
                         let value = values.last().ok_or_else(|| error("missing trace result"))?;
-                        pass(session, at_path(source, path)?, value);
+                        if !code.delegated || !path.is_empty() {
+                            pass(session, at_path(source, path)?, value);
+                        }
                         continue 'turn;
                     }
                     Instruction::Reject(message) => {
@@ -833,6 +914,7 @@ impl Machine {
                 probe::after_simple(session, code.last_pc, offset, instruction);
                 if offset == 0 {
                     if !block.operand_depths.is_empty()
+                        || pass_limit <= 1
                         || session.current_time_deadline.is_some()
                         || session.current_memory_limit.is_some()
                         || self.program.tracing

@@ -3,7 +3,7 @@
 use super::dispatch::{admitted_symbol, dispatch};
 use super::error;
 use super::feedback::Step;
-use super::guest::{append_argument, plan_argument};
+use super::guest::plan_argument;
 use super::machine::{pop, take};
 use crate::runtime::kernel_api::{FrameRootTrace, FrameRootVisitor};
 use crate::runtime::{
@@ -13,6 +13,8 @@ use crate::runtime::{
 };
 use rum_core::{Atom, Expr, SharedArgs, Symbol};
 
+mod application;
+pub(super) use application::Application;
 mod assignments;
 mod lhs;
 mod literal;
@@ -108,7 +110,7 @@ pub(in crate::runtime) struct Prepared {
     #[cfg(test)]
     pub(super) listener: Option<super::oracle::Key>,
     pub(super) original: Option<Expr>,
-    pub(super) apply: bool,
+    pub(super) apply: Option<Box<Application>>,
 }
 
 impl Prepared {
@@ -122,7 +124,7 @@ impl Prepared {
             base,
             work: Vec::new(),
             original: None,
-            apply: false,
+            apply: None,
             #[cfg(test)]
             listener: None,
         };
@@ -145,24 +147,37 @@ impl Prepared {
     pub(in crate::runtime::vm) fn application(
         head: Expr,
         args: SharedArgs,
-        attrs: AttributeSet,
+        application: Application,
         base: usize,
     ) -> Self {
+        let attrs = application.attrs;
         let mut frame = Self {
             base,
             work: Vec::new(),
             original: None,
-            apply: true,
+            apply: Some(Box::new(application)),
             #[cfg(test)]
             listener: None,
         };
-        frame.arguments(head, args, attrs, false);
+        // No escape, splice or normalization can change a single scalar
+        // literal. Retain the same guarded owner and the real Apply turn.
+        if matches!(args.as_ref(), [a] if crate::runtime::expr_is_self_evaluating_atom(a)) {
+            frame.work.push(Work::Visit(
+                Expr::call_with_shared_args(head, args),
+                Visit::Literal,
+            ));
+        } else {
+            frame.arguments(head, args, attrs, false);
+        }
         frame
     }
 
     pub(super) fn visit_capacity(&self, visitor: &mut dyn FrameRootVisitor) {
         visitor.visit_vm_capacity(1, size_of::<Self>());
         visitor.visit_vm_capacity(self.work.capacity(), size_of::<Work>());
+        if self.apply.is_some() {
+            visitor.visit_vm_capacity(1, size_of::<Application>());
+        }
         for work in &self.work {
             if let Work::TableEntry(table) = work {
                 table.visit_capacity(visitor);
@@ -215,13 +230,15 @@ impl Prepared {
             }
             Work::Normalize(head, raw, attrs, definition) => {
                 let items = take(values, self.base, raw.len())?;
-                let list = is_system_symbol_name(&head, "List");
-                let mut args = Vec::with_capacity(items.len());
-                for (i, item) in items.into_iter().enumerate() {
-                    let splice = plan_argument(attrs, i, raw[i].clone()).allow_sequence_splice;
-                    append_argument(&mut args, item, splice, attrs.sequence_hold(), list);
+                let slots = raw.iter().enumerate().map(|(i, arg)| {
+                    let plan = plan_argument(attrs, i, arg.clone());
+                    (plan.mode, plan.allow_sequence_splice)
+                });
+                let (args, restore) =
+                    s.pack_arguments(&head, attrs, items, slots, self.apply.is_some())?;
+                if let Some(app) = &mut self.apply {
+                    app.restore = restore;
                 }
-                let args = s.normalize_call_args_shared(&head, args.into(), attrs);
                 let call = Expr::call_with_shared_args(head, args);
                 values.push(if definition {
                     s.normalize_definition_identity_for_matching(&call, attrs)

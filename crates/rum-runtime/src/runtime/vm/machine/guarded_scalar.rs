@@ -31,6 +31,7 @@ impl Program {
     pub(in crate::runtime::vm) fn scalar_observed(&self, s: &Session) -> bool {
         self.tracing
             || s.vm_trace_passes()
+            || s.resource_limits.evaluation_pass_limit <= 1
             || self.profile.is_some()
             || s.current_memory_limit.is_some()
             || s.current_time_deadline.is_some()

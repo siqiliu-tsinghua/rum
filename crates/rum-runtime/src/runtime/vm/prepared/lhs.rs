@@ -91,7 +91,14 @@ impl Prepared {
                 CallArgumentMode::Evaluate => Visit::Eval,
                 _ => Visit::Literal,
             };
-            self.work.push(Work::Visit(plan.expr, mode));
+            // Preserve the wrapper until the prepared position is known:
+            // a preceding (possibly suspended) operand can splice or drop.
+            let expr = if plan.mode == CallArgumentMode::StrippedUnevaluated {
+                raw.clone()
+            } else {
+                plan.expr
+            };
+            self.work.push(Work::Visit(expr, mode));
         }
     }
 }

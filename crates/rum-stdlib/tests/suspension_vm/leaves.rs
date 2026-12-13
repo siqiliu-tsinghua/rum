@@ -1,6 +1,8 @@
 //! Exercise real installed handlers, including their caller's return boundary.
 use super::*;
 
+#[path = "leaves/applications.rs"]
+mod applications;
 #[path = "leaves/effects.rs"]
 mod effects;
 
@@ -46,6 +48,14 @@ fn math_arity_threading_and_preparation_are_not_scalar_shortcuts() {
 // Check the queued and both real input boundaries (including the trace and
 // unused-reply sentinel), then single-step the queued VM and abandon at wait 2.
 fn two_reads(source: &str, expected: Expr) {
+    two_reads_with_cancel(source, expected, |_, _, _| {});
+}
+
+fn two_reads_with_cancel(
+    source: &str,
+    expected: Expr,
+    check: impl Fn(&mut [TraceEvent], &mut [TraceEvent], &mut [TraceEvent]),
+) {
     let replies = [("first", "12"), ("second", "8")];
     let direct = compare(source, &replies, expected);
     let mut s = session(true);
@@ -93,6 +103,8 @@ fn two_reads(source: &str, expected: Expr) {
             s.eval_request("suffix").unwrap().value,
             Expr::symbol("suffix")
         );
+        let (mut first, mut second, mut done) = (first, second, done);
+        check(&mut first.trace, &mut second.trace, &mut done.trace);
         cancelled.push((first, second, done));
     }
     assert_eq!(cancelled[0], cancelled[1], "{source}");

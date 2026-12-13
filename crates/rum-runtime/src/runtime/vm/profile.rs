@@ -38,6 +38,18 @@ impl Plan {
         }
     }
 
+    /// A computed call has no inline operands, or skips a speculative
+    /// argument range. A compact Call reheaded after its arguments ran
+    /// appends Local instructions instead: no source range to transfer.
+    pub(super) fn transfers_arguments(&self, block: usize, next: usize, end: usize) -> bool {
+        next == end
+            || self.sites.get(&(block, next)).is_some_and(|ranges| {
+                ranges
+                    .iter()
+                    .any(|(stop, site)| *stop + 1 == end && matches!(site, Site::Arguments))
+            })
+    }
+
     #[cfg(test)]
     pub(super) fn has_ranges(&self, block: usize) -> bool {
         self.sites
@@ -113,6 +125,20 @@ impl Active {
         );
     }
 
+    fn source(&self) -> Option<Symbol> {
+        self.0
+            .last()
+            .and_then(|(extent, _)| extent.source)
+            .or_else(evaluation_profile_current_source_symbol)
+    }
+
+    /// The operand range moved out of inline bytecode. The Prepared
+    /// frame has no PCs: its return, unwind or retirement closes this
+    /// extent at the cursor's depth, before lookup or the callable body.
+    pub(super) fn application_arguments(&mut self, s: &Session, depth: usize) {
+        self.runtime(s, depth, 0, "prepare_arguments.total", self.source());
+    }
+
     pub(super) fn instruction(
         &mut self,
         s: &Session,
@@ -123,11 +149,7 @@ impl Active {
         depth: usize,
     ) {
         self.close_while(|extent| extent.depth == depth && extent.end == pc, None);
-        let mut source = self
-            .0
-            .last()
-            .and_then(|(extent, _)| extent.source)
-            .or_else(evaluation_profile_current_source_symbol);
+        let mut source = self.source();
         if pc == 0 {
             if let Some((symbol, index)) = plan.selected.take() {
                 source = Some(symbol);

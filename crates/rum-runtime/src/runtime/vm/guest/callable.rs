@@ -3,22 +3,11 @@
 use super::*;
 use crate::runtime::vm::bytecode::{Instruction, Program};
 
-pub(in crate::runtime::vm) fn check_head(s: &Session, head: &Expr) -> Result<(), EvalError> {
-    if let Some(name) = expr_as_symbol(head) {
-        if !name.is_system() && supported_user_attributes(s, name) {
-            return Ok(());
-        }
-        return Err(error("unsupported attributes or symbolic call head"));
-    }
-    if data_head(s, head) || subvalue_head(s, head) || super::super::scope::is_status(head) {
-        return Ok(());
-    }
-    let spec = parse_function(head).ok_or_else(|| error("unsupported computed head"))?;
-    if !spec.attributes().is_empty() {
-        return Err(error("unsupported Function attributes"));
-    }
-    Ok(())
-}
+use crate::runtime::vm::prepared::Application;
+use crate::runtime::{
+    apply_callable_failsafe_wrapper_to_args, apply_callable_operator_wrapper_to_args,
+    apply_composition_to_args, invalid_callable_operator_wrapper_argx_symbol, parse_composition,
+};
 
 pub(in crate::runtime::vm) fn supported_user_attributes(s: &Session, name: &Symbol) -> bool {
     let mut attrs = s.attribute_set_for_symbol(name);
@@ -33,43 +22,40 @@ pub(in crate::runtime::vm) fn supported_user_attributes(s: &Session, name: &Symb
         Attribute::HoldAll,
         Attribute::HoldAllComplete,
         Attribute::SequenceHold,
+        Attribute::SubValuesHoldAll,
     ] {
         attrs.remove(attr);
     }
     attrs.is_empty()
 }
 
-fn subvalue_head(s: &Session, head: &Expr) -> bool {
-    crate::runtime::base_head_symbol_of_nested_call(head).is_some_and(|n| {
-        !n.is_system()
-            && s.definitions
-                .get(n)
-                .is_some_and(|d| !d.sub_values.is_empty())
-    })
+/// Only nested user data and inert Derivative applications can share the
+/// inline subvalue path. A constructor, including Function, needs a cursor.
+pub(in crate::runtime::vm) fn data_owner(expr: &Expr) -> Option<Symbol> {
+    let Expr::Call { head, .. } = expr else {
+        return None;
+    };
+    let mut base = head.as_ref();
+    while let Expr::Call { head, .. } = base {
+        base = head.as_ref();
+    }
+    expr_as_symbol(base)
+        .copied()
+        .filter(|n| !n.is_system() || n.identity().is_none() && n.is_system_name("Derivative"))
 }
 
-// A compound user head can stay inert only when it has no subvalue machinery.
-// Derivative operators are inert system data in rum (the walker never rewrites
-// Derivative[1][Sin][x]), so their compound heads are data as well.
-fn data_head(s: &Session, expr: &Expr) -> bool {
-    // A scalar ownvalue (including a character-class string) is data,
-    // not a call to the old System spelling.
-    if crate::runtime::expr_is_self_evaluating_atom(expr) {
-        return true;
-    }
-    let Expr::Call { head, .. } = expr else {
-        return false;
-    };
-    if let Some(h) = expr_as_symbol(head) {
-        return matches!(h.name(), "Association" | "List" | "Derivative") && h.is_system()
-            || !h.is_system()
-                && s.attribute_set_for_symbol(h).is_empty()
-                && s.definitions.get(h).is_none_or(|d| d.sub_values.is_empty());
-    }
-    // A derivative operator is inert data and applies at any arity, so a
-    // nested Derivative head stays inert too (Derivative[1][Sin][x]).
-    crate::runtime::base_head_symbol_of_nested_call(expr)
-        .is_some_and(|h| h.is_system_name("Derivative"))
+/// Use the definition store's exact candidate positions without allocating
+/// a collector on a miss. Only the full scan can select or order matches.
+pub(in crate::runtime::vm) fn may_have_tag(s: &Session, args: &[Expr]) -> bool {
+    s.has_up_value_definitions
+        && args
+            .iter()
+            .filter_map(crate::runtime::upvalue_tag_symbol_at_position)
+            .any(|tag| {
+                s.definitions
+                    .get(tag)
+                    .is_some_and(|d| !d.up_values.is_empty())
+            })
 }
 
 impl Program {
@@ -113,6 +99,7 @@ impl Machine {
         // re-executing a large association on every read is what made the
         // default evaluation cache look free by comparison.
         if !self.program.tracing
+            && s.resource_limits.evaluation_pass_limit > 1
             && s.current_memory_limit.is_none()
             && s.definitions
                 .get(&name)
@@ -169,8 +156,8 @@ impl Machine {
         head: Expr,
         args: Vec<Expr>,
     ) -> Result<(), EvalError> {
-        // A delayed head can itself pause. Save its already evaluated operands
-        // as locals and apply them only when head evaluation returns.
+        // A delayed head can itself pause. Retain the immutable operands
+        // until its evaluation returns and we know its plan.
         let code = self
             .program
             .own_value_code(s, name, head, self.values.len())?;
@@ -196,27 +183,48 @@ impl Machine {
     }
 
     fn apply_after_head(&mut self, mut code: Code, name: Symbol, args: Vec<Expr>) {
+        // A compact nested operand normally needs no completion. Only on
+        // reheading, transfer its trace site and finish the original call
+        // here. Terminal callers already have a completion of their own.
+        let mut finish = false;
+        if let Some(Frame::Code(parent)) = self.frames.last_mut() {
+            let caller = &self.program.blocks[parent.block];
+            let owns = caller.completions.get(parent.next_completion).is_some_and(|(_,end,source)| {
+                *end == parent.pc && matches!(&source.expr, Expr::Call { head,.. } if expr_as_symbol(head)==Some(&name))
+            });
+            if !owns {
+                if matches!(caller.get(parent.pc), Some(Instruction::TracePass(_))) {
+                    parent.pc += 1;
+                }
+                finish = !(parent.delegated && parent.pc == caller.len());
+            }
+        }
         let block = &mut self.program.blocks[code.block];
-        // A named ownvalue can resolve to a data constructor, including for
-        // zero operands. Use the same redirect as a non-literal argument list.
         let source = Expr::call(Expr::Atom(Atom::Symbol(name)), args.clone());
-        let end = block.len() + args.len() + 2;
+        let start = block.len();
+        let end = start + args.len() + 2;
         block.push(Instruction::Guest(Op::PrepareArguments(
             Held::new(&source, &[]),
             end,
         )));
         block.extend((0..args.len()).map(Instruction::Local));
         block.push(Instruction::Guest(Op::Apply(args.len())));
+        if finish {
+            block
+                .completions
+                .push((start, end, Held::new(&source, &[])));
+        }
         code.locals = args;
         self.frames.push(Frame::Code(code));
     }
 
-    pub(in crate::runtime::vm) fn apply_head(
+    /// The inline plans are ordinary user calls, nested data with no hold
+    /// or restoration, and scalar data. The range guard owns revalidation.
+    pub(in crate::runtime::vm) fn apply_inline(
         &mut self,
         s: &mut Session,
         function: Expr,
         args: Vec<Expr>,
-        #[cfg(test)] listener: Option<super::super::oracle::Key>,
     ) -> Result<(), EvalError> {
         if let Some(&name) = expr_as_symbol(&function).filter(|n| !n.is_system()) {
             return match <[Expr; 1]>::try_from(args) {
@@ -224,6 +232,43 @@ impl Machine {
                 Err(args) => self.general_call(s, name, user_arguments(args)),
             };
         }
+        let args = user_arguments(args);
+        if let Some(name) = data_owner(&function) {
+            if s.definitions
+                .get(&name)
+                .is_some_and(|d| !d.sub_values.is_empty())
+                || may_have_tag(s, &args)
+            {
+                return self.scan_definitions(s, function, args);
+            }
+        } else if !crate::runtime::expr_is_self_evaluating_atom(&function) {
+            return Err(error("invalid inline application"));
+        }
+        self.values
+            .push(Expr::call_with_shared_args(function, args));
+        Ok(())
+    }
+
+    /// Threading and definition lookup have declined the application. The
+    /// shared callable builders return *syntax*, never an evaluated suffix.
+    pub(in crate::runtime::vm) fn apply_callable(
+        &mut self,
+        s: &mut Session,
+        app: Application,
+        call: Expr,
+    ) -> Result<(), EvalError> {
+        app.check(s)?;
+        let Expr::Call { head, args } = call else {
+            return Err(error("invalid callable result slot"));
+        };
+        if app.data_only() {
+            self.values.push(Expr::Call {
+                head,
+                args: app.restore.unwrap_or(args),
+            });
+            return Ok(());
+        }
+        let function = head.into_owned();
         if let Some(value) = s.apply_association_to_args(&function, &args) {
             if s.cached_expr_is_evaluation_stable(&value) {
                 self.values.push(value);
@@ -235,46 +280,64 @@ impl Machine {
             );
         }
         if super::super::scope::is_status(&function) {
-            let next = s.vm_status_call(function, args)?;
+            let next = s.vm_status_call(function, args.into_vec())?;
             return self.scope_step(s, next);
         }
-        if subvalue_head(s, &function) {
-            self.scan_definitions(s, function, user_arguments(args))?;
-            return Ok(());
-        }
-        if data_head(s, &function) {
-            self.values
-                .push(Expr::call_with_shared_args(function, user_arguments(args)));
-            return Ok(());
-        }
-        let spec = parse_function(&function).ok_or_else(|| error("unsupported computed head"))?;
-        if !spec.attributes().is_empty() {
-            return Err(error("unsupported Function attributes"));
-        }
-        let body = match spec {
-            FunctionSpec::SlotBased { body, .. } => substitute_slots(body, &args),
-            FunctionSpec::Explicit { params, body, .. } => {
-                if params.len() > args.len() {
-                    s.push_message(
-                        "Function",
-                        "argx",
-                        format!(
-                            "expected at least {} argument(s), got {}",
-                            params.len(),
-                            args.len()
-                        ),
-                    );
-                    self.values.push(Expr::call(function, args));
-                    return Ok(());
+        let body = if let Some(spec) = parse_function(&function) {
+            match spec {
+                FunctionSpec::SlotBased { body, .. } => substitute_slots(body, &args),
+                FunctionSpec::Explicit { params, body, .. } => {
+                    if params.len() > args.len() {
+                        s.push_message(
+                            "Function",
+                            "argx",
+                            format!(
+                                "expected at least {} argument(s), got {}",
+                                params.len(),
+                                args.len()
+                            ),
+                        );
+                        self.values
+                            .push(Expr::call_with_shared_args(function, args));
+                        return Ok(());
+                    }
+                    let bindings = params.into_iter().zip(args).collect();
+                    substitute_lexical_bindings(body, &bindings, &BTreeSet::new())
                 }
-                let bindings = params.into_iter().zip(args).collect();
-                substitute_lexical_bindings(body, &bindings, &BTreeSet::new())
             }
+        } else if let Some(spec) = parse_composition(&function) {
+            apply_composition_to_args(&spec, &args)
+        } else if let Some(invalid) = s.vm_invalid_key_application(&function, &args) {
+            self.values.push(invalid);
+            return Ok(());
+        } else if let Some(body) = apply_callable_operator_wrapper_to_args(&function, &args) {
+            body
+        } else if let Some(symbol) = invalid_callable_operator_wrapper_argx_symbol(&function, &args)
+        {
+            s.push_message(
+                symbol,
+                "argx",
+                format!(
+                    "{function} called with {} arguments; 1 argument is expected.",
+                    args.len()
+                ),
+            );
+            self.values
+                .push(Expr::call_with_shared_args(function, args));
+            return Ok(());
+        } else if let Some(body) = apply_callable_failsafe_wrapper_to_args(&function, &args) {
+            body
+        } else {
+            self.values.push(Expr::call_with_shared_args(
+                function,
+                app.restore.unwrap_or(args),
+            ));
+            return Ok(());
         };
         use super::super::scope::{Next, Phase};
         let phase = Phase::FunctionResult;
         #[cfg(test)]
-        let phase = if let Some(key) = listener {
+        let phase = if let Some(key) = app.listener {
             // This is the application, not the preparation of its arguments.
             s.vm_issue_key(key, super::super::oracle::Event::Callback)?;
             self.recheck_callers(s)?;

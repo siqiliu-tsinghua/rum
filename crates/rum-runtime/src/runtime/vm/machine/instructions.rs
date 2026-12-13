@@ -1,7 +1,7 @@
 //! Issuing an opcode updates its frame before any handler can park or raise.
 use super::{Machine, pop};
 use crate::runtime::vm::bytecode::Traversal;
-use crate::runtime::vm::dispatch::{admitted, admitted_symbol, dispatch, require_inert_tag};
+use crate::runtime::vm::dispatch::{admitted, admitted_symbol, require_inert_tag};
 use crate::runtime::vm::frames::{Code, Each, Frame};
 use crate::runtime::vm::prepared::Prepared;
 use crate::runtime::vm::resources::poll_interrupt;
@@ -72,40 +72,6 @@ impl Machine {
         Ok(())
     }
 
-    pub(super) fn plus(
-        &mut self,
-        session: &mut Session,
-        name: Symbol,
-        args: Vec<Expr>,
-    ) -> Result<(), EvalError> {
-        if session.has_up_value_definitions {
-            if let Some(rhs) = guest::arithmetic_rule(session, "Plus", &args)? {
-                self.push_rule_rhs(session, rhs)?;
-                return Ok(());
-            }
-            // Plus[x] is also the single-term reduction of a contraction.
-            if let [term] = args.as_slice() {
-                if let Err(denied) = admitted_symbol(session, name)? {
-                    self.values.push(denied);
-                } else {
-                    self.values.push(term.clone());
-                }
-                return Ok(());
-            }
-        }
-        if !args.iter().all(guest::algebraic_term) {
-            if args.iter().any(
-                |a| matches!(a, Expr::Call { head, .. } if is_system_symbol_name(head, "List")),
-            ) {
-                self.thread_arithmetic(session, name, args)?;
-                return Ok(());
-            }
-            return Err(error("Plus requires integer operands or symbolic terms"));
-        }
-        self.values.push(dispatch(session, name, args.into())?);
-        Ok(())
-    }
-
     pub(super) fn define(&mut self, session: &mut Session, id: usize) -> Result<(), EvalError> {
         let def = &self.program.definitions[id];
         let op = Symbol::system("SetDelayed");
@@ -138,6 +104,46 @@ impl Machine {
 }
 
 impl Code {
+    /// Recover the literal callback of the active Map instruction, not a
+    /// test of its spelling after some earlier callback changed a binding.
+    /// Neither the source collection nor any completed element runs again.
+    pub(in crate::runtime::vm) fn map_function(
+        &self,
+        block: &crate::runtime::vm::bytecode::Block,
+    ) -> Result<Expr, EvalError> {
+        use crate::runtime::vm::bytecode::Instruction;
+        let Some(Instruction::Each(Traversal::Map, _, path)) = block.get(self.last_pc) else {
+            return Err(error("missing Map caller"));
+        };
+        let source = match &self.trace_source {
+            Some(expr) => at_path(expr, path)?,
+            None => block
+                .sources
+                .iter()
+                .find(|(_, end, _)| *end == self.pc)
+                .map(|(_, _, expr)| expr)
+                .or(block.root.as_ref())
+                .ok_or_else(|| error("missing Map source"))?,
+        };
+        let Expr::Call { head, args } = source else {
+            return Err(error("invalid Map source"));
+        };
+        let [function, _] = args.as_ref() else {
+            return Err(error("invalid Map arity"));
+        };
+        if !is_system_symbol_name(head, "Map") {
+            return Err(error("invalid Map source"));
+        }
+        if self.trace_source.is_some() {
+            return Ok(function.clone());
+        }
+        Ok(crate::runtime::vm::control::Held::instantiate_source(
+            function,
+            &block.parameters,
+            &self.locals,
+        ))
+    }
+
     pub(super) fn each(
         &self,
         session: &mut Session,

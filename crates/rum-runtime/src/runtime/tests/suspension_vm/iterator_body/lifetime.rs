@@ -8,30 +8,40 @@ fn rhs_watermarks_expire_between_turns_and_after_a_fault() {
     let mut s = session();
     s.eval_request("i=73; f[0]:=11").unwrap();
     s.iteration_product_budget.set((7, 99));
-    let body = r#"If[i===1,f[0],(InputString["middle"];Plus[1,"fault"])]"#;
-    let mut m = machine(&mut s, &format!("Table[{body},{{i,2}}]"), body);
-    let (blocks, defs) = m.program.watermark();
-    assert!(matches!(
-        m.run_until_input(&mut s),
-        Err(EvalError::InputRequired { .. })
-    ));
-    assert_eq!(
-        m.program.watermark(),
-        (blocks + 1, defs),
-        "each turn releases its RHS and definition"
-    );
-    m.values.push(s.resume_suspended_evaluation("ok").unwrap());
-    assert!(matches!(
-        m.run_until_input(&mut s),
-        Err(EvalError::VmError(_))
-    ));
-    assert_eq!(
-        m.program.watermark(),
-        (blocks, defs),
-        "VM fault releases the body"
-    );
-    assert_eq!(s.iteration_product_budget.get(), (7, 99));
-    assert_eq!(s.eval_request("i").unwrap().value, Expr::small_integer(73));
+    for (tail, expected) in [
+        (r#"Plus[1,"fault"]"#, Some(r#"{11,Plus[1,"fault"]}"#)),
+        (r#"Plus[1,"fault",2]"#, Some(r#"{11,Plus[3,"fault"]}"#)),
+        ("Plus[1,Slot[17]]", None),
+    ] {
+        let body = &format!(r#"If[i===1,f[0],(InputString["middle"];{tail})]"#);
+        let mut m = machine(&mut s, &format!("Table[{body},{{i,2}}]"), body);
+        let (blocks, defs) = m.program.watermark();
+        assert!(matches!(
+            m.run_until_input(&mut s),
+            Err(EvalError::InputRequired { request }) if request.prompt == "middle"
+        ));
+        assert_eq!(
+            m.program.watermark(),
+            (blocks + 1, defs),
+            "each turn releases its RHS and definition"
+        );
+        m.values.push(s.resume_suspended_evaluation("ok").unwrap());
+        let result = m.run_until_input(&mut s);
+        if let Some(expected) = expected {
+            assert_eq!(result.unwrap(), s.lower_text(expected).unwrap());
+        } else {
+            assert!(
+                matches!(result, Err(EvalError::VmError(msg)) if msg.contains("unbound function slot"))
+            );
+        }
+        assert_eq!(
+            m.program.watermark(),
+            (blocks, defs),
+            "completion and VM fault both release the body"
+        );
+        assert_eq!(s.iteration_product_budget.get(), (7, 99));
+        assert_eq!(s.eval_request("i").unwrap().value, Expr::small_integer(73));
+    }
 }
 
 #[test]

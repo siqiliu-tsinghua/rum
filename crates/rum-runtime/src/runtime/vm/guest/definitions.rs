@@ -58,10 +58,19 @@ fn unguarded_target(lhs: &Expr) -> &Expr {
 }
 
 pub(in crate::runtime::vm) fn supported_upvalue_target(s: &Session, lhs: &Expr) -> bool {
-    let lhs = unguarded_target(lhs);
-    matches!(lhs, Expr::Call { head, .. } if expr_as_symbol(head).is_some_and(|h|
-        !h.is_system() || matches!(h.name(), "Plus" | "Times" | "Subtract" | "Divide")
-            || s.vm_build_target(*h)))
+    let Expr::Call { head, .. } = unguarded_target(lhs) else {
+        return false;
+    };
+    if let Some(h) = expr_as_symbol(head) {
+        return !h.is_system()
+            || super::super::routes::descriptor(h).is_some_and(|d| d.primitive())
+            || s.vm_build_target(*h);
+    }
+    // An applied Function has its own pre-body definition scan. This is not
+    // a grant to intercept the Function constructor or an instruction ABI.
+    matches!(head.as_ref(), Expr::Call {head: ctor, ..} if expr_as_symbol(ctor)
+        .is_some_and(|name| name.identity().is_none() && name.is_system_name("Function")))
+        && parse_function(head).is_some()
 }
 
 // Only these matcher nodes are wholly structural. Guards, option defaults,
@@ -152,6 +161,26 @@ pub(in crate::runtime::vm) fn upvalue(
     head: &Expr,
     args: &SharedArgs,
 ) -> Result<Option<Expr>, EvalError> {
+    match structural_upvalue(s, head, args)? {
+        Structural::Hit(expr) => Ok(Some(expr)),
+        Structural::Miss => Ok(None),
+        Structural::Scan(message) => Err(error(message)),
+    }
+}
+
+pub(super) enum Structural {
+    Hit(Expr),
+    Miss,
+    Scan(&'static str),
+}
+
+/// Refuse the synchronous matcher before a guard or a nonstructural node.
+/// An ordinary primitive can then hand off to the suspending definition scan.
+pub(super) fn structural_upvalue(
+    s: &mut Session,
+    head: &Expr,
+    args: &SharedArgs,
+) -> Result<Structural, EvalError> {
     let candidate = Expr::call_with_shared_args(head.clone(), args.clone());
     for symbol in collect_upvalue_candidate_symbols(args) {
         let Some(d) = s.definitions.get(&symbol) else {
@@ -163,14 +192,21 @@ pub(in crate::runtime::vm) fn upvalue(
                 args: slots,
             } = &rule.lhs
             else {
-                return Err(error("unsupported upvalue target"));
+                return Ok(Structural::Scan("unsupported upvalue target"));
             };
             if rule_head.as_ref() != head {
+                // A Condition on the entire lhs wraps the dispatch head.
+                // Do not skip its guest guard as a nonmatching symbol.
+                if is_system_symbol_name(rule_head, "Condition")
+                    && matches!(slots.as_ref(), [Expr::Call {head: inner,..}, _] if inner.as_ref() == head)
+                {
+                    return Ok(Structural::Scan("unsupported upvalue pattern"));
+                }
                 continue;
             }
             if !rule.guards.is_empty() || !slots.iter().all(|arg| simple_pattern(arg, true, false))
             {
-                return Err(error("unsupported upvalue pattern"));
+                return Ok(Structural::Scan("unsupported upvalue pattern"));
             }
             if let Some(body) = match_rhs(
                 s,
@@ -182,25 +218,11 @@ pub(in crate::runtime::vm) fn upvalue(
                 rule.matcher_attribute_revision,
                 rule.rhs_may_splice_without_bindings,
             )? {
-                return Ok(Some(body));
+                return Ok(Structural::Hit(body));
             }
         }
     }
-    Ok(None)
-}
-
-pub(in crate::runtime::vm) fn arithmetic_rule(
-    s: &mut Session,
-    name: &str,
-    operands: &[Expr],
-) -> Result<Option<Expr>, EvalError> {
-    let head = system_expr(name);
-    let args = s.normalize_call_args_shared(
-        &head,
-        operands.to_vec().into(),
-        s.attribute_set_for_symbol(&Symbol::system(name)),
-    );
-    upvalue(s, &head, &args)
+    Ok(Structural::Miss)
 }
 
 pub(in crate::runtime::vm) fn user_rule(

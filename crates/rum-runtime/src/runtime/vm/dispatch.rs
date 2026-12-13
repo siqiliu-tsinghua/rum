@@ -57,7 +57,7 @@ impl Session {
     pub(in crate::runtime) fn vm_hold_requires_dispatch(&self, name: Symbol) -> bool {
         matches!(
             name.name(),
-            "Hold" | "HoldAll" | "HoldPattern" | "HoldAllComplete" | "HoldComplete"
+            "Function" | "Hold" | "HoldAll" | "HoldPattern" | "HoldAllComplete" | "HoldComplete"
         ) && self.engine.enabled()
             && self.vm_live_hold(name)
     }
@@ -103,12 +103,13 @@ impl Session {
             State::Canonical
                 if spec.is_some_and(|s| s.dispatch == BuiltinDispatch::Ordinary)
                     && route.is_some_and(|d| {
-                        d.build
-                            && (matches!(d.owner, Owner::Native | Owner::Leaf)
-                                || spec
-                                    == crate::runtime::default_builtin_dispatch_spec_for_symbol(
-                                        &name,
-                                    ))
+                        d.primitive()
+                            || (d.build || d.opcode == Some("Function"))
+                                && (matches!(d.owner, Owner::Native | Owner::Leaf)
+                                    || spec
+                                        == crate::runtime::default_builtin_dispatch_spec_for_symbol(
+                                            &name,
+                                        ))
                     }) =>
             {
                 Ok(spec)
@@ -155,14 +156,15 @@ impl Machine {
         name: Symbol,
         arg: Expr,
     ) -> Result<(), EvalError> {
-        if !session.attribute_set_for_symbol(&name).is_empty() {
-            return self.general_call(session, name, vec![arg].into());
-        }
-        if matches!(&arg,Expr::Call { head,.. } if crate::runtime::is_system_symbol_name(head,"Sequence"))
+        let attrs = session.attribute_set_for_symbol(&name);
+        // A single source operand can produce zero or more arguments.
+        // Splice before normalization, even on an attributed guest head.
+        if !attrs.sequence_hold()
+            && matches!(&arg,Expr::Call { head,.. } if crate::runtime::is_system_symbol_name(head,"Sequence"))
         {
             return self.general_call(session, name, super::guest::user_arguments(vec![arg]));
         }
-        if session.has_up_value_definitions {
+        if !attrs.is_empty() || session.has_up_value_definitions {
             return self.general_call(session, name, vec![arg].into());
         }
         if let Some(def) = session.definitions.get(&name) {
@@ -179,6 +181,11 @@ impl Machine {
                 let id = self
                     .program
                     .definition(session, &rule.lhs, &rule.rhs, param)?;
+                // The general definition path shares the freshly renamed
+                // RHS between the trace, the value and later applications.
+                if self.program.definitions[id].instantiate {
+                    return self.general_call(session, name, vec![arg].into());
+                }
                 let block = self.program.definitions[id].body;
                 self.program.selected_rule(name, index);
                 self.active_evaluations.enter_unary(
@@ -284,21 +291,30 @@ impl Machine {
         args: SharedArgs,
         build: Option<(Symbol, Option<SharedArgs>)>,
     ) -> Result<(), EvalError> {
+        let cursor = self.definition_cursor(s, head, args, build)?;
+        self.frames.push(Frame::Reconstruct(cursor));
+        Ok(())
+    }
+
+    pub(super) fn definition_cursor(
+        &mut self,
+        s: &mut Session,
+        head: Expr,
+        args: SharedArgs,
+        build: Option<(Symbol, Option<SharedArgs>)>,
+    ) -> Result<Box<super::reconstruct::Reconstruction>, EvalError> {
         self.active_evaluations.enter(
             self.frames.len() + 1,
             s.evaluation_epoch,
             Expr::call_with_shared_args(head.clone(), args.clone()),
         )?;
-        self.frames.push(Frame::Reconstruct(Box::new(
-            super::reconstruct::Reconstruction::definitions(
-                s,
-                head,
-                args,
-                self.values.len(),
-                build,
-            ),
-        )));
-        Ok(())
+        Ok(Box::new(super::reconstruct::Reconstruction::definitions(
+            s,
+            head,
+            args,
+            self.values.len(),
+            build,
+        )))
     }
 }
 
@@ -361,7 +377,10 @@ pub(super) fn attributes_match(
         spec.attributes
     };
     let mut actual = session.attribute_set_for_symbol(&symbol);
-    if actual != attributes && desc.is_some_and(|d| d.scoped()) {
+    // Write protection changes neither operand modes nor the callable ABI.
+    if actual != attributes
+        && desc.is_some_and(|d| d.scoped() || d.primitive() || d.opcode == Some("Function"))
+    {
         actual.remove(crate::runtime::Attribute::Protected);
         attributes.remove(crate::runtime::Attribute::Protected);
     }

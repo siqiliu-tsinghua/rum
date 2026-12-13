@@ -554,13 +554,38 @@ v0.3.0 was tagged 2026-12-01 at `72b3e5d3`; release notes are in `CHANGELOG.md`.
   receipt (g1's one red was the gate's own due/receipt ordering, now fixed).
   Both P4 rulings and the gate chronology are in
   `.temp/vm-d/port/director/P4-boundary-adjudication.md`; the five deferred
-  names are due at P6/P9. P5's first dispatch stopped at step 1 with zero
-  changes: two named tests fail first at P6 mechanisms (sequence-pattern
-  definition refused by `Work::Commit`; the Reconstruct matcher lacks
-  OneIdentity atom promotion), so both move P5→P6 in the due ledger (P5
-  81→79); P5b was re-dispatched on the remaining 79 under the per-name
-  deferral rule, all three boundary rulings confirmed by the user 2026-12-13
-  (`.temp/vm-d/port/director/P5-boundary-adjudication.md`).
+  names are due at P6/P9. P5 landed 2026-12-14 at 40 files plus this TODO
+  (nominal 40/7, stop 120/21; 16 review steps): computed heads,
+  attributed/Function calls, primitive/listable/relational operands and
+  fixed point. A prepared application cursor captures the resolved head
+  before operand effects, carries the live Hold/Evaluate/Sequence plan,
+  owns the unconsumed-call restoration alternative and transfers the
+  displaced operand profile range; Build and Prepared share
+  `plan_argument`/`pack_arguments`; attribute and binding rechecks gate
+  issue, wake and lookup; `Function` is a real constructor with lexical
+  capture, fresh rule binders and fresh-value semantics; the eager
+  `Plus`/`Print`/comparison opcodes keep compact schedules and hand off to
+  the canonical handler on a shape miss; the pass budget charges changed
+  answers, compact returns and reheaded scalar calls. The four refusal
+  pins transferred at first new validity with independent mutation
+  negatives; 34 fault-off controls / 47 fault kinds / 53 predicted named
+  failures were calibrated in a disposable copy. Gate P5-g1 (68 min):
+  plain 4,558/0/67, feature 4,591/0/67, four oracle arms 527/527 each with
+  profile 858/858, identity bin/.text/.rodata byte-identical, rehearsal
+  1,092 closed / 4 adjudicated exemptions vs R3 and 74 closed / 0 new vs
+  P4-g2, 624 due cases, six parser-loss names proved by an independent
+  175.24 s serial receipt, focus
+  `function_accepts_explicit_attributes_for_application`. Two boundary
+  stops moved three names P5→P6 (sequence-pattern definition, OneIdentity
+  matcher, schema-capture matcher; P5 due 78; the first two confirmed by
+  the user 2026-12-13, the schema one pending); the plain-census host name
+  stays P5 with a D1 configuration obligation (stdlib feedback driver).
+  The opt-in census timing shows 54/120 labels higher (largest both-order
+  1.21×, one single-order 1.53×); the default path is byte-identical, and
+  D1 must re-run the D panel on the ported VM and meet the confirmed bar
+  before cutover. Released-hold Function differences follow the P3
+  live-hold contract; nested TagSetDelayed Function tags remain P6.
+  Records: `.temp/vm-d/port/director/P5-boundary-adjudication.md`.
   Checklist: `.temp/director/stage-d-checklist.md`.
 
 ## Standing engineering debt

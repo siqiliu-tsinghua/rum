@@ -19,21 +19,28 @@ mod arithmetic;
 mod callable;
 mod operand15;
 mod rules15;
-pub(super) use arithmetic::algebraic_term;
-pub(super) use callable::check_head;
-pub(super) use callable::supported_user_attributes;
+pub(super) use arithmetic::literal_operands;
+pub(super) use callable::{data_owner, may_have_tag, supported_user_attributes};
 pub(super) use operand15::{take_user_operand, unobserved};
 mod definitions;
 pub(in crate::runtime) use definitions::own_value;
 pub(super) use definitions::{
-    arithmetic_rule, has_own_guards, own_guard, supported_definition, supported_upvalue_target,
-    supported_upvalues, upvalue, user_rule,
+    has_own_guards, own_guard, supported_definition, supported_upvalue_target, supported_upvalues,
+    upvalue, user_rule,
 };
 
 /// A cheap sufficient fixed-point condition for evaluated data expressions.
 /// The completion path otherwise walks large values through the call-stability
 /// cache, which inserts one entry per association entry and thrashes its cap.
 pub(in crate::runtime::vm) fn stable_data(s: &mut Session, expr: &Expr) -> bool {
+    match expr {
+        Expr::Atom(Atom::Symbol(name)) => return s.symbol_is_atom_evaluation_stable(name),
+        Expr::Atom(_) => return true,
+        Expr::Call { head, .. } if !expr_as_symbol(head).is_some_and(Symbol::is_system) => {
+            return false;
+        }
+        _ => (),
+    }
     let mut pending = vec![expr];
     while let Some(node) = pending.pop() {
         match node {
@@ -138,7 +145,6 @@ pub(in crate::runtime) enum Op {
     Feedback(Symbol, usize, Option<usize>),
     Primitive(Symbol, usize),
     RuleAtKey(Expr),
-    CheckHead,
     PrepareArguments(Held, usize),
     Apply(usize),
     Input(usize),
@@ -279,46 +285,11 @@ impl Machine {
             self.values.push(value);
             return Ok(());
         }
-        if matches!(name.name(), "Times" | "Subtract" | "Divide") && s.has_up_value_definitions {
-            if let Some(rhs) = arithmetic_rule(s, name.name(), &args)? {
-                return self.push_rule_rhs(s, rhs);
-            }
+        if matches!(name.name(), "UpValues" | "DownValues" | "OwnValues") {
+            self.values.push(dispatch(s, name, args.into())?);
+            return Ok(());
         }
-        if s.attribute_set_for_symbol(&name)
-            .contains(Attribute::Listable)
-            && args
-                .iter()
-                .any(|e| call_items_with_head(e, &system_expr("List")).is_some())
-        {
-            if name.is_system_name("Times") {
-                return self.thread_arithmetic(s, name, args);
-            }
-            return Err(error("unsupported listable primitive operands"));
-        }
-        if matches!(name.name(), "Subtract" | "Divide" | "Min" | "Mod")
-            && !args
-                .iter()
-                .all(|e| matches!(e, Expr::Atom(Atom::Integer(_) | Atom::Rational(_))))
-        {
-            return Err(error("unsupported noninteger comparison or arithmetic"));
-        }
-        if name.is_system_name("Times") && !args.iter().all(algebraic_term) {
-            return Err(error("unsupported multiplicative operands"));
-        }
-        // Exact integral powers use the bounded native arithmetic handler.
-        if name.is_system_name("Power")
-            && !matches!(
-                args.as_slice(),
-                [
-                    base,
-                    Expr::Atom(Atom::Integer(_))
-                ] if algebraic_term(base)
-            )
-        {
-            return Err(error("unsupported Power operands"));
-        }
-        self.values.push(dispatch(s, name, args.into())?);
-        Ok(())
+        self.eager_primitive(s, name, args)
     }
 
     pub(super) fn parse_reply(&mut self, s: &mut Session, value: Expr) -> Result<(), EvalError> {
@@ -422,6 +393,46 @@ impl Machine {
         Ok(())
     }
 
+    /// An already normalized flat application on scalar data is a fixed
+    /// point even though the general call-effect cache must conservatively
+    /// say that a Flat head *can* rewrite. Don't reissue a second block.
+    fn flat_scalar_data(s: &mut Session, expr: &Expr) -> bool {
+        let Expr::Call { head, args } = expr else {
+            return false;
+        };
+        let Some(name) = expr_as_symbol(head).filter(|name| !name.is_system()) else {
+            return false;
+        };
+        let attrs = s.attribute_set_for_symbol(name);
+        attrs.contains(Attribute::Flat)
+            && !attrs.contains(Attribute::Orderless)
+            && !s.has_up_value_definitions
+            && s.definitions.get(name).is_none_or(|d| d.is_empty())
+            && s.symbol_is_atom_evaluation_stable(name)
+            && args
+                .iter()
+                .all(crate::runtime::expr_is_self_evaluating_atom)
+    }
+
+    pub(in crate::runtime::vm) fn completing_pass(&self) -> Option<usize> {
+        if let Some(Frame::Code(code)) = self.frames.last() {
+            let block = &self.program.blocks[code.block];
+            if code.pc == block.len() && code.next_completion == block.completions.len() {
+                return (!code.delegated).then_some(code.passes);
+            }
+        }
+        Some(1)
+    }
+
+    pub(super) fn push_call_stage(&mut self, s: &Session, call: Expr) -> Result<(), EvalError> {
+        let mut code = self
+            .program
+            .temporary_code(s, call, self.values.len(), false, None)?;
+        code.delegated = true;
+        self.frames.push(Frame::Code(code));
+        Ok(())
+    }
+
     pub(in crate::runtime::vm) fn finish_call(
         &mut self,
         s: &mut Session,
@@ -429,11 +440,27 @@ impl Machine {
         result: Expr,
     ) -> Result<(), EvalError> {
         if before != &result {
+            let Some(passes) = self.completing_pass() else {
+                self.values.push(result);
+                return Ok(());
+            };
             if self.program.tracing {
                 super::trace::pass(s, before, &result);
             }
-            if !s.cached_expr_is_evaluation_stable(&result) {
-                return self.push_expression(s, result, false);
+            // As in Session::evaluate, a changed answer needs a pass even
+            // if the next stability check can immediately return it.
+            let limit = s.resource_limits.evaluation_pass_limit;
+            if passes >= limit {
+                return Err(EvalError::EvaluationPassLimitExceeded { limit });
+            }
+            if !s.cached_expr_is_evaluation_stable(&result) && !Self::flat_scalar_data(s, &result) {
+                // The next pass is an evaluation root. In particular, a
+                // re-headed scalar user call must keep its own completion.
+                self.push_expression(s, result, true)?;
+                if let Some(Frame::Code(code)) = self.frames.last_mut() {
+                    code.passes = passes + 1;
+                }
+                return Ok(());
             }
         }
         self.values.push(result);
@@ -555,20 +582,50 @@ impl Code {
         source: &Held,
         end: usize,
         values: &mut Vec<Expr>,
+        #[cfg(test)] listener: Option<super::oracle::Key>,
     ) -> Result<Option<Frame>, EvalError> {
         let head = values.last().ok_or_else(|| error("missing call head"))?;
-        check_head(s, head)?;
-        let attrs = s.call_preparation_metadata(head).attributes();
-        if attrs.hold_attribute() == crate::runtime::HoldAttribute::None && !attrs.sequence_hold() {
-            return Ok(None);
+        if let Some(name) = expr_as_symbol(head) {
+            if name.is_system() || !supported_user_attributes(s, name) {
+                return Err(error("unsupported attributes on user call"));
+            }
+            let attrs = s.attribute_set_for_symbol(name);
+            if self.pc < end
+                && attrs.hold_attribute() == crate::runtime::HoldAttribute::None
+                && !attrs.sequence_hold()
+                && matches!(&source.expr, Expr::Call { head, args } if expr_as_symbol(head) == Some(name)
+                    || expr_as_symbol(head).is_some() && args.iter().all(crate::runtime::expr_is_self_evaluating_atom))
+                && self
+                    .locals
+                    .iter()
+                    .all(crate::runtime::expr_is_self_evaluating_atom)
+            {
+                return Ok(None);
+            }
+        } else if self.pc < end && self.locals.is_empty() {
+            // Only the actual resolved base can authorize the inline plan.
+            // A changed base or SubValuesHoldAll selects live preparation.
+            if let Some(owner) = data_owner(head) {
+                if matches!(&source.expr, Expr::Call {head: raw, ..} if data_owner(raw) == Some(owner))
+                    && s.call_preparation_metadata(head).attributes().is_empty()
+                {
+                    return Ok(None);
+                }
+            }
         }
+        let application = super::prepared::Application::capture(
+            s,
+            head,
+            #[cfg(test)]
+            listener,
+        )?;
         let Expr::Call { args, .. } = source.instantiate(&self.locals) else {
             return Err(error("invalid application source"));
         };
         let head = pop(values, self.base)?;
         self.pc = end;
         Ok(Some(Frame::Prepared(Box::new(
-            super::prepared::Prepared::application(head, args, attrs, values.len()),
+            super::prepared::Prepared::application(head, args, application, values.len()),
         ))))
     }
 }
@@ -631,6 +688,9 @@ pub(super) fn list_arguments(args: Vec<Expr>) -> Vec<Expr> {
 }
 
 pub(super) fn user_arguments(args: Vec<Expr>) -> SharedArgs {
+    if args.iter().all(|a| matches!(a, Expr::Atom(_))) {
+        return args.into();
+    }
     let mut prepared = Vec::with_capacity(args.len());
     for value in args {
         append_argument(&mut prepared, value, true, false, false);

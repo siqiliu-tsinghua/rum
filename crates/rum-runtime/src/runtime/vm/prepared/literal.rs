@@ -79,7 +79,7 @@ impl Machine {
                                     let frame = Prepared {
                                         #[cfg(test)]
                                         listener,
-                                        apply: false,
+                                        apply: None,
                                         base: self.values.len(),
                                         work: vec![Work::StoreUpdate(store)],
                                         original: Some(call),
@@ -116,7 +116,12 @@ impl Machine {
         call: &Expr,
         result: Expr,
     ) -> Result<(), EvalError> {
-        if !s.vm_trace_passes() && literal_value(&result) {
+        if !s.vm_trace_passes()
+            && literal_value(&result)
+            && self
+                .completing_pass()
+                .is_none_or(|passes| passes < s.resource_limits.evaluation_pass_limit)
+        {
             self.values.push(result);
             return Ok(());
         }

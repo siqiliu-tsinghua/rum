@@ -70,11 +70,24 @@ pub(super) const POLYNOMIALS: &[&str] = &[
     "Together",
 ];
 
-pub(super) const LOGIC: &[&str] = &["Equivalent", "Implies", "Inequality", "Xor"];
+pub(super) const LOGIC: &[&str] = &[
+    "EqualTo",
+    "Equivalent",
+    "GreaterEqualThan",
+    "GreaterThan",
+    "Implies",
+    "Inequality",
+    "LessEqualThan",
+    "LessThan",
+    "SameAs",
+    "UnequalTo",
+    "Xor",
+];
 pub(super) const PREDICATES: &[&str] = &[
     "AlgebraicIntegerQ",
     "AlphabeticOrder",
     "AtomQ",
+    "Between",
     "Boole",
     "BooleanQ",
     "CoprimeQ",
@@ -105,7 +118,14 @@ pub(super) const PREDICATES: &[&str] = &[
 // These handlers build or rehead syntax. FinishCall, not a native callback
 // loop, is responsible for evaluating the result.
 pub(super) const THREADING: &[&str] = &["Thread"];
-pub(super) const FUNCTIONAL: &[&str] = &["MapApply"];
+pub(super) const FUNCTIONAL: &[&str] = &[
+    "Composition",
+    "CurryApplied",
+    "MapApply",
+    "OperatorApplied",
+    "ReverseApplied",
+    "RightComposition",
+];
 pub(super) const STRUCTURE: &[&str] = &[
     "ConstantArray",
     "Delete",
@@ -127,7 +147,13 @@ pub(super) const STRUCTURE: &[&str] = &[
     "Transpose",
     "Tuples",
 ];
-pub(super) const STRUCTURE_ORDERING: &[&str] = &["BinarySearch", "Duplicates", "Prepend", "Riffle"];
+pub(super) const STRUCTURE_ORDERING: &[&str] = &[
+    "BinarySearch",
+    "Construct",
+    "Duplicates",
+    "Prepend",
+    "Riffle",
+];
 
 pub(super) const ASSOCIATIONS: &[&str] = &[
     "AssociationKeyDeflatten",

@@ -416,7 +416,8 @@ fn baseline(source: &Source) {
     // 2026-12-12: P1's guards module, Traversal name and Block fields move
     // the profile-plan site from 122 to 141. The machine entry stays at 22;
     // all 1236 common and 1262 VM rejection rows pair through the diff.
-    for (file, line) in [("/vm/machine.rs", 22), ("/vm/bytecode.rs", 141)] {
+    // P5's fresh-binder flag moves the five bytecode.rs sites by one.
+    for (file, line) in [("/vm/machine.rs", 22), ("/vm/bytecode.rs", 142)] {
         assert!(vm.rejected.iter().any(|r| r.site.file.ends_with(file)
             && r.site.start.0 == line
             && r.kind == Kind::RET002));
@@ -430,12 +431,13 @@ fn baseline(source: &Source) {
     // rejection rows under /runtime/vm/ (and two net in the VM frontier);
     // derived from the scanner output, no hand typing.
     // 2026-12-13: P2's extension/native-return sites add two more.
+    // P5: Machine::new's zero pass-budget comparison adds one RET002.
     assert_eq!(
         vm.rejected
             .iter()
             .filter(|row| row.site.file.contains("/runtime/vm/"))
             .count(),
-        30
+        31
     );
     // C3b puts lexical restoration on the frame stack. Machine.scopes is gone.
     assert_eq!(
@@ -448,14 +450,14 @@ fn baseline(source: &Source) {
         3
     );
     // 2026-12-13: P2's two extension/native-return rows are RET002.
-    assert_eq!(vm.rejected.len(), 1264);
+    assert_eq!(vm.rejected.len(), 1265);
     let mut vm_kinds = BTreeMap::new();
     for row in &vm.rejected {
         *vm_kinds.entry(row.kind).or_insert(0) += 1;
     }
     assert_eq!(
         vm_kinds,
-        BTreeMap::from([(Kind::RET001, 17), (Kind::RET002, 1207), (Kind::RET003, 40)])
+        BTreeMap::from([(Kind::RET001, 17), (Kind::RET002, 1208), (Kind::RET003, 40)])
     );
 
     // Root dispatch now reaches the walker's scope, depth and profile sites
@@ -503,9 +505,14 @@ fn vm_prepared_target_retention_edges_are_inventoried() {
         let path = &f.site.file;
         path.contains("/runtime/vm/prepared/")
             || path.ends_with("/vm/guest/build.rs")
-                && ["::plan_argument", "::append_argument", "::generated_call"]
-                    .iter()
-                    .any(|suffix| f.id.ends_with(suffix))
+                && [
+                    "::plan_argument",
+                    "::append_argument",
+                    "::generated_call",
+                    "::pack_arguments",
+                ]
+                .iter()
+                .any(|suffix| f.id.ends_with(suffix))
             || path.ends_with("/definition_lhs_preparation/vm.rs")
             || path.ends_with("/definition_updates/vm.rs")
             || path.ends_with("/associations/mutation/vm.rs")
@@ -523,11 +530,13 @@ fn vm_prepared_target_retention_edges_are_inventoried() {
     // 2026-12-13: P3 checks structural targets at assignment admission
     // and shares three argument/identity helpers with Build. Include those
     // callees here too (net +10 RET002, +1 RET003).
-    assert_eq!(bodies, 34);
+    // P5: resolved applications, including the shared Build packer and
+    // data-only guard. The restoration alternative survives argument waits.
+    assert_eq!(bodies, 39);
     assert_eq!(
         rejected,
         // Literal updates retain the resolved operation head through dispatch.
-        BTreeMap::from([(Kind::RET001, 3), (Kind::RET002, 540), (Kind::RET003, 34)])
+        BTreeMap::from([(Kind::RET001, 4), (Kind::RET002, 627), (Kind::RET003, 38)])
     );
 }
 
@@ -542,6 +551,8 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
             || path.ends_with("/vm/boundary.rs")
             || path.ends_with("/vm/cycles.rs")
             || path.ends_with("/vm/stack.rs")
+            || path.ends_with("/vm/frames.rs")
+            || path.ends_with("/vm/control.rs")
             || path.ends_with("/vm/guest/definitions.rs")
             || path.ends_with("/vm/dispatch.rs")
             || path.ends_with("/vm/pause.rs")
@@ -561,6 +572,8 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
             || path.ends_with("/confirmation/vm.rs")
             || path.ends_with("/control_data/status/vm.rs")
             || f.id.ends_with("::vm_finish_function_application")
+            || f.id.ends_with("::vm_invalid_key_application")
+            || f.id.ends_with("::invalid_callable_key_application")
             || f.id.ends_with("::vm_finish_render_message_text")
             || f.id.ends_with("::vm_assert_test")
             || f.id.ends_with("::vm_assert_finish")
@@ -639,13 +652,17 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
     // including the Build, guard, binding and feedback callback modules:
     // Include literal_data_eligible at the stability boundary, for +50
     // bodies net. Their unresolved sites remain rejections.
-    assert_eq!(bodies, 293);
+    // P5: include Code and Held (frames and control), the callable key
+    // diagnostic and its VM entry, application and primitive turns, inline
+    // range guards, callback issue and transfer of displaced operand profiles
+    // (including the proof that compact arguments have already run).
+    assert_eq!(bodies, 320);
     assert_eq!(
         rejected,
         BTreeMap::from([
-            (Kind::RET001, 25),
-            (Kind::RET002, 3631),
-            (Kind::RET003, 115)
+            (Kind::RET001, 26),
+            (Kind::RET002, 3982),
+            (Kind::RET003, 128)
         ])
     );
 }
@@ -733,10 +750,12 @@ fn vm_reconstruction_and_comparison_retention_edges_are_inventoried() {
     // 2026-12-13: P3's definition miss continuation, pattern child
     // preparation, string bounds diagnostic and prepared_control (formerly
     // prepared_if) with compound_items add one body and 53 RET002.
+    // P5: transfer the parked application on a definition miss, consume it
+    // on a hit and charge its allocation in Reconstruction (+3 RET002).
     assert_eq!(bodies, 161);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 42), (Kind::RET002, 2518), (Kind::RET003, 62)])
+        BTreeMap::from([(Kind::RET001, 42), (Kind::RET002, 2521), (Kind::RET003, 62)])
     );
     // The inherent-method census stops at trait dispatch. Discover the
     // implementations that a saved cursor and its ordered batch plan can call.
@@ -842,10 +861,13 @@ fn vm_loop_and_lazy_retention_edges_are_inventoried() {
             || path.contains("/lazy/vm/")
             || path.ends_with("/vm/guest/arithmetic.rs")
             || path.ends_with("/vm/guest/callable.rs")
+            || path.ends_with("/kernel_data/functional_data.rs")
+            || path.ends_with("/kernel_data/control_data/failsafe.rs")
             || path.ends_with("/vm/guest/rules15.rs")
             || path.ends_with("/vm/guest/operand15.rs")
                 && (f.id.ends_with("::reserve_pushes") || f.id.ends_with("::unobserved"))
             || f.id.ends_with("::call_resolved_unary")
+            || f.id.ends_with("::upvalue_tag_symbol_at_position")
             || f.id.ends_with("::vm_lazy_take_limit")
     }) {
         bodies += 1;
@@ -875,10 +897,14 @@ fn vm_loop_and_lazy_retention_edges_are_inventoried() {
     // 2026-12-13: P2's native-return and extension edges add four RET002.
     // 2026-12-13: P3's lazy Part tail, compound_items and other
     // callable/bytecode changes add two bodies, 40 RET002 and one RET003.
-    assert_eq!(bodies, 93);
+    // P5: include the syntax producers in functional_data and failsafe
+    // reached from the callable tail, the literal operand, rule-binder and
+    // nested call guards, and the shared tag position predicate. All
+    // unresolved edges stay rejected.
+    assert_eq!(bodies, 165);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 15), (Kind::RET002, 1105), (Kind::RET003, 38)])
+        BTreeMap::from([(Kind::RET001, 22), (Kind::RET002, 1459), (Kind::RET003, 55)])
     );
 }
 

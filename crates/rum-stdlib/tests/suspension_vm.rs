@@ -382,12 +382,38 @@ fn unsupported_work_after_a_read_fails_on_the_pinned_engine() {
             request: RuntimeInputRequest::new("")
         }
     );
-    let error = s.resume_eval_request_with_input("x").unwrap_err();
-    assert!(
-        matches!(error.error, SessionRequestError::Other {message} if message.contains("Plus requires integer operands"))
+    let done = s.resume_eval_request_with_input("x").unwrap();
+    assert_eq!(done.value, s.lower_text(r#"Plus[1,"x"]"#).unwrap());
+    assert!(done.messages.is_empty() && s.pending_input_request().is_none());
+    // A residual alone would not distinguish the installed canonicalizer
+    // from blindly rebuilding the call around the reply.
+    compare(
+        "Plus[1,InputString[],2]",
+        &[("", "x")],
+        s.lower_text(r#"Plus[3,"x"]"#).unwrap(),
     );
+
+    // The parked addition, unlike a fresh call, cannot use a new handler.
+    let wait = s.eval_request("out = 1 + InputString[]").unwrap_err();
+    assert_eq!(
+        wait.error,
+        SessionRequestError::InputRequired {
+            request: RuntimeInputRequest::new("")
+        }
+    );
+    s.register_builtin(rum_runtime::BuiltinSpec::ordinary(
+        "Plus",
+        "host addition",
+        |_, _, _| Ok(int(41)),
+        rum_runtime::kernel_api::MemoryGrowthContract::NonAmplifying,
+    ));
+    let error = s.resume_eval_request_with_input("x").unwrap_err();
+    assert!(matches!(error.error, SessionRequestError::Other {message}
+        if message.contains("stale VM binding for Plus")));
     assert!(s.pending_input_request().is_none());
-    assert_eq!(s.eval_request("1 + 2").unwrap().value, int(3));
+    assert_eq!(s.eval_request("out").unwrap().value, Expr::symbol("out"));
+    assert_eq!(s.eval_request("1 + 2").unwrap().value, int(41));
+    assert_eq!(session(true).eval_request("1 + 2").unwrap().value, int(3));
 }
 
 #[test]
@@ -486,9 +512,20 @@ fn prepared_targets_revisit_the_result_after_commit_and_preserve_rhs_order() {
 #[test]
 fn unsupported_upvalue_dispatch_is_rejected_before_the_tag_is_stored() {
     let mut s = session(true);
-    let error = s
+    let done = s
         .eval_request("TagSetDelayed[t, Print[t], 7]; Print[t]")
+        .unwrap();
+    assert_eq!(done.value, int(7));
+    assert!(done.prints.is_empty() && done.messages.is_empty());
+    assert_eq!(s.eval_request("Print[t]").unwrap().value, int(7));
+
+    // A read is an instruction with a pending reply, not a terminal
+    // primitive. Its unsupported tag must be refused *before* commit.
+    let mut s = session(true);
+    let error = s
+        .eval_request("TagSetDelayed[t, InputString[t], 7]; InputString[t]")
         .unwrap_err();
+    assert!(s.pending_input_request().is_none());
     assert!(matches!(error.error, SessionRequestError::Other { message }
         if message.contains("unsupported upvalue target")));
     assert_eq!(

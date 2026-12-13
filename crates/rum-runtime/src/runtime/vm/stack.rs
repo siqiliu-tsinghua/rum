@@ -18,8 +18,10 @@ impl Block {
                 super::guest::Op::PrepareArguments(_, end) | super::guest::Op::ResolveBuild(end),
             ) = instruction
             {
-                ends.push(*end);
-                max = max.max(ends.len());
+                if *end > pc + 1 {
+                    ends.push(*end);
+                    max = max.max(ends.len());
+                }
             }
             if !ends.is_empty() {
                 self.operand_depths.resize(pc + 1, 0);

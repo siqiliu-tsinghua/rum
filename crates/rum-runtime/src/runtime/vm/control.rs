@@ -92,15 +92,9 @@ impl Logic {
         }
         match residual.len() {
             0 => boolean(!self.stop ^ self.negate),
-            1 if self.negate => {
-                let value = residual.remove(0);
-                if let Expr::Call { head, args } = &value {
-                    if is_system_symbol_name(head, "Not") && args.len() == 1 {
-                        return args[0].clone();
-                    }
-                }
-                Expr::call(system_expr("Not"), vec![value])
-            }
+            // The completion revisits this syntax. Relation negation (like
+            // double negation) belongs to the installed Not handler.
+            1 if self.negate => Expr::call(system_expr("Not"), residual),
             1 => residual.remove(0),
             _ => Expr::call(system_expr(self.head.name()), residual),
         }

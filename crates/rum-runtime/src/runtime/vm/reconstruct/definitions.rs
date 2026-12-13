@@ -197,6 +197,9 @@ impl Reconstruction {
             self.work.push(Work::Scan(matched.scan));
             return Ok(Step::Continue);
         }
+        // A selected definition consumes the prepared operands. Never
+        // apply the original callable to its RHS or restore wrappers on it.
+        self.application = None;
         let rhs = substitute_rule_bindings_for_rhs(&matched.rhs, &self.bindings, matched.splice);
         if let Some(source) = matched.source {
             s.push_rule_applied_trace(source, &matched.scan.original, &matched.lhs, &rhs);

@@ -45,6 +45,9 @@ pub(in crate::runtime) struct Machine {
 
 impl Machine {
     pub(in crate::runtime) fn new(session: &Session, expr: Expr) -> Result<Self, EvalError> {
+        if session.resource_limits.evaluation_pass_limit == 0 {
+            return Err(EvalError::EvaluationPassLimitExceeded { limit: 0 });
+        }
         let program = Program::compile(session, &expr)?;
         let root = Code::new(
             program.entry,
@@ -275,15 +278,33 @@ impl Machine {
         s: &Session,
     ) -> Result<(), EvalError> {
         for frame in frames {
+            let application = match frame {
+                Frame::Prepared(f) => f.apply.as_deref(),
+                Frame::Reconstruct(f) => f.application.as_deref(),
+                _ => None,
+            };
+            if let Some(app) = application {
+                app.check(s)?;
+            }
             if let Frame::Code(code) = frame {
                 if code.pc != 0 {
-                    if let Some(i) = blocks[code.block].check_issue(s, code.last_pc)? {
-                        // A redirected List delegates to a new child and has
-                        // already retired its old completion. Otherwise this
-                        // is a change during the first operand, not at entry.
-                        if i >= code.next_completion {
-                            return Err(error("stale VM argument preparation for List"));
+                    use super::bytecode::Redirect;
+                    match blocks[code.block].check_issue(s, code.last_pc)? {
+                        // Already redirected cursors skipped the old range.
+                        // Otherwise this is *during* operand one, not entry.
+                        Some(Redirect::Map(_, end)) if code.pc < end => {
+                            return Err(error("stale VM argument preparation for Function"));
                         }
+                        Some(Redirect::Completion(i)) if i >= code.next_completion => {
+                            let (_, _, source) = &blocks[code.block].completions[i];
+                            let Expr::Call { head, .. } = &source.expr else {
+                                return Err(error("invalid inline call source"));
+                            };
+                            return Err(error(&format!(
+                                "stale VM argument preparation for {head}"
+                            )));
+                        }
+                        _ => (),
                     }
                 }
             }

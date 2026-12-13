@@ -104,18 +104,36 @@ impl Session {
         slots: &[(CallArgumentMode, bool)],
     ) -> Result<(SharedArgs, Option<SharedArgs>), EvalError> {
         let metadata = self.vm_build_spec(name)?.is_none();
-        let head = Expr::Atom(Atom::Symbol(name));
-        let list = name.is_system_name("List");
+        self.pack_arguments(
+            &Expr::Atom(Atom::Symbol(name)),
+            attrs,
+            operands,
+            slots.iter().copied(),
+            metadata,
+        )
+    }
+
+    /// Inline Build and the suspended application cursor use the same slot
+    /// contract: an active slot holds its answer, a literal its raw syntax.
+    pub(in crate::runtime::vm) fn pack_arguments(
+        &self,
+        head: &Expr,
+        attrs: AttributeSet,
+        operands: Vec<Expr>,
+        slots: impl Iterator<Item = (CallArgumentMode, bool)>,
+        can_miss: bool,
+    ) -> Result<(SharedArgs, Option<SharedArgs>), EvalError> {
+        let list = is_system_symbol_name(head, "List");
         let hold = attrs.sequence_hold();
         let mut prepared = Vec::with_capacity(operands.len());
         let mut wrappers = Vec::new();
-        for (value, &(mode, splice)) in operands.into_iter().zip(slots) {
+        for (value, (mode, splice)) in operands.into_iter().zip(slots) {
             let value = if mode == CallArgumentMode::StrippedUnevaluated {
                 let inner = unevaluated_wrapper_arg(&value)
                     .ok_or_else(|| error("invalid structural Unevaluated operand"))?
                     .clone();
                 let splice = splice && !generated_call(&inner);
-                if metadata
+                if can_miss
                     && !prepared_argument_splices(&inner, splice, hold)
                     && !(list && prepared_list_argument_drops_nothing(&inner, splice, hold))
                 {
@@ -136,10 +154,10 @@ impl Session {
             for (i, wrapper) in wrappers {
                 restored[i] = wrapper;
             }
-            Some(self.normalize_call_args_shared(&head, restored.into(), attrs))
+            Some(self.normalize_call_args_shared(head, restored.into(), attrs))
         };
         Ok((
-            self.normalize_call_args_shared(&head, prepared.into(), attrs),
+            self.normalize_call_args_shared(head, prepared.into(), attrs),
             restore,
         ))
     }

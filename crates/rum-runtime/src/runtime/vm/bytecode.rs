@@ -11,7 +11,7 @@ mod branches;
 mod callbacks;
 mod feedback;
 mod guards;
-pub(super) use guards::Stamp;
+pub(super) use guards::{Redirect, Stamp};
 mod iterator;
 mod reads;
 use callbacks::slot_index;
@@ -73,6 +73,7 @@ pub(super) struct Definition {
     pub lhs: Expr,
     pub rhs: Expr,
     pub body: usize,
+    pub instantiate: bool,
     traced: bool,
 }
 
@@ -244,13 +245,43 @@ impl Program {
         }
         let body = self.block(reads, rhs, parameter.as_slice(), false)?;
         let id = self.definitions.len();
+        let instantiate = parameter.is_some() && self.blocks[body].needs_rule_binders();
         self.definitions.push(Definition {
+            instantiate,
             lhs: lhs.clone(),
             rhs: rhs.clone(),
             body,
             traced: self.tracing,
         });
         Ok(id)
+    }
+}
+
+impl Block {
+    /// A value-position Function in a delayed rule needs the rule's fresh
+    /// binders, not textual substitution of the compiled argument local.
+    /// Compute this once at emission. Each's callback is a separate block
+    /// with its own lexical slots; it isn't a returned constructor.
+    fn needs_rule_binders(&self) -> bool {
+        use super::guest::Op;
+        self.iter().any(|i| match i {
+            Instruction::Guest(Op::Function(_)) => true,
+            Instruction::Guest(Op::Build(name, ..)) => name.is_system_name("Function"),
+            Instruction::EvaluateHeld(held, _) | Instruction::Guest(Op::Literal(held)) => {
+                let mut work = vec![&held.expr];
+                while let Some(node) = work.pop() {
+                    if let Expr::Call { head, args } = node {
+                        if crate::runtime::is_system_symbol_name(head, "Function") {
+                            return true;
+                        }
+                        work.push(head);
+                        work.extend(args.iter());
+                    }
+                }
+                false
+            }
+            _ => false,
+        })
     }
 }
 
@@ -329,6 +360,31 @@ impl Compiler<'_, '_> {
         }
     }
 
+    /// The head has its own result slot. A speculative operand range is
+    /// entered only after checking the actual owner and its hold policy.
+    fn application(
+        &mut self,
+        start: usize,
+        expr: &Expr,
+        inline: Option<&[Expr]>,
+    ) -> Result<(), EvalError> {
+        use super::guest::Op;
+        let resolve = self.code.len();
+        self.code.push(Instruction::Jump(0));
+        if let Some(args) = inline {
+            self.argument_range(args)?;
+            let apply = self.code.len();
+            self.code.guards.builds.push((resolve + 1, apply));
+            self.code.push(Instruction::Guest(Op::Apply(args.len())));
+            self.has_inline_arguments = true;
+        }
+        let end = self.code.len();
+        let source = Held::new(expr, self.locals);
+        self.code[resolve] = Instruction::Guest(Op::PrepareArguments(source.clone(), end));
+        self.code.completions.push((start, end, source));
+        Ok(())
+    }
+
     fn literal_definition(&mut self, lhs: &Expr, rhs: &Expr) -> bool {
         let Ok((arg, parameter)) = unary_pattern(lhs) else {
             return false;
@@ -395,57 +451,34 @@ impl Compiler<'_, '_> {
                 return self.scalar_data(expr, head, args);
             }
             Expr::Call { head, args } if expr_as_symbol(head).is_none() => {
-                if let Some(function) = crate::runtime::parse_function(head) {
-                    if !function.attributes().is_empty() {
-                        return Err(error("unsupported Function attributes"));
-                    }
-                    self.code
-                        .push(Instruction::Guest(super::guest::Op::Function(Held::new(
-                            head,
-                            self.locals,
-                        ))));
-                } else {
-                    if self.program.tracing {
-                        // Argument paths are relative to the call. The computed head
-                        // needs its own trace source, including for a zero-argument call.
-                        self.code.push(Instruction::EvaluateHeld(
-                            Held::new(head, self.locals),
-                            false,
-                        ));
-                    } else {
-                        self.held_child(head, 0, false)?;
-                    }
-                    self.code
-                        .push(Instruction::Guest(super::guest::Op::CheckHead));
-                }
-                self.argument_range(args)?;
-                self.code
-                    .push(Instruction::Guest(super::guest::Op::Apply(args.len())));
+                // Function is a real constructor, not a syntax-based grant.
+                // A computed head needs its own trace source (even at arity 0).
                 if self.program.tracing {
-                    self.code.push(Instruction::TracePass(self.path.clone()));
+                    self.code.push(Instruction::EvaluateHeld(
+                        Held::new(head, self.locals),
+                        false,
+                    ));
+                } else {
+                    self.held_child(head, 0, false)?;
                 }
-                return Ok(());
+                let inline = self.locals.is_empty()
+                    && super::guest::data_owner(head).is_some()
+                    && !args
+                        .iter()
+                        .any(|a| crate::runtime::unevaluated_wrapper_arg(a).is_some());
+                return self.application(start, expr, inline.then_some(args));
             }
             Expr::Call { head, args } => (
                 expr_as_symbol(head).ok_or_else(|| error("unsupported computed head"))?,
                 args.as_ref(),
             ),
         };
+        let mut eager = false;
         if !name.is_system() {
             let local = self
                 .locals
                 .iter()
                 .rposition(|slot| *slot == Parameter::Named(*name));
-            // A direct Unevaluated on a guest data head needs the same
-            // per-position restoration as an absent System constructor.
-            if local.is_none()
-                && args
-                    .iter()
-                    .any(|a| crate::runtime::unevaluated_wrapper_arg(a).is_some())
-            {
-                self.reads.unclassified().vm_build_spec(*name)?;
-                return self.emit_build(*name, expr, args);
-            }
             let inert_args = args.iter().all(|a| {
                 crate::runtime::expr_is_self_evaluating_atom(a)
                     || literal_list(a)
@@ -453,27 +486,19 @@ impl Compiler<'_, '_> {
                         .is_some_and(|s| self.locals.contains(&Parameter::Named(*s)))
             });
             if local.is_some() || !inert_args {
-                // Capture the callable before its arguments can change the binding.
-                self.code.push(match local {
-                    Some(slot) => Instruction::Local(slot),
-                    None => Instruction::Push(Expr::Atom(Atom::Symbol(*name))),
+                let symbol = Expr::Atom(Atom::Symbol(*name));
+                self.code.push(if local.is_some() {
+                    Instruction::EvaluateHeld(Held::new(&symbol, self.locals), false)
+                } else {
+                    Instruction::Push(symbol)
                 });
-                let check = self.code.len();
-                self.code
-                    .push(Instruction::Guest(super::guest::Op::CheckHead));
-                self.argument_range(args)?;
-                self.code
-                    .push(Instruction::Guest(super::guest::Op::Apply(args.len())));
-                let end = self.code.len();
-                self.has_inline_arguments = true;
-                self.code[check] = Instruction::Guest(super::guest::Op::PrepareArguments(
-                    Held::new(expr, self.locals),
-                    end,
-                ));
-                if self.program.tracing {
-                    self.code.push(Instruction::TracePass(self.path.clone()));
-                }
-                return Ok(());
+                // A lexical head or direct Unevaluated needs the resolved
+                // plan, including the alternate argument vector on a miss.
+                let inline = local.is_none()
+                    && !args
+                        .iter()
+                        .any(|a| crate::runtime::unevaluated_wrapper_arg(a).is_some());
+                return self.application(start, expr, inline.then_some(args));
             }
             self.argument_range(args)?;
             if args.len() == 1 {
@@ -488,6 +513,14 @@ impl Compiler<'_, '_> {
         } else {
             let route = self.checked_route(*name)?;
             let opcode = route.and_then(|d| d.opcode).unwrap_or("");
+            eager = route.is_some_and(|d| d.primitive());
+            if eager
+                && args
+                    .iter()
+                    .any(|arg| crate::runtime::unevaluated_wrapper_arg(arg).is_some())
+            {
+                return self.emit_build(*name, expr, args);
+            }
             match (opcode, args) {
                 ("Slot", [index]) => {
                     let slot = crate::runtime::expr_as_non_negative_usize(index)
@@ -504,6 +537,14 @@ impl Compiler<'_, '_> {
                         self.child(arg, i, false)?;
                     }
                     self.code.push(Instruction::Plus(*name, args.len()));
+                }
+                _ if eager => {
+                    for (i, arg) in args.iter().enumerate() {
+                        self.held_child(arg, i, false)?;
+                    }
+                    self.code.push(Instruction::Guest(super::guest::Op::Primitive(
+                        *name, args.len(),
+                    )));
                 }
                 // A direct escape belongs to HoldAll preparation. It must
                 // run before the first held statement, not at its position
@@ -552,8 +593,9 @@ impl Compiler<'_, '_> {
                     if top && self.locals.is_empty() && self.literal_definition(lhs, rhs) => {}
                 ("Map" | "Scan", [function, source])
                     if !name.is_system_name("Map")
-                        || !self.reads.library(*name)
-                        || canonical_call_args(function, "Function").is_some() => {
+                        || !self.map_needs_application(args)
+                            && (!self.reads.library(*name)
+                                || canonical_call_args(function, "Function").is_some()) => {
                     let mode = if name.is_system_name("Map") {
                         Traversal::Map
                     } else {
@@ -603,7 +645,14 @@ impl Compiler<'_, '_> {
                 }
             }
         }
-        if name.is_system_name("CompoundExpression") {
+        // A terminal user call still participates in fixed point / stability
+        // invalidation even when its operands needed no preparation. Nested
+        // literal operands retain their compact instruction schedule.
+        if top && !name.is_system()
+            || name.is_system_name("CompoundExpression")
+            || matches!(self.code.last(), Some(Instruction::LogicResult(..)))
+            || eager && !(name.is_system_name("Print") && scalar_literals(args))
+        {
             let end = self.code.len();
             self.code
                 .completions

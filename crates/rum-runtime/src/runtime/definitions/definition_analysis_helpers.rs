@@ -233,7 +233,7 @@ pub(in crate::runtime) fn valid_upvalue_tag_position(expr: &Expr, tag: &Symbol) 
     upvalue_tag_symbol_at_position(expr).is_some_and(|symbol| symbol == tag)
 }
 
-fn upvalue_tag_symbol_at_position(expr: &Expr) -> Option<&Symbol> {
+pub(in crate::runtime) fn upvalue_tag_symbol_at_position(expr: &Expr) -> Option<&Symbol> {
     expr_as_symbol(expr).or_else(|| match expr {
         Expr::Call { head, .. } => expr_as_symbol(head),
         _ => None,

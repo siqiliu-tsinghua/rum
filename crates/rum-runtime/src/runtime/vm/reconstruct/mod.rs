@@ -67,6 +67,8 @@ pub(in crate::runtime) struct Reconstruction {
     checked_exact: bool,
     collection: Option<Box<all_matches::Collection>>,
     pub(super) option_scope: Option<OptionValueScope>,
+    /// A compound head's application remains pending until lookup misses.
+    pub(super) application: Option<Box<super::prepared::Application>>,
     exception: Option<Box<crate::runtime::kernel_data::control_data::VmExceptions>>,
 }
 
@@ -116,6 +118,7 @@ impl Reconstruction {
             checked_exact: false,
             collection: None,
             option_scope: None,
+            application: None,
             exception: None,
         }
     }
@@ -138,6 +141,7 @@ impl Reconstruction {
             checked_exact: false,
             collection: None,
             option_scope: None,
+            application: None,
             exception: Some(Box::new(continuation)),
         };
         frame.begin_match(s, &pattern, value);
@@ -166,6 +170,9 @@ impl Reconstruction {
                 scope.explicit().capacity(),
                 size_of::<crate::runtime::options::SymbolOptionEntry>(),
             );
+        }
+        if self.application.is_some() {
+            v.visit_vm_capacity(1, size_of::<super::prepared::Application>());
         }
         if let Some(e) = &self.exception {
             e.visit_capacity(v);

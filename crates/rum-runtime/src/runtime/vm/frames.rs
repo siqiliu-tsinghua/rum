@@ -30,12 +30,53 @@ pub(in crate::runtime) struct Code {
     pub(super) entry_noted: bool,
     pub(super) last_pc: usize,
     pub(super) next_completion: usize,
+    /// Number of passes already begun for this block's root expression.
+    /// Inline operands start their own count, not their caller's.
+    pub(super) passes: usize,
+    /// This root only executes the resolved stage of a caller's pass. The
+    /// original call (not the intermediate reheaded syntax) owns completion.
+    pub(super) delegated: bool,
     pub(super) base: usize,
     pub(super) locals: Vec<Expr>,
     pub(super) trace_source: Option<Expr>,
 }
 
 impl Code {
+    /// Compact instructions such as InputString and literal Print can
+    /// deliver a stable answer without a FinishCall. At the budget edge a
+    /// *change* still requires another pass. Sources are in increasing end
+    /// order and skipped arms have no issued instruction in their range.
+    #[cold]
+    pub(super) fn check_compact_pass(
+        &self,
+        block: &super::bytecode::Block,
+        values: &[Expr],
+        limit: usize,
+    ) -> Result<(), EvalError> {
+        let Some(answer) = values.get(self.base..).and_then(|args| args.last()) else {
+            return Ok(());
+        };
+        let changed = |expr| {
+            super::control::Held::instantiate_source(expr, &block.parameters, &self.locals)
+                != *answer
+        };
+        if limit <= 1 {
+            let start = block.sources.partition_point(|(_, end, _)| *end < self.pc);
+            for (first, end, source) in &block.sources[start..] {
+                if *end != self.pc {
+                    break;
+                }
+                if *first <= self.last_pc && self.last_pc < *end && changed(source) {
+                    return Err(EvalError::EvaluationPassLimitExceeded { limit });
+                }
+            }
+        }
+        if self.pc == block.len() && !self.delegated && block.root.as_ref().is_some_and(changed) {
+            return Err(EvalError::EvaluationPassLimitExceeded { limit });
+        }
+        Ok(())
+    }
+
     pub(super) fn new(
         block: usize,
         base: usize,
@@ -50,6 +91,8 @@ impl Code {
             entry_noted: false,
             last_pc: 0,
             next_completion: 0,
+            passes: 1,
+            delegated: false,
             base,
             locals,
             trace_source,
@@ -75,6 +118,8 @@ pub(in crate::runtime) struct Each {
     base: usize,
     pub(super) captures: Vec<Expr>,
     callback: Callback,
+    /// A full application owns its own pass, including its trace event.
+    applied: bool,
 }
 
 impl Each {
@@ -94,6 +139,7 @@ impl Each {
             base,
             captures,
             callback: trace.map_or(Callback::Compiled, Callback::Traced),
+            applied: false,
         }
     }
 
@@ -137,6 +183,7 @@ impl Each {
         session: &mut Session,
         values: &mut Vec<Expr>,
         program: &mut Program,
+        caller: Option<&Frame>,
     ) -> Result<Option<Code>, EvalError> {
         let results = match self.mode {
             Traversal::Map => self.next,
@@ -149,7 +196,11 @@ impl Each {
             ));
         }
         if self.next > 0 {
-            if let (Callback::Traced(trace), Some(value)) = (&mut self.callback, values.last()) {
+            if self.applied {
+                self.applied = false;
+            } else if let (Callback::Traced(trace), Some(value)) =
+                (&mut self.callback, values.last())
+            {
                 trace.returned(session, value)?;
             }
             if self.mode == Traversal::Scan {
@@ -168,8 +219,18 @@ impl Each {
             }
             locals.push(arg.clone());
             let arguments = &locals[self.captures.len()..];
-            let source = match &mut self.callback {
-                Callback::Traced(trace) => Some(trace.body(arguments)?),
+            // As in Fold, an earlier callback may have rebound any non-
+            // scalar. Recheck preparation (also wrappers and upvalues) for
+            // this element only. Keep the caller and prefix in place.
+            let application = match &self.callback {
+                _ if self.mode == Traversal::Map
+                    && !crate::runtime::expr_is_self_evaluating_atom(arg) =>
+                {
+                    let Some(Frame::Code(code)) = caller else {
+                        return Err(error("missing Map application owner"));
+                    };
+                    Some(code.map_function(&program.blocks[code.block])?)
+                }
                 // Earlier callbacks can bind a symbol in a later argument.
                 // Only immutable scalar arguments can skip guest preparation.
                 Callback::PreparedFold(function)
@@ -177,24 +238,34 @@ impl Each {
                         matches!(arg, Expr::Atom(Atom::Integer(_) | Atom::String(_)))
                     }) =>
                 {
-                    let call = Expr::call(function.clone(), arguments.to_vec());
-                    let code = program.temporary_code(session, call, values.len(), false, None)?;
-                    #[cfg(test)]
-                    if let Some(key) = program.blocks[self.body].body_listener {
-                        let block = &mut program.blocks[code.block];
-                        let apply = block
-                            .iter()
-                            .rposition(|i| {
-                                matches!(
-                                    i,
-                                    super::bytecode::Instruction::Guest(super::guest::Op::Apply(_))
-                                )
-                            })
-                            .ok_or_else(|| error("missing prepared callback application"))?;
-                        block.callback_apply = Some((apply, key));
-                    }
-                    return Ok(Some(code));
+                    Some(function.clone())
                 }
+                _ => None,
+            };
+            if let Some(function) = application {
+                self.applied = true;
+                let call = Expr::call(function, arguments.to_vec());
+                let code = program.temporary_code(session, call, values.len(), false, None)?;
+                #[cfg(test)]
+                if let Some(key) = program.blocks[self.body].body_listener {
+                    let block = &mut program.blocks[code.block];
+                    let apply = block
+                        .iter()
+                        .rposition(|i| {
+                            matches!(
+                                i,
+                                super::bytecode::Instruction::Guest(
+                                    super::guest::Op::PrepareArguments(..)
+                                )
+                            )
+                        })
+                        .ok_or_else(|| error("missing prepared callback application"))?;
+                    block.callback_apply = Some((apply, key));
+                }
+                return Ok(Some(code));
+            }
+            let source = match &mut self.callback {
+                Callback::Traced(trace) => Some(trace.body(arguments)?),
                 _ => None,
             };
             return Ok(Some(Code::new(self.body, values.len(), locals, source)));

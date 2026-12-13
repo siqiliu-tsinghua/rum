@@ -157,6 +157,14 @@ impl crate::runtime::suspension::SuspensionFrame for TryApplyFunctionSuspensionF
 
 #[cfg(any(test, feature = "suspension-vm"))]
 impl Session {
+    pub(in crate::runtime) fn vm_invalid_key_application(
+        &mut self,
+        head: &Expr,
+        args: &[Expr],
+    ) -> Option<Expr> {
+        self.invalid_callable_key_application(head, args)
+    }
+
     pub(in crate::runtime) fn vm_finish_function_application(
         &mut self,
         outcome: Result<Expr, EvalError>,

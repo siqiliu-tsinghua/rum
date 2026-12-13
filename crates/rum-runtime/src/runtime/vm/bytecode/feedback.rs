@@ -133,6 +133,32 @@ impl Compiler<'_, '_> {
         Ok(())
     }
 
+    pub(super) fn constructor_escapes(args: &[Expr]) -> bool {
+        args.iter().any(|arg| {
+            ["Evaluate", "Unevaluated", "Sequence"]
+                .iter()
+                .any(|wrapper| canonical_call_args(arg, wrapper).is_some())
+        })
+    }
+
+    /// Only the plain literal Function fits the inline callback ABI. On
+    /// attributed Functions or constructor escapes use Map's installed
+    /// syntax producer; it needs no cursor driver. FinishCall owns the calls.
+    pub(super) fn map_needs_application(&self, args: &[Expr]) -> bool {
+        let [function, source] = args else {
+            return false;
+        };
+        canonical_call_args(function, "Function").is_some_and(|parts| {
+            !matches!(self.checked_route(Symbol::system("Function")), Ok(Some(d)) if d.opcode == Some("Function"))
+                || Self::constructor_escapes(parts)
+                || parse_function(function)
+                    .is_some_and(|f| parts.len() > 2 || !f.attributes().is_empty())
+                // A direct escape belongs to Map's own argument plan.
+                // Wrappers on individual elements are checked at application.
+                || Self::constructor_escapes(std::slice::from_ref(source))
+        })
+    }
+
     pub(super) fn extended(
         &mut self,
         route: Option<Descriptor>,
@@ -206,23 +232,14 @@ impl Compiler<'_, '_> {
                 .push(Instruction::Guest(Op::Feedback(name, args.len(), body)));
         } else {
             match (opcode, args) {
+                ("Function", _) if Self::constructor_escapes(args) => {
+                    self.emit_build(name, expr, args)?
+                }
                 ("Function", _) if parse_function(expr).is_some() => {
                     self.code.push(Instruction::Guest(Op::Function(Held::new(
                         expr,
                         self.locals,
                     ))));
-                }
-                (
-                    "Print" | "Times" | "Min" | "Equal" | "Less" | "LessEqual" | "EvenQ" | "OddQ"
-                    | "IntegerQ" | "Throw" | "Subtract" | "Divide" | "Length" | "SameQ" | "Reverse"
-                    | "Unequal" | "ToUpperCase" | "Power" | "Greater" | "Mod" | "Identity",
-                    _,
-                ) => {
-                    for (i, arg) in args.iter().enumerate() {
-                        self.held_child(arg, i, false)?;
-                    }
-                    self.code
-                        .push(Instruction::Guest(Op::Primitive(name, args.len())));
                 }
                 ("Association", _)
                     if args.iter().all(|arg| {
@@ -305,7 +322,8 @@ impl Compiler<'_, '_> {
                         opcode,
                         "If" | "CompoundExpression" | "Values" | "Association"
                     )
-                    || (opcode == "Map" && self.reads.library(name)) =>
+                    || (opcode == "Map"
+                        && (self.reads.library(name) || self.map_needs_application(args))) =>
                 {
                     let attrs = self.attributes(name);
                     let ordinary = self.reads.ordinary(name);

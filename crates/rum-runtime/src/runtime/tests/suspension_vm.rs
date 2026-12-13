@@ -139,12 +139,19 @@ fn unsupported_patterns_heads_and_operands_are_rejected() {
         .unwrap();
     assert_eq!(table.value, session.lower_text("{1,2,6}").unwrap());
     assert!(table.messages.is_empty());
-    for source in [
-        "f[x__, y_] := x",
-        "Map[g,{1}]",
-        r#"Plus[1,"x"]"#,
-        "Scan[Function[x,x], 1]",
+    for (source, expected) in [
+        (r#"Plus[1,"x"]"#, r#"Plus[1,"x"]"#),
+        (r#"Plus[1,"x",2]"#, r#"Plus[3,"x"]"#),
     ] {
+        let done = session.eval_request(source).unwrap();
+        assert_eq!(done.value, session.lower_text(expected).unwrap());
+        assert!(done.messages.is_empty());
+    }
+    assert!(
+        matches!(session.eval_request("Plus[1,Slot[17]]").unwrap_err().error,
+        SessionRequestError::Other {message} if message.contains("unbound function slot"))
+    );
+    for source in ["f[x__, y_] := x", "Map[g,{1}]", "Scan[Function[x,x], 1]"] {
         let failure = session.eval_request(source).unwrap_err();
         assert!(
             matches!(failure.error, SessionRequestError::Other {message} if message.starts_with("suspension VM:")),
