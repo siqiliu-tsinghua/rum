@@ -115,7 +115,7 @@ impl Session {
                     }
 
                     let data_symbol = expr_as_symbol(&head)
-                        .filter(|symbol| symbol.context() == SYSTEM_CONTEXT)
+                        .filter(|symbol| self.literal_data_eligible(symbol))
                         .map(Symbol::name);
                     match data_symbol {
                         Some("Association") => {

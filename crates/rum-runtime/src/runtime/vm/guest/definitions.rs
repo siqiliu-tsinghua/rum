@@ -43,18 +43,25 @@ pub(in crate::runtime::vm) fn has_own_guards(s: &Session, name: Symbol) -> bool 
 }
 
 pub(in crate::runtime::vm) fn supported_upvalues(s: &Session) -> bool {
-    s.definitions
-        .values()
-        .all(|d| d.up_values.iter().all(|r| supported_upvalue_target(&r.lhs)))
+    s.definitions.values().all(|d| {
+        d.up_values
+            .iter()
+            .all(|r| supported_upvalue_target(s, &r.lhs))
+    })
 }
 
-pub(in crate::runtime) fn supported_upvalue_target(lhs: &Expr) -> bool {
-    let lhs = match call_items_with_head(lhs, &system_expr("Condition")) {
+fn unguarded_target(lhs: &Expr) -> &Expr {
+    match call_items_with_head(lhs, &system_expr("Condition")) {
         Some([inner, _]) => inner,
         _ => lhs,
-    };
+    }
+}
+
+pub(in crate::runtime::vm) fn supported_upvalue_target(s: &Session, lhs: &Expr) -> bool {
+    let lhs = unguarded_target(lhs);
     matches!(lhs, Expr::Call { head, .. } if expr_as_symbol(head).is_some_and(|h|
-        !h.is_system() || matches!(h.name(), "Plus" | "Times" | "Subtract" | "Divide")))
+        !h.is_system() || matches!(h.name(), "Plus" | "Times" | "Subtract" | "Divide")
+            || s.vm_build_target(*h)))
 }
 
 // Only these matcher nodes are wholly structural. Guards, option defaults,
@@ -101,7 +108,14 @@ fn simple_pattern(expr: &Expr, typed: bool, definitions: bool) -> bool {
     true
 }
 
-pub(in crate::runtime::vm) fn supported_definition(lhs: &Expr) -> bool {
+pub(in crate::runtime::vm) fn supported_definition(s: &Session, lhs: &Expr) -> bool {
+    // A Build can scan the same structural operand patterns as a user
+    // call. Do not widen the pattern subset for ordinary native handlers.
+    if let Expr::Call { head, args } = unguarded_target(lhs) {
+        if expr_as_symbol(head).is_some_and(|h| s.vm_build_target(*h)) {
+            return args.iter().all(|arg| simple_pattern(arg, true, true));
+        }
+    }
     options_definition(lhs)
         || simple_pattern(lhs, true, true)
         || call_items_with_head(lhs, &system_expr("MessageName")).is_some()

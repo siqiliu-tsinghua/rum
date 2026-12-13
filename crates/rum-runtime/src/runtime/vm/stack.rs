@@ -14,7 +14,10 @@ impl Block {
             while ends.last().is_some_and(|&end| end <= pc) {
                 ends.pop();
             }
-            if let Instruction::Guest(super::guest::Op::PrepareArguments(_, end)) = instruction {
+            if let Instruction::Guest(
+                super::guest::Op::PrepareArguments(_, end) | super::guest::Op::ResolveBuild(end),
+            ) = instruction
+            {
                 ends.push(*end);
                 max = max.max(ends.len());
             }

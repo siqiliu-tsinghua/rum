@@ -29,12 +29,93 @@ impl Session {
     /// in a bare session its arguments still use those live attributes.
     pub(super) fn vm_unregistered_head(&self, name: &Symbol) -> bool {
         name.is_system()
-            && name.identity().is_none()
+            // An identity-bearing data constructor has no canonical ABI. Do
+            // not relax the rejection of identity-distinct instructions.
+            && (name.identity().is_none() || {
+                let canonical = Symbol::system(name.name());
+                super::routes::descriptor(&canonical).map_or_else(
+                    || self.builtin_dispatch_spec_for_symbol(&canonical).is_none_or(|s| s.handler.is_none()),
+                    |d| d.build,
+                )
+            })
             && self.builtin_dispatch_spec_for_symbol(name).is_none()
             && !self.removed_symbols.contains(name)
             && !self.declared_stubs.contains(name)
-            && self.dynamic_own_value_binding(name).is_none()
-            && self.definitions.get(name).is_none_or(|d| d.is_empty())
+    }
+
+    pub(super) fn vm_metadata_head(&self, name: Symbol) -> bool {
+        self.engine.metadata_epoch(name).is_some()
+            && self
+                .builtin_dispatch_spec_for_symbol(&name)
+                .is_some_and(|s| s.dispatch == BuiltinDispatch::None && s.handler.is_none())
+    }
+
+    /// The walker's hold-literal shortcut depends on the original binding
+    /// and an unchanged hold plan. Decline it on live VM work, including a
+    /// replacement: the ordinary stability test then sees the installed ABI.
+    #[inline]
+    pub(in crate::runtime) fn vm_hold_requires_dispatch(&self, name: Symbol) -> bool {
+        matches!(
+            name.name(),
+            "Hold" | "HoldAll" | "HoldPattern" | "HoldAllComplete" | "HoldComplete"
+        ) && self.engine.enabled()
+            && self.vm_live_hold(name)
+    }
+
+    #[inline(never)]
+    fn vm_live_hold(&self, name: Symbol) -> bool {
+        let spec = self.builtin_dispatch_spec_for_symbol(&name);
+        self.engine.state(super::routes::descriptor(&name), spec) != super::routes::State::Canonical
+            || self.definitions.contains_key(&name)
+            || spec.is_some_and(|spec| {
+                self.attribute_set_for_symbol(&name) != spec.attributes
+                    || !self.capability_policy.allows(spec.capability)
+                    || self.has_up_value_definitions
+                        && !spec
+                            .attributes
+                            .contains(crate::runtime::Attribute::HoldAllComplete)
+            })
+    }
+
+    /// Only System calls with a real Build path can use its definition
+    /// scan. A new handler on a reserved name cannot borrow this admission.
+    pub(super) fn vm_build_target(&self, name: Symbol) -> bool {
+        name.is_system()
+            && (super::routes::descriptor(&name)
+                .map_or_else(|| self.vm_unregistered_head(&name), |d| d.build)
+                || self.vm_metadata_head(name))
+            && self.vm_build_spec(name).is_ok()
+    }
+
+    /// No handler is needed for guest data or for metadata. The native
+    /// owner is installation-attested; the kernel wrappers must additionally
+    /// be the actual core literal/escape specs. A merged fallback is neither.
+    pub(super) fn vm_build_spec(&self, name: Symbol) -> Result<Option<BuiltinSpec>, EvalError> {
+        use super::routes::{Owner, State, descriptor};
+        if !name.is_system() && super::guest::supported_user_attributes(self, &name) {
+            return Ok(None);
+        }
+        let route = descriptor(&name);
+        let spec = self.builtin_dispatch_spec_for_symbol(&name);
+        match self.engine.state(route, spec) {
+            State::Absent | State::Structural if self.vm_unregistered_head(&name) => Ok(None),
+            State::Structural if route.is_some_and(|d| d.build) => Ok(None),
+            State::Canonical
+                if spec.is_some_and(|s| s.dispatch == BuiltinDispatch::Ordinary)
+                    && route.is_some_and(|d| {
+                        d.build
+                            && (d.owner == Owner::Native
+                                || spec
+                                    == crate::runtime::default_builtin_dispatch_spec_for_symbol(
+                                        &name,
+                                    ))
+                    }) =>
+            {
+                Ok(spec)
+            }
+            _ if self.vm_metadata_head(name) => Ok(None),
+            _ => Err(error(&format!("invalid structural VM binding for {name}"))),
+        }
     }
 
     pub(in crate::runtime) fn vm_inert_arithmetic_tag(&self, name: &Symbol) -> bool {
@@ -193,13 +274,29 @@ impl Machine {
         head: Expr,
         args: SharedArgs,
     ) -> Result<(), EvalError> {
+        self.scan_prepared(s, head, args, None)
+    }
+
+    pub(super) fn scan_prepared(
+        &mut self,
+        s: &mut Session,
+        head: Expr,
+        args: SharedArgs,
+        build: Option<(Symbol, Option<SharedArgs>)>,
+    ) -> Result<(), EvalError> {
         self.active_evaluations.enter(
             self.frames.len() + 1,
             s.evaluation_epoch,
             Expr::call_with_shared_args(head.clone(), args.clone()),
         )?;
         self.frames.push(Frame::Reconstruct(Box::new(
-            super::reconstruct::Reconstruction::definitions(s, head, args, self.values.len()),
+            super::reconstruct::Reconstruction::definitions(
+                s,
+                head,
+                args,
+                self.values.len(),
+                build,
+            ),
         )));
         Ok(())
     }

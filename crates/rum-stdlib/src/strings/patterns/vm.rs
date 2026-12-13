@@ -40,6 +40,21 @@ struct Strings {
 pub(crate) fn start(s: &mut Session, name: Symbol, args: SharedArgs) -> library::Result {
     let n = name.name();
     let residual = || Next::Done(Expr::call_with_shared_args(system_expr(n), args.clone()));
+    // Like the guarded pattern consumers, diagnose malformed bounds on
+    // the prepared lhs before parsing rules or evaluating any options.
+    if let Some(bad) = args.get(1).and_then(first_invalid_string_repeated_bounds) {
+        let range = rum_runtime::core_builtin_specs()
+            .iter()
+            .find(|spec| spec.name == bad.symbol)
+            .and_then(|spec| spec.messages.iter().find(|m| m.tag == "range"))
+            .ok_or_else(invalid)?;
+        s.push_message(
+            bad.symbol,
+            range.tag,
+            range.template.replace("`1`", &bad.spec.to_string()),
+        );
+        return Ok(residual());
+    }
     if args.len() == 1 {
         return Ok(residual());
     }

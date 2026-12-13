@@ -277,7 +277,14 @@ impl Machine {
         for frame in frames {
             if let Frame::Code(code) = frame {
                 if code.pc != 0 {
-                    blocks[code.block].check_issue(s, code.last_pc)?;
+                    if let Some(i) = blocks[code.block].check_issue(s, code.last_pc)? {
+                        // A redirected List delegates to a new child and has
+                        // already retired its old completion. Otherwise this
+                        // is a change during the first operand, not at entry.
+                        if i >= code.next_completion {
+                            return Err(error("stale VM argument preparation for List"));
+                        }
+                    }
                 }
             }
         }

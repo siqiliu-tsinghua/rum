@@ -138,6 +138,16 @@ impl Feedback {
             None
         };
         let step = driver(session, self.name, &self.args, &mut self.cursor, answer)?;
+        // These phases request a callback, not construction of guest data.
+        // A scalar ownvalue can head data but cannot serve as a function.
+        // Validate the actual request (an empty fold may never issue one).
+        if let Step::Evaluate(Expr::Call { head, .. }) = &step {
+            if matches!(self.cursor, Cursor::Fold(_) | Cursor::Predicate(_))
+                && crate::runtime::expr_is_self_evaluating_atom(head)
+            {
+                return Err(super::error("unsupported computed head"));
+            }
+        }
         self.awaiting_answer = matches!(step, Step::Evaluate(_));
         Ok(step)
     }

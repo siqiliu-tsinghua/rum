@@ -391,6 +391,9 @@ impl Compiler<'_, '_> {
                 self.code.push(Instruction::Push(expr.clone()));
                 return Ok(());
             }
+            Expr::Call { head, args } if crate::runtime::expr_is_self_evaluating_atom(head) => {
+                return self.scalar_data(expr, head, args);
+            }
             Expr::Call { head, args } if expr_as_symbol(head).is_none() => {
                 if let Some(function) = crate::runtime::parse_function(head) {
                     if !function.attributes().is_empty() {
@@ -433,6 +436,16 @@ impl Compiler<'_, '_> {
                 .locals
                 .iter()
                 .rposition(|slot| *slot == Parameter::Named(*name));
+            // A direct Unevaluated on a guest data head needs the same
+            // per-position restoration as an absent System constructor.
+            if local.is_none()
+                && args
+                    .iter()
+                    .any(|a| crate::runtime::unevaluated_wrapper_arg(a).is_some())
+            {
+                self.reads.unclassified().vm_build_spec(*name)?;
+                return self.emit_build(*name, expr, args);
+            }
             let inert_args = args.iter().all(|a| {
                 crate::runtime::expr_is_self_evaluating_atom(a)
                     || literal_list(a)
@@ -484,37 +497,26 @@ impl Compiler<'_, '_> {
                     self.code.push(Instruction::Local(slot));
                     return Ok(());
                 }
-                ("List", _) => self.emit_list(*name, args)?,
-                ("Derivative", _) => self.emit_list(*name, args)?,
+                ("List", _) => return self.emit_list(*name, expr, args),
+                ("Derivative", _) => return self.emit_build(*name, expr, args),
                 ("Plus", _) => {
                     for (i, arg) in args.iter().enumerate() {
                         self.child(arg, i, false)?;
                     }
                     self.code.push(Instruction::Plus(*name, args.len()));
                 }
+                // A direct escape belongs to HoldAll preparation. It must
+                // run before the first held statement, not at its position
+                // in the statement sequence. Keep ordinary blocks inline.
+                ("CompoundExpression", _) if args.iter().any(|a|
+                    crate::runtime::evaluate_wrapper_arg(a).is_some()
+                        || crate::runtime::unevaluated_wrapper_arg(a).is_some()) => {
+                    self.extended(route, *name, expr, args)?;
+                    return Ok(());
+                }
                 ("CompoundExpression", _) => {
                     let guard = self.guard(*name);
-                    let mut emitted = false;
-                    for (i, arg) in args.iter().enumerate() {
-                        if let Some(items) = canonical_call_args(arg, "Sequence")
-                            .filter(|_| !self.attributes(*name).sequence_hold())
-                        {
-                            self.path.push(i);
-                            for (j, item) in items.iter().enumerate() {
-                                if emitted { self.code.push(Instruction::Discard); }
-                                self.held_child(item, j, top)?;
-                                emitted = true;
-                            }
-                            self.path.pop();
-                        } else {
-                            if emitted { self.code.push(Instruction::Discard); }
-                            self.held_child(arg, i, top)?;
-                            emitted = true;
-                        }
-                    }
-                    if !emitted {
-                        self.code.push(Instruction::Push(system_expr("Null")));
-                    }
+                    self.compound_items(args, top, Some(*name))?;
                     self.finish_guard(guard, *name);
                 }
                 ("If", _) if args.iter().any(|arg| matches!(arg, Expr::Call { head, .. }
@@ -601,7 +603,7 @@ impl Compiler<'_, '_> {
                 }
             }
         }
-        if name.is_system() && matches!(name.name(), "List" | "CompoundExpression") {
+        if name.is_system_name("CompoundExpression") {
             let end = self.code.len();
             self.code
                 .completions

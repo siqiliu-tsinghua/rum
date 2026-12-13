@@ -23,6 +23,7 @@ const SYNTAX: &[&str] = &["List", "Derivative", "Slot", "Default"];
 const GROUPS: &[(Owner, &[&str])] = &[
     (Owner::Instruction, BUILTINS),
     (Owner::Structural, SYNTAX),
+    (Owner::Structural, super::catalog::DATA),
     (Owner::Feedback, super::feedback::FAMILY),
     (Owner::Prepared, super::prepared::FAMILY),
     (Owner::Scope, super::scope::FAMILY),
@@ -50,7 +51,7 @@ pub(super) enum Issue {
     Native,
     LazyConstructor,
     Association,
-    If,
+    PreparedControl,
 }
 
 #[derive(Clone, Copy)]
@@ -62,7 +63,9 @@ pub(super) struct Descriptor {
     pub issue: Option<Issue>,
     /// The compiler may select specialized forms only within this owner.
     pub opcode: Option<&'static str>,
-    pub structural_form: bool,
+    /// Resolve live preparation before operands and scan definitions before
+    /// constructing data or issuing the owner's terminal operation.
+    pub build: bool,
     drivers: u8,
 }
 
@@ -70,8 +73,37 @@ impl Descriptor {
     fn new(slot: usize, owner: Owner, name: &'static str) -> Self {
         // Secondary forms stay *inside* their primary owner's entry. E.g.
         // Fold with a compiled accumulator is not a second native Fold.
+        // Existing support names keep their single slot. The preparation
+        // plan does not confer a handler ABI on absent or metadata heads.
+        let build = match owner {
+            Owner::Structural => !SYNTAX.contains(&name),
+            Owner::Instruction => name == "Sequence",
+            // These selectors and XML conversions need the same live plan
+            // as their data. Only positive scalar lazy Part has a guest tail.
+            Owner::Native => matches!(
+                name,
+                "Part" | "Extract" | "FromXml" | "ToXml" | "Unevaluated"
+            ),
+            Owner::Lazy => matches!(name, "LazyList" | "UpTo"),
+            Owner::Scope => matches!(
+                name,
+                "Blank"
+                    | "Pattern"
+                    | "PatternTest"
+                    | "Condition"
+                    | "Exception"
+                    | "OptionsPattern"
+                    | "Hold"
+                    | "HoldComplete"
+                    | "Evaluate"
+                    | "Style"
+                    | "File"
+            ),
+            _ => false,
+        };
         let issue = match (owner, name) {
-            (Owner::Instruction, "If") => Some(Issue::If),
+            _ if build => None,
+            (Owner::Instruction, "If" | "CompoundExpression") => Some(Issue::PreparedControl),
             (Owner::Instruction, "Association") => Some(Issue::Association),
             (Owner::Instruction, "Map" | "Values") | (Owner::Scope, _) => Some(Issue::Scope),
             (Owner::Reconstruct, "Inner") => Some(Issue::Feedback),
@@ -88,29 +120,15 @@ impl Descriptor {
             owner,
             issue,
             drivers: driver_dependencies(owner, issue, name),
+            build,
             opcode: match (owner, name) {
+                _ if build => None,
                 (Owner::Instruction | Owner::Structural, _)
                 | (Owner::Feedback, "Fold")
                 | (Owner::Prepared, "Rule" | "SetDelayed")
                 | (Owner::Native, "Stack") => Some(name),
                 _ => None,
             },
-            structural_form: owner == Owner::Structural
-                || matches!(
-                    name,
-                    "Blank"
-                        | "Pattern"
-                        | "PatternTest"
-                        | "Condition"
-                        | "Exception"
-                        | "OptionsPattern"
-                        | "Hold"
-                        | "HoldComplete"
-                        | "LazyList"
-                        | "Style"
-                        | "UpTo"
-                        | "File"
-                ),
         }
     }
 
@@ -208,6 +226,8 @@ enum Grant {
     Catalog,
     /// A supplied handler and dispatch kind, never an instruction grant.
     Extension,
+    /// A supplied, strictly handlerless declaration: preparation, no ABI.
+    Metadata,
     /// Re-registering the catalog implementation is not a new host handler.
     Withdrawn,
     /// A metadata overlay may not promote a fallback handler at bind time.
@@ -280,6 +300,8 @@ impl Bindings {
         // only veto reuse; neither it nor a matching name grants an opcode.
         let grant = if spec.handler.is_none() && prior.is_some_and(|s| s.handler.is_some()) {
             Grant::Inherited
+        } else if spec.handler.is_none() && spec.dispatch == BuiltinDispatch::None {
+            Grant::Metadata
         } else if spec.handler.is_none()
             || spec.dispatch == BuiltinDispatch::None
             || (prior == Some(spec) && self.slots[slot].grant != Grant::Extension)
@@ -304,11 +326,13 @@ impl Bindings {
             }
         }
         // A catalog handler without a VM owner is *not* a host extension.
-        // Preserve earlier host registrations not touched by this installer.
+        // Preserve earlier host registrations and genuinely handlerless
+        // metadata. The sparse slot binds the installed identity and epoch;
+        // a bare VM need not intern these names or reserve routes for them.
         let mut i = 0;
         self.slots.retain(|slot| {
             i += 1;
-            i <= COUNT || slot.generation <= since
+            i <= COUNT || slot.generation <= since || slot.grant == Grant::Metadata
         });
         self.slots.shrink_to_fit();
     }
@@ -348,6 +372,12 @@ impl Engine {
         version
     }
     pub(super) fn extension_epoch(&self, name: Symbol) -> Option<u64> {
+        self.registration_epoch(name, Grant::Extension)
+    }
+    pub(super) fn metadata_epoch(&self, name: Symbol) -> Option<u64> {
+        self.registration_epoch(name, Grant::Metadata)
+    }
+    fn registration_epoch(&self, name: Symbol, grant: Grant) -> Option<u64> {
         let Mode::Vm(debug) = &self.mode else {
             return None;
         };
@@ -360,7 +390,7 @@ impl Engine {
             None => bindings.sparse(name.interned_id()).ok()?,
         };
         let binding = bindings.slots[slot];
-        (binding.grant == Grant::Extension).then_some(binding.generation)
+        (binding.grant == grant).then_some(binding.generation)
     }
     pub(super) fn state(&self, desc: Option<Descriptor>, spec: Option<BuiltinSpec>) -> State {
         let Some(d) = desc else {
@@ -380,7 +410,10 @@ impl Engine {
             Some(s) if s.handler.is_some() && s.dispatch != BuiltinDispatch::None => {
                 State::Canonical
             }
-            _ if d.structural_form => State::Structural,
+            Some(s) if d.build && s.handler.is_none() && s.dispatch == BuiltinDispatch::None => {
+                State::Structural
+            }
+            None if d.owner == Owner::Structural && !d.build => State::Structural,
             _ => State::Absent,
         }
     }

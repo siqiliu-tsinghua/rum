@@ -129,6 +129,11 @@ pub(super) fn default_system_attribute_set(symbol: &Symbol) -> AttributeSet {
 /// direct lookup so its binary stays byte-identical.
 #[cfg(any(test, feature = "suspension-vm"))]
 fn cached_system_attribute_set(symbol: &Symbol) -> AttributeSet {
+    // Generated identities share the text id, not the kernel spec. Never
+    // let such a lookup either borrow or populate the canonical slot.
+    if symbol.identity().is_some() {
+        return catalog_system_attribute_set(symbol);
+    }
     static CACHE: OnceLock<Mutex<Vec<Option<AttributeSet>>>> = OnceLock::new();
 
     let cache = CACHE.get_or_init(|| Mutex::new(Vec::new()));

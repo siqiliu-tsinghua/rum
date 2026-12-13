@@ -83,7 +83,7 @@ impl Session {
         bloom: StabilityBloom,
     ) -> Option<(bool, StabilityBloom)> {
         let symbol = expr_as_symbol(head)?;
-        if symbol.context() != SYSTEM_CONTEXT {
+        if !self.literal_data_eligible(symbol) {
             return None;
         }
 
@@ -111,7 +111,7 @@ impl Session {
         remaining_depth: usize,
     ) -> Option<(bool, StabilityBloom)> {
         let symbol = expr_as_symbol(head)?;
-        if symbol.context() != SYSTEM_CONTEXT {
+        if !self.literal_data_eligible(symbol) {
             return None;
         }
 
@@ -556,6 +556,20 @@ impl Session {
                 || !definition.sub_values.is_empty()
                 || (!args_empty && !definition.up_values.is_empty())
         })
+    }
+
+    /// A literal shortcut must not hide a live VM call in a returned
+    /// expression (for example the wrapper constructed by Extract).
+    #[inline(always)]
+    fn literal_data_eligible(&self, symbol: &Symbol) -> bool {
+        if symbol.context() != SYSTEM_CONTEXT {
+            return false;
+        }
+        #[cfg(any(test, feature = "suspension-vm"))]
+        if self.vm_hold_requires_dispatch(*symbol) {
+            return false;
+        }
+        true
     }
 }
 

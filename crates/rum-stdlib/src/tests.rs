@@ -209,6 +209,8 @@ mod session_requests_transforms_resume_associations;
 mod stress_corpus;
 #[path = "tests/strings/mod.rs"]
 mod strings;
+#[path = "tests/structural_vm.rs"]
+mod structural_vm;
 #[path = "tests/structure_ops/mod.rs"]
 mod structure_ops;
 #[path = "tests/structured_exceptions.rs"]

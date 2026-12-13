@@ -23,6 +23,7 @@ impl Compiler<'_, '_> {
         let ranges = self.profile_ranges.len();
         let completions = self.code.completions.len();
         let sources = self.code.sources.len();
+        let builds = self.code.guards.builds.len();
         let checkpoint = self.program.watermark();
         let fallback = match self.child(expr, index, top) {
             Err(EvalError::VmError(message)) => Instruction::Reject(message),
@@ -37,8 +38,45 @@ impl Compiler<'_, '_> {
         self.code.truncate(start);
         self.code.completions.truncate(completions);
         self.code.sources.truncate(sources);
+        self.code.guards.builds.truncate(builds);
         self.profile_ranges.truncate(ranges);
         self.code.push(fallback);
+        Ok(())
+    }
+
+    /// A raw block still owns Sequence splicing. The prepared path already
+    /// spliced each argument once, including results of Evaluate escapes.
+    pub(super) fn compound_items(
+        &mut self,
+        args: &[Expr],
+        top: bool,
+        raw: Option<Symbol>,
+    ) -> Result<(), EvalError> {
+        let mut emitted = false;
+        for (i, arg) in args.iter().enumerate() {
+            if let Some(items) = canonical_call_args(arg, "Sequence")
+                .filter(|_| raw.is_some_and(|name| !self.attributes(name).sequence_hold()))
+            {
+                self.path.push(i);
+                for (j, item) in items.iter().enumerate() {
+                    if emitted {
+                        self.code.push(Instruction::Discard);
+                    }
+                    self.held_child(item, j, top)?;
+                    emitted = true;
+                }
+                self.path.pop();
+            } else {
+                if emitted {
+                    self.code.push(Instruction::Discard);
+                }
+                self.held_child(arg, i, top)?;
+                emitted = true;
+            }
+        }
+        if !emitted {
+            self.code.push(Instruction::Push(system_expr("Null")));
+        }
         Ok(())
     }
 
@@ -147,15 +185,17 @@ impl Compiler<'_, '_> {
 }
 
 impl Program {
-    /// The caller has prepared every operand and checked the installed If.
-    /// Compile the local read and its two held destinations directly.
-    pub(in crate::runtime::vm) fn prepared_if(
+    /// The caller has prepared every operand and checked the installed
+    /// instruction. Emit only the selected control operation, not a second
+    /// round of hold escapes.
+    pub(in crate::runtime::vm) fn prepared_control(
         &mut self,
         s: &Session,
+        name: Symbol,
         args: rum_core::SharedArgs,
         base: usize,
     ) -> Result<super::super::frames::Code, EvalError> {
-        let expr = Expr::call_with_shared_args(system_expr("If"), args.clone());
+        let expr = Expr::call_with_shared_args(Expr::Atom(Atom::Symbol(name)), args.clone());
         let block = self.blocks.len();
         let defs = self.definitions.len();
         let mut compiler = Compiler {
@@ -170,8 +210,14 @@ impl Program {
             profile_ranges: Vec::new(),
             has_inline_arguments: false,
         };
-        compiler.child(&args[0], 0, false)?;
-        compiler.if_branches(&expr, &args, false)?;
+        match (name.name(), args.as_ref()) {
+            ("If", [condition, _, ..]) => {
+                compiler.child(condition, 0, false)?;
+                compiler.if_branches(&expr, &args, false)?;
+            }
+            ("CompoundExpression", _) => compiler.compound_items(&args, false, None)?,
+            _ => return Err(error("invalid prepared control operation")),
+        }
         let ranges = compiler.profile_ranges;
         let mut code = compiler.code;
         if compiler.has_inline_arguments {

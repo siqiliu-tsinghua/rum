@@ -32,7 +32,6 @@ pub(super) fn start(
         ("Message", [target, ..]) => s.vm_message(target, &args),
         ("SetOptions", [_, _, ..]) => s.vm_set_options(&args),
         ("SetAttributes" | "ClearAttributes", _) => s.vm_update_attributes(name, args),
-        ("Evaluate", [body]) => Ok(Next::Eval(body.clone(), Phase::Tail)),
         ("ReleaseHold", [body]) => Ok(Next::Eval(
             release_hold_once(body).unwrap_or_else(|| body.clone()),
             Phase::Tail,
@@ -40,18 +39,10 @@ pub(super) fn start(
         // These native handlers either validate the call or construct its result.
         // FinishCall evaluates any generated callback on the current machine.
         (
-            "Evaluate" | "ReleaseHold" | "Map" | "MapIndexed" | "MapAll" | "MapThread" | "KeyMap"
+            "ReleaseHold" | "Map" | "MapIndexed" | "MapAll" | "MapThread" | "KeyMap"
             | "KeyValueMap" | "Values" | "Attributes" | "Failure",
             _,
         ) => s.invoke_vm_handler(handler, name, &args).map(Next::Return),
-        (
-            "Blank" | "PatternTest" | "Pattern" | "Condition" | "Exception" | "OptionsPattern"
-            | "Hold" | "HoldComplete",
-            _,
-        ) => Ok(Next::Return(Expr::call_with_shared_args(
-            system_expr(n),
-            args,
-        ))),
         (
             "Break" | "Continue" | "Exit" | "Begin" | "TestCreate" | "Abort" | "Return"
             | "MessageName" | "Unprotect" | "FailureQ" | "ThrowException" | "SeedRandom"

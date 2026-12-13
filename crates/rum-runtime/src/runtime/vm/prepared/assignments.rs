@@ -30,7 +30,10 @@ impl Prepared {
     ) -> Result<(), EvalError> {
         let set = Symbol::system("Set");
         if let Some(sym) = expr_as_symbol(&lhs) {
-            if sym.is_system() && !sym.is_system_name("$AssertFunction") {
+            if sym.is_system()
+                && !sym.is_system_name("$AssertFunction")
+                && (sym.name().starts_with('$') || !s.vm_build_target(*sym))
+            {
                 return Err(error("unsupported system Set target"));
             }
             values.push(s.resume_set_with_rhs(lhs, rhs)?);
@@ -73,7 +76,7 @@ impl Prepared {
                     self.selectors(selectors);
                 }
             } else {
-                if expr_as_symbol(head).is_some_and(|h| h.is_system())
+                if expr_as_symbol(head).is_some_and(|h| h.is_system() && !s.vm_build_target(*h))
                     && !is_system_symbol_name(head, "MessageName")
                     && !is_system_symbol_name(head, "Default")
                 {
@@ -161,12 +164,12 @@ impl Prepared {
                     op.name(),
                     "TagSet" | "TagSetDelayed" | "UpSet" | "UpSetDelayed"
                 ) && matches!(lhs, Expr::Call { .. })
-                    && !super::super::guest::supported_upvalue_target(&lhs)
+                    && !super::super::guest::supported_upvalue_target(s, &lhs)
                 {
                     return Err(error("unsupported upvalue target"));
                 }
                 if op.is_system_name("SetDelayed")
-                    && !super::super::guest::supported_definition(&lhs)
+                    && !super::super::guest::supported_definition(s, &lhs)
                 {
                     return Err(error("unsupported delayed definition pattern"));
                 }

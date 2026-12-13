@@ -409,13 +409,22 @@ impl Machine {
             // Frame-producing arms end the borrow here. Push their result
             // at one outer edge, sharing the large Frame return slot.
             let next_frame = loop {
-                block.check_issue(session, code.pc)?;
                 #[cfg(test)]
                 if code.pc == 0 {
+                    block.check_issue(session, code.pc)?;
                     session.vm_code_entry(code, parents, &self.program.blocks)?;
                     if let Some((watched, _, entries)) = &mut self.program.observed_body {
                         *entries += usize::from(block.root.as_ref() == Some(watched));
                     }
+                }
+                if let Some(i) = block.check_issue(session, code.pc)? {
+                    let (_, end, source) = &block.completions[i];
+                    code.issue_cold(session, offset)?;
+                    let call = source.instantiate(&code.locals);
+                    code.pc = *end;
+                    code.next_completion = i + 1;
+                    self.push_expression_compiled(session, call, false)?;
+                    continue 'turn;
                 }
                 let instruction = &block[code.pc];
                 match instruction {
@@ -517,6 +526,16 @@ impl Machine {
                         }
                         Op::PrepareArguments(source, end) => {
                             code.issue_cold(session, offset)?;
+                            if values
+                                .last()
+                                .and_then(expr_as_symbol)
+                                .is_some_and(|h| session.vm_build_target(*h))
+                            {
+                                let head = pop(values, base)?;
+                                let call = code.redirect_build(source, *end, head)?;
+                                self.push_expression_compiled(session, call, false)?;
+                                continue 'turn;
+                            }
                             break code.prepare_arguments(session, source, *end, values)?;
                         }
                         Op::CheckHead => {
@@ -547,6 +566,22 @@ impl Machine {
                             code.issue_cold(session, offset)?;
                             let value = pop(values, base)?;
                             self.parse_reply(session, value)?;
+                            continue 'turn;
+                        }
+                        Op::ResolveBuild(end) => {
+                            code.issue_cold(session, offset)?;
+                            let head = pop(values, base)?;
+                            if let Some(expr) = code.resolve_build(session, block, *end, head)? {
+                                self.push_expression_compiled(session, expr, false)?;
+                            }
+                            continue 'turn;
+                        }
+                        Op::Build(name, attrs, slots) => {
+                            code.issue_cold(session, offset)?;
+                            let args = take(values, base, slots.len())?;
+                            let (args, restore) =
+                                session.build_arguments(*name, *attrs, args, slots)?;
+                            self.build(session, *name, *attrs, args, restore)?;
                             continue 'turn;
                         }
                         Op::DispatchPrepared(name, splice, ordinary) => {
@@ -635,18 +670,23 @@ impl Machine {
                         } else {
                             args
                         };
+                        // Scalar literals never splice or thread, but Orderless
+                        // can still change their order before definition lookup.
+                        let head = Expr::Atom(Atom::Symbol(*name));
+                        let args = match session.attributes.get(name) {
+                            Some(attrs) => {
+                                session.normalize_call_args_shared(&head, args.into(), *attrs)
+                            }
+                            None => args.into(),
+                        };
                         if session
                             .definitions
                             .get(name)
                             .is_some_and(|d| !d.down_values.is_empty())
                         {
-                            self.scan_definitions(
-                                session,
-                                Expr::Atom(Atom::Symbol(*name)),
-                                args.into(),
-                            )?;
+                            self.scan_definitions(session, head, args)?;
                         } else {
-                            values.push(Expr::call(Expr::Atom(Atom::Symbol(*name)), args));
+                            values.push(Expr::call_with_shared_args(head, args));
                         }
                         continue 'turn;
                     }

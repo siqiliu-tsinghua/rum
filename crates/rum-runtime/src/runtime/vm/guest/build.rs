@@ -1,0 +1,237 @@
+//! Keep argument values on the machine stack until the single Build. Only
+//! a live, attested ordinary owner can consume them after definition lookup.
+use super::*;
+
+#[cfg(test)]
+mod tests;
+use crate::runtime::vm::bytecode::{Block, Instruction};
+use crate::runtime::vm::feedback::Step;
+use crate::runtime::{
+    AttributeSet, CallArgumentMode, CallArgumentPlan, ThreadingDispatch, append_prepared_argument,
+    append_prepared_list_argument, plan_call_argument_preparation, prepared_argument_splices,
+    prepared_list_argument_drops_nothing, unevaluated_wrapper_arg,
+};
+
+// The shared syntax helpers recognize System spellings. A host can also
+// supply a different symbol with the same text. That call remains data: it
+// is neither an Evaluate/Unevaluated escape nor a splicing Sequence.
+fn generated_call(expr: &Expr) -> bool {
+    matches!(expr, Expr::Call { head, .. } if expr_as_symbol(head).and_then(Symbol::identity).is_some())
+}
+
+pub(in crate::runtime::vm) fn plan_argument(
+    attrs: AttributeSet,
+    index: usize,
+    expr: Expr,
+) -> CallArgumentPlan {
+    if !generated_call(&expr) {
+        return plan_call_argument_preparation(attrs, index, expr);
+    }
+    CallArgumentPlan {
+        expr,
+        mode: if attrs.hold_attribute().holds_argument(index) {
+            CallArgumentMode::Hold
+        } else {
+            CallArgumentMode::Evaluate
+        },
+        allow_sequence_splice: !attrs.blocks_evaluate_override(),
+    }
+}
+
+pub(in crate::runtime::vm) fn append_argument(
+    prepared: &mut Vec<Expr>,
+    value: Expr,
+    splice: bool,
+    hold: bool,
+    list: bool,
+) {
+    let splice = splice && !generated_call(&value);
+    if list {
+        append_prepared_list_argument(prepared, value, splice, hold);
+    } else {
+        append_prepared_argument(prepared, value, splice, hold);
+    }
+}
+
+impl Code {
+    /// The preceding symbol read may itself have parked. If the head changed,
+    /// or an earlier expression changed the hold plan, none of this range's
+    /// operands has run yet. Transfer the original syntax, never the results
+    /// of preparing it under the wrong head. Lexical substitution can expose
+    /// a new direct wrapper too.
+    pub(in crate::runtime::vm) fn resolve_build(
+        &mut self,
+        s: &Session,
+        block: &Block,
+        end: usize,
+        head: Expr,
+    ) -> Result<Option<Expr>, EvalError> {
+        let Some(Instruction::Guest(Op::Build(name, attrs, _))) = block.get(end) else {
+            return Err(error("missing structural VM build"));
+        };
+        if expr_as_symbol(&head) == Some(name)
+            && s.attribute_set_for_symbol(name) == *attrs
+            && self.locals.is_empty()
+        {
+            return Ok(None);
+        }
+        let Some(Instruction::Guest(Op::FinishCall(source))) = block.get(end + 1) else {
+            return Err(error("missing structural VM source"));
+        };
+        self.redirect_build(source, end + 1, head).map(Some)
+    }
+
+    pub(in crate::runtime::vm) fn redirect_build(
+        &mut self,
+        source: &Held,
+        end: usize,
+        head: Expr,
+    ) -> Result<Expr, EvalError> {
+        let Expr::Call { args, .. } = source.instantiate(&self.locals) else {
+            return Err(error("invalid structural VM source"));
+        };
+        self.pc = end;
+        Ok(Expr::call_with_shared_args(head, args))
+    }
+}
+
+impl Session {
+    pub(in crate::runtime::vm) fn build_arguments(
+        &self,
+        name: Symbol,
+        attrs: AttributeSet,
+        operands: Vec<Expr>,
+        slots: &[(CallArgumentMode, bool)],
+    ) -> Result<(SharedArgs, Option<SharedArgs>), EvalError> {
+        let metadata = self.vm_build_spec(name)?.is_none();
+        let head = Expr::Atom(Atom::Symbol(name));
+        let list = name.is_system_name("List");
+        let hold = attrs.sequence_hold();
+        let mut prepared = Vec::with_capacity(operands.len());
+        let mut wrappers = Vec::new();
+        for (value, &(mode, splice)) in operands.into_iter().zip(slots) {
+            let value = if mode == CallArgumentMode::StrippedUnevaluated {
+                let inner = unevaluated_wrapper_arg(&value)
+                    .ok_or_else(|| error("invalid structural Unevaluated operand"))?
+                    .clone();
+                let splice = splice && !generated_call(&inner);
+                if metadata
+                    && !prepared_argument_splices(&inner, splice, hold)
+                    && !(list && prepared_list_argument_drops_nothing(&inner, splice, hold))
+                {
+                    wrappers.push((prepared.len(), value));
+                }
+                inner
+            } else {
+                value
+            };
+            append_argument(&mut prepared, value, splice, hold, list);
+        }
+        // Only an unconsumed call restores Unevaluated. Restore in original
+        // prepared order, before Flat/Orderless can move those positions.
+        let restore = if wrappers.is_empty() {
+            None
+        } else {
+            let mut restored = prepared.clone();
+            for (i, wrapper) in wrappers {
+                restored[i] = wrapper;
+            }
+            Some(self.normalize_call_args_shared(&head, restored.into(), attrs))
+        };
+        Ok((
+            self.normalize_call_args_shared(&head, prepared.into(), attrs),
+            restore,
+        ))
+    }
+}
+
+impl Machine {
+    pub(in crate::runtime::vm) fn build(
+        &mut self,
+        s: &mut Session,
+        name: Symbol,
+        attrs: AttributeSet,
+        args: SharedArgs,
+        restore: Option<SharedArgs>,
+    ) -> Result<(), EvalError> {
+        let head = Expr::Atom(Atom::Symbol(name));
+        match s.dispatch_listable_stage(&head, &args, attrs)? {
+            ThreadingDispatch::Threaded(expr) => return self.push_expression(s, expr, false),
+            ThreadingDispatch::Mismatch => {
+                self.values.push(Expr::call_with_shared_args(head, args));
+                return Ok(());
+            }
+            ThreadingDispatch::NotApplicable => (),
+        }
+        if !name.is_system() && self.scoped_options_call(s, name, &args)? {
+            return Ok(());
+        }
+        if (s.has_up_value_definitions && !attrs.contains(Attribute::HoldAllComplete))
+            || s.definitions
+                .get(&name)
+                .is_some_and(|d| !d.down_values.is_empty())
+        {
+            return self.scan_prepared(s, head, args, Some((name, restore)));
+        }
+        match s.finish_build(name, args, restore)? {
+            Step::Return(value) => self.values.push(value),
+            Step::Evaluate(expr) => return self.push_expression(s, expr, false),
+            Step::Continue => return Err(error("missing structural result")),
+        }
+        Ok(())
+    }
+}
+
+impl Session {
+    /// Recheck after a potentially suspending definition miss. Only installed
+    /// handlers consume arguments. The two guest edges issue on this machine.
+    pub(in crate::runtime::vm) fn finish_build(
+        &mut self,
+        name: Symbol,
+        args: SharedArgs,
+        restore: Option<SharedArgs>,
+    ) -> Result<Step, EvalError> {
+        if let Some(spec) = self.vm_build_spec(name)? {
+            if self.value_q_refuses_capability(spec.capability)
+                && !self.capability_policy.allows(spec.capability)
+            {
+                return Err(EvalError::Cancelled);
+            }
+            if let Err(denied) = self.ensure_capability_allowed(spec.name, spec.capability) {
+                return Ok(Step::Return(denied));
+            }
+            if name.is_system_name("Evaluate") {
+                if let [body] = args.as_ref() {
+                    return Ok(Step::Evaluate(body.clone()));
+                }
+                // The non-unary form is residual. Never call the native
+                // Evaluate handler: its unary arm enters guest evaluation.
+            } else {
+                if name.is_system_name("Part") {
+                    if let Some(tail) = crate::runtime::vm::lazy::part_tail(&args) {
+                        return Ok(Step::Evaluate(tail));
+                    }
+                }
+                let handler = spec
+                    .handler
+                    .ok_or_else(|| error("missing VM build handler"))?;
+                let projection = self.builtin_memory_projection_count.get();
+                let result = self.invoke_vm_handler(handler, name, &args);
+                if crate::runtime::eval_dispatch::builtin_memory_growth_test_enabled() {
+                    self.validate_builtin_memory_growth_slow(
+                        spec.name,
+                        spec.memory_growth,
+                        &args,
+                        projection,
+                        &result,
+                    );
+                }
+                return result.map(Step::Return);
+            }
+        }
+        Ok(Step::Return(Expr::call_with_shared_args(
+            Expr::Atom(Atom::Symbol(name)),
+            restore.unwrap_or(args),
+        )))
+    }
+}

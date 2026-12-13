@@ -1,4 +1,42 @@
-//! Additional installed native handlers reached through prepared VM dispatch.
+//! Additional structural forms and installed handlers. Ownership does not
+//! install a spec: in particular Span and Optional are reserved syntax.
+
+// Only kernel declarations and reserved syntax belong in this group. A
+// handlerless stdlib declaration (XmlElement, character classes, etc.) has
+// no ABI to index and gets a metadata grant only when actually installed.
+pub(super) const DATA: &[&str] = &[
+    "Alternatives",
+    "BlankNullSequence",
+    "BlankSequence",
+    "ByteArray",
+    "DiffObject",
+    "DigitCharacter",
+    "EndOfLine",
+    "EndOfString",
+    "Except",
+    "HoldAll",
+    "HoldAllComplete",
+    "HoldFirst",
+    "HoldForm",
+    "HoldPattern",
+    "HoldRest",
+    "LetterCharacter",
+    "Longest",
+    "Optional",
+    "PunctuationCharacter",
+    "RegularExpression",
+    "Repeated",
+    "RepeatedNull",
+    "Shortest",
+    "Span",
+    "StartOfLine",
+    "StartOfString",
+    "StringExpression",
+    "TemplateObject",
+    "WhitespaceCharacter",
+    "WordBoundary",
+    "WordCharacter",
+];
 
 pub(super) const NATIVE: &[&str] = &[
     "AlignColumns",
@@ -17,6 +55,8 @@ pub(super) const NATIVE: &[&str] = &[
     "DumpSave",
     "Echo",
     "EchoFunction",
+    "Extract",
+    "FromXml",
     "GreaterEqual",
     "Head",
     "HtmlUnescape",
@@ -59,6 +99,7 @@ pub(super) const NATIVE: &[&str] = &[
     "TemplateApply",
     "Through",
     "ToString",
+    "ToXml",
     "Unevaluated",
     "UrlDecode",
     "UrlEncode",

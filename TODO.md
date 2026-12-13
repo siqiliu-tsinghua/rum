@@ -486,9 +486,34 @@ v0.3.0 was tagged 2026-12-01 at `72b3e5d3`; release notes are in `CHANGELOG.md`.
   byte-identical, census rehearsal 518 closed / 4 pinned-rehearsal names /
   66 closed and 0 new vs P1, 74 due names, 4 parser-loss names proved by
   independent serial receipts. g2's one feature failure was a pre-existing
-  stack-layout flake (serial 3/3 green). Design note
-  `docs/dev/suspension-vm-stage-d-port-2026-12-12.md`; P2 evidence in
-  `.temp/vm-d/port/director/P2-boundary-adjudication.md`.
+  stack-layout flake (serial 3/3 green). P3 landed 2026-12-13 at 34 files
+  (31 modified, 3 new; nominal 18/4, stop 54/12). Structural forms now have
+  one owner: a live `ResolveBuild` under the effective hold attributes
+  before any operand keeps raw/evaluated/splice bits on the machine until a
+  single `Build`; the miss reaches `finish_build`, which rechecks the
+  binding, applies capability/memory-growth checks and either invokes the
+  attested ordinary owner or returns guest data restoring only unconsumed
+  `Unevaluated`. No dummy handler satisfies a structural form; `Span` and
+  `Optional` stay absent; `HoldAll`/`DiffObject` stay outside the 540
+  catalog; a handlerless installer declaration gets a `Metadata` sparse
+  grant with an epoch (no ABI) while an unreviewed handler-bearing leaf
+  outside the index gets no extension. Existing inline List keeps its
+  instruction/completion and held or wrapped List uses Build;
+  `CompoundExpression` hold escapes prepare before the first held
+  statement; the matcher inlet separates an outer `HoldPattern` from
+  nested raw syntax; unary Evaluate issues as a child. Live VM hold lookup
+  deliberately declines the walker's literal stability shortcut (the
+  approved fresh-binding contract; four direct and five returned
+  transcript differences disclosed; walker untouched until D1/D2). The
+  known P5 `Length[Unevaluated[1+1]]` census red is unchanged and out of
+  scope. Gate P3-g2: plain 4,515/0/67, feature 4,548/0/67, four oracle
+  arms, default CLI byte-identical, census rehearsal 577 closed / 4
+  pinned-rehearsal names / 59 closed and 0 new vs P2, 110 due names, 5
+  parser-loss names proved by independent serial receipts; g1's one
+  feature failure was the same pre-existing stack-layout flake (serial
+  3/3 green). Design note
+  `docs/dev/suspension-vm-stage-d-port-2026-12-12.md`; P3 evidence in
+  `.temp/vm-d/port/director/P3-boundary-adjudication.md`.
   Checklist: `.temp/director/stage-d-checklist.md`.
 
 ## Standing engineering debt

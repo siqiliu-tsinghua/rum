@@ -79,7 +79,7 @@ impl Prepared {
         self.work
             .push(Work::Normalize(head, args.clone(), attrs, definition));
         for (i, raw) in args.iter().enumerate().rev() {
-            let plan = plan_call_argument_preparation(attrs, i, raw.clone());
+            let plan = plan_argument(attrs, i, raw.clone());
             let mode = match plan.mode {
                 CallArgumentMode::Evaluate
                     if definition

@@ -502,6 +502,10 @@ fn vm_prepared_target_retention_edges_are_inventoried() {
     for f in source.functions.values().flatten().filter(|f| {
         let path = &f.site.file;
         path.contains("/runtime/vm/prepared/")
+            || path.ends_with("/vm/guest/build.rs")
+                && ["::plan_argument", "::append_argument", "::generated_call"]
+                    .iter()
+                    .any(|suffix| f.id.ends_with(suffix))
             || path.ends_with("/definition_lhs_preparation/vm.rs")
             || path.ends_with("/definition_updates/vm.rs")
             || path.ends_with("/associations/mutation/vm.rs")
@@ -516,11 +520,14 @@ fn vm_prepared_target_retention_edges_are_inventoried() {
     // 2026-12-12: P1's listener capture and child issue add seven RET002
     // sites on edited lines. In prepared_call, new and start, the cfg sites
     // also leave fifteen formerly resolved method calls rejected.
-    assert_eq!(bodies, 31);
+    // 2026-12-13: P3 checks structural targets at assignment admission
+    // and shares three argument/identity helpers with Build. Include those
+    // callees here too (net +10 RET002, +1 RET003).
+    assert_eq!(bodies, 34);
     assert_eq!(
         rejected,
         // Literal updates retain the resolved operation head through dispatch.
-        BTreeMap::from([(Kind::RET001, 3), (Kind::RET002, 530), (Kind::RET003, 33)])
+        BTreeMap::from([(Kind::RET001, 3), (Kind::RET002, 540), (Kind::RET003, 34)])
     );
 }
 
@@ -542,7 +549,12 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
             || path.ends_with("/vm/machine.rs")
             || path.contains("/runtime/vm/machine/")
             || path.ends_with("/vm/bytecode/feedback.rs")
+            || path.ends_with("/vm/bytecode/guards.rs")
+            || path.ends_with("/vm/feedback.rs")
+            || path.ends_with("/vm/routes.rs")
+            || path.ends_with("/vm/guest/build.rs")
             || path.ends_with("/vm/guest/mod.rs")
+            || f.id.ends_with("::literal_data_eligible")
             || path.ends_with("/test_report/vm.rs")
             || path.ends_with("/trace/vm.rs")
             || path.ends_with("/trace/filter/vm.rs")
@@ -623,10 +635,18 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
     // scope retirement and changed method resolution net +98 RET002, -1 RET003.
     // 2026-12-13: P2's native-return boundary, extension dispatch and
     // bindings witness add thirteen bodies and net +152 RET002, +4 RET003.
-    assert_eq!(bodies, 243);
+    // 2026-12-13: P3's structural dispatch, operand planning and scans,
+    // including the Build, guard, binding and feedback callback modules:
+    // Include literal_data_eligible at the stability boundary, for +50
+    // bodies net. Their unresolved sites remain rejections.
+    assert_eq!(bodies, 293);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 20), (Kind::RET002, 3107), (Kind::RET003, 96)])
+        BTreeMap::from([
+            (Kind::RET001, 25),
+            (Kind::RET002, 3631),
+            (Kind::RET003, 115)
+        ])
     );
 }
 
@@ -674,8 +694,9 @@ fn vm_reconstruction_and_comparison_retention_edges_are_inventoried() {
             || [
                 "::install_vm_array_plan",
                 "::install_vm_cursor_driver",
-                "::prepared_if",
+                "::prepared_control",
                 "::if_branches",
+                "::compound_items",
                 "::vm_visit_capacity",
                 "::vm_capacity",
             ]
@@ -709,10 +730,13 @@ fn vm_reconstruction_and_comparison_retention_edges_are_inventoried() {
     // 2026-12-12: P1's driver installation, cursor issue hooks and resident
     // route check add 16 and retire seven RET002 sites on edited spans.
     // Six retained calls in Reconstruction::start also stop resolving.
-    assert_eq!(bodies, 160);
+    // 2026-12-13: P3's definition miss continuation, pattern child
+    // preparation, string bounds diagnostic and prepared_control (formerly
+    // prepared_if) with compound_items add one body and 53 RET002.
+    assert_eq!(bodies, 161);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 42), (Kind::RET002, 2465), (Kind::RET003, 62)])
+        BTreeMap::from([(Kind::RET001, 42), (Kind::RET002, 2518), (Kind::RET003, 62)])
     );
     // The inherent-method census stops at trait dispatch. Discover the
     // implementations that a saved cursor and its ordered batch plan can call.
@@ -849,10 +873,12 @@ fn vm_loop_and_lazy_retention_edges_are_inventoried() {
     // and retire 24 RET002 on edited spans; eleven calls in emit_traversal,
     // loop start and apply_head change from resolved to rejected (+44 net).
     // 2026-12-13: P2's native-return and extension edges add four RET002.
-    assert_eq!(bodies, 91);
+    // 2026-12-13: P3's lazy Part tail, compound_items and other
+    // callable/bytecode changes add two bodies, 40 RET002 and one RET003.
+    assert_eq!(bodies, 93);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 15), (Kind::RET002, 1065), (Kind::RET003, 37)])
+        BTreeMap::from([(Kind::RET001, 15), (Kind::RET002, 1105), (Kind::RET003, 38)])
     );
 }
 
@@ -899,9 +925,11 @@ fn vm_package_and_retirement_edges_are_inventoried() {
     // one RET003 (the insert); the emit_list changes have zero net effect.
     // 2026-12-13: P2 extracts detach_above and adds the native return slot:
     // one body, two RET002 and one RET003.
+    // 2026-12-13: P3 factors held List operands into emit_build (C3b).
+    // The remaining emit_list has two fewer RET002 and one fewer RET003.
     assert_eq!(bodies, 50);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET002, 339), (Kind::RET003, 9)])
+        BTreeMap::from([(Kind::RET002, 337), (Kind::RET003, 8)])
     );
 }

@@ -41,10 +41,18 @@ pub(super) struct Scan {
     prior: Vec<(Candidate, Expr)>,
     table: Option<Table>,
     index: usize,
+    /// Terminal action on a miss; the alternate args retain unconsumed
+    /// Unevaluated wrappers through any number of suspended guards.
+    build: Option<(Symbol, Option<SharedArgs>)>,
 }
 
 impl Scan {
-    fn new(s: &mut Session, head: Expr, args: SharedArgs) -> Self {
+    fn new(
+        s: &mut Session,
+        head: Expr,
+        args: SharedArgs,
+        build: Option<(Symbol, Option<SharedArgs>)>,
+    ) -> Self {
         use RuleApplicationSource::UpValue;
         let sym = expr_as_symbol(&head).copied();
         let table = sym.map(Table::Down).or_else(|| {
@@ -56,7 +64,7 @@ impl Scan {
         let attributes = s.call_preparation_metadata(&head).attributes();
         let normalized = s.normalize_definition_candidate_for_matching(&original, attributes);
         let mut prior = Vec::new();
-        if s.has_up_value_definitions {
+        if s.has_up_value_definitions && !attributes.contains(Attribute::HoldAllComplete) {
             for symbol in collect_upvalue_candidate_symbols(&args) {
                 if let Some(d) = s.definitions.get(&symbol) {
                     prior.extend(
@@ -95,6 +103,7 @@ impl Scan {
             prior,
             table,
             index: 0,
+            build,
         }
     }
 
@@ -143,11 +152,17 @@ impl Reconstruction {
         head: Expr,
         args: SharedArgs,
         base: usize,
+        build: Option<(Symbol, Option<SharedArgs>)>,
     ) -> Self {
-        Self::with_work(Work::Scan(Box::new(Scan::new(s, head, args))), base)
+        Self::with_work(Work::Scan(Box::new(Scan::new(s, head, args, build))), base)
     }
 
-    pub(super) fn scan(&mut self, s: &Session, mut scan: Box<Scan>, values: &mut Vec<Expr>) {
+    pub(super) fn scan(
+        &mut self,
+        s: &mut Session,
+        mut scan: Box<Scan>,
+        values: &mut Vec<Expr>,
+    ) -> Result<Step, EvalError> {
         while let Some((rule, target)) = scan.next(s) {
             if !s.definition_lhs_could_match_candidate(&rule.lhs, &rule.matcher, &target) {
                 continue;
@@ -160,9 +175,16 @@ impl Reconstruction {
                 source: rule.source,
             })));
             self.begin_compiled_match(rule.matcher, target);
-            return;
+            return Ok(Step::Continue);
+        }
+        if let Some((name, restore)) = scan.build {
+            let Expr::Call { args, .. } = scan.original else {
+                return Err(error("missing prepared structural call"));
+            };
+            return s.finish_build(name, args, restore);
         }
         values.push(scan.original);
+        Ok(Step::Continue)
     }
 
     pub(super) fn matched_definition(

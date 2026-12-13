@@ -3,12 +3,12 @@
 use super::dispatch::{admitted_symbol, dispatch};
 use super::error;
 use super::feedback::Step;
+use super::guest::{append_argument, plan_argument};
 use super::machine::{pop, take};
 use crate::runtime::kernel_api::{FrameRootTrace, FrameRootVisitor};
 use crate::runtime::{
     AttributeSet, BuiltinDispatch, CallArgumentMode, EvalError, EvaluatedPartSelectors,
-    PreparedDefinitionLhs, Session, append_prepared_argument, append_prepared_list_argument,
-    call_items_with_head, expr_as_symbol, is_system_symbol_name, plan_call_argument_preparation,
+    PreparedDefinitionLhs, Session, call_items_with_head, expr_as_symbol, is_system_symbol_name,
     system_expr,
 };
 use rum_core::{Atom, Expr, SharedArgs, Symbol};
@@ -218,18 +218,8 @@ impl Prepared {
                 let list = is_system_symbol_name(&head, "List");
                 let mut args = Vec::with_capacity(items.len());
                 for (i, item) in items.into_iter().enumerate() {
-                    let splice = plan_call_argument_preparation(attrs, i, raw[i].clone())
-                        .allow_sequence_splice;
-                    if list {
-                        append_prepared_list_argument(
-                            &mut args,
-                            item,
-                            splice,
-                            attrs.sequence_hold(),
-                        );
-                    } else {
-                        append_prepared_argument(&mut args, item, splice, attrs.sequence_hold());
-                    }
+                    let splice = plan_argument(attrs, i, raw[i].clone()).allow_sequence_splice;
+                    append_argument(&mut args, item, splice, attrs.sequence_hold(), list);
                 }
                 let args = s.normalize_call_args_shared(&head, args.into(), attrs);
                 let call = Expr::call_with_shared_args(head, args);

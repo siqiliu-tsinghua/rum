@@ -1,37 +1,135 @@
 use super::*;
 use crate::runtime::vm::{
-    guest::Op,
+    guest::{Op, plan_argument},
     routes::{Descriptor, Owner},
 };
-use crate::runtime::{CallArgumentMode, parse_function, plan_call_argument_preparation};
+use crate::runtime::{AttributeSet, CallArgumentMode, parse_function};
 
 impl Compiler<'_, '_> {
-    pub(super) fn emit_list(&mut self, name: Symbol, args: &[Expr]) -> Result<(), EvalError> {
-        // An integer or string gives the same operand under every hold mode.
-        let attrs = (!scalar_literals(args)).then(|| self.attributes(name));
-        if let Some(held) =
-            attrs.filter(|a| a.hold_attribute() != crate::runtime::HoldAttribute::None)
+    pub(super) fn emit_list(
+        &mut self,
+        name: Symbol,
+        expr: &Expr,
+        args: &[Expr],
+    ) -> Result<(), EvalError> {
+        // Preserve the ordinary inline List instruction and its completion
+        // boundary (including the stability cache read). Its completion also
+        // supplies the source if an earlier expression changes List's plan.
+        let ordinary = !scalar_literals(args);
+        if ordinary
+            && (!self.reads.attributes(name).is_empty()
+                || args
+                    .iter()
+                    .any(|arg| crate::runtime::unevaluated_wrapper_arg(arg).is_some()))
         {
-            for (i, arg) in args.iter().enumerate() {
-                let plan = plan_call_argument_preparation(held, i, arg.clone());
-                if matches!(plan.mode, CallArgumentMode::Evaluate) {
-                    self.held_child(&plan.expr, i, false)?;
-                } else {
-                    // An inert List retains an unspliced Unevaluated wrapper.
-                    self.code
-                        .push(Instruction::Guest(Op::Literal(Held::new(arg, self.locals))));
-                }
-            }
-        } else {
-            for (i, arg) in args.iter().enumerate() {
+            return self.emit_build(name, expr, args);
+        }
+        let start = self.code.len();
+        for (i, arg) in args.iter().enumerate() {
+            // An operand refusal must not reject the entire List before a
+            // newly selected hold can suppress that operand.
+            if ordinary {
+                self.held_child(arg, i, false)?;
+            } else {
                 self.child(arg, i, false)?;
             }
         }
-        self.code.push(Instruction::List(
-            name,
-            args.len(),
-            attrs.is_some_and(|a| !a.sequence_hold()),
-        ));
+        self.code
+            .push(Instruction::List(name, args.len(), ordinary));
+        self.code
+            .completions
+            .push((start, self.code.code.len(), Held::new(expr, self.locals)));
+        Ok(())
+    }
+
+    fn active_operand(
+        &mut self,
+        attrs: AttributeSet,
+        i: usize,
+        expr: &Expr,
+    ) -> Result<(), EvalError> {
+        if self.program.tracing && attrs.hold_attribute().holds_argument(i) {
+            // Evaluate exposes its first child inside a held operand.
+            self.path.push(i);
+            let result = self.held_child(expr, 0, false);
+            self.path.pop();
+            result
+        } else {
+            self.held_child(expr, i, false)
+        }
+    }
+
+    /// A scalar ownvalue has no attributes, definitions or handler. No stage
+    /// consumes a direct Unevaluated here. Only splicing its raw Sequence can
+    /// remove the position to which the wrapper would be restored.
+    pub(super) fn scalar_data(
+        &mut self,
+        expr: &Expr,
+        head: &Expr,
+        args: &[Expr],
+    ) -> Result<(), EvalError> {
+        self.code.push(Instruction::Push(head.clone()));
+        let start = self.code.len();
+        for (i, raw) in args.iter().enumerate() {
+            if let Some([inner]) = canonical_call_args(raw, "Unevaluated") {
+                let value = if canonical_call_args(inner, "Sequence").is_some() {
+                    inner
+                } else {
+                    raw
+                };
+                self.code.push(Instruction::Guest(Op::Literal(Held::new(
+                    value,
+                    self.locals,
+                ))));
+            } else {
+                self.held_child(raw, i, false)?;
+            }
+        }
+        self.record_range(start, super::super::profile::Site::Arguments);
+        self.code.push(Instruction::Guest(Op::Apply(args.len())));
+        self.code.push(Instruction::Guest(Op::FinishCall(Held::new(
+            expr,
+            self.locals,
+        ))));
+        Ok(())
+    }
+
+    /// Resolve the head before any operand. The effective attribute read is
+    /// guarded only over this preparation, not over earlier guest work.
+    pub(super) fn emit_build(
+        &mut self,
+        name: Symbol,
+        expr: &Expr,
+        args: &[Expr],
+    ) -> Result<(), EvalError> {
+        let attrs = self.reads.attributes(name);
+        self.code
+            .push(Instruction::Push(Expr::Atom(Atom::Symbol(name))));
+        let resolve = self.code.len();
+        self.code.push(Instruction::Guest(Op::ResolveBuild(0)));
+        let mut slots = Vec::with_capacity(args.len());
+        for (i, raw) in args.iter().enumerate() {
+            let plan = plan_argument(attrs, i, raw.clone());
+            if plan.mode == CallArgumentMode::Evaluate {
+                self.active_operand(attrs, i, &plan.expr)?;
+            } else {
+                // Keep the original wrapper until we know whether a Sequence
+                // spliced, or lookup/dispatch consumed the unwrapped argument.
+                self.code
+                    .push(Instruction::Guest(Op::Literal(Held::new(raw, self.locals))));
+            }
+            slots.push((plan.mode, plan.allow_sequence_splice));
+        }
+        let end = self.code.len();
+        self.code[resolve] = Instruction::Guest(Op::ResolveBuild(end));
+        self.has_inline_arguments = true;
+        self.code.guards.builds.push((resolve + 1, end));
+        self.code
+            .push(Instruction::Guest(Op::Build(name, attrs, slots)));
+        self.code.push(Instruction::Guest(Op::FinishCall(Held::new(
+            expr,
+            self.locals,
+        ))));
         Ok(())
     }
 
@@ -44,7 +142,14 @@ impl Compiler<'_, '_> {
     ) -> Result<bool, EvalError> {
         let n = name.name();
         let opcode = route.and_then(|d| d.opcode).unwrap_or("");
-        if route.is_some_and(|d| d.owner == Owner::Feedback && d.issue.is_none())
+        if route.is_some_and(|d| d.build)
+            || route.is_none() && {
+                let session = self.reads.unclassified();
+                session.vm_unregistered_head(&name) || session.vm_metadata_head(name)
+            }
+        {
+            self.emit_build(name, expr, args)?;
+        } else if route.is_some_and(|d| d.owner == Owner::Feedback && d.issue.is_none())
             && self.reads.feedback(name)
         {
             let body = if let ("Fold", [function, _, _], false) = (n, args, self.program.tracing) {
@@ -78,7 +183,7 @@ impl Compiler<'_, '_> {
             }
             let attrs = self.attributes(name);
             for (i, arg) in args.iter().enumerate() {
-                let plan = plan_call_argument_preparation(attrs, i, arg.clone());
+                let plan = plan_argument(attrs, i, arg.clone());
                 match plan.mode {
                     CallArgumentMode::Evaluate
                         if !self.program.tracing && literal_list(&plan.expr) =>
@@ -108,10 +213,9 @@ impl Compiler<'_, '_> {
                     ))));
                 }
                 (
-                    "Sequence" | "Print" | "Times" | "Min" | "Equal" | "Less" | "LessEqual"
-                    | "EvenQ" | "OddQ" | "IntegerQ" | "Throw" | "Subtract" | "Divide" | "Length"
-                    | "SameQ" | "Reverse" | "Unequal" | "ToUpperCase" | "Power" | "Greater" | "Mod"
-                    | "Identity",
+                    "Print" | "Times" | "Min" | "Equal" | "Less" | "LessEqual" | "EvenQ" | "OddQ"
+                    | "IntegerQ" | "Throw" | "Subtract" | "Divide" | "Length" | "SameQ" | "Reverse"
+                    | "Unequal" | "ToUpperCase" | "Power" | "Greater" | "Mod" | "Identity",
                     _,
                 ) => {
                     for (i, arg) in args.iter().enumerate() {
@@ -160,7 +264,7 @@ impl Compiler<'_, '_> {
                 ("Default", _) => {
                     let attrs = self.attributes(name);
                     for (i, raw) in args.iter().enumerate() {
-                        let plan = plan_call_argument_preparation(attrs, i, raw.clone());
+                        let plan = plan_argument(attrs, i, raw.clone());
                         if matches!(plan.mode, CallArgumentMode::Evaluate) {
                             self.held_child(&plan.expr, i, false)?;
                         } else {
@@ -190,7 +294,6 @@ impl Compiler<'_, '_> {
                     );
                 }
                 _ if route.is_some_and(|d| d.scoped())
-                    || self.reads.unclassified().vm_unregistered_head(&name)
                     || self.reads.unclassified().vm_witness_admitted(name)
                     || self
                         .reads
@@ -198,27 +301,19 @@ impl Compiler<'_, '_> {
                         .engine
                         .extension_epoch(name)
                         .is_some()
-                    || matches!(opcode, "If" | "Values" | "Association")
+                    || matches!(
+                        opcode,
+                        "If" | "CompoundExpression" | "Values" | "Association"
+                    )
                     || (opcode == "Map" && self.reads.library(name)) =>
                 {
                     let attrs = self.attributes(name);
-                    // Heads without an installed handler still have ordinary argument
-                    // preparation (e.g. Condition inside an ordinary rank argument).
                     let ordinary = self.reads.ordinary(name);
                     let mut splice = Vec::with_capacity(args.len());
                     for (i, raw) in args.iter().enumerate() {
-                        let plan = plan_call_argument_preparation(attrs, i, raw.clone());
+                        let plan = plan_argument(attrs, i, raw.clone());
                         if ordinary && matches!(plan.mode, CallArgumentMode::Evaluate) {
-                            if self.program.tracing && attrs.hold_attribute().holds_argument(i) {
-                                // Evaluate exposes its first child inside a held operand.
-                                // Trace paths still refer to the original expression.
-                                self.path.push(i);
-                                let result = self.held_child(&plan.expr, 0, false);
-                                self.path.pop();
-                                result?;
-                            } else {
-                                self.held_child(&plan.expr, i, false)?;
-                            }
+                            self.active_operand(attrs, i, &plan.expr)?;
                         } else {
                             let held = if ordinary { &plan.expr } else { raw };
                             self.code.push(Instruction::Guest(Op::Literal(Held::new(

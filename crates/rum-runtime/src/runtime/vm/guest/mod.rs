@@ -144,7 +144,16 @@ pub(in crate::runtime) enum Op {
     Input(usize),
     ParseReply,
     DispatchPrepared(Symbol, Vec<bool>, bool),
+    ResolveBuild(usize),
+    Build(
+        Symbol,
+        crate::runtime::AttributeSet,
+        Vec<(crate::runtime::CallArgumentMode, bool)>,
+    ),
 }
+
+mod build;
+pub(super) use build::{append_argument, plan_argument};
 
 impl Op {
     pub(in crate::runtime::vm) fn visit_capacity(&self, visitor: &mut dyn FrameRootVisitor) {
@@ -157,6 +166,10 @@ impl Op {
             | Op::Prepared(h) => visitor.visit_vm_capacity(
                 h.parameters.capacity(),
                 size_of::<super::bytecode::Parameter>(),
+            ),
+            Op::Build(_, _, slots) => visitor.visit_vm_capacity(
+                slots.capacity(),
+                size_of::<(crate::runtime::CallArgumentMode, bool)>(),
             ),
             Op::DispatchPrepared(_, splice, _) => {
                 visitor.visit_vm_capacity(splice.capacity(), size_of::<bool>())
@@ -326,19 +339,8 @@ impl Machine {
         args: SharedArgs,
         enclosing: usize,
     ) -> Result<(), EvalError> {
-        if s.vm_unregistered_head(&name) {
-            return self.general_call(s, name, args);
-        }
-        use super::routes::{Issue, State, descriptor};
+        use super::routes::{Issue, descriptor};
         let route = descriptor(&name);
-        if s.engine
-            .state(route, s.builtin_dispatch_spec_for_symbol(&name))
-            == State::Structural
-        {
-            self.values
-                .push(Expr::call_with_shared_args(system_expr(name.name()), args));
-            return Ok(());
-        }
         let fixture = s.vm_witness_admitted(name);
         if !fixture {
             if let Some(binding) = s.engine.extension_epoch(name) {
@@ -399,11 +401,13 @@ impl Machine {
                 )));
                 return Ok(());
             }
-            Some(Issue::If) => {
-                if !(2..=4).contains(&args.len()) {
+            Some(Issue::PreparedControl) => {
+                if name.is_system_name("If") && !(2..=4).contains(&args.len()) {
                     s.invalid_call_with_arg_range("If", &args, 2, 4)
                 } else {
-                    let code = self.program.prepared_if(s, args, self.values.len())?;
+                    let code = self
+                        .program
+                        .prepared_control(s, name, args, self.values.len())?;
                     self.frames.push(Frame::Code(code));
                     return Ok(());
                 }
@@ -533,12 +537,7 @@ impl Code {
         let attrs = s.attribute_set_for_symbol(&name);
         let mut prepared = Vec::with_capacity(operands.len());
         for operand in operands {
-            crate::runtime::append_prepared_argument(
-                &mut prepared,
-                operand,
-                true,
-                attrs.sequence_hold(),
-            );
+            append_argument(&mut prepared, operand, true, attrs.sequence_hold(), false);
         }
         let args = s.normalize_call_args_shared(&head, prepared.into(), attrs);
         Ok(Some(Frame::Feedback(Box::new(Feedback {
@@ -618,7 +617,7 @@ pub(super) fn dispatch_arguments(
     let attrs = s.attribute_set_for_symbol(&name);
     let mut prepared = Vec::with_capacity(args.len());
     for (arg, &splice) in args.into_iter().zip(splice) {
-        crate::runtime::append_prepared_argument(&mut prepared, arg, splice, attrs.sequence_hold());
+        append_argument(&mut prepared, arg, splice, attrs.sequence_hold(), false);
     }
     s.normalize_call_args_shared(&normalized_call_head(name), prepared.into(), attrs)
 }
@@ -626,7 +625,7 @@ pub(super) fn dispatch_arguments(
 pub(super) fn list_arguments(args: Vec<Expr>) -> Vec<Expr> {
     let mut prepared = Vec::with_capacity(args.len());
     for arg in args {
-        crate::runtime::append_prepared_list_argument(&mut prepared, arg, true, false);
+        append_argument(&mut prepared, arg, true, false, true);
     }
     prepared
 }
@@ -634,7 +633,7 @@ pub(super) fn list_arguments(args: Vec<Expr>) -> Vec<Expr> {
 pub(super) fn user_arguments(args: Vec<Expr>) -> SharedArgs {
     let mut prepared = Vec::with_capacity(args.len());
     for value in args {
-        crate::runtime::append_prepared_argument(&mut prepared, value, true, false);
+        append_argument(&mut prepared, value, true, false, false);
     }
     prepared.into()
 }

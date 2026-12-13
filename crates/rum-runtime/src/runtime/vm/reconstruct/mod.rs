@@ -83,6 +83,7 @@ enum Work {
     Library(Box<dyn library::Cursor>, bool),
     Eval(Expr),
     Prepare(Expr),
+    PrepareChild(Expr),
     Build(usize),
     MatchPrepared(bool),
     Match(matching::Test),
@@ -273,7 +274,7 @@ impl Reconstruction {
             return Ok(Step::Return(pop(values, self.base)?));
         };
         match work {
-            Work::Scan(scan) => self.scan(s, scan, values),
+            Work::Scan(scan) => return self.scan(s, scan, values),
             Work::Matched(matched) => return self.matched_definition(s, *matched, values),
             Work::DefinitionResult => (),
             Work::Library(cursor, waiting) => {
@@ -313,7 +314,11 @@ impl Reconstruction {
             Work::Collect(c) => self.collect(s, c, values)?,
             Work::Start(name, args) => self.start(s, name, args, values, program)?,
             Work::Eval(expr) => return Ok(Step::Evaluate(expr)),
-            Work::Prepare(expr) => self.prepare(s, expr, values)?,
+            // Only an outer HoldPattern is a transparent pattern inlet.
+            // Nested pattern syntax is selected on the raw child, before
+            // ordinary head evaluation can replace names inside its binder.
+            Work::Prepare(expr) => self.prepare(s, expr, true, values)?,
+            Work::PrepareChild(expr) => self.prepare(s, expr, false, values)?,
             Work::Build(n) => {
                 let args = take(values, self.base, n)?;
                 let head = pop(values, self.base)?;
@@ -545,9 +550,17 @@ impl Reconstruction {
         &mut self,
         s: &Session,
         expr: Expr,
+        inlet: bool,
         values: &mut Vec<Expr>,
     ) -> Result<(), EvalError> {
-        if let Expr::Call { head, args } = strip_hold_pattern(&expr) {
+        // Strip only a matcher inlet's outer HoldPattern. An ordinary
+        // expression exposed by that wrapper still has its own hold rules.
+        let raw = if inlet {
+            strip_hold_pattern(&expr)
+        } else {
+            &expr
+        };
+        if let Expr::Call { head, args } = raw {
             // Subject evaluation may have rebound the raw head. Revoke its
             // syntax bit before evaluating a pattern that could change heads.
             if let Some(Work::MatchPrepared(eligible @ true)) = self.work.last_mut() {
@@ -559,16 +572,25 @@ impl Reconstruction {
                 values.push(expr);
                 return Ok(());
             }
-            if crate::runtime::definitions::vm_contains_pattern(&expr) {
+            // A wrapped literal group keeps its per-child observation
+            // boundaries. An active head or argument cannot use that shortcut:
+            // unless there is real pattern syntax, evaluate the whole call.
+            let wrapped_data = !std::ptr::eq(raw, &expr)
+                && exact::plain_head(s, head)
+                && !s.has_up_value_definitions
+                && args
+                    .iter()
+                    .all(crate::runtime::expr_is_self_evaluating_atom);
+            if wrapped_data || crate::runtime::definitions::vm_contains_pattern(raw) {
                 self.work.push(Work::Build(args.len()));
                 for arg in args.iter().rev() {
-                    self.work.push(Work::Prepare(arg.clone()));
+                    self.work.push(Work::PrepareChild(arg.clone()));
                 }
-                self.work.push(Work::Prepare(head.as_ref().clone()));
+                self.work.push(Work::PrepareChild(head.as_ref().clone()));
                 return Ok(());
             }
         }
-        self.work.push(Work::Eval(expr));
+        self.work.push(Work::Eval(raw.clone()));
         Ok(())
     }
 }

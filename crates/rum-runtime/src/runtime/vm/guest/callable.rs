@@ -52,6 +52,11 @@ fn subvalue_head(s: &Session, head: &Expr) -> bool {
 // Derivative operators are inert system data in rum (the walker never rewrites
 // Derivative[1][Sin][x]), so their compound heads are data as well.
 fn data_head(s: &Session, expr: &Expr) -> bool {
+    // A scalar ownvalue (including a character-class string) is data,
+    // not a call to the old System spelling.
+    if crate::runtime::expr_is_self_evaluating_atom(expr) {
+        return true;
+    }
     let Expr::Call { head, .. } = expr else {
         return false;
     };
@@ -169,7 +174,7 @@ impl Machine {
         let code = self
             .program
             .own_value_code(s, name, head, self.values.len())?;
-        self.apply_after_head(code, args);
+        self.apply_after_head(code, name, args);
         Ok(())
     }
 
@@ -186,13 +191,20 @@ impl Machine {
             false,
             None,
         )?;
-        self.apply_after_head(code, args);
+        self.apply_after_head(code, name, args);
         Ok(())
     }
 
-    fn apply_after_head(&mut self, mut code: Code, args: Vec<Expr>) {
+    fn apply_after_head(&mut self, mut code: Code, name: Symbol, args: Vec<Expr>) {
         let block = &mut self.program.blocks[code.block];
-        block.push(Instruction::Guest(Op::CheckHead));
+        // A named ownvalue can resolve to a data constructor, including for
+        // zero operands. Use the same redirect as a non-literal argument list.
+        let source = Expr::call(Expr::Atom(Atom::Symbol(name)), args.clone());
+        let end = block.len() + args.len() + 2;
+        block.push(Instruction::Guest(Op::PrepareArguments(
+            Held::new(&source, &[]),
+            end,
+        )));
         block.extend((0..args.len()).map(Instruction::Local));
         block.push(Instruction::Guest(Op::Apply(args.len())));
         code.locals = args;
