@@ -16,15 +16,15 @@ pub(crate) use self::generators::{eval_array, eval_outer};
 use self::spec::*;
 use self::tensor::*;
 
+// Dot and Inner share the tensor parser with the ordinary handlers. Their
+// transitions also run when a downstream package supplied the VM feature,
+// independently of the array construction and filtering cursors.
 #[cfg(any(test, feature = "suspension-vm"))]
-pub(super) fn feedback_tensor(expr: &Expr, head: &Expr) -> Option<(Vec<usize>, Vec<Expr>)> {
-    let node = parse_tensor_node(expr, head);
-    Some((tensor_shape(&node)?, flatten_tensor_scalars(&node)))
-}
-
-#[cfg(any(test, feature = "suspension-vm"))]
-pub(super) fn feedback_tensor_result(head: &Expr, shape: &[usize], flat: &[Expr]) -> Expr {
-    rebuild_tensor_expr(head, shape, flat)
+mod feedback;
+#[cfg(not(any(test, feature = "suspension-vm")))]
+rum_runtime::with_vm_kernel! { mod feedback; }
+rum_runtime::with_vm_kernel! {
+    pub(super) use self::feedback::{feedback_tensor, feedback_tensor_result};
 }
 
 pub(crate) fn eval_inner(

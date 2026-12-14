@@ -146,26 +146,42 @@ fn unsupported_scope_body_is_reported_after_restoring_the_caller() {
     use rum_runtime::{Session, SessionRequestError};
     let mut session = Session::new_suspension_vm();
     rum_stdlib::install_core(&mut session);
-    for body in ["Factorial[x]", "Scan[Function[y,y],{x},{1}]"] {
-        session.eval_request("x=13; hits=0").unwrap();
+    for (body, expected, seen) in [
+        ("Factorial[x]", Some("{1,2,6}"), 0),
+        ("Scan[Function[y,y],{x},{1}]", Some("{Null,Null,Null}"), 0),
+        (
+            "Scan[Function[y,seen=10*seen+y],{x},{1}]",
+            Some("{Null,Null,Null}"),
+            123,
+        ),
+        (
+            "Scan[Function[y,(seen=10*seen+y; Slot[17])],{x},{1}]",
+            None,
+            1,
+        ),
+    ] {
+        session.eval_request("x=13; hits=0; seen=0").unwrap();
         let source = format!(
             r#"EvaluationData[WithCleanup[Block[{{x=5}},Table[{body},{{x,3}}]],hits++],"Result"]"#
         );
         let result = session.eval_request(&source);
-        if body == "Factorial[x]" {
+        if let Some(expected) = expected {
             let done = result.unwrap();
-            assert_eq!(done.value, session.lower_text("{1,2,6}").unwrap());
+            assert_eq!(done.value, session.lower_text(expected).unwrap());
             assert!(done.messages.is_empty());
         } else {
-            // Scan with an explicit level has no VM instruction yet.
             let failure = result.unwrap_err();
             assert!(
                 matches!(&failure.error, SessionRequestError::Other { message }
-                    if message.contains("unsupported call Scan with 3 arguments")),
+                    if message.contains("unbound function slot")),
                 "{:?}",
                 failure.error
             );
         }
+        assert_eq!(
+            session.eval_request("seen").unwrap().value,
+            rum_core::Expr::small_integer(seen)
+        );
         assert_eq!(
             session.eval_request("x+hits").unwrap().value,
             rum_core::Expr::small_integer(14)

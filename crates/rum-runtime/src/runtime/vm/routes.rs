@@ -24,6 +24,41 @@ pub(super) enum Owner {
 
 // The auxiliary syntax heads have compiler forms but no callable VM primitive.
 const SYNTAX: &[&str] = &["List", "Derivative", "Slot", "Default"];
+// These library calls share full ordinary preparation with leaves. They
+// transfer the prepared operands only after a possible definition miss.
+const BUILD_LIBRARY: &[&str] = &[
+    "Comap",
+    "ComapApply",
+    "DeleteMissing",
+    "Mean",
+    "Median",
+    "Operate",
+    "Through",
+];
+pub(super) const OPTION_LIBRARY: &[&str] = &[
+    "AlignColumns",
+    "Depth",
+    "DumpSave",
+    "HtmlUnescape",
+    "Level",
+    "Names",
+    "ParseArgs",
+    "StringContainsQ",
+    "StringCount",
+    "StringDelete",
+    "StringEndsQ",
+    "StringFreeQ",
+    "StringIndent",
+    "StringMatchQ",
+    "StringPosition",
+    "StringSplit",
+    "StringStartsQ",
+    "StringWrap",
+    "TemplateApply",
+    "UrlDecode",
+    "UrlEncode",
+    "UrlParse",
+];
 const GROUPS: &[(Owner, &[&str])] = &[
     (Owner::Instruction, BUILTINS),
     (Owner::Structural, SYNTAX),
@@ -34,6 +69,8 @@ const GROUPS: &[(Owner, &[&str])] = &[
     (Owner::Scope, super::scope::SUPPORT),
     (Owner::Reconstruct, super::reconstruct::FAMILY),
     (Owner::Library, super::comparison::FAMILY),
+    (Owner::Library, BUILD_LIBRARY),
+    (Owner::Library, OPTION_LIBRARY),
     (Owner::Scope, super::loops::FAMILY),
     (Owner::Lazy, super::lazy::FAMILY),
     (Owner::Lazy, super::lazy::SUPPORT),
@@ -111,6 +148,7 @@ impl Descriptor {
         // plan does not confer a handler ABI on absent or metadata heads.
         let build = match owner {
             Owner::Leaf => true,
+            Owner::Library => BUILD_LIBRARY.contains(&name) || OPTION_LIBRARY.contains(&name),
             Owner::Structural => !SYNTAX.contains(&name),
             Owner::Instruction => name == "Sequence",
             // These selectors and XML conversions need the same live plan
@@ -140,6 +178,7 @@ impl Descriptor {
             _ if build => None,
             (Owner::Instruction, "If" | "CompoundExpression") => Some(Issue::PreparedControl),
             (Owner::Instruction, "Association") => Some(Issue::Association),
+            (Owner::Instruction, "Scan") => Some(Issue::Library),
             (Owner::Instruction, "Map" | "Values") | (Owner::Scope, _) => Some(Issue::Scope),
             (Owner::Reconstruct, "Inner") => Some(Issue::Feedback),
             (Owner::Reconstruct, _) => Some(Issue::Reconstruct),
@@ -200,6 +239,15 @@ impl Descriptor {
         )
     }
 
+    /// Changing write permission alone leaves the preparation and
+    /// instruction contract of these routes intact.
+    pub fn ignores_protection(self) -> bool {
+        self.scoped()
+            || self.primitive()
+            || matches!(self.opcode, Some("Function" | "Input" | "InputString"))
+            || self.owner == Owner::Prepared
+    }
+
     pub fn scoped(self) -> bool {
         self.issue.is_some() && self.owner != Owner::Instruction
     }
@@ -223,7 +271,10 @@ fn driver_dependencies(owner: Owner, issue: Option<Issue>, name: &str) -> u8 {
     if owner == Owner::Feedback || matches!(issue, Some(Issue::Feedback | Issue::Association)) {
         bits |= DriverKind::Feedback.bit();
     }
-    if matches!(issue, Some(Issue::Library)) || owner == Owner::Reconstruct || name == "Map" {
+    if matches!(issue, Some(Issue::Library))
+        || matches!(owner, Owner::Library | Owner::Reconstruct)
+        || name == "Map"
+    {
         bits |= DriverKind::Library.bit();
     }
     if owner == Owner::Prepared {

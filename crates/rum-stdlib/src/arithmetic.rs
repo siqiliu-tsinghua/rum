@@ -285,3 +285,9 @@ impl rum_runtime::kernel_api::SuspensionFrame for EvalMeanSuspensionFrame {
         rum_runtime::kernel_api::FrameAction::complete(resumed)
     }
 }
+
+#[cfg(any(test, feature = "suspension-vm"))]
+mod vm;
+#[cfg(not(any(test, feature = "suspension-vm")))]
+rum_runtime::with_vm_kernel! { mod vm; }
+rum_runtime::with_vm_kernel! { pub(crate) use vm::vm_average; }

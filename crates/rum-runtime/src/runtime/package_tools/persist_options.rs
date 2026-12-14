@@ -144,3 +144,79 @@ impl PersistOptionWorking<'_> {
         }
     }
 }
+
+#[cfg(any(test, feature = "suspension-vm"))]
+impl PersistOptionWorking<'_> {
+    pub(super) fn vm_compression(self, s: &mut Session) -> Result<Expr, EvalError> {
+        match s.raw_option_value_for_symbol(
+            self.explicit,
+            &Symbol::system("DumpSave"),
+            "CompressionLevel",
+        ) {
+            Some((call, false)) => s.vm_request_option(
+                call,
+                Box::new(Compression {
+                    args: self.args.to_vec().into(),
+                    path: self.path_spec,
+                    explicit: self.explicit.cloned(),
+                    filters: self.context_filters,
+                }),
+            ),
+            other => self.finish(s, other.map(|(value, _)| value)),
+        }
+    }
+}
+
+// The single-use VM phase moves the owned path and filters into the write.
+// It does not share the legacy continuation's replayable Arc payload.
+#[cfg(any(test, feature = "suspension-vm"))]
+#[derive(FrameRootTrace)]
+struct Compression {
+    args: SharedArgs,
+    path: String,
+    explicit: Option<SymbolOptions>,
+    filters: PersistContextFilters,
+}
+
+#[cfg(any(test, feature = "suspension-vm"))]
+impl crate::runtime::vm::reconstruct::library::Cursor for Compression {
+    fn advance(
+        self: Box<Self>,
+        s: &mut Session,
+        answer: Option<Expr>,
+    ) -> crate::runtime::vm::reconstruct::library::Result {
+        let value = answer.ok_or_else(|| EvalError::VmError("missing DumpSave option".into()))?;
+        // A host can withdraw write permission while compression is parked.
+        if let Err(denied) = s.ensure_capability_allowed("DumpSave", Capability::FileWrite) {
+            return Ok(crate::runtime::vm::reconstruct::library::Next::Done(denied));
+        }
+        PersistOptionWorking {
+            args: &self.args,
+            operator: "DumpSave",
+            overwrite: true,
+            path_spec: self.path,
+            explicit: self.explicit.as_ref(),
+            context_filters: self.filters,
+        }
+        .finish(s, Some(value))
+        .map(crate::runtime::vm::reconstruct::library::Next::Done)
+    }
+
+    fn visit_capacity(&self, v: &mut dyn FrameRootVisitor) {
+        v.visit_vm_capacity(self.path.capacity(), 1);
+        if let Some(entries) = &self.explicit {
+            v.visit_vm_capacity(
+                entries.capacity(),
+                size_of::<crate::runtime::options::SymbolOptionEntry>(),
+            );
+        }
+        for selection in [&self.filters.included, &self.filters.excluded] {
+            if let PersistContextSelection::Explicit(contexts) = selection {
+                v.visit_vm_capacity(contexts.len(), size_of::<String>());
+                for text in contexts {
+                    v.visit_vm_capacity(text.capacity(), 1);
+                }
+            }
+        }
+    }
+}

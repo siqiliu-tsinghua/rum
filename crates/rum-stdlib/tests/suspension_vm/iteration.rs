@@ -67,6 +67,13 @@ fn iteration_exits_and_demand_boundaries_keep_guest_order() {
 #[test]
 fn iterator_products_and_lazy_pulls_charge_the_same_resource_limits() {
     for (source, expected, hits) in [
+        // The entire static product exceeds the generated-element limit,
+        // while the first bound alone would hit iteration work first.
+        (
+            "Table[hits++,{5},{2}]",
+            EvalTerminationReason::GeneratedElementLimit,
+            0,
+        ),
         (
             "Table[hits++,{2},{3}]",
             EvalTerminationReason::GeneratedElementLimit,

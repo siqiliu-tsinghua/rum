@@ -155,6 +155,8 @@ pub fn install_core(session: &mut Session) {
     session.bind_core_vm_builtins(install_specs);
     #[cfg(any(test, feature = "suspension-vm"))]
     session.install_vm_feedback_driver(functional_ops::feedback::advance);
+    #[cfg(not(any(test, feature = "suspension-vm")))]
+    rum_runtime::with_vm_kernel! { session.install_vm_feedback_driver(functional_ops::feedback::advance); }
 
     session.install_system_down_value(
         TrustedSystemDownValueLhs::default_for_plus(),
@@ -170,6 +172,11 @@ pub fn install_core(session: &mut Session) {
     session.install_vm_array_plan(predicates::vm_array_plan);
     #[cfg(any(test, feature = "suspension-vm"))]
     session.install_vm_cursor_driver(vm_cursors::start);
+    #[cfg(not(any(test, feature = "suspension-vm")))]
+    rum_runtime::with_vm_kernel! {
+        session.install_vm_cursor_driver(vm_cursors::start);
+        session.install_vm_iterator_preflight(control_flow::enforce_static_multi_iterator_product);
+    }
     #[cfg(any(test, feature = "suspension-vm"))]
     session.install_vm_iterator_preflight(control_flow::enforce_static_multi_iterator_product);
 }
@@ -180,3 +187,10 @@ mod tests;
 
 #[cfg(any(test, feature = "suspension-vm"))]
 mod vm_cursors;
+
+#[cfg(any(test, feature = "suspension-vm"))]
+mod vm_local;
+#[cfg(not(any(test, feature = "suspension-vm")))]
+rum_runtime::with_vm_kernel! { mod vm_local; }
+#[cfg(not(any(test, feature = "suspension-vm")))]
+rum_runtime::with_vm_kernel! { use vm_local as vm_cursors; }

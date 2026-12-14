@@ -129,3 +129,40 @@ fn a_changed_outer_hold_plan_stops_before_the_read_or_store() {
     assert!(s.pending_input_request().is_none());
     assert_eq!(s.eval_request("DownValues[f]").unwrap().value, before);
 }
+
+#[test]
+fn removed_positional_owner_is_rechecked_after_the_last_selector() {
+    for vm in [false, true] {
+        let mut s = session(vm);
+        s.enable_tracing(false);
+        s.eval_request("data={{1,2}};alias=data;seen=0").unwrap();
+        let mut output = s.eval_request(
+            r#"data[[
+            (seen=10*seen+2;InputString["outer"];1),
+            (seen=10*seen+3;InputString["inner"];Remove[data];2)
+        ]] = (seen=10*seen+1;InputString["right"];9)"#,
+        );
+        for prompt in ["right", "outer", "inner"] {
+            let failure = output.unwrap_err();
+            assert!(
+                matches!(&failure.error, SessionRequestError::InputRequired { request } if request.prompt == prompt),
+                "{failure:?}"
+            );
+            assert!(failure.messages.is_empty());
+            output = s.resume_eval_request_with_input("");
+        }
+        let done = output.unwrap();
+        assert_eq!(done.value, int(9));
+        assert!(
+            matches!(done.messages.as_slice(), [m] if m.symbol=="Set" && m.tag=="argform" && m.text.contains("has been removed")),
+            "{:?}",
+            done.messages
+        );
+        let state = s.eval_request("{alias,seen}").unwrap();
+        assert_eq!(
+            state.value,
+            list(vec![list(vec![list(vec![int(1), int(2)])]), int(123)])
+        );
+        assert!(s.pending_input_request().is_none());
+    }
+}

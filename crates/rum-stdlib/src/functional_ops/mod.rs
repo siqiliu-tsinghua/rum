@@ -178,6 +178,9 @@ const _: fn() = || {
     assert_traces::<NestWhileTestArity>();
 };
 
+#[cfg(not(any(test, feature = "suspension-vm")))]
+rum_runtime::with_vm_kernel! { pub(crate) mod feedback; }
+rum_runtime::with_vm_kernel! { pub(crate) use apply_map::{vm_comap, vm_scan}; }
 #[cfg(any(test, feature = "suspension-vm"))]
 pub(crate) use arrays::vm::start as vm_array;
 

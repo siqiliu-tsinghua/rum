@@ -196,7 +196,21 @@ impl Reconstruction {
             let Expr::Call { args, .. } = scan.original else {
                 return Err(error("missing prepared structural call"));
             };
-            return s.finish_build(name, args, restore);
+            use super::super::guest::Built;
+            return Ok(match s.finish_build(name, args, restore)? {
+                Built::Return(value) => Step::Return(value),
+                Built::Evaluate(expr) => Step::Evaluate(expr),
+                Built::Library(owner, args) => {
+                    // The guard already consumed the prepared operands.
+                    // Start the driver here, without preparing them again.
+                    #[cfg(test)]
+                    {
+                        self.origin = Some(owner);
+                    }
+                    self.work.push(Work::Start(owner, args));
+                    Step::Continue
+                }
+            });
         }
         values.push(scan.original);
         Ok(Step::Continue)

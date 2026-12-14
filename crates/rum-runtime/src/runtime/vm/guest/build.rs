@@ -5,7 +5,13 @@ use super::*;
 #[cfg(test)]
 mod tests;
 use crate::runtime::vm::bytecode::{Block, Instruction};
-use crate::runtime::vm::feedback::Step;
+use crate::runtime::vm::{reconstruct::library::LibraryCall, routes::Owner};
+
+pub(in crate::runtime::vm) enum Built {
+    Return(Expr),
+    Evaluate(Expr),
+    Library(Symbol, SharedArgs),
+}
 use crate::runtime::{
     AttributeSet, CallArgumentMode, CallArgumentPlan, ThreadingDispatch, append_prepared_argument,
     append_prepared_list_argument, plan_call_argument_preparation, prepared_argument_splices,
@@ -192,9 +198,11 @@ impl Machine {
             return self.scan_prepared(s, head, args, Some((name, restore)));
         }
         match s.finish_build(name, args, restore)? {
-            Step::Return(value) => self.values.push(value),
-            Step::Evaluate(expr) => return self.push_expression(s, expr, false),
-            Step::Continue => return Err(error("missing structural result")),
+            Built::Return(value) => self.values.push(value),
+            Built::Evaluate(expr) => return self.push_expression(s, expr, false),
+            Built::Library(owner, args) => self.frames.push(Frame::Library(Box::new(
+                LibraryCall::new(owner, args, self.values.len()),
+            ))),
         }
         Ok(())
     }
@@ -202,32 +210,35 @@ impl Machine {
 
 impl Session {
     /// Recheck after a potentially suspending definition miss. Only installed
-    /// handlers consume arguments. The two guest edges issue on this machine.
+    /// handlers consume arguments. All guest edges issue on this machine.
     pub(in crate::runtime::vm) fn finish_build(
         &mut self,
         name: Symbol,
         args: SharedArgs,
         restore: Option<SharedArgs>,
-    ) -> Result<Step, EvalError> {
-        if let Some(spec) = self.vm_build_spec(name)? {
+    ) -> Result<Built, EvalError> {
+        if let Some((spec, owner)) = self.vm_build_spec(name)? {
             if self.value_q_refuses_capability(spec.capability)
                 && !self.capability_policy.allows(spec.capability)
             {
                 return Err(EvalError::Cancelled);
             }
             if let Err(denied) = self.ensure_capability_allowed(spec.name, spec.capability) {
-                return Ok(Step::Return(denied));
+                return Ok(Built::Return(denied));
+            }
+            if owner == Owner::Library {
+                return Ok(Built::Library(name, args));
             }
             if name.is_system_name("Evaluate") {
                 if let [body] = args.as_ref() {
-                    return Ok(Step::Evaluate(body.clone()));
+                    return Ok(Built::Evaluate(body.clone()));
                 }
                 // The non-unary form is residual. Never call the native
                 // Evaluate handler: its unary arm enters guest evaluation.
             } else {
                 if name.is_system_name("Part") {
                     if let Some(tail) = crate::runtime::vm::lazy::part_tail(&args) {
-                        return Ok(Step::Evaluate(tail));
+                        return Ok(Built::Evaluate(tail));
                     }
                 }
                 let handler = spec
@@ -244,10 +255,10 @@ impl Session {
                         &result,
                     );
                 }
-                return result.map(Step::Return);
+                return result.map(Built::Return);
             }
         }
-        Ok(Step::Return(Expr::call_with_shared_args(
+        Ok(Built::Return(Expr::call_with_shared_args(
             Expr::Atom(Atom::Symbol(name)),
             restore.unwrap_or(args),
         )))

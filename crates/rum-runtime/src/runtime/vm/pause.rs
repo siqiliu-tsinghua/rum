@@ -31,6 +31,9 @@ pub(super) enum Segment {
 #[derive(Default)]
 pub(super) struct DebugControl {
     pub(super) bindings: super::routes::Bindings,
+    /// Populated only inside a synchronous argument validator. Always
+    /// empty on a guest turn, including after a panic in the validator.
+    pub(super) option_plan: Option<Box<super::reconstruct::library::Plan>>,
     /// The one machine, lent to a synchronous downstream handler. Its
     /// allocation and roots remain part of active_bytes during the loan.
     pub(super) native: Option<Box<super::machine::Machine>>,

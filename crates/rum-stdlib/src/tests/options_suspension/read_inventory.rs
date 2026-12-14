@@ -285,6 +285,26 @@ const RAW_SITES: &[(&str, &str, &str, usize)] = &[
         "raw_option_value_for_symbol",
         1,
     ),
+    // Library schedules delayed Heads and ordinary Names or DumpSave values.
+    // Runtime readers leave RuleDelayed values held.
+    (
+        "rum-runtime/src/runtime/vm/reconstruct/library/options.rs",
+        "start",
+        "raw_option_value_for_symbol",
+        1,
+    ),
+    (
+        "rum-runtime/src/runtime/namespace_tools/names/options.rs",
+        "vm_read",
+        "raw_option_value_for_symbol",
+        1,
+    ),
+    (
+        "rum-runtime/src/runtime/package_tools/persist_options.rs",
+        "vm_compression",
+        "raw_option_value_for_symbol",
+        1,
+    ),
     // Monitor holds the explicit snapshot while its immediate value runs on the VM.
     (
         "rum-runtime/src/runtime/debug_tools/monitor/vm.rs",

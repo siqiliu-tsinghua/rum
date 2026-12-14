@@ -172,3 +172,25 @@ fn replace_all_unheld_rule_shape_messages_match_replace_all() {
         );
     }
 }
+
+#[test]
+fn unheld_operator_issues_each_replacement_on_the_current_request() {
+    let mut s = session_with_replace_all_unheld();
+    let mut outcome = s.eval_request(
+        r#"count=0; {ReplaceAllUnheld[a:>(count=count+1;InputString["replace"])][{a,Hold[a],a}], count}"#,
+    );
+    for reply in ["first", "second"] {
+        let failure = outcome.unwrap_err();
+        assert!(
+            matches!(failure.error, SessionRequestError::InputRequired {request} if request.prompt == "replace")
+        );
+        outcome = s.resume_eval_request_with_input(reply);
+    }
+    let done = outcome.unwrap();
+    assert_eq!(
+        done.value.to_string(),
+        r#"List[List["first", Hold[a], "second"], 2]"#
+    );
+    assert!(done.messages.is_empty());
+    assert!(s.pending_input_request().is_none());
+}

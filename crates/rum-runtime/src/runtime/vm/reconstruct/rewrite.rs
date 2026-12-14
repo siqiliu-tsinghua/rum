@@ -188,7 +188,31 @@ impl Reconstruction {
                 let syntax = pop(values, self.base)?;
                 let target = pop(values, self.base)?;
                 let Some(rules) = s.compile_rewrite_rules_for_matching(&syntax) else {
-                    return Err(error("unsupported rewrite rule specification"));
+                    // The all/repeated forms report the resolved target and
+                    // original rule input. The other forms retain their full
+                    // original argument vector (including positions/options).
+                    let (name, resolved) = match r.source {
+                        Source::ReplaceAll => ("ReplaceAll", true),
+                        Source::ReplaceAllUnheld => ("ReplaceAllUnheld", true),
+                        Source::ReplaceRepeated => ("ReplaceRepeated", true),
+                        Source::ReplaceAt => ("ReplaceAt", false),
+                        Source::ReplaceList => ("ReplaceList", false),
+                        Source::Replace => ("Replace", false),
+                        _ => return Err(error("invalid rewrite operation")),
+                    };
+                    let operands;
+                    let report = if resolved {
+                        operands = [target, args[1].clone()];
+                        operands.as_slice()
+                    } else {
+                        args.as_ref()
+                    };
+                    values.push(s.invalid_call_with_arg_form(
+                        name,
+                        report,
+                        "expected a rule or list of rules as the second argument",
+                    ));
+                    return Ok(());
                 };
                 r.rules = rules;
                 match r.source {

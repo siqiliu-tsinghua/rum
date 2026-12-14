@@ -165,6 +165,14 @@ impl Code {
             return Ok(None);
         }
         let Expr::Call { head, args } = list else {
+            if mode == Traversal::Scan {
+                let result = crate::runtime::system_expr("Null");
+                if let Some(source) = &self.trace_source {
+                    pass(session, at_path(source, path)?, &result);
+                }
+                values.push(result);
+                return Ok(None);
+            }
             return Err(error("traversal requires a List"));
         };
         if !is_system_symbol_name(&head, "List") {

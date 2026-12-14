@@ -182,3 +182,21 @@ pub use super::builtins_context_loader::vm::FAMILY as VM_PACKAGE_FAMILY;
 
 #[cfg(any(test, feature = "suspension-vm"))]
 pub use super::vm::retirement::FAMILY as VM_RETIREMENT_FAMILY;
+
+// Cargo can enable the kernel VM via a different dependency. Select the
+// stdlib's local cursor items where the driver types are defined, just as
+// suspended_request_error! selects the available error variants. This
+// neither enables the VM nor exposes a way to enter it.
+#[cfg(any(test, feature = "suspension-vm"))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! with_vm_kernel {
+    ($($tokens:tt)*) => { $($tokens)* };
+}
+
+#[cfg(not(any(test, feature = "suspension-vm")))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! with_vm_kernel {
+    ($($tokens:tt)*) => {};
+}

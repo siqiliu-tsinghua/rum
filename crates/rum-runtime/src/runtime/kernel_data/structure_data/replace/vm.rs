@@ -31,7 +31,7 @@ pub(in crate::runtime) enum Step {
     Continue(Box<Part>),
     Prepare(Expr, Box<Part>),
     Match(Expr, Expr, Box<Part>),
-    Guard(Expr, Box<Part>),
+    Guard(Expr, Option<OptionValueScope>, Box<Part>),
 }
 
 impl Part {
@@ -196,18 +196,12 @@ impl Part {
                 if is_system_symbol_name(&answer.ok_or_else(missing)?, "True") {
                     if self.guarded {
                         let position = replace_part_position_expr(&self.targets[i].path);
-                        if s.option_value_scope_for_definition(&pattern, &position)
-                            .is_some()
-                        {
-                            return Err(EvalError::VmError(
-                                "unsupported ReplacePart option scope".into(),
-                            ));
-                        }
+                        let scope = s.option_value_scope_for_definition(&pattern, &position);
                         activate_guarded_replace_part_pattern_target(
                             &mut self.targets,
                             i,
                             std::mem::take(bindings),
-                            None,
+                            scope,
                         );
                     } else {
                         self.targets[i].state = GuardedReplacePartTargetState::Accepted;
@@ -235,7 +229,7 @@ impl Part {
                 } else if let Some(expr) = self.rules[target.rule_index].guards.get(guard) {
                     let expr = substitute_bindings(expr, &target.bindings);
                     self.phase = Phase::Guard(remaining, guard);
-                    return Ok(Step::Guard(expr, self));
+                    return Ok(Step::Guard(expr, target.option_scope.clone(), self));
                 } else {
                     self.targets[i].state = GuardedReplacePartTargetState::Accepted;
                     self.phase = Phase::Select(i, 0);
@@ -273,6 +267,12 @@ impl Part {
             }
         }
         for target in &self.targets {
+            if let Some(scope) = &target.option_scope {
+                v.visit_vm_capacity(
+                    scope.explicit().capacity(),
+                    size_of::<crate::runtime::options::SymbolOptionEntry>(),
+                );
+            }
             v.visit_vm_capacity(target.path.capacity(), size_of::<isize>());
             v.visit_vm_capacity(target.bindings.capacity(), size_of::<(Symbol, Expr)>());
         }

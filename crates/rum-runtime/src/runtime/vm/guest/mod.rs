@@ -158,7 +158,7 @@ pub(in crate::runtime) enum Op {
 }
 
 mod build;
-pub(super) use build::{append_argument, plan_argument};
+pub(super) use build::{Built, append_argument, plan_argument};
 
 impl Op {
     pub(in crate::runtime::vm) fn visit_capacity(&self, visitor: &mut dyn FrameRootVisitor) {

@@ -167,9 +167,6 @@ pub(super) const ASSOCIATIONS: &[&str] = &[
     "MissingQ",
 ];
 pub(super) const ASSOCIATIONS_TRANSFORM: &[&str] = &[
-    // Finite target levels can read a delayed RHS. The stdlib's typed
-    // suspension frame retains the traversal until the predicate returns.
-    "DeleteMissing",
     "JoinAcross",
     "KeyComplement",
     "KeyIntersection",

@@ -268,7 +268,12 @@ impl Each {
                 Callback::Traced(trace) => Some(trace.body(arguments)?),
                 _ => None,
             };
-            return Ok(Some(Code::new(self.body, values.len(), locals, source)));
+            // This block is the body of an applied Function. Catch its
+            // Return at the same boundary as a full application, leaving
+            // the traversal ready for the next element.
+            let mut code = Code::new(self.body, values.len(), locals, source);
+            code.catch_return = true;
+            return Ok(Some(code));
         }
         let value = match self.mode {
             Traversal::Map => Expr::call(system_expr("List"), values.split_off(self.base)),

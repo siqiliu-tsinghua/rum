@@ -83,7 +83,10 @@ impl Session {
     /// No handler is needed for guest data or for metadata. Native and leaf
     /// owners are installation-attested; the kernel wrappers must additionally
     /// be the actual core literal/escape specs. A merged fallback is neither.
-    pub(super) fn vm_build_spec(&self, name: Symbol) -> Result<Option<BuiltinSpec>, EvalError> {
+    pub(super) fn vm_build_spec(
+        &self,
+        name: Symbol,
+    ) -> Result<Option<(BuiltinSpec, super::routes::Owner)>, EvalError> {
         use super::routes::{Owner, State, descriptor};
         if !name.is_system() && super::guest::supported_user_attributes(self, &name) {
             return Ok(None);
@@ -98,14 +101,14 @@ impl Session {
                     && route.is_some_and(|d| {
                         d.primitive()
                             || (d.build || d.opcode == Some("Function"))
-                                && (matches!(d.owner, Owner::Native | Owner::Leaf)
+                                && (matches!(d.owner, Owner::Native | Owner::Leaf | Owner::Library)
                                     || spec
                                         == crate::runtime::default_builtin_dispatch_spec_for_symbol(
                                             &name,
                                         ))
                     }) =>
             {
-                Ok(spec)
+                Ok(spec.zip(route).map(|(spec, route)| (spec, route.owner)))
             }
             _ if self.vm_metadata_head(name) => Ok(None),
             _ => Err(error(&format!("invalid structural VM binding for {name}"))),
@@ -353,6 +356,13 @@ pub(super) fn admit_route(
             "unsupported handler or attributes for {name}"
         )));
     }
+    // During a ValueQ trial a refused effect is a failed trial. Returning
+    // $Failed instead would turn the unchanged target into a positive hit.
+    if session.value_q_refuses_capability(spec.capability)
+        && !session.capability_policy.allows(spec.capability)
+    {
+        return Err(EvalError::Cancelled);
+    }
     Ok(session
         .ensure_capability_allowed(name, spec.capability)
         .map(|()| handler))
@@ -371,9 +381,7 @@ pub(super) fn attributes_match(
     };
     let mut actual = session.attribute_set_for_symbol(&symbol);
     // Write protection changes neither operand modes nor the callable ABI.
-    if actual != attributes
-        && desc.is_some_and(|d| d.scoped() || d.primitive() || d.opcode == Some("Function"))
-    {
+    if actual != attributes && desc.is_some_and(|d| d.ignores_protection()) {
         actual.remove(crate::runtime::Attribute::Protected);
         attributes.remove(crate::runtime::Attribute::Protected);
     }

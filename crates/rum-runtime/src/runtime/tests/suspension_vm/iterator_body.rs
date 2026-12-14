@@ -146,29 +146,48 @@ fn only_actual_body_trips_acquire_code() {
 #[test]
 fn nonlocal_exits_release_the_body_and_restore_iteration_state() {
     let _entry = NativeStackEntry::enter();
-    for (name, exit, expected) in [
-        ("Do", "Continue[]", Ok("Null")),
-        ("Do", "Break[]", Ok("Null")),
-        ("Table", "Break[]", Err(EvalError::Break)),
-        ("Sum", "Continue[]", Err(EvalError::Continue)),
+    for (name, exit, expected, seen) in [
+        ("Do", "Continue[]", Ok("Null"), 0),
+        ("Do", "Break[]", Ok("Null"), 0),
+        ("Table", "Break[]", Err(EvalError::Break), 0),
+        ("Sum", "Continue[]", Err(EvalError::Continue), 0),
         (
             "Product",
             "Return[7]",
             Err(EvalError::Return {
                 value: Expr::small_integer(7),
             }),
+            0,
         ),
-        ("Table", "Abort[]", Err(EvalError::Abort)),
-        ("Table", "System`Factorial[1]", Ok("1")),
-        ("Table", "System`Factorial[3]", Ok("6")),
         (
             "Table",
-            "Scan[Function[y,y],{i},{1}]",
-            Err(EvalError::VmError("unsupported call Scan".into())),
+            "Throw[8,9]",
+            Err(EvalError::Thrown {
+                value: Expr::small_integer(8),
+                tag: Expr::small_integer(9),
+                explicit_tag: true,
+            }),
+            0,
+        ),
+        ("Table", "Abort[]", Err(EvalError::Abort), 0),
+        ("Table", "System`Factorial[1]", Ok("1"), 0),
+        ("Table", "System`Factorial[3]", Ok("6"), 0),
+        ("Table", "Scan[Function[y,y],{i},{1}]", Ok("Null"), 0),
+        (
+            "Table",
+            "Scan[Function[y,seen=10*seen+y],{i,3},{1}]",
+            Ok("Null"),
+            13,
+        ),
+        (
+            "Table",
+            "Scan[Function[y,(seen=10*seen+y; Slot[17])],{i,3},{1}]",
+            Err(EvalError::VmError("unbound function slot".into())),
+            1,
         ),
     ] {
         let mut s = session();
-        s.eval_request("i=73; n=0; f[0]:=11").unwrap();
+        s.eval_request("i=73; n=0; seen=0; f[0]:=11").unwrap();
         s.iteration_product_budget.set((7, 99));
         let body = format!("(f[0]; n=n+1; {exit})");
         // Project the sole result of the successful Table. Keep the original
@@ -190,11 +209,21 @@ fn nonlocal_exits_release_the_body_and_restore_iteration_state() {
             Err(EvalError::Return { value }) => {
                 assert!(matches!(got, Err(EvalError::Return { value: v }) if v == value))
             }
+            Err(EvalError::Thrown {
+                value,
+                tag,
+                explicit_tag,
+            }) => assert!(matches!(got,
+                Err(EvalError::Thrown {value: v, tag: t, explicit_tag: e}) if v == value && t == tag && e == explicit_tag)),
             Err(error) => assert_eq!(discriminant(&got.unwrap_err()), discriminant(&error)),
         }
         assert_eq!(m.program.watermark(), mark, "{exit}");
         assert_eq!(s.iteration_product_budget.get(), (7, 99), "{exit}");
         assert_eq!(s.eval_request("i").unwrap().value, Expr::small_integer(73));
+        assert_eq!(
+            s.eval_request("seen").unwrap().value,
+            Expr::small_integer(seen)
+        );
         let trips = if name == "Do" && exit == "Continue[]" {
             3
         } else {

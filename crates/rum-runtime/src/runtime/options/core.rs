@@ -16,6 +16,10 @@ impl Session {
         fallback: bool,
         next: C,
     ) -> Result<Expr, EvalError> {
+        #[cfg(any(test, feature = "suspension-vm"))]
+        if let Some(include) = self.vm_planned_heads(symbol_name) {
+            return next.finish(self, include);
+        }
         match self
             .option_value_for_symbol(&Symbol::system(symbol_name), &Symbol::system(option_name))
         {
@@ -136,6 +140,10 @@ impl Session {
     ) -> Result<Expr, EvalError> {
         if !self.check_option_reentry::<R>() {
             return Ok(system_expr("$Failed"));
+        }
+        #[cfg(any(test, feature = "suspension-vm"))]
+        if self.vm_validating_options(reentry.symbol_name()) {
+            return self.vm_terminal_options(reentry, head, args, explicit);
         }
         if self.current_memory_limit.is_some() {
             self.merged_option_exprs_for_symbol::<crate::runtime::accounting_mode::AccountingShadow, R>(

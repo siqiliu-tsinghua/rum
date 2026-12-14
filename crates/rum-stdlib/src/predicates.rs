@@ -8,8 +8,8 @@ use rum_runtime::kernel_api::{
 };
 
 mod arrays;
-#[cfg(any(test, feature = "suspension-vm"))]
-pub(crate) use arrays::collect_array_leaves;
+rum_runtime::with_vm_kernel! { pub(crate) use arrays::collect_array_leaves; }
+
 mod basic;
 pub(crate) mod collections;
 mod numeric;

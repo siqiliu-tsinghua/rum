@@ -918,7 +918,7 @@ struct RewriteOperatorSpec<'a> {
     tail: &'a [Expr],
 }
 
-fn is_rewrite_operator_wrapper(expr: &Expr) -> bool {
+pub(in crate::runtime) fn is_rewrite_operator_wrapper(expr: &Expr) -> bool {
     parse_rewrite_operator_wrapper(expr).is_some()
 }
 

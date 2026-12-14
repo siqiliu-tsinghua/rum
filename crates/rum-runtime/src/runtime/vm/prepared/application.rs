@@ -32,10 +32,19 @@ impl Application {
         } = head
         {
             if let Some(name) = expr_as_symbol(constructor).filter(|name| name.is_system()) {
-                let state = s
-                    .engine
-                    .state(descriptor(name), s.builtin_dispatch_spec_for_symbol(name));
+                let spec = s.builtin_dispatch_spec_for_symbol(name);
+                let state = s.engine.state(descriptor(name), spec);
+                // A rewrite operator merely constructs a new call to the
+                // very same head. A live special-form extension receives
+                // that call via its own ABI, never a canonical instruction.
+                // The application stamp pins it across the operand too.
+                let extension_wrapper = name.identity().is_none()
+                    && state == State::Replaced
+                    && s.engine.extension_epoch(*name).is_some()
+                    && spec.is_some_and(|spec| spec.dispatch == BuiltinDispatch::SpecialForm)
+                    && crate::runtime::is_rewrite_operator_wrapper(head);
                 if (name.identity().is_some() || matches!(state, State::Replaced | State::Dynamic))
+                    && !extension_wrapper
                     && (crate::runtime::parse_function(head).is_some()
                         || crate::runtime::parse_composition(head).is_some()
                         || crate::runtime::is_callable_operator_wrapper(head)

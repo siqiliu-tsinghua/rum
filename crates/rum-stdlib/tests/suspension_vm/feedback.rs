@@ -79,7 +79,9 @@ fn replacement_feedback_handler_and_unsupported_selected_callback_fail_on_vm() {
         MemoryGrowthContract::Incremental,
     ));
     let wait = s
-        .eval_request(r#"Select[{1},Function[x,(InputString["predicate"];Factorial[x])]]"#)
+        .eval_request(
+            r#"Select[{1},Function[x,(InputString["predicate"];selectedResult=Factorial[x])]]"#,
+        )
         .unwrap_err();
     assert!(matches!(
         wait.error,
@@ -87,6 +89,7 @@ fn replacement_feedback_handler_and_unsupported_selected_callback_fail_on_vm() {
     ));
     let done = s.resume_eval_request_with_input("").unwrap();
     assert_eq!(done.value, list(vec![]));
+    assert_eq!(s.eval_request("selectedResult").unwrap().value, int(6));
     assert!(s.pending_input_request().is_none());
 
     // A deliberate post-read fault still fails the resumed predicate and

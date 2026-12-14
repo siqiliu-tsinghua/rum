@@ -44,11 +44,10 @@ pub(super) fn start(s: &mut Session, name: Symbol, args: SharedArgs) -> Result<N
         "While" => (1, 2, Slot::WhileTest),
         "Until" => (1, 2, Slot::UntilBody),
         _ => {
-            if args.len() > 2 {
-                let check = s
-                    .engine
-                    .iterator_preflight
-                    .ok_or_else(|| super::error("missing stdlib iterator preflight"))?;
+            // The stdlib adds a static product check before any bounds
+            // run. A kernel-only ControlData delegate has no such hook.
+            // Iteration still checks the cumulative product at each bound.
+            if let Some(check) = s.engine.iterator_preflight.filter(|_| args.len() > 2) {
                 #[cfg(test)]
                 s.vm_issue_event(name, super::oracle::Event::DriverCallback)?;
                 check(

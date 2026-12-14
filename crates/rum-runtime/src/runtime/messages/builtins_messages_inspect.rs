@@ -9,12 +9,12 @@ std::thread_local! {
 }
 
 #[cfg(test)]
-fn record_value_q_rollback_snapshot_capture() {
+pub(in crate::runtime) fn record_value_q_rollback_snapshot_capture() {
     VALUE_Q_ROLLBACK_SNAPSHOT_CAPTURES.with(|count| count.set(count.get() + 1));
 }
 
 #[cfg(test)]
-fn record_value_q_suppression_setup() {
+pub(in crate::runtime) fn record_value_q_suppression_setup() {
     VALUE_Q_SUPPRESSION_SETUPS.with(|count| count.set(count.get() + 1));
 }
 

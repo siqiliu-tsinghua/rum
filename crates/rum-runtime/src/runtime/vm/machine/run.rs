@@ -635,7 +635,7 @@ impl Machine {
                         }
                         Op::Input(n) => {
                             code.issue_cold(session, offset)?;
-                            let args = take(values, base, *n)?;
+                            let args = guest::user_arguments(take(values, base, *n)?);
                             let value = match admitted(session, "Input")? {
                                 Ok(_) => session.vm_input_text(&args)?,
                                 Err(denied) => denied,
@@ -807,7 +807,7 @@ impl Machine {
                         values.push(dispatch(
                             session,
                             Symbol::system("InputString"),
-                            args.into(),
+                            guest::user_arguments(args),
                         )?);
                         continue 'turn;
                     }

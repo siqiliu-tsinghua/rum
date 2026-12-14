@@ -479,6 +479,8 @@ fn replacement_handlers_cannot_run_with_standard_vm_semantics() {
 
 #[path = "suspension_vm/control.rs"]
 mod control;
+#[path = "suspension_vm/guest_edges.rs"]
+mod guest_edges;
 #[path = "suspension_vm/leaves.rs"]
 mod leaves;
 #[path = "suspension_vm/probes.rs"]

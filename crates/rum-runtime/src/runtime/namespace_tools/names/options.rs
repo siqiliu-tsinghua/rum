@@ -52,6 +52,12 @@ impl NamesOptionWorking<'_> {
             NamesOptionStage::Aliases => "ResolveContextAliases",
             NamesOptionStage::IgnoreCase => "IgnoreCase",
         };
+        // Read each default at its own phase. A callback may change a
+        // later default while the explicit options remain fixed.
+        #[cfg(any(test, feature = "suspension-vm"))]
+        if session.vm_validating_options("Names") {
+            return self.vm_read(session, name);
+        }
         session.runtime_option_expr_for_symbol(self.explicit, &Symbol::system("Names"), name, self)
     }
 }
@@ -89,13 +95,7 @@ impl OptionReadContinuation<Option<Expr>> for NamesOptionWorking<'_> {
         self.read(session)
     }
     fn freeze(self) -> Self::Frozen {
-        NamesOptionRead {
-            args: SharedArgs::new(self.args.to_vec()),
-            pattern_index: self.pattern_index,
-            explicit_context: self.explicit_context,
-            explicit: self.explicit.map(|options| Arc::new(options.clone())),
-            stage: self.stage,
-        }
+        self.into_owned()
     }
 }
 
@@ -133,4 +133,49 @@ impl FrozenOptionReadContinuation<Option<Expr>> for NamesOptionRead {
 
 fn names_ignore_case(value: Option<Expr>) -> bool {
     value.is_some_and(|value| is_system_symbol_name(&value, "True"))
+}
+
+#[cfg(any(test, feature = "suspension-vm"))]
+impl crate::runtime::vm::reconstruct::library::Cursor for NamesOptionRead {
+    fn advance(
+        self: Box<Self>,
+        s: &mut Session,
+        answer: Option<Expr>,
+    ) -> crate::runtime::vm::reconstruct::library::Result {
+        let value = answer.ok_or_else(|| EvalError::VmError("missing Names option".into()))?;
+        s.vm_option_step(Symbol::system("Names"), None, |s| {
+            self.finish(s, Some(value))
+        })
+    }
+
+    fn visit_capacity(&self, v: &mut dyn FrameRootVisitor) {
+        if let Some(entries) = &self.explicit {
+            v.visit_vm_capacity(1, size_of::<SymbolOptions>() + 2 * size_of::<usize>());
+            v.visit_vm_capacity(
+                entries.capacity(),
+                size_of::<crate::runtime::options::SymbolOptionEntry>(),
+            );
+        }
+    }
+}
+
+impl NamesOptionWorking<'_> {
+    #[cfg(any(test, feature = "suspension-vm"))]
+    fn vm_read(self, s: &mut Session, name: &str) -> Result<Expr, EvalError> {
+        match s.raw_option_value_for_symbol(self.explicit, &Symbol::system("Names"), name) {
+            Some((call, false)) => s.vm_request_option(call, Box::new(self.into_owned())),
+            other => self.finish(s, other.map(|(value, _)| value)),
+        }
+    }
+
+    #[inline(always)]
+    fn into_owned(self) -> NamesOptionRead {
+        NamesOptionRead {
+            args: SharedArgs::new(self.args.to_vec()),
+            pattern_index: self.pattern_index,
+            explicit_context: self.explicit_context,
+            explicit: self.explicit.map(|options| Arc::new(options.clone())),
+            stage: self.stage,
+        }
+    }
 }

@@ -1,6 +1,6 @@
 //! Dispatch for stdlib-owned VM traversal and ordering state.
 use rum_core::{SharedArgs, Symbol};
-use rum_runtime::kernel_api::{EvalError, Session, vm_reconstruct::library};
+use rum_runtime::kernel_api::{Session, vm_reconstruct::library};
 
 pub(crate) mod batch;
 mod block_map;
@@ -67,8 +67,9 @@ pub(crate) fn start(s: &mut Session, name: Symbol, args: SharedArgs) -> library:
         "StringCases" | "StringReplace" => crate::strings::patterns::vm::start(s, name, args),
         "Lookup" => crate::associations::basic::lookup::vm::start(s, args),
         "MapAt" | "SubsetMap" => crate::functional_ops::targeted_map::vm::start(s, name, args),
-        _ => Err(EvalError::VmError(format!(
-            "unsupported stdlib cursor for {name}"
-        ))),
+        _ => crate::vm_local::start(s, name, args),
     }
 }
+
+#[cfg(test)]
+mod tests;

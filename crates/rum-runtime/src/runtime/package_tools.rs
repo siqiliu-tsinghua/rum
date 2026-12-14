@@ -200,7 +200,6 @@ impl Session {
                 PackageToolNormalizationError::InvalidPath.message(),
             ));
         };
-
         let context_filters = match self.compile_persist_context_filters(explicit_options.as_ref())
         {
             Ok(filters) => filters,
@@ -228,12 +227,13 @@ impl Session {
             context_filters,
         };
         if overwrite {
-            return self.runtime_option_expr_for_symbol(
-                explicit_options.as_ref(),
-                &Symbol::system("DumpSave"),
-                "CompressionLevel",
-                next,
-            );
+            #[cfg(any(test, feature = "suspension-vm"))]
+            if self.vm_validating_options("DumpSave") {
+                return next.vm_compression(self);
+            }
+            let explicit = explicit_options.as_ref();
+            let target = &Symbol::system("DumpSave");
+            return self.runtime_option_expr_for_symbol(explicit, target, "CompressionLevel", next);
         }
         next.persist(self)
     }

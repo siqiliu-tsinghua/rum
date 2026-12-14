@@ -35,6 +35,7 @@ pub fn descriptors() -> Vec<Descriptor> {
         ("Counts.delayedValue", aggregate::fixture),
         ("Catenate.delayedValue", aggregate::fixture),
         ("Values.delayedValue", aggregate::fixture),
+        ("DeleteMissing.delayedPredicate", aggregate::fixture),
         ("Lookup.delayedValue", aggregate::fixture),
         ("Merge.delayedValue", aggregate::fixture),
         ("Merge.reducer", aggregate::fixture),

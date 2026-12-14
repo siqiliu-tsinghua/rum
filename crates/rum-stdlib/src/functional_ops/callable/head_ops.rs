@@ -117,3 +117,9 @@ fn operate_on_head_level(expr: &Expr, operator: &Expr, level: usize) -> Expr {
         Expr::Atom(_) => expr.clone(),
     }
 }
+
+#[cfg(any(test, feature = "suspension-vm"))]
+mod vm;
+#[cfg(not(any(test, feature = "suspension-vm")))]
+rum_runtime::with_vm_kernel! { mod vm; }
+rum_runtime::with_vm_kernel! { pub(crate) use vm::vm_head_call; }

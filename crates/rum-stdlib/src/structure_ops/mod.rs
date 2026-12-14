@@ -198,8 +198,9 @@ pub(crate) use ordering_sets::{
     eval_complement_with_options, eval_intersection_with_options, eval_union_with_options,
 };
 
-#[cfg(any(test, feature = "suspension-vm"))]
-pub(crate) use list_plumbing::invalid_differences_order_call;
+rum_runtime::with_vm_kernel! {
+    pub(crate) use list_plumbing::invalid_differences_order_call;
+}
 
 #[cfg(any(test, feature = "suspension-vm"))]
 pub(crate) mod vm_count;

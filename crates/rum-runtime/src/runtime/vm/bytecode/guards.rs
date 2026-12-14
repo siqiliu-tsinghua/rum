@@ -80,12 +80,12 @@ impl Guards {
         if self.at.1 != s.attribute_revision {
             let incompatible = match self.attributes.iter().find(|(n, _)| n == name) {
                 Some((_, attrs)) => {
-                    // Dispatch ignores the Protected bit on a scoped route, and
-                    // it never affects argument preparation. Match that
-                    // normalization here so Unprotect alone is not stale.
+                    // Apply the same Protected normalization as dispatch.
                     let mut recorded = *attrs;
                     let mut actual = s.attribute_set_for_symbol(name);
-                    if recorded != actual && descriptor(name).is_some_and(|d| d.scoped()) {
+                    if recorded != actual
+                        && descriptor(name).is_some_and(|d| d.ignores_protection())
+                    {
                         recorded.remove(crate::runtime::Attribute::Protected);
                         actual.remove(crate::runtime::Attribute::Protected);
                     }

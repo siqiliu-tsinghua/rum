@@ -188,12 +188,32 @@ fn unsupported_patterns_heads_and_operands_are_rejected() {
         Expr::small_integer(41)
     );
 
-    for source in ["Map[g,{1}]", "Scan[Function[x,x], 1]"] {
+    // A default Scan of an atom has no level-one parts. A nonempty
+    // collection visits the actual operands in order and discards results.
+    let done = session.eval_request("Scan[Function[x,x], 1]").unwrap();
+    assert_eq!(done.value, system_expr("Null"));
+    assert!(done.messages.is_empty());
+    let scan = session
+        .eval_request("Scan[Function[x,Print[x]], {3,1,2}]")
+        .unwrap();
+    assert_eq!(scan.value, system_expr("Null"));
+    assert_eq!(scan.prints, ["3", "1", "2"]);
+    assert!(scan.messages.is_empty());
+    for (source, reason) in [
+        ("Map[g,{1}]", "expected a Function callback"),
+        ("Scan[Function[x,x],Slot[17]]", "unbound function slot"),
+        (
+            "Scan[Function[x,If[True,Slot[17]]],{3}]",
+            "unbound function slot",
+        ),
+    ] {
         let failure = session.eval_request(source).unwrap_err();
         assert!(
-            matches!(failure.error, SessionRequestError::Other {message} if message.starts_with("suspension VM:")),
-            "{source}"
+            matches!(&failure.error, SessionRequestError::Other {message} if message.contains(reason)),
+            "{source}: {:?}",
+            failure.error
         );
+        assert!(session.pending_input_request().is_none());
     }
     // An embedding can supply the same interned text with a distinct identity.
     let named = Symbol::with_identity("System`", "Plus", 17);

@@ -14,6 +14,18 @@ pub fn fixture(entry: &str, v: Variant) -> Fixture {
             );
             "List[1, 10, 2, 20, 3, 30, 4, 40, 5, 50]".into()
         }
+        "DeleteMissing.delayedPredicate" => {
+            let entries = delayed(&f, v, |i| {
+                if i % 2 == 0 {
+                    "{Missing[]}".into()
+                } else {
+                    i.to_string()
+                }
+            });
+            // Keys observes the retained entries without forcing them again.
+            f.source = format!("Keys[DeleteMissing[{entries},1,1]]");
+            "List[1, 3, 5]".into()
+        }
         "Values.delayedValue" => {
             f.source = format!("Values[{}]", delayed(&f, v, |i| (i * 10).to_string()));
             "List[10, 20, 30, 40, 50]".into()

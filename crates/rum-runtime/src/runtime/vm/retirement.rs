@@ -46,6 +46,8 @@ impl Trial {
         if s.cached_expr_is_evaluation_stable(target) {
             return Ok(Next::Return(system_expr("False")));
         }
+        #[cfg(test)]
+        record_value_q_rollback_snapshot_capture();
         let checkpoint = Checkpoint {
             snapshot: s.capture_evaluation_rollback_snapshot(),
             prng: s.prng_state,
@@ -54,6 +56,8 @@ impl Trial {
             suppressed: s.value_q_effect_suppression_active,
         };
         s.refresh_memory_owner(MemoryOwner::PrintSink);
+        #[cfg(test)]
+        record_value_q_suppression_setup();
         s.value_q_effect_suppression_active = true;
         s.capability_policy = s
             .capability_policy

@@ -237,3 +237,35 @@ fn replacepart_unguarded_rules_keep_explicit_later_rule_wins_behavior() {
         "List[\"y\", 2, 3]"
     );
 }
+
+#[test]
+fn replacepart_suspended_guard_keeps_only_its_own_option_scope() {
+    let mut s = session_with_test_control_builtins();
+    let mut result = s.eval_request(
+        r#"
+        calls=0; Options[positionGuard]={pick:>(calls=calls+1; MatchQ[InputString["pick"], "yes"])};
+        {ReplacePart[{a,b}, {
+            1:>fallback,
+            {i_, OptionsPattern[positionGuard]}:>(chosen[i] /; OptionValue[pick])
+        }], calls}"#,
+    );
+    // Candidates are tested in reverse order, starting with position two.
+    for reply in ["yes", "no"] {
+        let failure = result.unwrap_err();
+        assert!(
+            matches!(failure.error, SessionRequestError::InputRequired {request} if request.prompt == "pick")
+        );
+        result = s.resume_eval_request_with_input(reply);
+    }
+    let done = result.unwrap();
+    assert_eq!(done.value.to_string(), "List[List[fallback, chosen[2]], 2]");
+    assert!(done.messages.is_empty());
+    assert!(s.pending_input_request().is_none());
+    assert_eq!(
+        s.eval_request("OptionValue[pick]")
+            .unwrap()
+            .value
+            .to_string(),
+        "OptionValue[pick]"
+    );
+}

@@ -294,11 +294,7 @@ impl Reconstruction {
             Work::Matched(matched) => return self.matched_definition(s, *matched, values),
             Work::DefinitionResult => (),
             Work::Library(cursor, waiting) => {
-                let value = if waiting {
-                    Some(pop(values, self.base)?)
-                } else {
-                    None
-                };
+                let value = library::cursor_answer(values, self.base, waiting)?;
                 #[cfg(test)]
                 if let Some(name) = self.origin {
                     s.vm_issue_event(name, super::oracle::Event::DriverCallback)?;
@@ -307,11 +303,7 @@ impl Reconstruction {
                 return Ok(self.library_step(next, values));
             }
             Work::Part(p, waiting) => {
-                let answer = if waiting {
-                    Some(pop(values, self.base)?)
-                } else {
-                    None
-                };
+                let answer = library::cursor_answer(values, self.base, waiting)?;
                 let step = p.advance(s, answer, &mut self.bindings)?;
                 self.part_step(s, step, values);
             }
@@ -500,9 +492,7 @@ impl Reconstruction {
             }
             ("ArrayQ", _) => values.push(s.invalid_call_with_arg_range("ArrayQ", &args, 1, 3)),
             _ => {
-                let driver = s
-                    .engine
-                    .library
+                let driver = library::driver(s, name)
                     .ok_or_else(|| error("missing stdlib reconstruction driver"))?;
                 #[cfg(test)]
                 s.vm_issue_event(name, super::oracle::Event::DriverCallback)?;
@@ -525,7 +515,8 @@ impl Reconstruction {
                 self.work.push(Work::Part(p, true));
                 self.work.push(Work::Prepare(expr));
             }
-            part::Step::Guard(expr, p) => {
+            part::Step::Guard(expr, scope, p) => {
+                self.option_scope = scope;
                 self.work.push(Work::Part(p, true));
                 self.work.push(Work::Eval(expr));
             }

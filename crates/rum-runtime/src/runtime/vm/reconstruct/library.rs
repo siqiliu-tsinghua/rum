@@ -5,6 +5,19 @@ use crate::runtime::vm::{error, feedback::Step};
 use crate::runtime::{EvalError, Session};
 use rum_core::{Expr, SharedArgs, Symbol};
 
+mod options;
+pub(in crate::runtime::vm) use options::Plan;
+
+/// A canonical option reader validates its own ordinary arguments before
+/// transferring a typed callback. Other cursors use the installed driver.
+pub(super) fn driver(s: &Session, name: Symbol) -> Option<Driver> {
+    if super::super::routes::OPTION_LIBRARY.contains(&name.name()) {
+        Some(options::start)
+    } else {
+        s.engine.library
+    }
+}
+
 pub type Result = std::result::Result<Next, EvalError>;
 pub type Driver = fn(&mut Session, Symbol, SharedArgs) -> Result;
 
@@ -29,6 +42,19 @@ pub fn guard_with_bindings(guard: &Expr, bindings: &crate::runtime::SymbolExprMa
 pub(in crate::runtime::vm) fn visit(cursor: &dyn Cursor, v: &mut dyn FrameRootVisitor) {
     v.visit_vm_capacity(1, size_of_val(cursor));
     cursor.visit_capacity(v);
+}
+
+// Both LibraryCall and the definition-miss reconstruction route own an
+// operand base. An adjacent value must never be mistaken for a reply.
+pub(super) fn cursor_answer(
+    values: &mut Vec<Expr>,
+    base: usize,
+    waiting: bool,
+) -> std::result::Result<Option<Expr>, EvalError> {
+    if values.len().checked_sub(base) != Some(usize::from(waiting)) {
+        return Err(error("invalid library cursor result slot"));
+    }
+    Ok(if waiting { values.pop() } else { None })
 }
 
 #[derive(rum_derive::FrameRootTrace)]
@@ -62,19 +88,13 @@ impl LibraryCall {
         values: &mut Vec<Expr>,
     ) -> std::result::Result<Step, EvalError> {
         let waiting = matches!(self.phase, Phase::Cursor(_, true) | Phase::Tail);
-        if values.len().checked_sub(self.base) != Some(usize::from(waiting)) {
-            return Err(error("invalid library cursor result slot"));
-        }
-        let answer = if waiting { values.pop() } else { None };
+        let answer = cursor_answer(values, self.base, waiting)?;
         let next = match std::mem::replace(&mut self.phase, Phase::Tail) {
             Phase::Start(name, args) => {
-                let drive = s
-                    .engine
-                    .library
-                    .ok_or_else(|| error("missing stdlib cursor driver"))?;
+                let start = driver(s, name).ok_or_else(|| error("missing stdlib cursor driver"))?;
                 #[cfg(test)]
                 s.vm_issue_event(name, super::super::oracle::Event::DriverCallback)?;
-                drive(s, name, args)?
+                start(s, name, args)?
             }
             Phase::Cursor(c, _) => {
                 #[cfg(test)]

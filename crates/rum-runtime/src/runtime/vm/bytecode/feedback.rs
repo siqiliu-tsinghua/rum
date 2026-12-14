@@ -159,6 +159,29 @@ impl Compiler<'_, '_> {
         })
     }
 
+    // Keep the read itself a distinct instruction, including when a
+    // prompt or an option first needs a child evaluation of its own.
+    pub(super) fn input_arguments(&mut self, name: Symbol, args: &[Expr]) -> Result<(), EvalError> {
+        if args.is_empty() {
+            return Ok(());
+        }
+        let attrs = self.attributes(name);
+        let start = self.code.len();
+        for (index, raw) in args.iter().enumerate() {
+            let plan = plan_argument(attrs, index, raw.clone());
+            if plan.mode == CallArgumentMode::Evaluate {
+                self.held_child(&plan.expr, index, false)?;
+            } else {
+                self.code.push(Instruction::Guest(Op::Literal(Held::new(
+                    &plan.expr,
+                    self.locals,
+                ))));
+            }
+        }
+        self.record_range(start, super::super::profile::Site::Arguments);
+        Ok(())
+    }
+
     pub(super) fn extended(
         &mut self,
         route: Option<Descriptor>,
@@ -301,7 +324,7 @@ impl Compiler<'_, '_> {
                     self.code.push(Instruction::Guest(Op::Primitive(name, 1)));
                 }
                 ("Input", _) => {
-                    self.argument_range(args)?;
+                    self.input_arguments(name, args)?;
                     let start = self.code.len();
                     self.code.push(Instruction::Guest(Op::Input(args.len())));
                     self.code.push(Instruction::Guest(Op::ParseReply));
@@ -320,7 +343,7 @@ impl Compiler<'_, '_> {
                         .is_some()
                     || matches!(
                         opcode,
-                        "If" | "CompoundExpression" | "Values" | "Association"
+                        "If" | "CompoundExpression" | "Values" | "Association" | "Scan"
                     )
                     || (opcode == "Map"
                         && (self.reads.library(name) || self.map_needs_application(args))) =>

@@ -159,22 +159,22 @@ impl Session {
         &mut self,
         args: &SharedArgs,
     ) -> Result<Expr, EvalError> {
+        #[cfg(any(test, feature = "suspension-vm"))]
+        if let Some(result) = self.vm_delegate_exceptions(args) {
+            return result;
+        }
         if !(1..=2).contains(&args.len()) {
             return Ok(self.invalid_call_with_arg_range("CatchExceptions", args, 1, 2));
         }
 
-        let handlers = match args.get(1) {
-            None => None,
-            Some(expr) => match parse_exception_handlers(expr) {
-                Some(handlers) => Some(handlers),
-                None => {
-                    return Ok(self.invalid_call_with_arg_form(
-                        "CatchExceptions",
-                        args,
-                        "handlers must be a List of rules",
-                    ));
-                }
-            },
+        let handlers = if let Some(expr) = args.get(1) {
+            let Some(rows) = parse_exception_handlers(expr) else {
+                let why = "handlers must be a List of rules";
+                return Ok(self.invalid_call_with_arg_form("CatchExceptions", args, why));
+            };
+            Some(rows)
+        } else {
+            None
         };
 
         let body_result = self.evaluate(args[0].clone());

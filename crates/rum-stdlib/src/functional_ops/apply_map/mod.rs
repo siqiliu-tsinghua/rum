@@ -2,6 +2,11 @@ use super::*;
 use rum_core::SharedArgs;
 use rum_runtime::kernel_api::run_with_native_stack_guard;
 
+#[cfg(any(test, feature = "suspension-vm"))]
+mod vm;
+#[cfg(not(any(test, feature = "suspension-vm")))]
+rum_runtime::with_vm_kernel! { mod vm; }
+rum_runtime::with_vm_kernel! { pub(crate) use vm::{vm_comap, vm_scan}; }
 mod normalize;
 mod traversal;
 

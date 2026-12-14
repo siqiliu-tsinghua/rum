@@ -601,27 +601,23 @@ impl Compiler<'_, '_> {
                 }
                 ("SetDelayed", [lhs, rhs])
                     if top && self.locals.is_empty() && self.literal_definition(lhs, rhs) => {}
-                ("Map" | "Scan", [function, source])
-                    if !name.is_system_name("Map")
-                        || !self.map_needs_application(args)
-                            && (!self.reads.library(*name)
-                                || canonical_call_args(function, "Function").is_some()) => {
-                    let mode = if name.is_system_name("Map") {
-                        Traversal::Map
-                    } else {
-                        Traversal::Scan
-                    };
-                    self.emit_traversal(*name, mode, function, None, source)?;
+                ("Map", [function, source])
+                    if !self.map_needs_application(args)
+                        && (!self.reads.library(*name)
+                            || canonical_call_args(function, "Function").is_some()) => {
+                    self.emit_traversal(*name, Traversal::Map, function, None, source)?;
+                    return Ok(());
+                }
+                ("Scan", [function, source, ..]) if self.inline_scan(*name, args) => {
+                    self.emit_traversal(*name, Traversal::Scan, function, None, source)?;
                     return Ok(());
                 }
                 ("Fold", [function, seed, source]) if !self.reads.feedback(*name) => {
                     self.emit_traversal(*name, Traversal::Fold, function, Some(seed), source)?;
                     return Ok(());
                 }
-                ("InputString", [] | [_]) => {
-                    if let [prompt] = args {
-                        self.child(prompt, 0, false)?;
-                    }
+                ("InputString", _) => {
+                    self.input_arguments(*name, args)?;
                     self.code.push(Instruction::InputString(args.len()));
                 }
                 _ if self.extended(route, *name, expr, args)? => {

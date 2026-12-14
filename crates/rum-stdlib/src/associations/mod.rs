@@ -16,6 +16,7 @@ pub(crate) mod grouping;
 mod join_across;
 mod key_reshape;
 mod missing;
+rum_runtime::with_vm_kernel! { pub(crate) use missing::vm::delete_missing; }
 mod mutation;
 mod resumable;
 mod suspended_state;

@@ -240,3 +240,6 @@ impl<M: Mode> OptionState<M> {
         .expect_err("freezing preserves the exception")
     }
 }
+
+#[cfg(any(test, feature = "suspension-vm"))]
+mod terminal;

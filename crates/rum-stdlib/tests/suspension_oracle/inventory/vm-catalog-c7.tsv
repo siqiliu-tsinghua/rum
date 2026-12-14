@@ -1,5 +1,6 @@
 # C7b measurements against c10612ce. Each descriptor variant was measured in queued and paused sessions on both engines, with hash enabled and disabled.
 # FAMILY has complete C1-C6 ledger coverage. EXISTING_MATCH passed on C7. C7A_MATCH and C7B_MATCH first passed all local variants in their named stages.
+# The P7_MATCH addition records the finite target DeleteMissing cursor. SynchronousRust retains the historical classification for replay.
 # builtin	census_route	C1-C6_ledgers	phases_outside_C1-C6	descriptor_status	matched_variants	total_variants	failing_phases
 AbortProtect	NewFrame	vm-scope-c3b	-	FAMILY	5	5	-
 AbsoluteTiming	NewFrame	vm-scope-c3b	-	FAMILY	5	5	-
@@ -54,6 +55,7 @@ DefinePackage	NewFrame	vm-scope-c3b	-	FAMILY	5	5	-
 DeleteCases	NewFrame	vm-reconstruction-c4	-	FAMILY	90	90	-
 DeleteDuplicates	NewFrame	vm-comparison-c4	-	FAMILY	6	6	-
 DeleteDuplicatesBy	GenericFrame	-	DeleteDuplicatesBy.keyFunction	C7B_MATCH	5	5	-
+DeleteMissing	GenericFrame	-	DeleteMissing.delayedPredicate	P7_MATCH	5	5	-
 Depth	SynchronousRust	-	Depth.defaultOption	C7B_MATCH	5	5	-
 Dialog	NewFrame	vm-scope-c3b	-	FAMILY	5	5	-
 Differences	NewFrame	vm-feedback-c1	-	FAMILY	10	10	-

@@ -69,7 +69,33 @@ impl Engine {
     }
 }
 
+// An extension can explicitly request a kernel algorithm via the existing
+// data APIs. The operation is chosen by that request, never the registered
+// name. The same native return slot then owns the entire guest continuation.
+enum Child {
+    Expression(Expr),
+    Exceptions(SharedArgs),
+    Rewrite(crate::runtime::RewriteDataBuiltin, SharedArgs),
+}
+
 impl Session {
+    pub(in crate::runtime) fn vm_delegate_exceptions(
+        &mut self,
+        args: &SharedArgs,
+    ) -> Option<Result<Expr, EvalError>> {
+        let machine = self.engine.take_native()?;
+        Some(machine.evaluate_native(self, Child::Exceptions(args.clone())))
+    }
+
+    pub(in crate::runtime) fn vm_delegate_rewrite(
+        &mut self,
+        operation: crate::runtime::RewriteDataBuiltin,
+        args: &SharedArgs,
+    ) -> Option<Result<Expr, EvalError>> {
+        let machine = self.engine.take_native()?;
+        Some(machine.evaluate_native(self, Child::Rewrite(operation, args.clone())))
+    }
+
     /// Raw top-level input is not a tail handoff. Transfer just the child
     /// guards to the existing ordered abandonment drain before it runs.
     pub(in crate::runtime::vm) fn detach_native_child(&mut self) {
@@ -104,12 +130,20 @@ impl Machine {
     }
 
     pub(super) fn evaluate_child(
-        mut self: Box<Self>,
+        self: Box<Self>,
         s: &mut Session,
         expr: Expr,
     ) -> Result<Expr, EvalError> {
+        self.evaluate_native(s, Child::Expression(expr))
+    }
+
+    fn evaluate_native(
+        mut self: Box<Self>,
+        s: &mut Session,
+        work: Child,
+    ) -> Result<Expr, EvalError> {
         let bytes = s.engine.active_bytes();
-        let result = catch_unwind(AssertUnwindSafe(|| self.child_segment(s, expr)));
+        let result = catch_unwind(AssertUnwindSafe(|| self.child_segment(s, work)));
         s.set_vm_active_bytes(bytes);
         s.engine.lend_native(self)?;
         match result {
@@ -118,7 +152,7 @@ impl Machine {
         }
     }
 
-    fn child_segment(&mut self, s: &mut Session, expr: Expr) -> Result<Expr, EvalError> {
+    fn child_segment(&mut self, s: &mut Session, work: Child) -> Result<Expr, EvalError> {
         let Some(Frame::NativeReturn(slot)) = self.frames.last() else {
             return Err(error("native child already outstanding"));
         };
@@ -132,7 +166,33 @@ impl Machine {
         s.poll_resumed_native_stack()?;
         let floor = self.frames.len();
         let mut child = profile::Active::default();
-        self.push_expression_compiled(s, expr, true)?;
+        match work {
+            Child::Expression(expr) => self.push_expression_compiled(s, expr, true)?,
+            Child::Exceptions(args) => {
+                let next =
+                    crate::runtime::kernel_data::control_data::VmExceptions::start(s, &args)?;
+                self.scope_step(s, next)?;
+            }
+            Child::Rewrite(operation, args) => {
+                use crate::runtime::RewriteDataBuiltin as Op;
+                let name = match operation {
+                    Op::Cases => "Cases",
+                    Op::DeleteCases => "DeleteCases",
+                    Op::MatchQ => "MatchQ",
+                    Op::Replace => "Replace",
+                    Op::ReplaceAll => "ReplaceAll",
+                    Op::ReplaceAllUnheld => "ReplaceAllUnheld",
+                    Op::ReplaceList => "ReplaceList",
+                    Op::ReplaceRepeated => "ReplaceRepeated",
+                };
+                let cursor = crate::runtime::vm::reconstruct::Reconstruction::new(
+                    Symbol::system(name),
+                    args,
+                    self.values.len(),
+                );
+                self.frames.push(Frame::Reconstruct(Box::new(cursor)));
+            }
+        }
         let result = self.run_segment(s, &mut child, enclosing);
         if matches!(result, Err(EvalError::InputRequired { .. })) {
             self.park_profile(&mut child, true);

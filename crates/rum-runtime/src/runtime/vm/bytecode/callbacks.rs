@@ -50,6 +50,36 @@ impl Compiler<'_, '_> {
         Ok(block)
     }
 
+    // Each visits level one. All other levels, heads, operator forms
+    // and dynamic collections require the installed traversal planner.
+    pub(super) fn inline_scan(&mut self, name: Symbol, args: &[Expr]) -> bool {
+        let [function, source, levels @ ..] = args else {
+            return false;
+        };
+        if let [level] = levels {
+            let one =
+                |e: &Expr| matches!(e, Expr::Atom(Atom::Integer(rum_core::IntValue::Small(1))));
+            if !one(level) && !matches!(canonical_call_args(level, "List"), Some([n]) if one(n)) {
+                return false;
+            }
+        } else if !levels.is_empty() {
+            return false;
+        }
+        if !self.reads.library(name) {
+            return true;
+        }
+        let unary = match canonical_call_args(function, "Function") {
+            Some([_]) => true,
+            Some([param, _]) => {
+                let names =
+                    canonical_call_args(param, "List").unwrap_or(std::slice::from_ref(param));
+                matches!(names, [p] if expr_as_symbol(p).is_some_and(|s| !s.is_system()))
+            }
+            _ => false,
+        };
+        unary && literal_list(source) && !self.map_needs_application(&args[..2])
+    }
+
     pub(super) fn emit_traversal(
         &mut self,
         name: Symbol,

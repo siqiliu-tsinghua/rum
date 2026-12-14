@@ -185,6 +185,10 @@ impl Session {
         _head: &Expr,
         args: &SharedArgs,
     ) -> Result<Expr, EvalError> {
+        #[cfg(any(test, feature = "suspension-vm"))]
+        if let Some(result) = self.vm_delegate_rewrite(builtin, args) {
+            return result;
+        }
         match builtin {
             RewriteDataBuiltin::Cases => self.eval_cases(args),
             RewriteDataBuiltin::DeleteCases => self.eval_delete_cases(args),

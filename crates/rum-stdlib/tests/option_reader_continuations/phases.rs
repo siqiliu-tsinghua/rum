@@ -448,3 +448,34 @@ fn save_leaves_compression_unread() {
     assert_eq!(log, "List[]");
     assert_eq!(files.0.lock().unwrap().len(), 1);
 }
+
+#[cfg(feature = "suspension-vm")]
+#[test]
+fn dumpsave_checks_current_write_permission_after_compression_input() {
+    use rum_runtime::{Capability, CapabilityPolicy, Session, SessionRequestError};
+    let mut s = Session::new_suspension_vm();
+    rum_stdlib::install_core(&mut s);
+    let files = MemoryFiles::default();
+    s.set_file_io(Some(rum_runtime::kernel_api::FileIoProvider::new(
+        files.clone(),
+    )));
+    s.eval_request(r#"saveMe=7;Unprotect[DumpSave];SetOptions[DumpSave,CompressionLevel->setting];setting:=(InputString["compression"];1)"#).unwrap();
+    let failure = s
+        .eval_request(r#"DumpSave["mock.rum",{saveMe}]"#)
+        .unwrap_err();
+    assert!(
+        matches!(failure.error, SessionRequestError::InputRequired {request} if request.prompt == "compression")
+    );
+    s.set_capability_policy(CapabilityPolicy::allow([
+        Capability::Pure,
+        Capability::Interactive,
+        Capability::Diagnostic,
+    ]));
+    let response = s.resume_eval_request_with_input("").unwrap();
+    assert_eq!(response.value.to_string(), "$Failed");
+    assert_eq!(response.messages.len(), 1);
+    assert_eq!(response.messages[0].tag, "sandbox");
+    assert!(response.messages[0].text.contains("DumpSave"));
+    assert!(files.0.lock().unwrap().is_empty());
+    assert!(s.pending_input_request().is_none());
+}

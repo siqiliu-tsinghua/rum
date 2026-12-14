@@ -187,7 +187,7 @@ fn baseline(source: &Source) {
         );
     }
     for (suffix, line, reason) in [
-        ("options/core.rs", 233, "method syntax"),
+        ("options/core.rs", 241, "method syntax"),
         ("accounting_mode/rule.rs", 20, "closure capture"),
         ("accounting_mode/rule.rs", 22, "closure capture"),
         ("accounting_mode/rule.rs", 111, "closure capture"),
@@ -476,9 +476,23 @@ fn baseline(source: &Source) {
             regions::SESSION
         )],
     );
-    // The registration guard and mode selection add public wrapper boundaries.
-    // All 16 remain rejected here; this census does not grant local coverage.
-    assert_eq!(wrapper.rejected.len(), 16, "STOP: PUBLIC_WRAPPER moved");
+    // Keep the original 16 registration and mode-selection boundaries.
+    // P7 adds three rejected calls before the mode split: validation,
+    // symbol_name and transfer to the terminal option cursor. Pin the
+    // spans separately so an unrelated new edge cannot stand in for one.
+    for (line, start, end) in [(145, 12, 61), (145, 39, 60), (146, 20, 75)] {
+        assert!(
+            wrapper
+                .rejected
+                .iter()
+                .any(|r| r.site.file.ends_with("/runtime/options/core.rs")
+                    && r.site.start == (line, start)
+                    && r.site.end == (line, end)
+                    && r.kind == Kind::RET002
+                    && r.reason.starts_with("method syntax:"))
+        );
+    }
+    assert_eq!(wrapper.rejected.len(), 16 + 3, "STOP: PUBLIC_WRAPPER moved");
     assert!(
         wrapper.rejected.iter().any(|row| row.target.as_deref()
             == Some(&format!("{}::check_option_reentry", regions::SESSION)))
@@ -541,11 +555,12 @@ fn vm_prepared_target_retention_edges_are_inventoried() {
     // data-only guard. The restoration alternative survives argument waits.
     // P6: include the table owner, special Set and positional Part finishers,
     // incremental append and rollback helpers, and the prepared read plan.
+    // P7: Recheck the installed special-form constructor before wrapper application.
     assert_eq!(bodies, 70);
     assert_eq!(
         rejected,
         // Literal updates retain the resolved operation head through dispatch.
-        BTreeMap::from([(Kind::RET001, 9), (Kind::RET002, 945), (Kind::RET003, 56)])
+        BTreeMap::from([(Kind::RET001, 9), (Kind::RET002, 959), (Kind::RET003, 56)])
     );
 }
 
@@ -563,6 +578,8 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
             || path.ends_with("/vm/frames.rs")
             || path.ends_with("/vm/control.rs")
             || path.ends_with("/vm/guest/definitions.rs")
+            || f.id.ends_with("::eval_rewrite_data_builtin")
+            || f.id.ends_with("::eval_catch_exceptions")
             || path.ends_with("/vm/dispatch.rs")
             || path.ends_with("/vm/pause.rs")
             || path.ends_with("/vm/profile.rs")
@@ -667,13 +684,14 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
     // (including the proof that compact arguments have already run).
     // P6: after_stored and vm_check_upvalue replace four obsolete helpers
     // (require_stable_symbol, unguarded_target, supported_definition, user_rule).
-    assert_eq!(bodies, 318);
+    // P7: Cover the data entry points, borrowed machine, input preparation and Build.
+    assert_eq!(bodies, 326);
     assert_eq!(
         rejected,
         BTreeMap::from([
             (Kind::RET001, 26),
-            (Kind::RET002, 3964),
-            (Kind::RET003, 128)
+            (Kind::RET002, 4034),
+            (Kind::RET003, 130)
         ])
     );
 }
@@ -692,7 +710,18 @@ fn vm_reconstruction_and_comparison_retention_edges_are_inventoried() {
             || f.id.ends_with("::build_orderless_partition")
             || path.ends_with("/definitions/application/fast_match.rs")
             || path.contains("/vm_cursors")
+            || path.ends_with("/vm_local.rs")
             || path.ends_with("/associations/vm.rs")
+            || path.ends_with("/associations/missing/vm.rs")
+            || path.ends_with("/functional_ops/apply_map/vm.rs")
+            || path.ends_with("/accounting_mode/options/terminal.rs")
+            || path.ends_with("/namespace_tools/names/options.rs")
+            || path.ends_with("/package_tools/persist_options.rs")
+            || f.id.ends_with("::vm_average")
+            || f.id.ends_with("::vm_head_call")
+            || f.id.ends_with("::system_option_bool")
+            || f.id.ends_with("::merged_option_exprs_for_system_symbol")
+            || f.id.ends_with("::eval_persist_package_state")
             || path.ends_with("/aggregate/vm.rs")
             || path.ends_with("/key_collections/vm.rs")
             || path.ends_with("/collection_stats/vm.rs")
@@ -768,10 +797,11 @@ fn vm_reconstruction_and_comparison_retention_edges_are_inventoried() {
     // on a hit and charge its allocation in Reconstruction (+3 RET002).
     // P6: include the lazy partition constructor and structural definition
     // decisions alongside the scoped guards, checked answers, defaults and retry cursors.
-    assert_eq!(bodies, 189);
+    // P7: Include the installed tail builders, target traversal and option readers.
+    assert_eq!(bodies, 220);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 42), (Kind::RET002, 2788), (Kind::RET003, 72)])
+        BTreeMap::from([(Kind::RET001, 44), (Kind::RET002, 3016), (Kind::RET003, 80)])
     );
     // The inherent-method census stops at trait dispatch. Discover the
     // implementations that a saved cursor and its ordered batch plan can call.
@@ -834,21 +864,27 @@ fn vm_reconstruction_and_comparison_retention_edges_are_inventoried() {
         [
             "Batch",
             "Bounds",
+            "Compression",
             "Counts",
             "DuplicateFreeSameTestState",
+            "Heads",
             "Keys",
             "Lex",
             "Lookup",
             "Map",
             "MergeSortState",
+            "NamesOptionRead",
             "Options",
             "OrderedQComparatorState",
             "Padding",
             "Realize",
             "SameTestMatrixState",
+            "Scan",
             "Schema",
             "SetSameTestState",
             "Strings",
+            "Target",
+            "Terminal",
             "Transform",
             "Tree",
             "Values",
@@ -918,10 +954,11 @@ fn vm_loop_and_lazy_retention_edges_are_inventoried() {
     // nested call guards, and the shared tag position predicate. All
     // unresolved edges stay rejected.
     // P6: the named Slot and lexical binder decisions add one net RET002.
-    assert_eq!(bodies, 165);
+    // P7: Account for Scan selection and the installed iterator preflight.
+    assert_eq!(bodies, 166);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 22), (Kind::RET002, 1460), (Kind::RET003, 55)])
+        BTreeMap::from([(Kind::RET001, 22), (Kind::RET002, 1473), (Kind::RET003, 57)])
     );
 }
 
@@ -970,9 +1007,10 @@ fn vm_package_and_retirement_edges_are_inventoried() {
     // one body, two RET002 and one RET003.
     // 2026-12-13: P3 factors held List operands into emit_build (C3b).
     // The remaining emit_list has two fewer RET002 and one fewer RET003.
+    // P7: Account for the ValueQ trial and suppression probes.
     assert_eq!(bodies, 50);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET002, 337), (Kind::RET003, 8)])
+        BTreeMap::from([(Kind::RET002, 342), (Kind::RET003, 8)])
     );
 }

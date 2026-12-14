@@ -258,3 +258,45 @@ fn option_flat_late_arm_accounts_slots_and_preflights_freeze() {
     drop(state.receipt);
     released(&session);
 }
+
+#[test]
+fn pending_terminal_read_owns_the_call_and_unissued_rules() {
+    use crate::runtime::vm::reconstruct::library::Next;
+    #[derive(Default)]
+    struct Roots(Vec<Expr>, Vec<(usize, usize)>);
+    impl FrameRootVisitor for Roots {
+        fn visit_expr(&mut self, e: &Expr) {
+            self.0.push(e.clone());
+        }
+        fn visit_symbol(&mut self, _: &Symbol) {}
+        fn visit_vm_capacity(&mut self, n: usize, w: usize) {
+            self.1.push((n, w));
+        }
+    }
+    let mut s = Session::new_suspension_vm();
+    let args = [Expr::string("argument")];
+    let head = system_expr(CheckHandoff.symbol_name());
+    let rules = [
+        s.lower_text("early -> 11").unwrap(),
+        s.lower_text("ask :> first").unwrap(),
+        s.lower_text("late :> unissued").unwrap(),
+    ];
+    // Inspect the frame before a handoff, without a registered consumer
+    // or caller roots which could conceal a missing occurrence.
+    let step = s.vm_option_step(Symbol::system(CheckHandoff.symbol_name()), None, |s| {
+        s.vm_terminal_options(CheckHandoff, &head, &args, &rules)
+    });
+    let Ok(Next::Call(body, cursor)) = step else {
+        panic!("missing option callback")
+    };
+    assert_eq!(body, Expr::symbol("first"));
+    let mut live = Roots::default();
+    cursor.trace_roots(&mut live);
+    cursor.visit_capacity(&mut live);
+    assert_eq!(live.0, [vec![head], args.to_vec(), rules.to_vec()].concat());
+    assert!(
+        matches!(live.1.as_slice(), [(slots, width)] if *slots>=3 && *width==size_of::<Expr>())
+    );
+    assert!(matches!(cursor.advance(&mut s,Some(system_expr("True"))),
+        Ok(Next::Done(value)) if value==system_expr("$Failed")));
+}

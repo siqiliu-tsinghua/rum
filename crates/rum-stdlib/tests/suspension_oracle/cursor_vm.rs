@@ -100,3 +100,124 @@ fn enabled_trace_prefixes_match_at_each_family_descriptor() {
         descriptors * 4
     );
 }
+
+#[test]
+fn synchronous_inlets_scan_and_delayed_predicates_resume_and_retire() {
+    let rows = super::manifest::rows(include_str!("inventory/vm-catalog-c7.tsv"), 8);
+    let mut family = Vec::new();
+    let mut phases = String::new();
+    for row in rows {
+        if row[1] == "SynchronousRust" || matches!(row[0], "Scan" | "DeleteMissing") {
+            family.push(row[0]);
+            phases.push_str(&format!("{}\t{}\n", row[0], row[3]));
+        }
+    }
+    super::vm_family::compare_family("P7", &family, &phases, (39, 59, 63, 315));
+}
+
+#[test]
+fn two_wakes_and_stepped_inlets_preserve_trace_and_post_state() {
+    use super::descriptors::{Checks, Variant, accept};
+    use super::support::{observe::Observation, session};
+    use rum_runtime::SessionRequestError;
+
+    let rows = super::manifest::rows(include_str!("inventory/vm-catalog-c7.tsv"), 8);
+    let mut total = 0;
+    for d in super::fixtures::primary::descriptors() {
+        let (head, _) = d.entry.split_once('.').unwrap();
+        if !rows.iter().any(|r| {
+            r[0] == head
+                && (r[1] == "SynchronousRust"
+                    || matches!(
+                        head,
+                        "Scan"
+                            | "DeleteMissing"
+                            | "For"
+                            | "While"
+                            | "Until"
+                            | "Do"
+                            | "Table"
+                            | "Sum"
+                            | "Product"
+                            | "Fold"
+                            | "Block"
+                            | "Module"
+                            | "CatchExceptions"
+                            | "InputString"
+                            | "Input"
+                            | "MatchQ"
+                            | "Replace"
+                            | "ReplaceAll"
+                            | "ReplaceAllUnheld"
+                            | "ReplaceAt"
+                            | "ReplaceList"
+                            | "ReplaceRepeated"
+                            | "ReplacePart"
+                            | "WithCleanup"
+                    ))
+        }) {
+            continue;
+        }
+        let mut f = (d.factory)(d.entry, Variant::Twice);
+        f.configure = |s| s.enable_tracing(true);
+        f.pause_trace = None;
+        f.new_session = Some(session::walker);
+        let walker = accept(&f, Checks::ALL).unwrap_or_else(|e| panic!("walker {}: {e:?}", d.id));
+        assert_eq!(walker.pauses.len(), f.pauses.len(), "{}", d.id);
+        assert!(walker.pauses.len() >= 2, "{}", d.id);
+        assert!(!walker.observation.trace.is_empty(), "{}", d.id);
+        f.pause_trace = Some(walker.pauses.iter().map(|p| p.trace.clone()).collect());
+        f.new_session = Some(session::forced);
+        let vm = accept(&f, Checks::ALL).unwrap_or_else(|e| panic!("VM {}: {e:?}", d.id));
+        assert_eq!(walker.observation, vm.observation, "{}", d.id);
+        assert_eq!(walker.pauses, vm.pauses, "{}", d.id);
+        assert_eq!(walker.log, vm.log, "{}", d.id);
+        assert_eq!(walker.projections, vm.projections, "{}", d.id);
+
+        for stop in 0..f.pauses.len() {
+            f.new_session = Some(session::walker);
+            let reference = super::vm_family::cancel_at(&f, stop);
+            f.new_session = Some(session::forced);
+            assert_eq!(
+                super::vm_family::cancel_at(&f, stop),
+                reference,
+                "{} at {stop}",
+                d.id
+            );
+        }
+
+        let mut s = f.session();
+        for pause in &f.pauses {
+            s.queue_input_response(&pause.answer);
+        }
+        s.vm_pause_handle().unwrap().request_pause();
+        let mut result = s.eval_request(&f.source);
+        let mut steps = 0;
+        while matches!(&result, Err(failure) if failure.error == SessionRequestError::Paused) {
+            steps += 1;
+            assert!(steps < 10000, "{}", d.id);
+            result = s.resume_paused_vm_request(true);
+        }
+        assert!(steps > 1, "{}", d.id);
+        assert_eq!(
+            Observation::from_output(&result),
+            walker.observation,
+            "{}",
+            d.id
+        );
+        session::empty_queue(&mut s).unwrap();
+        assert_eq!(
+            s.eval_request("Global`log").unwrap().value,
+            walker.log,
+            "{}",
+            d.id
+        );
+        for (src, expected) in f.projections.iter().zip(walker.projections) {
+            assert_eq!(s.eval_request(src).unwrap().value, expected, "{}", d.id);
+        }
+        session::fresh(&mut s).unwrap();
+        total += 1;
+    }
+    assert_eq!(total, 139);
+    println!("P7 traced repeated wake, cancellation and single-step descriptors={total} PASS");
+}
