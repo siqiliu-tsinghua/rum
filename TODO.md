@@ -654,6 +654,34 @@ v0.3.0 was tagged 2026-12-01 at `72b3e5d3`; release notes are in `CHANGELOG.md`.
   `.temp/vm-d/port/director/P7-boundary-adjudication.md`; checklist
   `.temp/director/stage-d-checklist.md`.
 
+  P8 landed 2026-12-14 at 60 files plus this TODO (nominal 38/7, stop
+  114/21; cdx dispatched 12:16 and cut by its cybersecurity filter at
+  the final delivery stage 13:39 before writing a report or patch; the
+  director generated the patch from the worker's solution tree, read
+  the full diff, and repaired and gated from source). Resources, request
+  boundaries, retirement and adapters: machine payload/active byte
+  accounting and parked-machine roots, the level accounting shadow and
+  guest stack budget; `Boundary::Machine`/`Scope` requests with receiver
+  transfers, queue/park/deliver, displaced machines and lone-VM wake;
+  scope retirement on input stops and cancellation, panic unwinding, and
+  the input/request adapters; a resumed closing pass records the awaited
+  call at the caller's prefix from its retained mark; the VM completion
+  skips closed-data stability walks except `Set` completions, keeping
+  the definition-store proof for incremental list updates. Director
+  repairs: insertion-context prefix clamp, hygiene module move, compact
+  charge assertion, ownership and census pins, and the default-identity-
+  safe placement of the gated trace entry. Gate P8-g10 (70 min; g1–g9
+  records in `.temp/vm-d/port/director/`): plain 4,615/0/67, feature
+  4,656/0/67, four oracle arms 530/530 with profile 858/858, identity
+  byte-identical, rehearsal 1,226 closed / 4 adjudicated exemptions vs
+  R3 and 33 closed / 0 new vs P7-g1, 1,243 due cases (1,025 + 218),
+  five parser-loss names proved serially, focus green, 9 native ZeroMQ.
+  Boundary: no moves; full nested reply depth remains P9's
+  depth-correct trace; the seven `capability_profiles` rehearsal reds
+  stay P9; the D panel re-measure and opt-in census timing remain D1.
+  Records: `.temp/vm-d/port/director/P8-boundary-adjudication.md`;
+  checklist `.temp/director/stage-d-checklist.md`.
+
 ## Standing engineering debt
 
 - Deep `Expr` trees constructed directly through the Rust API can overflow the
