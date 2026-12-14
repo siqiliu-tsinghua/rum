@@ -682,6 +682,31 @@ v0.3.0 was tagged 2026-12-01 at `72b3e5d3`; release notes are in `CHANGELOG.md`.
   Records: `.temp/vm-d/port/director/P8-boundary-adjudication.md`;
   checklist `.temp/director/stage-d-checklist.md`.
 
+  P9 landed 2026-12-15 at 73 files plus this TODO (nominal 36/6, stop
+  108/18; cdx dispatched 22:08 and finished 02:22, no filter event;
+  the director applied the patch, read the full 8,423-line diff and
+  gated from source). Profiler, depth-correct trace, inventories and
+  calibrated observers: VM logical ranges for evaluation, arguments,
+  assignments, definitions, scans and control (`V/profile/plan.rs`,
+  `ranges.rs`, `definitions.rs`, `live.rs`, `R/profiling/logical/vm.rs`,
+  `R/profiling/vm_timing.rs`), installed `RumProfileSnapshot`/`Reset`
+  through the DEBUG route, clocks and source guards local to the thread,
+  profiled wake/park transfers with accounted capacity, nested-reply
+  trace depth over the P8 closing mark, the plain-graph association
+  driver via the kernel macro, refreshed ownership/retention/frame-root
+  inventories, seven pin audits with 575 classified controls and
+  comparator identity checks. Gate P9-g1 (73 min): plain 4,628/0/67,
+  feature 4,669/0/67, four oracle arms 531/531 with LP01 858/858,
+  identity byte-identical, rehearsal 1,347 closed / 4 adjudicated
+  exemptions vs R3 and 121 closed / 0 new vs P8-g10, 1,410 due cases,
+  five parser-loss names proved serially, focus green, 9 native ZeroMQ.
+  Boundary: no moves. The opt-in census timing screen failed (112/120
+  labels slower both ways, max matched median 1.142x, no pair >2x;
+  disabled counters zero) and binds D1 with the D panel re-measure;
+  the shipping CLI is byte-identical. Records:
+  `.temp/vm-d/port/director/P9-boundary-adjudication.md`; checklist
+  `.temp/director/stage-d-checklist.md`.
+
 ## Standing engineering debt
 
 - Deep `Expr` trees constructed directly through the Rust API can overflow the
