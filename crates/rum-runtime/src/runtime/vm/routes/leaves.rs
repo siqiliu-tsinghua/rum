@@ -273,6 +273,8 @@ pub(super) const DEBUG: &[&str] = &[
     "ByteCount",
     "MaxMemoryUsed",
     "MemoryInUse",
+    "RumProfileReset",
+    "RumProfileSnapshot",
     "Short",
 ];
 pub(super) const CONTEXTS: &[&str] = &[

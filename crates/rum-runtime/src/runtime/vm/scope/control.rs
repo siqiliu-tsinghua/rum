@@ -42,7 +42,7 @@ pub(super) fn start(
             "ReleaseHold" | "Map" | "MapIndexed" | "MapAll" | "MapThread" | "KeyMap"
             | "KeyValueMap" | "Values" | "Attributes" | "Failure",
             _,
-        ) => s.invoke_vm_handler(handler, name, &args).map(Next::Return),
+        ) => s.invoke_vm_body(handler, name, &args).map(Next::Return),
         (
             "Break" | "Continue" | "Exit" | "Begin" | "TestCreate" | "Abort" | "Return"
             | "MessageName" | "Unprotect" | "FailureQ" | "ThrowException" | "SeedRandom"
@@ -50,7 +50,7 @@ pub(super) fn start(
             _,
         )
         | ("WithCleanup" | "BlockRandom" | "AbortProtect" | "Message" | "SetOptions", _) => {
-            s.invoke_vm_handler(handler, name, &args).map(Next::Return)
+            s.invoke_vm_body(handler, name, &args).map(Next::Return)
         }
         _ => Err(error(&format!("unsupported VM scope {name}"))),
     }

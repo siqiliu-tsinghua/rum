@@ -14,7 +14,7 @@ pub(in crate::runtime) use replace_all::RewriteRulePlan;
 
 impl Session {
     pub(in crate::runtime) fn push_trace(&mut self, event: TraceEvent) {
-        let depth = self.evaluation_stack.len().saturating_sub(2);
+        let depth = self.rule_trace_depth();
         self.push_trace_with_depth(event, depth);
     }
 
@@ -232,5 +232,15 @@ impl Session {
         };
 
         self.push_trace_with_depth(event, depth);
+    }
+}
+
+impl Session {
+    #[inline(always)]
+    fn rule_trace_depth(&self) -> usize {
+        let depth = self.evaluation_stack.len().saturating_sub(2);
+        #[cfg(any(test, feature = "suspension-vm"))]
+        let depth = self.vm_rule_trace_depth(depth);
+        depth
     }
 }

@@ -115,3 +115,14 @@ impl ConditionalLoop {
         Ok(self.evaluate())
     }
 }
+
+impl ConditionalLoop {
+    pub(super) fn profile_child(&self) -> Option<crate::runtime::profiling::logical::PhaseKey> {
+        use crate::runtime::profiling::logical::PhaseKey;
+        match self.slot {
+            Slot::WhileTest => Some(PhaseKey::WhileTestEvaluate),
+            Slot::WhileBody => Some(PhaseKey::WhileBodyEvaluate),
+            _ => None,
+        }
+    }
+}

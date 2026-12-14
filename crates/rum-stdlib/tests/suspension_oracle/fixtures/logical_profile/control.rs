@@ -262,7 +262,6 @@ struct Cell {
     expected: Vec<[u64; 10]>,
 }
 
-#[cfg(feature = "suspension-vm")]
 pub(super) fn guest_fixtures() -> impl Iterator<Item = Fixture> {
     cases()
         .into_iter()

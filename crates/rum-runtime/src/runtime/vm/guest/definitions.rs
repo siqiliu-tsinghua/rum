@@ -1,3 +1,4 @@
+use super::super::profile::{Rule, Turn};
 use super::*;
 use crate::runtime::{
     RuleApplicationSource, SymbolExprMap, collect_upvalue_candidate_symbols,
@@ -159,6 +160,8 @@ fn match_rhs(
     s: &mut Session,
     candidate: &Expr,
     source: RuleApplicationSource,
+    owner: Symbol,
+    observed: bool,
     lhs: &Expr,
     rhs: &Expr,
     matcher: crate::runtime::MatcherNode,
@@ -174,6 +177,8 @@ fn match_rhs(
     if !matched.matched {
         return Ok(None);
     }
+    let _source =
+        observed.then(|| crate::runtime::profiling::expression_rebuild_source_symbol(owner));
     let body = substitute_rule_bindings_for_rhs(rhs, &matched.bindings, splice);
     s.push_rule_applied_trace(source, candidate, lhs, &body);
     Ok(Some(body))
@@ -183,8 +188,9 @@ pub(in crate::runtime::vm) fn upvalue(
     s: &mut Session,
     head: &Expr,
     args: &SharedArgs,
+    turn: Option<Turn<'_>>,
 ) -> Result<Option<Expr>, EvalError> {
-    match structural_upvalue(s, head, args)? {
+    match structural_upvalue(s, head, args, turn)? {
         Structural::Hit(expr) => Ok(Some(expr)),
         Structural::Miss => Ok(None),
         Structural::Scan(message) => Err(error(message)),
@@ -203,13 +209,41 @@ pub(super) fn structural_upvalue(
     s: &mut Session,
     head: &Expr,
     args: &SharedArgs,
+    mut turn: Option<Turn<'_>>,
 ) -> Result<Structural, EvalError> {
+    let result = structural_scan(s, head, args, &mut turn)?;
+    if !matches!(result, Structural::Hit(_)) {
+        if let Some(mut p) = turn {
+            p.miss();
+        }
+    }
+    Ok(result)
+}
+
+fn structural_scan(
+    s: &mut Session,
+    head: &Expr,
+    args: &SharedArgs,
+    turn: &mut Option<Turn<'_>>,
+) -> Result<Structural, EvalError> {
+    let source = RuleApplicationSource::UpValue;
     let candidate = Expr::call_with_shared_args(head.clone(), args.clone());
     for symbol in collect_upvalue_candidate_symbols(args) {
         let Some(d) = s.definitions.get(&symbol) else {
             continue;
         };
-        for rule in d.up_values.clone() {
+        if let Some(p) = turn {
+            p.enter_scan(
+                s,
+                crate::runtime::profiling::logical::PhaseKey::CallStageUpValues,
+                symbol,
+            );
+        }
+        for (index, rule) in d.up_values.clone().into_iter().enumerate() {
+            let identity = Rule { symbol, index };
+            if let Some(p) = turn {
+                p.candidate(Some(source), identity);
+            }
             let Expr::Call {
                 head: rule_head,
                 args: slots,
@@ -225,21 +259,33 @@ pub(super) fn structural_upvalue(
                 {
                     return Ok(Structural::Scan("unsupported upvalue pattern"));
                 }
+                if let Some(p) = turn {
+                    p.skipped(Some(source), identity);
+                }
                 continue;
             }
             if !rule.guards.is_empty() || !slots.iter().all(simple_pattern) {
                 return Ok(Structural::Scan("unsupported upvalue pattern"));
             }
-            if let Some(body) = match_rhs(
+            let body = match_rhs(
                 s,
                 &candidate,
-                RuleApplicationSource::UpValue,
+                source,
+                symbol,
+                turn.is_some(),
                 &rule.lhs,
                 &rule.rhs,
                 rule.matcher,
                 rule.matcher_attribute_revision,
                 rule.rhs_may_splice_without_bindings,
-            )? {
+            )?;
+            if let Some(p) = turn {
+                p.matched(Some(source), identity, body.is_some());
+            }
+            if let Some(body) = body {
+                if let Some(p) = turn {
+                    p.compact_rhs(s, source, symbol, index);
+                }
                 return Ok(Structural::Hit(body));
             }
         }
@@ -258,6 +304,7 @@ impl Machine {
         s: &mut Session,
         name: Symbol,
         args: &SharedArgs,
+        profile: &mut crate::runtime::vm::profile::Active,
     ) -> Result<bool, EvalError> {
         let Some(def) = s.definitions.get(&name) else {
             return Ok(false);
@@ -275,9 +322,20 @@ impl Machine {
             return Ok(false);
         }
         let call = Expr::call_with_shared_args(Expr::Atom(Atom::Symbol(name)), args.clone());
+        let mut turn = self.child_profile(profile);
+        if let Some(p) = &mut turn {
+            p.compact_down(s, name);
+        }
         let Some(scope) = s.option_value_scope_for_definition(&rule.lhs, &call) else {
+            if let Some(p) = turn {
+                p.fast_outcome(name, false);
+            }
             return Ok(false);
         };
+        if let Some(mut p) = turn {
+            p.fast_outcome(name, true);
+            p.compact_rhs(s, RuleApplicationSource::DownValue, name, 0);
+        }
         let body = rule.rhs.clone();
         s.push_rule_applied_trace(
             RuleApplicationSource::DownValue,

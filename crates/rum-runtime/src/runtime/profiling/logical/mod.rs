@@ -1582,8 +1582,18 @@ mod default_fallback;
 
 #[cfg(any(test, feature = "suspension-vm"))]
 impl Call {
-    pub(in crate::runtime) fn vm_park(self, input: bool) -> Option<Arc<ProfileBoundary>> {
-        if input {
+    pub(in crate::runtime) fn vm_epoch(&self) -> &Arc<Epoch> {
+        &self.inner.epoch
+    }
+
+    pub(in crate::runtime) fn vm_park(
+        self,
+        input: bool,
+        explicit: bool,
+    ) -> Option<Arc<ProfileBoundary>> {
+        if input && !explicit {
+            self.retain()
+        } else if input {
             self.pause()
         } else {
             self.into_boundary()
@@ -1598,3 +1608,17 @@ impl ProfileBoundary {
         segments::restore(&self.epoch, &path)
     }
 }
+
+#[cfg(any(test, feature = "suspension-vm"))]
+impl ProfileBoundary {
+    pub(in crate::runtime) fn vm_retain(&self) {
+        self.epoch.observe_silent_retention(self.record);
+    }
+}
+
+#[cfg(any(test, feature = "suspension-vm"))]
+mod vm;
+#[cfg(any(test, feature = "suspension-vm"))]
+pub(in crate::runtime) use vm::Invocation;
+#[cfg(test)]
+pub(in crate::runtime) use vm::observe;

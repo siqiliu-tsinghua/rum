@@ -5,7 +5,9 @@ use super::error;
 use super::feedback::Step;
 use super::guest::plan_argument;
 use super::machine::{pop, take};
+use super::profile::{End, Turn};
 use crate::runtime::kernel_api::{FrameRootTrace, FrameRootVisitor};
+use crate::runtime::profiling::logical::PhaseKey as Phase;
 use crate::runtime::{
     AttributeSet, BuiltinDispatch, CallArgumentMode, EvalError, EvaluatedPartSelectors,
     PreparedDefinitionLhs, Session, call_items_with_head, expr_as_symbol, is_system_symbol_name,
@@ -202,7 +204,11 @@ impl Prepared {
         &mut self,
         s: &mut Session,
         values: &mut Vec<Expr>,
+        mut profile: Option<Turn<'_>>,
     ) -> Result<Step, EvalError> {
+        if let Some(p) = &mut profile {
+            p.work(self.work.len());
+        }
         let Some(work) = self.work.pop() else {
             if values.len().checked_sub(self.base) != Some(1) {
                 return Err(error("invalid prepared target result slot"));
@@ -212,6 +218,15 @@ impl Prepared {
         match work {
             Work::RecoverCycle(..) => (),
             Work::Visit(expr, mode @ (Visit::Eval | Visit::DefinitionOperand)) => {
+                if let Some(p) = &mut profile {
+                    if self.apply.is_some() && matches!(mode, Visit::Eval) {
+                        p.phase(
+                            s,
+                            End::Work(self.work.len()),
+                            Phase::PrepareArgumentsEvaluateArg,
+                        );
+                    }
+                }
                 if crate::runtime::expr_is_self_evaluating_atom(&expr)
                     || expr_as_symbol(&expr)
                         .is_some_and(|sym| s.symbol_is_atom_evaluation_stable(sym))
@@ -278,13 +293,13 @@ impl Prepared {
                 let Expr::Call { args, .. } = pop(values, self.base)? else {
                     return Err(error("invalid prepared argument list"));
                 };
-                self.start(s, values, name, args)?;
+                self.start(s, values, name, args, profile)?;
             }
-            Work::Run(name, args) => self.start(s, values, name, args)?,
+            Work::Run(name, args) => self.start(s, values, name, args, profile)?,
             Work::Discard => {
                 pop(values, self.base)?;
             }
-            other => return self.finish(s, values, other),
+            other => return self.finish_turn(s, values, other, profile),
         }
         Ok(Step::Continue)
     }
@@ -325,6 +340,7 @@ impl Prepared {
         values: &mut Vec<Expr>,
         name: Symbol,
         args: SharedArgs,
+        mut profile: Option<Turn<'_>>,
     ) -> Result<(), EvalError> {
         if let Err(denied) = admitted_symbol(s, name)? {
             values.push(denied);
@@ -334,9 +350,15 @@ impl Prepared {
         {
             self.listener = s.vm_event_key(name);
         }
+        if let Some(p) = &mut profile {
+            p.builtin(s, End::Frame, name, args.len());
+        }
         match (name.name(), args.as_ref()) {
             ("Set", [lhs, rhs]) => {
                 self.work.push(Work::Set(lhs.clone()));
+                if let Some(p) = &mut profile {
+                    p.rhs(s, End::Work(self.work.len()));
+                }
                 self.eval(rhs.clone());
             }
             ("SetDelayed" | "UpSetDelayed" | "UpSet", [lhs, rhs]) => {

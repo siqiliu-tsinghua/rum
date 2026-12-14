@@ -1032,6 +1032,12 @@ impl Session {
                         .back_context()
                         .map_or(wait.active_stack.len(), |c| c.stack_len);
                     let stack_len = match role {
+                        // Input captured the issuing machine's projected
+                        // levels before the native ABI restored its prefix.
+                        // Only the first receiver still owns that snapshot.
+                        VmRole::Machine(Some(_)) if wait.frames.is_empty() => {
+                            wait.active_stack.len()
+                        }
                         VmRole::Scope(Some(prefix)) => prefix.min(available),
                         // A continuation may only unwind a prefix it observed.
                         // Never raise a saved length to a waiting child's prefix:

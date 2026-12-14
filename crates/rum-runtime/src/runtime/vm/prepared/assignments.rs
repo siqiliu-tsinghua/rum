@@ -27,6 +27,7 @@ impl Prepared {
         values: &mut Vec<Expr>,
         lhs: Expr,
         rhs: Expr,
+        mut profile: Option<Turn<'_>>,
     ) -> Result<(), EvalError> {
         // Each of these shapes has a terminal, non-evaluating Set branch.
         // In particular $Path, $Packages and $ContextPath are session fields,
@@ -41,7 +42,16 @@ impl Prepared {
                 crate::runtime::definitions::VmValueTable::start(s, kind, target, rhs),
                 values,
             );
-        } else if let Some(items) = call_items_with_head(&lhs, &system_expr("List")) {
+        } else if let Some(items) = {
+            if let Some(p) = &mut profile {
+                p.attempt(s, Phase::SetTryListDestructuring);
+            }
+            let result = call_items_with_head(&lhs, &system_expr("List"));
+            if let Some(p) = &mut profile {
+                p.applicable(self.work.len(), result.is_some());
+            }
+            result
+        } {
             let Expr::Call { args, .. } = &rhs else {
                 return Err(error("invalid destructuring shape"));
             };
@@ -50,7 +60,26 @@ impl Prepared {
                 self.work.push(Work::Discard);
                 self.work.push(Work::Assign(leaf.clone(), value.clone()));
             }
-        } else if let Some((owner, selectors, route)) = selection(s, &lhs) {
+        } else if let Some((owner, selectors, route)) = {
+            if let Some(p) = &mut profile {
+                p.attempt(s, Phase::SetTryAssociationLvalue);
+            }
+            let result = selection(s, &lhs);
+            if let Some(p) = &mut profile {
+                p.applicable(
+                    self.work.len(),
+                    matches!(
+                        result,
+                        Some((
+                            _,
+                            _,
+                            Selection::AssociationPart | Selection::AssociationCall
+                        ))
+                    ),
+                );
+            }
+            result
+        } {
             if !matches!(route, Selection::PositionalPart)
                 && !s.ensure_symbol_not_protected_for_write("Set", &owner)
             {
@@ -74,6 +103,9 @@ impl Prepared {
             s.push_message("Set", "argform", detail);
             values.push(rhs);
         } else {
+            if let Some(p) = &mut profile {
+                p.phase(s, End::Work(self.work.len()), Phase::SetPrepareLhs);
+            }
             values.push(rhs);
             self.work.push(Work::Commit(
                 Symbol::system("Set"),
@@ -125,11 +157,22 @@ impl Prepared {
         Ok(())
     }
 
+    #[cfg(test)]
     pub(super) fn finish(
         &mut self,
         s: &mut Session,
         values: &mut Vec<Expr>,
         work: Work,
+    ) -> Result<Step, EvalError> {
+        self.finish_turn(s, values, work, None)
+    }
+
+    pub(super) fn finish_turn(
+        &mut self,
+        s: &mut Session,
+        values: &mut Vec<Expr>,
+        work: Work,
+        mut profile: Option<Turn<'_>>,
     ) -> Result<Step, EvalError> {
         // Detect a missing *or extra* answer before any write, not at
         // Prepared's final return, by which point the store is visible.
@@ -147,6 +190,9 @@ impl Prepared {
         match work {
             Work::Set(lhs) => {
                 let rhs = pop(values, self.base)?;
+                if let Some(p) = &mut profile {
+                    p.phase(s, End::Work(self.work.len()), Phase::SetFinish);
+                }
                 if !crate::runtime::definitions::list_destructuring_shapes_match(&lhs, &rhs) {
                     s.push_message(
                         "Set",
@@ -155,10 +201,10 @@ impl Prepared {
                     );
                     values.push(rhs);
                 } else {
-                    self.assign(s, values, lhs, rhs)?;
+                    self.assign(s, values, lhs, rhs, profile)?;
                 }
             }
-            Work::Assign(lhs, rhs) => self.assign(s, values, lhs, rhs)?,
+            Work::Assign(lhs, rhs) => self.assign(s, values, lhs, rhs, profile)?,
             Work::TableEntry(state) => {
                 let lhs = pop(values, self.base)?;
                 self.table_step(state.resume(s, lhs)?, values);

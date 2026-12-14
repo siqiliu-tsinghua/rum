@@ -19,10 +19,16 @@ fn compare(direct: &NativeRows, paused: &NativeRows, enabled: bool) -> Result<()
 
 fn native(f: &Fixture, mode: &str) -> Result<usize, String> {
     let sample = |queued| {
-        catch_unwind(|| f.native_profile(queued, session::forced))
-            .map_err(|_| format!("queued={queued} subject panicked"))?
-            .map(|(_, rows)| rows)
-            .map_err(|e| format!("queued={queued} {e:?}"))
+        catch_unwind(|| {
+            f.native_profile(queued, || {
+                let subject = session::new();
+                assert!(subject.vm_pause_handle().is_some());
+                subject
+            })
+        })
+        .map_err(|_| format!("queued={queued} subject panicked"))?
+        .map(|(_, rows)| rows)
+        .map_err(|e| format!("queued={queued} {e:?}"))
     };
     let [direct, paused] = [true, false].map(sample);
     let (direct, paused) = (direct?, paused?);

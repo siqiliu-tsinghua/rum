@@ -451,14 +451,15 @@ fn baseline(source: &Source) {
         3
     );
     // 2026-12-13: P2's two extension/native-return rows are RET002.
-    assert_eq!(vm.rejected.len(), 1265);
+    // P9: the profiler frontier adds a cfg alternative and two operators (RET002).
+    assert_eq!(vm.rejected.len(), 1268);
     let mut vm_kinds = BTreeMap::new();
     for row in &vm.rejected {
         *vm_kinds.entry(row.kind).or_insert(0) += 1;
     }
     assert_eq!(
         vm_kinds,
-        BTreeMap::from([(Kind::RET001, 17), (Kind::RET002, 1208), (Kind::RET003, 40)])
+        BTreeMap::from([(Kind::RET001, 17), (Kind::RET002, 1211), (Kind::RET003, 40)])
     );
 
     // Root dispatch now reaches the walker's scope, depth and profile sites
@@ -557,11 +558,12 @@ fn vm_prepared_target_retention_edges_are_inventoried() {
     // P6: include the table owner, special Set and positional Part finishers,
     // incremental append and rollback helpers, and the prepared read plan.
     // P7: Recheck the installed special-form constructor before wrapper application.
+    // P9: Track assignment ranges through target preparation and the typed answer.
     assert_eq!(bodies, 70);
     assert_eq!(
         rejected,
         // Literal updates retain the resolved operation head through dispatch.
-        BTreeMap::from([(Kind::RET001, 9), (Kind::RET002, 959), (Kind::RET003, 56)])
+        BTreeMap::from([(Kind::RET001, 9), (Kind::RET002, 994), (Kind::RET003, 58)])
     );
 }
 
@@ -587,6 +589,14 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
             || path.ends_with("/vm/dispatch.rs")
             || path.ends_with("/vm/pause.rs")
             || path.ends_with("/vm/profile.rs")
+            || path.contains("/runtime/vm/profile/")
+            || path.ends_with("/vm/trace.rs")
+            || path.ends_with("/profiling/logical/vm.rs")
+            || path.ends_with("/profiling/vm_timing.rs")
+            || f.id.ends_with("::vm_epoch")
+            || f.id.ends_with("::vm_park")
+            || f.id.ends_with("::vm_retain")
+            || f.id.ends_with("::vm_resume_segment")
             || path.ends_with("/vm/machine.rs")
             || path.contains("/runtime/vm/machine/")
             || path.ends_with("/vm/bytecode/feedback.rs")
@@ -706,13 +716,14 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
     // vm/machine/levels.rs, one counted body, +14 rejected RET002.
     // finish_call skips closed-data stability walks except Set completions,
     // which keep the proof for later incremental updates: +3 RET002, +1 RET003.
-    assert_eq!(bodies, 395);
+    // P9: Include all VM profiler modules and trace depth projection with the caller.
+    assert_eq!(bodies, 460);
     assert_eq!(
         rejected,
         BTreeMap::from([
             (Kind::RET001, 27),
-            (Kind::RET002, 4711),
-            (Kind::RET003, 146)
+            (Kind::RET002, 5164),
+            (Kind::RET003, 169)
         ])
     );
 }
@@ -820,10 +831,11 @@ fn vm_reconstruction_and_comparison_retention_edges_are_inventoried() {
     // decisions alongside the scoped guards, checked answers, defaults and retry cursors.
     // P7: Include the installed tail builders, target traversal and option readers.
     // P8 includes the memory observation on a definition miss.
+    // P9: Keep candidate identities across matcher and selected RHS cursors.
     assert_eq!(bodies, 221);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 44), (Kind::RET002, 3016), (Kind::RET003, 81)])
+        BTreeMap::from([(Kind::RET001, 44), (Kind::RET002, 3043), (Kind::RET003, 81)])
     );
     // The inherent-method census stops at trait dispatch. Discover the
     // implementations that a saved cursor and its ordered batch plan can call.
@@ -978,10 +990,11 @@ fn vm_loop_and_lazy_retention_edges_are_inventoried() {
     // P6: the named Slot and lexical binder decisions add one net RET002.
     // P7: Account for Scan selection and the installed iterator preflight.
     // P8 records the maximum source nesting during guest compilation.
-    assert_eq!(bodies, 166);
+    // P9: Include compiler ranges, compound items and their argument boundaries.
+    assert_eq!(bodies, 170);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 22), (Kind::RET002, 1482), (Kind::RET003, 58)])
+        BTreeMap::from([(Kind::RET001, 22), (Kind::RET002, 1513), (Kind::RET003, 58)])
     );
 }
 
@@ -1036,9 +1049,10 @@ fn vm_package_and_retirement_edges_are_inventoried() {
     // P7: Account for the ValueQ trial and suppression probes.
     // P8 includes guest form restoration and snapshot capacity walks
     // alongside the caller prefix and trial retirement edges.
+    // P9: Retire live records and propagate the original abandonment reason.
     assert_eq!(bodies, 58);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET002, 443), (Kind::RET003, 8)])
+        BTreeMap::from([(Kind::RET002, 444), (Kind::RET003, 8)])
     );
 }

@@ -593,3 +593,6 @@ pub(in crate::runtime) fn vm_builtin_timing_enabled() -> bool {
 pub(in crate::runtime) fn vm_rhs_timing_enabled() -> bool {
     rule_rhs_timing_enabled()
 }
+
+#[cfg(any(test, feature = "suspension-vm"))]
+pub(in crate::runtime) use timing::Physical;

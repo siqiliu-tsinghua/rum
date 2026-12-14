@@ -225,11 +225,12 @@ impl Machine {
         s: &mut Session,
         function: Expr,
         args: Vec<Expr>,
+        profile: &mut crate::runtime::vm::profile::Active,
     ) -> Result<(), EvalError> {
         if let Some(&name) = expr_as_symbol(&function).filter(|n| !n.is_system()) {
             return match <[Expr; 1]>::try_from(args) {
-                Ok([arg]) => self.call_resolved_unary(s, name, arg),
-                Err(args) => self.general_call(s, name, user_arguments(args)),
+                Ok([arg]) => self.call_resolved_unary(s, name, arg, profile),
+                Err(args) => self.general_call(s, name, user_arguments(args), profile),
             };
         }
         let args = user_arguments(args);

@@ -93,6 +93,7 @@ impl Machine {
         wake_error: Option<EvalError>,
         floor: usize,
     ) -> Result<Expr, EvalError> {
+        let _execution = crate::runtime::profiling::logical::ExecutionScope::enter(session);
         self.drive_segment(session, wake_error, false, floor)
     }
 
@@ -162,7 +163,7 @@ impl Machine {
         }
         if floor != 0 {
             self.deliver_parent(session, floor)?;
-        } else if parent == super::pause::Segment::Idle && !native_resume {
+        } else if parent.0 == super::pause::Segment::Idle && !native_resume {
             session.engine.resume_step(false);
         }
         outcome

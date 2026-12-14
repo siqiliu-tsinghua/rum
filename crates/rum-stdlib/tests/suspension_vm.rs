@@ -553,3 +553,6 @@ mod rule_list_stops;
 
 #[path = "suspension_vm/exact_match.rs"]
 mod exact_match;
+
+#[path = "suspension_vm/trace_depth.rs"]
+mod trace_depth;

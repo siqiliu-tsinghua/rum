@@ -4,6 +4,7 @@ use crate::runtime::vm::bytecode::Traversal;
 use crate::runtime::vm::dispatch::{admitted, admitted_symbol, require_inert_tag};
 use crate::runtime::vm::frames::{Code, Each, Frame};
 use crate::runtime::vm::prepared::Prepared;
+use crate::runtime::vm::profile::{End, Turn};
 use crate::runtime::vm::resources::{poll_guest, poll_interrupt};
 use crate::runtime::vm::trace::{TraversalTrace, at_path, pass};
 use crate::runtime::vm::{error, guest};
@@ -72,7 +73,12 @@ impl Machine {
         Ok(())
     }
 
-    pub(super) fn define(&mut self, session: &mut Session, id: usize) -> Result<(), EvalError> {
+    pub(super) fn define(
+        &mut self,
+        session: &mut Session,
+        id: usize,
+        profile: Option<Turn<'_>>,
+    ) -> Result<(), EvalError> {
         let def = &self.program.definitions[id];
         let op = Symbol::system("SetDelayed");
         let stable_head = matches!(&def.lhs, Expr::Call { head, .. }
@@ -80,13 +86,18 @@ impl Machine {
                 && session.attribute_set_for_symbol(name).is_empty()));
         if stable_head {
             let value = match admitted_symbol(session, op)? {
-                Ok(_) => session.vm_commit_definition(
-                    op,
-                    Default::default(),
-                    None,
-                    def.lhs.clone(),
-                    Some(def.rhs.clone()),
-                )?,
+                Ok(_) => {
+                    if let Some(mut turn) = profile {
+                        turn.builtin(session, End::Next, op, 2);
+                    }
+                    session.vm_commit_definition(
+                        op,
+                        Default::default(),
+                        None,
+                        def.lhs.clone(),
+                        Some(def.rhs.clone()),
+                    )?
+                }
                 Err(denied) => denied,
             };
             self.values.push(value);
@@ -151,6 +162,7 @@ impl Code {
         body: usize,
         path: &[usize],
         values: &mut Vec<Expr>,
+        profile: Option<(Turn<'_>, usize)>,
     ) -> Result<Option<Frame>, EvalError> {
         let name = mode.name();
         let list = pop(values, self.base)?;
@@ -163,6 +175,9 @@ impl Code {
             }
             values.push(denied);
             return Ok(None);
+        }
+        if let Some((mut turn, arity)) = profile {
+            turn.builtin(session, End::Next, Symbol::system(name), arity);
         }
         let Expr::Call { head, args } = list else {
             if mode == Traversal::Scan {

@@ -84,6 +84,7 @@ impl Compiler<'_, '_> {
         &mut self,
         name: Symbol,
         mode: Traversal,
+        argument_count: usize,
         function: &Expr,
         seed: Option<&Expr>,
         source: &Expr,
@@ -97,21 +98,29 @@ impl Compiler<'_, '_> {
         )?;
         #[cfg(not(test))]
         let _ = name;
+        let start = self.code.len();
         if let Some(seed) = seed {
+            let operand = self.code.len();
             self.child(seed, 1, false)?;
+            self.record_range(operand, super::super::profile::Site::Argument);
         }
         if !self.program.tracing && literal_list(source) {
             // The traversal consumes the collection as a single operand.
             self.code.push(Instruction::Push(source.clone()));
         } else {
+            let operand = self.code.len();
             self.child(source, arity, false)?;
+            self.record_range(operand, super::super::profile::Site::Argument);
         }
+        self.record_range(start, super::super::profile::Site::Arguments);
         let path = if self.program.tracing {
             self.path.clone()
         } else {
             Vec::new()
         };
+        let issue = self.code.len();
         self.code.push(Instruction::Each(mode, block, path));
+        self.record_range(issue, super::super::profile::Site::Guard(argument_count));
         Ok(())
     }
 }

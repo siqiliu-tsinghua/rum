@@ -5,3 +5,5 @@ mod lifecycle;
 mod model;
 mod native;
 mod support;
+mod trace_depth;
+mod vm;

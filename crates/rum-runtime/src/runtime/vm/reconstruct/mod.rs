@@ -223,11 +223,22 @@ impl Reconstruction {
         matches!(self.work.last(), Some(Work::PreparedResult(_)))
     }
 
+    #[cfg(test)]
     pub(super) fn advance(
         &mut self,
         s: &mut Session,
         values: &mut Vec<Expr>,
         program: &super::bytecode::Program,
+    ) -> Result<Step, EvalError> {
+        self.advance_turn(s, values, program, None)
+    }
+
+    pub(super) fn advance_turn(
+        &mut self,
+        s: &mut Session,
+        values: &mut Vec<Expr>,
+        program: &super::bytecode::Program,
+        profile: Option<super::profile::Turn<'_>>,
     ) -> Result<Step, EvalError> {
         // Finish resident turns where their work item sits instead of moving
         // a 368-byte item. A decline leaves the item for ordinary dispatch.
@@ -297,9 +308,13 @@ impl Reconstruction {
             return Ok(Step::Return(pop(values, self.base)?));
         };
         match work {
-            Work::Scan(scan) => return self.scan(s, scan, values),
-            Work::Matched(matched) => return self.matched_definition(s, *matched, values),
-            Work::DefinitionResult => (),
+            Work::Scan(scan) => return self.scan(s, scan, values, profile),
+            Work::Matched(matched) => return self.matched_definition(s, *matched, values, profile),
+            Work::DefinitionResult => {
+                if let Some(p) = profile {
+                    p.finish_definition()
+                }
+            }
             Work::Library(cursor, waiting) => {
                 let value = library::cursor_answer(values, self.base, waiting)?;
                 #[cfg(test)]

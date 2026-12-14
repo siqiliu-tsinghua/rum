@@ -102,6 +102,7 @@ impl Machine {
         call: Expr,
         captured: Option<Box<Application>>,
         enclosing: usize,
+        profile: &mut super::super::profile::Active,
     ) -> Result<(), EvalError> {
         let Expr::Call { head, args } = &call else {
             return Err(error("invalid prepared call"));
@@ -125,7 +126,7 @@ impl Machine {
                 || s.vm_witness_admitted(name)
                 || super::super::routes::descriptor(&name).is_some_and(|d| d.issue.is_some())
             {
-                return self.dispatch_prepared(s, name, args.clone(), enclosing);
+                return self.dispatch_prepared(s, name, args.clone(), enclosing, profile);
             }
             if name.is_system_name("Default") && name.identity().is_none() {
                 return self.scan_definitions(s, head.as_ref().clone(), args.clone());
@@ -138,6 +139,7 @@ impl Machine {
                 s.attribute_set_for_symbol(&name),
                 args.clone(),
                 restore,
+                profile,
             );
         }
         let app = match captured {
@@ -149,7 +151,7 @@ impl Machine {
                 None,
             )?),
         };
-        self.prepared_application(s, app, call)
+        self.prepared_application(s, app, call, profile)
     }
 
     pub(in crate::runtime::vm) fn prepared_application(
@@ -157,12 +159,13 @@ impl Machine {
         s: &mut Session,
         app: Box<Application>,
         call: Expr,
+        profile: &mut crate::runtime::vm::profile::Active,
     ) -> Result<(), EvalError> {
         app.check(s)?;
         let Expr::Call { head, args } = &call else {
             return Err(error("invalid prepared application"));
         };
-        match s.dispatch_listable_stage(head, args, app.attrs)? {
+        match self.listable(s, head, args, app.attrs, profile)? {
             ThreadingDispatch::Threaded(expr) => return self.push_expression(s, expr, false),
             ThreadingDispatch::Mismatch => {
                 self.values.push(call);
@@ -172,7 +175,7 @@ impl Machine {
         }
         let direct = expr_as_symbol(head);
         if let Some(&name) = direct {
-            if self.scoped_options_call(s, name, args)? {
+            if self.scoped_options_call(s, name, args, profile)? {
                 return Ok(());
             }
         }

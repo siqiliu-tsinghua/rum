@@ -101,6 +101,7 @@ impl Machine {
         session: &mut Session,
         name: Symbol,
         args: &[Expr],
+        profile: &mut crate::runtime::vm::profile::Active,
     ) -> Result<bool, EvalError> {
         if !unobserved(&self.program, session)
             || !live_head(session, &name)
@@ -139,9 +140,9 @@ impl Machine {
             }
             self.values.push(Expr::call(head, fresh));
         } else if let [arg] = fresh.as_slice() {
-            self.call_unary(session, name, arg.clone())?;
+            self.call_unary(session, name, arg.clone(), profile)?;
         } else {
-            self.user_call(session, name, fresh.into())?;
+            self.user_call(session, name, fresh.into(), profile)?;
         }
         Ok(true)
     }

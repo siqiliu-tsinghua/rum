@@ -177,9 +177,10 @@ impl Machine {
         attrs: AttributeSet,
         args: SharedArgs,
         restore: Option<SharedArgs>,
+        profile: &mut crate::runtime::vm::profile::Active,
     ) -> Result<(), EvalError> {
         let head = Expr::Atom(Atom::Symbol(name));
-        match s.dispatch_listable_stage(&head, &args, attrs)? {
+        match self.listable(s, &head, &args, attrs, profile)? {
             ThreadingDispatch::Threaded(expr) => return self.push_expression(s, expr, false),
             ThreadingDispatch::Mismatch => {
                 self.values.push(Expr::call_with_shared_args(head, args));
@@ -187,7 +188,7 @@ impl Machine {
             }
             ThreadingDispatch::NotApplicable => (),
         }
-        if !name.is_system() && self.scoped_options_call(s, name, &args)? {
+        if !name.is_system() && self.scoped_options_call(s, name, &args, profile)? {
             return Ok(());
         }
         if (s.has_up_value_definitions && !attrs.contains(Attribute::HoldAllComplete))

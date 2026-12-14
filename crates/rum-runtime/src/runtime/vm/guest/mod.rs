@@ -6,6 +6,7 @@ use super::error;
 use super::feedback::{Cursor, Feedback};
 use super::frames::{Code, Each, Frame};
 use super::machine::{Machine, pop, take};
+use super::profile::{End, Turn};
 use crate::runtime::kernel_api::{FrameRootTrace, FrameRootVisitor};
 use crate::runtime::{
     Attribute, BuiltinFn, EvalError, FunctionSpec, Session, call_items_with_head, expr_as_symbol,
@@ -257,6 +258,7 @@ impl Machine {
         s: &mut Session,
         name: Symbol,
         args: SharedArgs,
+        profile: &mut crate::runtime::vm::profile::Active,
     ) -> Result<(), EvalError> {
         if !s.symbol_is_atom_evaluation_stable(&name) {
             if s.vm_loads_stub(&name) || has_own_guards(s, name) {
@@ -267,7 +269,7 @@ impl Machine {
             }
             super::dispatch::require_inert_tag(s, &name)?;
         }
-        self.general_call(s, name, args)
+        self.general_call(s, name, args, profile)
     }
 
     pub(super) fn primitive(
@@ -275,6 +277,7 @@ impl Machine {
         s: &mut Session,
         name: Symbol,
         args: Vec<Expr>,
+        profile: &mut crate::runtime::vm::profile::Active,
     ) -> Result<(), EvalError> {
         if name.is_system_name("Association") {
             let value = match admit_system_name(s, name)? {
@@ -288,7 +291,7 @@ impl Machine {
             self.values.push(dispatch(s, name, args.into())?);
             return Ok(());
         }
-        self.eager_primitive(s, name, args)
+        self.eager_primitive(s, name, args, profile)
     }
 
     pub(super) fn parse_reply(&mut self, s: &mut Session, value: Expr) -> Result<(), EvalError> {
@@ -308,13 +311,14 @@ impl Machine {
         name: Symbol,
         args: SharedArgs,
         enclosing: usize,
+        profile: &mut super::profile::Active,
     ) -> Result<(), EvalError> {
         use super::routes::{Issue, descriptor};
         let route = descriptor(&name);
         let fixture = s.vm_witness_admitted(name);
         if !fixture {
             if let Some(binding) = s.engine.extension_epoch(name) {
-                return self.extension(s, name, args, binding, enclosing);
+                return self.extension(s, name, args, binding, enclosing, profile);
             }
         }
         let handler = match super::dispatch::admit_route(s, name, fixture)? {
@@ -329,7 +333,11 @@ impl Machine {
             let step = s.vm_run_witness(name, &args)?;
             return self.scope_step(s, step);
         }
-        let value = match route.and_then(|d| d.issue) {
+        let issue = route.and_then(|d| d.issue);
+        if self.program.profile.is_some() && !matches!(issue, Some(Issue::Native)) {
+            profile.admitted(s, self.frames.len(), name, args.len(), true);
+        }
+        let value = match issue {
             Some(Issue::Library) => {
                 self.frames.push(Frame::Library(Box::new(
                     super::reconstruct::library::LibraryCall::new(name, args, self.values.len()),
@@ -342,7 +350,7 @@ impl Machine {
             Some(Issue::Native) => {
                 let head = Expr::Atom(Atom::Symbol(name));
                 let attrs = s.attribute_set_for_symbol(&name);
-                match s.dispatch_listable_stage(&head, &args, attrs)? {
+                match self.listable(s, &head, &args, attrs, profile)? {
                     crate::runtime::ThreadingDispatch::Threaded(call) => {
                         return self.push_expression(s, call, false);
                     }
@@ -350,11 +358,14 @@ impl Machine {
                         Expr::call_with_shared_args(head, args)
                     }
                     crate::runtime::ThreadingDispatch::NotApplicable => {
-                        s.invoke_vm_handler(handler, name, &args)?
+                        if self.program.profile.is_some() {
+                            profile.admitted(s, self.frames.len(), name, args.len(), true);
+                        }
+                        s.invoke_vm_body(handler, name, &args)?
                     }
                 }
             }
-            Some(Issue::LazyConstructor) => s.invoke_vm_handler(handler, name, &args)?,
+            Some(Issue::LazyConstructor) => s.invoke_vm_body(handler, name, &args)?,
             Some(Issue::Feedback) => {
                 self.frames.push(Frame::Feedback(Box::new(Feedback {
                     name,
@@ -388,6 +399,19 @@ impl Machine {
             None => return Err(error("instruction has no prepared route")),
             Some(Issue::Scope) => {
                 let step = super::scope::start(s, name, args, handler)?;
+                if self.program.profile.is_some()
+                    && name.is_system_name("Module")
+                    && matches!(&step, super::scope::Next::Eval(..))
+                {
+                    use crate::runtime::profiling::logical::{Outcome, PhaseKey};
+                    profile.phase(
+                        s,
+                        self.frames.len(),
+                        super::profile::End::Next,
+                        PhaseKey::ModuleInitializers,
+                        Outcome::Ok,
+                    );
+                }
                 return self.scope_step(s, step);
             }
         };
@@ -529,6 +553,7 @@ impl Code {
         template: &Held,
         body: usize,
         values: &mut Vec<Expr>,
+        profile: Option<Turn<'_>>,
     ) -> Result<Option<Frame>, EvalError> {
         let Expr::Call { args, .. } = template.instantiate(&self.locals) else {
             return Err(error("invalid compiled Fold"));
@@ -537,6 +562,9 @@ impl Code {
         if let Err(denied) = admitted(s, "Fold")? {
             values.push(denied);
             return Ok(None);
+        }
+        if let Some(mut turn) = profile {
+            turn.builtin(s, End::Next, Symbol::system("Fold"), args.len());
         }
         if let Err(denied) = function {
             let mut operands = args.to_vec();
@@ -562,11 +590,15 @@ impl Code {
         n: usize,
         body: Option<usize>,
         values: &mut Vec<Expr>,
+        profile: Option<Turn<'_>>,
     ) -> Result<Option<Frame>, EvalError> {
         let operands = take(values, self.base, n)?;
         if let Err(denied) = admitted_symbol(s, name)? {
             values.push(denied);
             return Ok(None);
+        }
+        if let Some(mut turn) = profile {
+            turn.builtin(s, End::Next, name, n);
         }
         if let Some((each, seed)) =
             body.and_then(|block| Each::prepared_fold(block, &operands, values.len(), &self.locals))

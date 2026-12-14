@@ -7,7 +7,8 @@ impl Compiler<'_, '_> {
         pc
     }
 
-    pub(super) fn finish_guard(&mut self, pc: usize, name: Symbol) {
+    pub(super) fn finish_guard(&mut self, pc: usize, name: Symbol, arity: usize) {
+        self.record_range(pc, super::super::profile::Site::Guard(arity));
         self.code[pc] = Instruction::Guard(name, self.code.len());
     }
 
@@ -62,7 +63,9 @@ impl Compiler<'_, '_> {
                     if emitted {
                         self.code.push(Instruction::Discard);
                     }
+                    let item_start = self.code.len();
                     self.held_child(item, j, top)?;
+                    self.record_range(item_start, super::super::profile::Site::Item);
                     emitted = true;
                 }
                 self.path.pop();
@@ -70,7 +73,9 @@ impl Compiler<'_, '_> {
                 if emitted {
                     self.code.push(Instruction::Discard);
                 }
+                let item_start = self.code.len();
                 self.held_child(arg, i, top)?;
+                self.record_range(item_start, super::super::profile::Site::Item);
                 emitted = true;
             }
         }
@@ -96,7 +101,7 @@ impl Compiler<'_, '_> {
         self.child(&args[0], 0, false)?; // If has HoldRest
         let guard = self.guard(name);
         self.if_branches(expr, args, top)?;
-        self.finish_guard(guard, name);
+        self.finish_guard(guard, name, args.len());
         Ok(())
     }
 
@@ -163,7 +168,7 @@ impl Compiler<'_, '_> {
                 instr => *instr = Instruction::Jump(end),
             }
         }
-        self.finish_guard(guard, name);
+        self.finish_guard(guard, name, args.len());
         Ok(())
     }
 
@@ -179,7 +184,7 @@ impl Compiler<'_, '_> {
         for (index, pc) in checks.into_iter().enumerate() {
             self.code[pc] = Instruction::LogicOperand(logic, index, self.code.len());
         }
-        self.finish_guard(guard, name);
+        self.finish_guard(guard, name, args.len());
         Ok(())
     }
 }

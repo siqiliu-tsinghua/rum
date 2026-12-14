@@ -60,3 +60,6 @@ pub(crate) use resumable::vm_key_precedes;
 
 #[cfg(any(test, feature = "suspension-vm"))]
 pub(crate) mod vm;
+
+#[cfg(not(any(test, feature = "suspension-vm")))]
+rum_runtime::with_vm_kernel! { pub(crate) use mutation::vm_association_stage; }

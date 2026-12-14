@@ -704,6 +704,17 @@ impl Machine {
             self.active_evaluations.leave(self.frames.len());
             self.unwind_levels(s, self.frames.len());
             if self.program.profile.is_some() {
+                if matches!(err, EvalError::Return { .. })
+                    && (matches!(&frame,Frame::Reconstruct(c) if c.return_slot().is_some())
+                        || matches!(&frame,Frame::Code(c) if c.catch_return))
+                {
+                    profile.consume_return(self.frames.len() + 1, &err);
+                }
+                if matches!(err, EvalError::Return { .. })
+                    && matches!(&frame, Frame::Scope(f) if matches!(f.phase, Phase::FunctionResult))
+                {
+                    profile.close(self.frames.len() + 1, super::profile::End::Next, None);
+                }
                 profile.returned(self.frames.len() + 1, Some(&err));
             }
             match frame {
@@ -751,6 +762,9 @@ impl Machine {
                 }
                 Frame::Scope(f) => {
                     self.values.truncate(f.base);
+                    if self.program.profile.is_some() && matches!(f.phase, Phase::Catch(..)) {
+                        profile.catch_resume(s, self.frames.len(), Some(&err));
+                    }
                     match f
                         .phase
                         .resume(s, Err(err), self)
@@ -817,5 +831,23 @@ impl Scope {
     pub(in crate::runtime) fn parked_literal_delivery(&self) -> bool {
         self.pending.is_some()
             && matches!(&self.phase, Phase::Iterator(iter) if iter.awaiting_body())
+    }
+}
+
+impl Phase {
+    pub(super) fn profile_child(&self) -> Option<crate::runtime::profiling::logical::PhaseKey> {
+        use crate::runtime::profiling::logical::PhaseKey as Key;
+        Some(match self {
+            Self::Loop(current) => return current.profile_child(),
+            Self::Catch(..) => Key::CatchBodyEvaluate,
+            Self::FunctionResult => Key::FunctionApplyEvaluate,
+            #[cfg(test)]
+            Self::ObservedFunction(..) => Key::FunctionApplyEvaluate,
+            Self::Bindings(b) if matches!(b.restore, bindings::Restore::Module(_)) => {
+                Key::ModuleInitializer
+            }
+            Self::Bound(bindings::Restore::Module(_)) => Key::ModuleBody,
+            _ => return None,
+        })
     }
 }

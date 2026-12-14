@@ -50,6 +50,9 @@ pub(super) struct DebugControl {
     output_polls: std::cell::Cell<u16>,
     segment: Segment,
     monitor_events: std::collections::VecDeque<bool>,
+    // Projected cycle stack for this traced turn only. Never a saved
+    // evaluation level or an extra root in the session.
+    pub(super) trace_depth: Option<usize>,
     #[cfg(any(test, feature = "test-continuation-slots"))]
     pub(super) observers: Vec<super::oracle::Observer>,
 }
@@ -101,9 +104,9 @@ impl Engine {
         }
     }
 
-    pub(super) fn enter_segment(&mut self, native_resume: bool) -> Segment {
+    pub(super) fn enter_segment(&mut self, native_resume: bool) -> (Segment, Option<usize>) {
         let Mode::Vm(debug) = &mut self.mode else {
-            return Segment::Idle;
+            return (Segment::Idle, None);
         };
         let parent = debug.segment;
         debug.segment = if native_resume || parent != Segment::Idle {
@@ -111,12 +114,13 @@ impl Engine {
         } else {
             Segment::Guest
         };
-        parent
+        (parent, debug.trace_depth.take())
     }
 
-    pub(super) fn leave_segment(&mut self, parent: Segment) {
+    pub(super) fn leave_segment(&mut self, (parent, depth): (Segment, Option<usize>)) {
         if let Mode::Vm(debug) = &mut self.mode {
             debug.segment = parent;
+            debug.trace_depth = depth;
             debug.output_polls.set(0);
         }
     }
@@ -220,6 +224,12 @@ impl super::machine::Machine {
         session: &mut Session,
     ) -> Result<bool, super::EvalError> {
         self.materialize_guarded_scalar();
+        if session.tracing_enabled {
+            let depth = self.trace_depth(session);
+            if let Mode::Vm(debug) = &mut session.engine.mode {
+                debug.trace_depth = Some(depth);
+            }
+        }
         if !session.monitor_callbacks_enabled || session.monitor_scopes.is_empty() {
             return Ok(false);
         }

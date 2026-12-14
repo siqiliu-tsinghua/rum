@@ -9,6 +9,7 @@ impl Machine {
         &mut self,
         s: &mut Session,
         call: Expr,
+        mut profile: Option<Turn<'_>>,
     ) -> Result<(), EvalError> {
         let Expr::Call { head, args } = &call else {
             return Err(error("invalid prepared target instruction"));
@@ -22,6 +23,9 @@ impl Machine {
             {
                 match admitted_symbol(s, name)? {
                     Ok(_) => {
+                        if let Some(p) = &mut profile {
+                            p.builtin(s, End::Next, name, args.len());
+                        }
                         self.values.push(call);
                         return Ok(());
                     }
@@ -33,7 +37,18 @@ impl Machine {
                     && literal_value(s, rhs) =>
             {
                 match admitted_symbol(s, name)? {
-                    Ok(_) => s.resume_set_with_rhs(lhs.clone(), rhs.clone())?,
+                    Ok(_) => {
+                        if let Some(p) = &mut profile {
+                            p.builtin(s, End::Next, name, args.len());
+                            p.rhs(s, End::Probe);
+                        }
+                        let value = rhs.clone();
+                        if let Some(p) = &mut profile {
+                            p.finish_probe();
+                            p.phase(s, End::Next, Phase::SetFinish);
+                        }
+                        s.resume_set_with_rhs(lhs.clone(), value)?
+                    }
                     Err(denied) => denied,
                 }
             }
@@ -48,55 +63,60 @@ impl Machine {
             {
                 match admitted_symbol(s, name)? {
                     Err(denied) => denied,
-                    Ok(_) => match s.vm_held_update(name, args, None)? {
-                        Err(value) => value,
-                        Ok((store, update)) => {
-                            let operation = match &update {
-                                Expr::Call { head, args } => {
-                                    expr_as_symbol(head).map(|s| (*s, args))
-                                }
-                                _ => None,
-                            };
-                            let value = match operation {
-                                Some((head, args))
-                                    if head.is_system_name("Plus")
-                                        && args
-                                            .iter()
-                                            .all(|e| matches!(e, Expr::Atom(Atom::Integer(_)))) =>
-                                {
-                                    dispatch(s, head, args.clone())?
-                                }
-                                Some((head, _))
-                                    if head.is_system_name("List")
-                                        && s.cached_expr_is_evaluation_stable(&update) =>
-                                {
-                                    update
-                                }
-                                _ => {
-                                    #[cfg(test)]
-                                    let listener = s.vm_event_key(name);
-                                    let frame = Prepared {
-                                        #[cfg(test)]
-                                        listener,
-                                        apply: None,
-                                        base: self.values.len(),
-                                        work: vec![Work::StoreUpdate(store)],
-                                        original: Some(call),
-                                    };
-                                    self.frames.push(Frame::Prepared(Box::new(frame)));
-                                    #[cfg(test)]
-                                    if let Some(key) = listener {
-                                        s.vm_issue_key(
-                                            key,
-                                            super::super::oracle::Event::ChildIssue(&update),
-                                        )?;
-                                    }
-                                    return self.push_expression(s, update, false);
-                                }
-                            };
-                            store.commit(s, value)?
+                    Ok(_) => {
+                        if let Some(p) = &mut profile {
+                            p.builtin(s, End::Next, name, args.len());
                         }
-                    },
+                        match s.vm_held_update(name, args, None)? {
+                            Err(value) => value,
+                            Ok((store, update)) => {
+                                let operation = match &update {
+                                    Expr::Call { head, args } => {
+                                        expr_as_symbol(head).map(|s| (*s, args))
+                                    }
+                                    _ => None,
+                                };
+                                let value = match operation {
+                                    Some((head, args))
+                                        if head.is_system_name("Plus")
+                                            && args.iter().all(|e| {
+                                                matches!(e, Expr::Atom(Atom::Integer(_)))
+                                            }) =>
+                                    {
+                                        dispatch(s, head, args.clone())?
+                                    }
+                                    Some((head, _))
+                                        if head.is_system_name("List")
+                                            && s.cached_expr_is_evaluation_stable(&update) =>
+                                    {
+                                        update
+                                    }
+                                    _ => {
+                                        #[cfg(test)]
+                                        let listener = s.vm_event_key(name);
+                                        let frame = Prepared {
+                                            #[cfg(test)]
+                                            listener,
+                                            apply: None,
+                                            base: self.values.len(),
+                                            work: vec![Work::StoreUpdate(store)],
+                                            original: Some(call),
+                                        };
+                                        self.frames.push(Frame::Prepared(Box::new(frame)));
+                                        #[cfg(test)]
+                                        if let Some(key) = listener {
+                                            s.vm_issue_key(
+                                                key,
+                                                super::super::oracle::Event::ChildIssue(&update),
+                                            )?;
+                                        }
+                                        return self.push_expression(s, update, false);
+                                    }
+                                };
+                                store.commit(s, value)?
+                            }
+                        }
+                    }
                 }
             }
             _ => {

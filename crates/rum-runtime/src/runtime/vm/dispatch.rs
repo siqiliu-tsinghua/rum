@@ -133,6 +133,7 @@ impl Machine {
         session: &mut Session,
         name: Symbol,
         arg: Expr,
+        profile: &mut crate::runtime::vm::profile::Active,
     ) -> Result<(), EvalError> {
         if !session.symbol_is_atom_evaluation_stable(&name) {
             if session.vm_loads_stub(&name) || super::guest::has_own_guards(session, name) {
@@ -143,7 +144,7 @@ impl Machine {
             }
             require_inert_tag(session, &name)?;
         }
-        self.call_resolved_unary(session, name, arg)
+        self.call_resolved_unary(session, name, arg, profile)
     }
 
     pub(super) fn call_resolved_unary(
@@ -151,6 +152,7 @@ impl Machine {
         session: &mut Session,
         name: Symbol,
         arg: Expr,
+        profile: &mut crate::runtime::vm::profile::Active,
     ) -> Result<(), EvalError> {
         let attrs = session.attribute_set_for_symbol(&name);
         // A single source operand can produce zero or more arguments.
@@ -158,20 +160,34 @@ impl Machine {
         if !attrs.sequence_hold()
             && matches!(&arg,Expr::Call { head,.. } if crate::runtime::is_system_symbol_name(head,"Sequence"))
         {
-            return self.general_call(session, name, super::guest::user_arguments(vec![arg]));
+            return self.general_call(
+                session,
+                name,
+                super::guest::user_arguments(vec![arg]),
+                profile,
+            );
         }
         if !attrs.is_empty() || session.has_up_value_definitions {
-            return self.general_call(session, name, vec![arg].into());
+            return self.general_call(session, name, vec![arg].into(), profile);
+        }
+        // A non-compact rule continues this same stage on the scan cursor
+        // at the same depth. A terminal miss below has no continuation.
+        let mut turn = self.child_profile(profile);
+        if let Some(p) = &mut turn {
+            p.compact_down(session, name);
         }
         if let Some(def) = session.definitions.get(&name) {
             for (index, rule) in def.down_values.iter().enumerate() {
                 let Ok((literal, param)) = unary_pattern(&rule.lhs) else {
-                    return self.general_call(session, name, vec![arg].into());
+                    return self.general_call(session, name, vec![arg].into(), profile);
                 };
                 if !rule.delayed || !rule.guards.is_empty() {
-                    return self.general_call(session, name, vec![arg].into());
+                    return self.general_call(session, name, vec![arg].into(), profile);
                 }
                 if param.is_none() && literal != &arg {
+                    if let Some(p) = &mut turn {
+                        p.fast_outcome(name, false);
+                    }
                     continue;
                 }
                 let id = self
@@ -180,10 +196,13 @@ impl Machine {
                 // The general definition path shares the freshly renamed
                 // RHS between the trace, the value and later applications.
                 if self.program.definitions[id].instantiate {
-                    return self.general_call(session, name, vec![arg].into());
+                    return self.general_call(session, name, vec![arg].into(), profile);
                 }
                 let block = self.program.definitions[id].body;
-                self.program.selected_rule(name, index);
+                if let Some(p) = &mut turn {
+                    p.fast_outcome(name, true);
+                    p.compact_rhs(session, RuleApplicationSource::DownValue, name, index);
+                }
                 self.active_evaluations.enter_unary(
                     self.frames.len() + 1,
                     session.evaluation_epoch,
@@ -195,6 +214,9 @@ impl Machine {
                     if let Some(Parameter::Named(symbol)) = param {
                         bindings.insert(symbol, arg.clone());
                     }
+                    let _source = turn
+                        .as_ref()
+                        .map(|_| crate::runtime::profiling::expression_rebuild_source_symbol(name));
                     let rhs = substitute_rule_bindings_for_rhs(
                         &rule.rhs,
                         &bindings,
@@ -223,6 +245,9 @@ impl Machine {
                 return Ok(());
             }
         }
+        if let Some(mut p) = turn {
+            p.miss();
+        }
         self.values
             .push(Expr::call(Expr::Atom(Atom::Symbol(name)), vec![arg]));
         Ok(())
@@ -233,6 +258,7 @@ impl Machine {
         session: &mut Session,
         name: Symbol,
         args: SharedArgs,
+        profile: &mut crate::runtime::vm::profile::Active,
     ) -> Result<(), EvalError> {
         let attrs = session.attribute_set_for_symbol(&name);
         let head = Expr::Atom(Atom::Symbol(name));
@@ -243,7 +269,7 @@ impl Machine {
                 return Err(error("unsupported attributes on user call"));
             }
             let args = session.normalize_call_args_shared(&head, args, attrs);
-            match session.dispatch_listable_stage(&head, &args, attrs)? {
+            match self.listable(session, &head, &args, attrs, profile)? {
                 crate::runtime::ThreadingDispatch::Threaded(call) => {
                     return self.push_expression(session, call, false);
                 }
@@ -255,7 +281,7 @@ impl Machine {
             }
             args
         };
-        if self.scoped_options_call(session, name, &args)? {
+        if self.scoped_options_call(session, name, &args, profile)? {
             return Ok(());
         }
         if session.has_up_value_definitions
@@ -414,12 +440,13 @@ impl Machine {
         args: SharedArgs,
         binding: u64,
         enclosing: usize,
+        profile: &mut super::profile::Active,
     ) -> Result<(), EvalError> {
         let spec = s.extension_spec(name, binding)?;
         if spec.dispatch == BuiltinDispatch::Ordinary {
             let head = Expr::Atom(Atom::Symbol(name));
             let attrs = s.attribute_set_for_symbol(&name);
-            match s.dispatch_listable_stage(&head, &args, attrs)? {
+            match self.listable(s, &head, &args, attrs, profile)? {
                 crate::runtime::ThreadingDispatch::Threaded(call) => {
                     return self.push_expression(s, call, false);
                 }
@@ -432,7 +459,9 @@ impl Machine {
             if s.has_up_value_definitions
                 && !attrs.contains(crate::runtime::Attribute::HoldAllComplete)
             {
-                if let Some(body) = super::guest::upvalue(s, &head, &args)? {
+                if let Some(body) =
+                    super::guest::upvalue(s, &head, &args, self.child_profile(profile))?
+                {
                     return self.push_rule_rhs(s, body);
                 }
             }
@@ -452,6 +481,9 @@ impl Machine {
         let handler = spec
             .handler
             .ok_or_else(|| error("missing extension handler"))?;
+        if self.program.profile.is_some() {
+            profile.admitted(s, self.frames.len(), name, args.len(), false);
+        }
         self.native_call(
             s,
             name,
@@ -467,6 +499,18 @@ impl Session {
     /// Enter this already-admitted native ABI. Neither subscribing to the
     /// event nor having a registered handler is admission.
     pub(in crate::runtime::vm) fn invoke_vm_handler(
+        &mut self,
+        handler: BuiltinFn,
+        name: Symbol,
+        args: &SharedArgs,
+    ) -> Result<Expr, EvalError> {
+        if crate::runtime::profiling::lexical_profile_enabled() {
+            return self.profile_leaf(handler, name, args);
+        }
+        self.invoke_vm_body(handler, name, args)
+    }
+
+    pub(in crate::runtime::vm) fn invoke_vm_body(
         &mut self,
         handler: BuiltinFn,
         name: Symbol,

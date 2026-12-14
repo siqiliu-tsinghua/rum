@@ -175,6 +175,7 @@ pub fn install_core(session: &mut Session) {
     #[cfg(not(any(test, feature = "suspension-vm")))]
     rum_runtime::with_vm_kernel! {
         session.install_vm_cursor_driver(vm_cursors::start);
+        session.install_vm_association_driver(associations::vm_association_stage);
         session.install_vm_iterator_preflight(control_flow::enforce_static_multi_iterator_product);
     }
     #[cfg(any(test, feature = "suspension-vm"))]

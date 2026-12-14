@@ -1,7 +1,7 @@
 //! LP01 counter context. The frozen semantic oracle remains fully active.
 mod control;
+mod installed;
 mod plans;
-#[cfg(feature = "suspension-vm")]
 mod vm;
 use super::super::{
     descriptors::{self, Checks},
@@ -96,6 +96,45 @@ fn assignment_counts(fixture: &descriptors::Fixture, queued: bool) -> BTreeMap<S
     counts
 }
 
+fn command(executable: &std::path::Path, mode: &str, test: &str) -> Command {
+    let mut command = Command::new(executable);
+    command.args(["--exact", test, "--nocapture", "--test-threads=1"]);
+    for (name, _) in std::env::vars().filter(|(k, _)| k.starts_with("RUM_PROFILE_")) {
+        command.env_remove(name);
+    }
+    command
+        .env("RUM_LP01_CHILD", mode)
+        .env("RUM_PROFILE_EVALUATION_CACHE_INCREMENTAL", "0");
+    if mode != "disabled" {
+        command.env("RUM_PROFILE_LEXICAL_SUBSTITUTION", "1");
+    }
+    if matches!(mode, "timing" | "all") {
+        for name in [
+            "BUILTIN_TIMING",
+            "DEFINITION_RULE_TIMING",
+            "RULE_RHS_TIMING",
+        ] {
+            command.env(format!("RUM_PROFILE_{name}"), "1");
+        }
+    }
+    if matches!(mode, "cache" | "all") {
+        command.env("RUM_PROFILE_EVALUATION_CACHE", "1");
+    }
+    if mode == "all" {
+        for name in [
+            "DETAIL",
+            "SHAPES",
+            "BINDINGS",
+            "SOURCES",
+            "SOURCE_FINGERPRINTS",
+            "PROVENANCE",
+        ] {
+            command.env(format!("RUM_PROFILE_LEXICAL_{name}"), "1");
+        }
+    }
+    command
+}
+
 #[test]
 fn logical_counter_port() {
     if let Ok(mode) = std::env::var("RUM_LP01_CHILD") {
@@ -105,46 +144,11 @@ fn logical_counter_port() {
     let mut failed_modes = Vec::new();
     for mode in ["disabled", "lexical", "timing", "cache", "all"] {
         let path = scratch().join(format!("logical-{}-{mode}.log", cfg!(feature = "hash")));
-        let mut command = Command::new(&executable);
-        command.args([
-            "--exact",
+        let mut command = command(
+            &executable,
+            mode,
             "oracle::fixtures::logical_profile::logical_counter_port",
-            "--nocapture",
-            "--test-threads=1",
-        ]);
-        for (name, _) in std::env::vars().filter(|(k, _)| k.starts_with("RUM_PROFILE_")) {
-            command.env_remove(name);
-        }
-        command
-            .env("RUM_LP01_CHILD", mode)
-            .env("RUM_PROFILE_EVALUATION_CACHE_INCREMENTAL", "0");
-        if mode != "disabled" {
-            command.env("RUM_PROFILE_LEXICAL_SUBSTITUTION", "1");
-        }
-        if matches!(mode, "timing" | "all") {
-            for name in [
-                "BUILTIN_TIMING",
-                "DEFINITION_RULE_TIMING",
-                "RULE_RHS_TIMING",
-            ] {
-                command.env(format!("RUM_PROFILE_{name}"), "1");
-            }
-        }
-        if matches!(mode, "cache" | "all") {
-            command.env("RUM_PROFILE_EVALUATION_CACHE", "1");
-        }
-        if mode == "all" {
-            for name in [
-                "DETAIL",
-                "SHAPES",
-                "BINDINGS",
-                "SOURCES",
-                "SOURCE_FINGERPRINTS",
-                "PROVENANCE",
-            ] {
-                command.env(format!("RUM_PROFILE_LEXICAL_{name}"), "1");
-            }
-        }
+        );
         let log = fs::File::create(&path).unwrap();
         let status = command
             .stdout(log.try_clone().unwrap())
@@ -179,8 +183,16 @@ fn logical_counter_port() {
 }
 
 fn child(mode: &str) {
-    #[cfg(feature = "suspension-vm")]
-    if super::super::support::session::force_requested() {
+    // The snapshot belongs to the engine that actually ran. The ordinary
+    // constructor can itself select the VM. The forced comparison still
+    // requires two different engines and a real legacy observation.
+    use super::super::support::session;
+    let subject_is_vm = session::new().vm_pause_handle().is_some();
+    if session::force_requested() {
+        assert!(subject_is_vm);
+        assert!(session::walker().vm_pause_handle().is_none());
+    }
+    if subject_is_vm {
         return vm::run(mode);
     }
     control::run(mode);

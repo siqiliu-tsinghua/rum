@@ -198,7 +198,9 @@ impl Machine {
         // Projections made by guest code belong to the nested call, never
         // to the lending builtin, even when its child suspends or panics.
         let projections = s.builtin_memory_projection_count.get();
+        let segment = s.engine.enter_segment(true);
         let result = catch_unwind(AssertUnwindSafe(|| self.child_segment(s, work)));
+        s.engine.leave_segment(segment);
         s.builtin_memory_projection_count.set(projections);
         // A child can grow the program or retain a new wait. Refresh the
         // actual borrowed machine before the callback allocates its frame.
@@ -208,6 +210,14 @@ impl Machine {
             s.set_vm_active_bytes(bytes);
         }
         s.engine.lend_native(self)?;
+        // A native diagnostic owner can finish its physical call before
+        // appending its boundary. Capture the caller and cleanup contexts
+        // while that invocation is still live, before dropping its guards.
+        if matches!(result, Ok(Err(EvalError::InputRequired { .. })))
+            && crate::runtime::profiling::logical::resume_profile_configured()
+        {
+            s.reserve_vm_child();
+        }
         match result {
             Ok(outcome) => outcome,
             Err(payload) => resume_unwind(payload),
@@ -313,9 +323,7 @@ impl Machine {
         let projections = s.builtin_memory_projection_count.get();
         s.engine.lend_native(Box::new(std::mem::take(self)))?;
         let segment = s.engine.enter_segment(true);
-        let invoked = catch_unwind(AssertUnwindSafe(|| {
-            s.invoke_vm_handler(handler, name, &args)
-        }));
+        let invoked = catch_unwind(AssertUnwindSafe(|| s.invoke_vm_body(handler, name, &args)));
         s.engine.leave_segment(segment);
         *self = *s
             .engine

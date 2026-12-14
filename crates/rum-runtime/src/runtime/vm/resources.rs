@@ -103,6 +103,9 @@ impl Machine {
                 Frame::Reconstruct(f) => f.visit_capacity(visitor),
             }
         }
+        if let Some(plan) = &self.program.profile {
+            plan.visit_capacity(visitor);
+        }
         vector(&self.program.temporaries, visitor);
         vector(&self.program.definitions, visitor);
         vector(&self.program.blocks, visitor);

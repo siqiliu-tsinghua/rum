@@ -951,3 +951,9 @@ fn runtime_path_timing_start_module_resume_slow() -> Option<RuntimePathTimingTok
     logical::module::open_resume_alias();
     token
 }
+
+#[cfg(any(test, feature = "suspension-vm"))]
+#[path = "vm_timing.rs"]
+mod vm_timing;
+#[cfg(any(test, feature = "suspension-vm"))]
+pub(in crate::runtime) use vm_timing::Physical;

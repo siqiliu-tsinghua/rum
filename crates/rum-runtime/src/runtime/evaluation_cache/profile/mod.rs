@@ -1010,3 +1010,6 @@ impl Session {
 #[cfg(test)]
 #[path = "../../profiling/tests/brief713_cache.rs"]
 mod brief713_cache;
+
+#[cfg(any(test, feature = "suspension-vm"))]
+pub(in crate::runtime) use source::EvaluationProfileSourceGuard;

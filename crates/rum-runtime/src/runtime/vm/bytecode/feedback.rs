@@ -26,6 +26,7 @@ impl Compiler<'_, '_> {
         }
         let start = self.code.len();
         for (i, arg) in args.iter().enumerate() {
+            let arg_start = self.code.len();
             // An operand refusal must not reject the entire List before a
             // newly selected hold can suppress that operand.
             if ordinary {
@@ -33,7 +34,9 @@ impl Compiler<'_, '_> {
             } else {
                 self.child(arg, i, false)?;
             }
+            self.record_range(arg_start, super::super::profile::Site::Argument);
         }
+        self.record_range(start, super::super::profile::Site::Arguments);
         self.code
             .push(Instruction::List(name, args.len(), ordinary));
         self.code
@@ -51,11 +54,11 @@ impl Compiler<'_, '_> {
         if self.program.tracing && attrs.hold_attribute().holds_argument(i) {
             // Evaluate exposes its first child inside a held operand.
             self.path.push(i);
-            let result = self.held_child(expr, 0, false);
+            let result = self.argument(expr, 0);
             self.path.pop();
             result
         } else {
-            self.held_child(expr, i, false)
+            self.argument(expr, i)
         }
     }
 
@@ -82,7 +85,7 @@ impl Compiler<'_, '_> {
                     self.locals,
                 ))));
             } else {
-                self.held_child(raw, i, false)?;
+                self.argument(raw, i)?;
             }
         }
         self.record_range(start, super::super::profile::Site::Arguments);
@@ -103,8 +106,10 @@ impl Compiler<'_, '_> {
         args: &[Expr],
     ) -> Result<(), EvalError> {
         let attrs = self.reads.attributes(name);
+        let head = self.code.len();
         self.code
             .push(Instruction::Push(Expr::Atom(Atom::Symbol(name))));
+        self.record_range(head, super::super::profile::Site::Head);
         let resolve = self.code.len();
         self.code.push(Instruction::Guest(Op::ResolveBuild(0)));
         let mut slots = Vec::with_capacity(args.len());
@@ -121,11 +126,13 @@ impl Compiler<'_, '_> {
             slots.push((plan.mode, plan.allow_sequence_splice));
         }
         let end = self.code.len();
+        self.record_range(resolve + 1, super::super::profile::Site::Arguments);
         self.code[resolve] = Instruction::Guest(Op::ResolveBuild(end));
         self.has_inline_arguments = true;
         self.code.guards.builds.push((resolve + 1, end));
         self.code
             .push(Instruction::Guest(Op::Build(name, attrs, slots)));
+        self.record_range(resolve, super::super::profile::Site::Dispatch);
         self.code.push(Instruction::Guest(Op::FinishCall(Held::new(
             expr,
             self.locals,
@@ -170,7 +177,7 @@ impl Compiler<'_, '_> {
         for (index, raw) in args.iter().enumerate() {
             let plan = plan_argument(attrs, index, raw.clone());
             if plan.mode == CallArgumentMode::Evaluate {
-                self.held_child(&plan.expr, index, false)?;
+                self.argument(&plan.expr, index)?;
             } else {
                 self.code.push(Instruction::Guest(Op::Literal(Held::new(
                     &plan.expr,
@@ -230,6 +237,7 @@ impl Compiler<'_, '_> {
                     return Ok(true);
                 }
             }
+            let start = self.code.len();
             let attrs = self.attributes(name);
             for (i, arg) in args.iter().enumerate() {
                 let plan = plan_argument(attrs, i, arg.clone());
@@ -239,7 +247,7 @@ impl Compiler<'_, '_> {
                     {
                         self.code.push(Instruction::Push(plan.expr));
                     }
-                    CallArgumentMode::Evaluate => self.held_child(&plan.expr, i, false)?,
+                    CallArgumentMode::Evaluate => self.argument(&plan.expr, i)?,
                     CallArgumentMode::Hold | CallArgumentMode::StrippedUnevaluated => {
                         self.code.push(Instruction::Guest(Op::Literal(Held::new(
                             &plan.expr,
@@ -248,6 +256,7 @@ impl Compiler<'_, '_> {
                     }
                 }
             }
+            self.record_range(start, super::super::profile::Site::Arguments);
             // Reuse B2's compiled accumulator loop when the prepared Fold has
             // a binary literal Function and a List. All argument effects still
             // run before dispatch. Other shapes use the general feedback cursor.
@@ -292,7 +301,7 @@ impl Compiler<'_, '_> {
                         expr,
                         self.locals,
                     ))));
-                    self.finish_guard(guard, name);
+                    self.finish_guard(guard, name, args.len());
                 }
                 _ if route.is_some_and(|d| d.owner == Owner::Prepared) => {
                     self.code.push(Instruction::Guest(Op::Prepared(Held::new(
@@ -325,13 +334,8 @@ impl Compiler<'_, '_> {
                 }
                 ("Input", _) => {
                     self.input_arguments(name, args)?;
-                    let start = self.code.len();
                     self.code.push(Instruction::Guest(Op::Input(args.len())));
                     self.code.push(Instruction::Guest(Op::ParseReply));
-                    self.record_range(
-                        start,
-                        super::super::profile::Site::Builtin(name, args.len()),
-                    );
                 }
                 _ if route.is_some_and(|d| d.scoped())
                     || self.reads.unclassified().vm_witness_admitted(name)
@@ -350,6 +354,7 @@ impl Compiler<'_, '_> {
                 {
                     let attrs = self.attributes(name);
                     let ordinary = self.reads.ordinary(name);
+                    let arguments = self.code.len();
                     let mut splice = Vec::with_capacity(args.len());
                     for (i, raw) in args.iter().enumerate() {
                         let plan = plan_argument(attrs, i, raw.clone());
@@ -363,6 +368,9 @@ impl Compiler<'_, '_> {
                             ))));
                         }
                         splice.push(ordinary && plan.allow_sequence_splice);
+                    }
+                    if ordinary {
+                        self.record_range(arguments, super::super::profile::Site::Arguments);
                     }
                     self.code.push(Instruction::Guest(Op::DispatchPrepared(
                         name, splice, ordinary,

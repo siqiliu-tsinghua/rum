@@ -39,6 +39,9 @@ pub(in crate::runtime) struct Code {
     pub(super) base: usize,
     pub(super) locals: Vec<Expr>,
     pub(super) trace_source: Option<Expr>,
+    /// Number of tracked sources outside this block, computed on its first
+    /// traced turn. Those callers cannot advance until the block returns.
+    pub(super) trace_prefix: Option<usize>,
 }
 
 impl Code {
@@ -96,6 +99,7 @@ impl Code {
             base,
             locals,
             trace_source,
+            trace_prefix: None,
         }
     }
 }

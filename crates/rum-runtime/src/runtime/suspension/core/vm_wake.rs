@@ -39,6 +39,7 @@ impl Session {
         // host reply is checked. A guest file can reinstall a local limit.
         if machines == 1
             && !native
+            && !wait.frames.is_profiled()
             && self.current_memory_limit.is_none()
             && wait.guest_form_environment.is_none()
         {

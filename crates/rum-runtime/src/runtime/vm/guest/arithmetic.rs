@@ -71,6 +71,7 @@ impl Machine {
         s: &mut Session,
         name: Symbol,
         args: Vec<Expr>,
+        profile: &mut crate::runtime::vm::profile::Active,
     ) -> Result<(), EvalError> {
         let fast = scalar(name, &args);
         if fast
@@ -90,7 +91,7 @@ impl Machine {
         if !fast {
             let slots = std::iter::repeat((crate::runtime::CallArgumentMode::Evaluate, true));
             let (args, restore) = s.pack_arguments(&head, attrs, args, slots, false)?;
-            return self.build(s, name, attrs, args, restore);
+            return self.build(s, name, attrs, args, restore, profile);
         }
         // Scalar shapes cannot splice or thread. Normalize first: Flat can
         // expose a tag that was not a direct operand before flattening.
@@ -101,7 +102,7 @@ impl Machine {
         }
         if matches!(name.name(), "Plus" | "Times" | "Subtract" | "Divide") {
             use super::definitions::{Structural, structural_upvalue};
-            match structural_upvalue(s, &head, &args)? {
+            match structural_upvalue(s, &head, &args, self.child_profile(profile))? {
                 Structural::Hit(rhs) => return self.push_rule_rhs(s, rhs),
                 Structural::Miss => {
                     self.values.push(dispatch(s, name, args)?);
@@ -110,6 +111,6 @@ impl Machine {
                 Structural::Scan(_) => (),
             }
         }
-        self.build(s, name, attrs, args, None)
+        self.build(s, name, attrs, args, None, profile)
     }
 }

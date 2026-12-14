@@ -1,5 +1,6 @@
 //! Ordered definition lookup. Upvalues and direct Default entries are captured
 //! on entry. Ordinary downvalues and subvalues are consulted at each new index.
+use super::super::profile::{Rule, Turn};
 use super::*;
 
 #[derive(FrameRootTrace)]
@@ -10,10 +11,11 @@ struct Candidate {
     matcher: MatcherNode,
     revision: u64,
     source: Option<RuleApplicationSource>,
+    identity: Rule,
 }
 
 macro_rules! candidate {
-    ($rule:expr, $source:expr) => {{
+    ($rule:expr, $source:expr, $symbol:expr, $index:expr) => {{
         let rule = $rule;
         Candidate {
             lhs: rule.lhs.clone(),
@@ -22,6 +24,10 @@ macro_rules! candidate {
             matcher: rule.matcher.clone(),
             revision: rule.matcher_attribute_revision,
             source: $source,
+            identity: Rule {
+                symbol: $symbol,
+                index: $index,
+            },
         }
     }};
 }
@@ -65,11 +71,9 @@ impl Scan {
         if s.has_up_value_definitions && !attributes.contains(Attribute::HoldAllComplete) {
             for symbol in collect_upvalue_candidate_symbols(&args) {
                 if let Some(d) = s.definitions.get(&symbol) {
-                    prior.extend(
-                        d.up_values
-                            .iter()
-                            .map(|r| (candidate!(r, Some(UpValue)), normalized.clone())),
-                    );
+                    prior.extend(d.up_values.iter().enumerate().map(|(i, r)| {
+                        (candidate!(r, Some(UpValue), symbol, i), normalized.clone())
+                    }));
                 }
             }
         }
@@ -88,8 +92,16 @@ impl Scan {
                     Expr::call(head.clone(), vec![owner.clone()]),
                     Expr::call(head, vec![owner.clone(), Expr::integer(position.into())]),
                 ] {
-                    for rule in definition.down_values.iter().filter(|r| r.lhs == key) {
-                        prior.push((candidate!(rule, None), key.clone()));
+                    for (i, rule) in definition
+                        .down_values
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, r)| r.lhs == key)
+                    {
+                        prior.push((
+                            candidate!(rule, None, Symbol::system("Default"), i),
+                            key.clone(),
+                        ));
                     }
                 }
             }
@@ -105,7 +117,7 @@ impl Scan {
         }
     }
 
-    fn next(&mut self, s: &Session) -> Option<(Candidate, Expr)> {
+    fn next(&mut self, s: &Session, profiled: bool) -> Option<(Candidate, Expr)> {
         if let Some(pair) = self.prior.pop() {
             return Some(pair);
         }
@@ -116,14 +128,32 @@ impl Scan {
                 let rules = &s.definitions.get(&name)?.down_values;
                 let mut rule = rules.get(index)?;
                 while rule.lhs_is_ground && strip_hold_pattern(&rule.lhs) != &self.normalized {
+                    if profiled {
+                        profiling::record_profile_definition_dispatch_candidate(
+                            "down_value",
+                            &name,
+                        );
+                        profiling::record_profile_definition_dispatch_fast_outcome(
+                            "down_value",
+                            &name,
+                            false,
+                        );
+                    }
                     rule = rules.get(self.index)?;
                     self.index += 1;
                 }
-                candidate!(rule, Some(RuleApplicationSource::DownValue))
+                candidate!(
+                    rule,
+                    Some(RuleApplicationSource::DownValue),
+                    name,
+                    self.index - 1
+                )
             }
             Table::Sub(name) => candidate!(
                 s.definitions.get(&name)?.sub_values.get(index)?,
-                Some(RuleApplicationSource::SubValue)
+                Some(RuleApplicationSource::SubValue),
+                name,
+                index
             ),
         };
         Some((rule, self.normalized.clone()))
@@ -148,6 +178,7 @@ pub(super) struct Matched {
     rhs: Expr,
     splice: bool,
     source: Option<RuleApplicationSource>,
+    identity: Rule,
 }
 
 impl Reconstruction {
@@ -171,12 +202,48 @@ impl Reconstruction {
         s: &mut Session,
         mut scan: Box<Scan>,
         values: &mut Vec<Expr>,
+        mut profile: Option<Turn<'_>>,
     ) -> Result<Step, EvalError> {
-        while let Some((rule, target)) = scan.next(s) {
+        loop {
+            if let Some(p) = &mut profile {
+                use profiling::logical::PhaseKey::*;
+                let stage = match scan.prior.last() {
+                    Some((candidate, _)) if candidate.source.is_some() => {
+                        Some((CallStageUpValues, candidate.identity.symbol))
+                    }
+                    _ => match scan.table {
+                        Some(Table::Down(symbol)) => Some((CallStageDownValues, symbol)),
+                        Some(Table::Sub(symbol)) => Some((CallStageSubValues, symbol)),
+                        None => None,
+                    },
+                };
+                if let Some((phase, symbol)) = stage {
+                    p.enter_scan(s, phase, symbol);
+                    if !scan
+                        .prior
+                        .last()
+                        .is_some_and(|(rule, _)| rule.source.is_none())
+                    {
+                        p.direct_miss();
+                    }
+                }
+            }
+            let Some((rule, target)) = scan.next(s, profile.is_some()) else {
+                break;
+            };
+            if let Some(p) = &mut profile {
+                p.candidate(rule.source, rule.identity);
+            }
             if !s.definition_lhs_could_match_candidate(&rule.lhs, &rule.matcher, &target) {
+                if let Some(p) = &mut profile {
+                    p.skipped(rule.source, rule.identity);
+                }
                 continue;
             }
             if s.vm_nested_definition_miss(&rule.lhs, &rule.matcher, rule.revision, &target) {
+                if let Some(p) = &mut profile {
+                    p.skipped(rule.source, rule.identity);
+                }
                 continue;
             }
             let matcher = if rule.revision == s.attribute_revision {
@@ -190,15 +257,22 @@ impl Reconstruction {
                 };
                 s.compile_down_value_matcher(&rule.lhs, guards)
             };
+            if let Some(p) = &mut profile {
+                p.matching(s, rule.source);
+            }
             self.work.push(Work::Matched(Box::new(Matched {
                 scan,
                 lhs: rule.lhs,
                 rhs: rule.rhs,
                 splice: rule.splice,
                 source: rule.source,
+                identity: rule.identity,
             })));
             self.begin_compiled_match(matcher, target);
             return Ok(Step::Continue);
+        }
+        if let Some(p) = &mut profile {
+            p.miss();
         }
         if let Some((name, restore)) = scan.build {
             let Expr::Call { args, .. } = scan.original else {
@@ -229,21 +303,39 @@ impl Reconstruction {
         s: &mut Session,
         matched: Matched,
         values: &mut Vec<Expr>,
+        mut profile: Option<Turn<'_>>,
     ) -> Result<Step, EvalError> {
-        if !is_system_symbol_name(&pop(values, self.base)?, "True") {
+        let hit = is_system_symbol_name(&pop(values, self.base)?, "True");
+        if let Some(p) = &mut profile {
+            p.matched(matched.source, matched.identity, hit);
+        }
+        if !hit {
             self.work.push(Work::Scan(matched.scan));
             return Ok(Step::Continue);
         }
         // A selected definition consumes the prepared operands. Never
         // apply the original callable to its RHS or restore wrappers on it.
         self.application = None;
-        let rhs = substitute_rule_bindings_for_rhs(&matched.rhs, &self.bindings, matched.splice);
+        let rhs = {
+            let _source = profile
+                .as_ref()
+                .map(|_| profiling::expression_rebuild_source_symbol(matched.identity.symbol));
+            substitute_rule_bindings_for_rhs(&matched.rhs, &self.bindings, matched.splice)
+        };
         if let Some(source) = matched.source {
             s.push_rule_applied_trace(source, &matched.scan.original, &matched.lhs, &rhs);
         }
         self.option_scope =
             s.option_value_scope_for_definition(&matched.lhs, &matched.scan.original);
         self.work.push(Work::DefinitionResult);
+        if let Some(p) = &mut profile {
+            p.selected(
+                s,
+                matched.source,
+                matched.identity,
+                self.option_scope.is_some() || !expr_is_self_evaluating_atom(&rhs),
+            );
+        }
         Ok(Step::Evaluate(rhs))
     }
 

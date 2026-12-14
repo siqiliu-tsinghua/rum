@@ -55,7 +55,7 @@ impl Machine {
             }
             if let Some(Frame::Literal(slot)) = self.frames.last_mut() {
                 if let Some((name, head, args)) = guest::take_user_operand(slot) {
-                    if self.issue_operand15(session, name, &args)? {
+                    if self.issue_operand15(session, name, &args, profile)? {
                         continue;
                     }
                     // Replace the unissued frame at the same checked turn. A newly
@@ -73,6 +73,9 @@ impl Machine {
                 continue;
             }
             let depth = self.frames.len();
+            if self.program.profile.is_some() {
+                profile.close(depth, profile::End::Next, None);
+            }
             let (frame, parents) = self
                 .frames
                 .split_last_mut()
@@ -149,7 +152,11 @@ impl Machine {
                     if session.engine.pause_before_instruction() {
                         return Err(EvalError::VmPaused);
                     }
-                    let step = f.advance(session, &mut self.values)?;
+                    let step = f.advance(
+                        session,
+                        &mut self.values,
+                        self.program.profile.as_ref().map(|_| profile.turn(depth)),
+                    )?;
                     match Self::after_advance(
                         session,
                         step,
@@ -162,7 +169,7 @@ impl Machine {
                         Step::Continue => (),
                         Step::Evaluate(expr) => {
                             if let Some(plan) = f.take_read() {
-                                self.resume_prepared(session, expr, Some(plan), active)?;
+                                self.resume_prepared(session, expr, Some(plan), active, profile)?;
                             } else {
                                 self.push_expression(session, expr, false)?;
                             }
@@ -171,11 +178,11 @@ impl Machine {
                             let apply = f.apply.take();
                             let original = f.original.take();
                             self.frames.pop();
+                            if self.program.profile.is_some() {
+                                profile.returned(depth, None);
+                            }
                             if let Some(app) = apply {
-                                if self.program.profile.is_some() {
-                                    profile.returned(depth, None);
-                                }
-                                self.prepared_application(session, app, value)?;
+                                self.prepared_application(session, app, value, profile)?;
                             } else if let Some(call) = original {
                                 self.finish_prepared_call(session, &call, value)?;
                             } else {
@@ -205,7 +212,12 @@ impl Machine {
                     } else {
                         (cursor, parents)
                     };
-                    let step = cursor.advance(session, &mut self.values, &self.program);
+                    let step = cursor.advance_turn(
+                        session,
+                        &mut self.values,
+                        &self.program,
+                        self.program.profile.as_ref().map(|_| profile.turn(depth)),
+                    );
                     if sample {
                         session.set_vm_active_bytes(active);
                     }
@@ -222,7 +234,7 @@ impl Machine {
                         Step::Continue => (),
                         Step::Evaluate(expr) => {
                             if cursor.resuming_prepared_call() {
-                                self.resume_prepared(session, expr, None, active)?;
+                                self.resume_prepared(session, expr, None, active, profile)?;
                             } else if let Some(scope) = cursor.option_scope.take() {
                                 session.option_value_scopes.push(scope);
                                 session.refresh_memory_owner(crate::runtime::debug_tools::resources::MemoryOwner::OptionValueScopes);
@@ -235,6 +247,9 @@ impl Machine {
                             }
                         }
                         Step::Return(value) => {
+                            if self.program.profile.is_some() {
+                                profile.returned(depth, None);
+                            }
                             let next = cursor.finish_exception(session, &value);
                             let application = cursor.application.take();
                             self.frames.pop();
@@ -390,6 +405,12 @@ impl Machine {
                         return Err(error("missing scope frame"));
                     };
                     let phase = std::mem::replace(&mut scope.phase, scope::Phase::Tail);
+                    if self.program.profile.is_some() && matches!(phase, scope::Phase::Catch(..)) {
+                        profile.catch_resume(session, depth - 1, None);
+                    }
+                    if self.program.profile.is_some() && matches!(phase, scope::Phase::PopOptions) {
+                        profile.turn(depth).finish_definition();
+                    }
                     let step = phase.resume(session, Ok(value), self)?;
                     self.scope_step(session, step)?;
                     continue;
@@ -402,6 +423,9 @@ impl Machine {
                 Frame::Code(code) => code,
             };
             let block = &self.program.blocks[code.block];
+            if self.program.profile.is_some() {
+                profile.complete_pass(depth, code.pc);
+            }
             let completion = block.completions.get(code.next_completion);
             if let Some((start, end, source)) = completion {
                 if *end <= code.pc {
@@ -458,9 +482,6 @@ impl Machine {
             if session.engine.pause_before_instruction() {
                 return Err(EvalError::VmPaused);
             }
-            if let Some(plan) = &mut self.program.profile {
-                profile.instruction(session, plan, code.block, block.len(), code.pc, depth);
-            }
             let base = code.base;
             let values = &mut self.values;
             let mut end = block.len();
@@ -476,7 +497,17 @@ impl Machine {
                         *entries += usize::from(block.root.as_ref() == Some(watched));
                     }
                 }
-                if let Some(plan) = block.check_issue(session, code.pc)? {
+                let redirect = if let Some(plan) = &mut self.program.profile {
+                    if code.pc == 0 {
+                        if let Some(Frame::Scope(scope)) = parents.last() {
+                            profile.scope_child(session, depth, &scope.phase);
+                        }
+                    }
+                    profile.instruction(session, plan, code, block, depth)?
+                } else {
+                    block.check_issue(session, code.pc)?
+                };
+                if let Some(plan) = redirect {
                     use crate::runtime::vm::bytecode::Redirect;
                     code.issue_cold(session, offset)?;
                     let call = match plan {
@@ -543,7 +574,20 @@ impl Machine {
                                 continue 'turn;
                             }
                             let result = match admitted_symbol(session, name)? {
-                                Ok(_) => held.instantiate(&code.locals),
+                                Ok(_) => {
+                                    if self.program.profile.is_some() {
+                                        if let Expr::Call { args, .. } = &held.expr {
+                                            profile.admitted(
+                                                session,
+                                                depth,
+                                                name,
+                                                args.len(),
+                                                true,
+                                            );
+                                        }
+                                    }
+                                    held.instantiate(&code.locals)
+                                }
                                 Err(denied) => denied,
                             };
                             values.push(result);
@@ -551,28 +595,56 @@ impl Machine {
                         }
                         Op::LiteralFold(held, body) => {
                             code.issue_cold(session, offset)?;
-                            break code.literal_fold(session, held, *body, values)?;
+                            break code.literal_fold(
+                                session,
+                                held,
+                                *body,
+                                values,
+                                self.program.profile.as_ref().map(|_| profile.turn(depth)),
+                            )?;
                         }
                         Op::Feedback(name, n, body) => {
                             code.issue_cold(session, offset)?;
-                            break code.feedback(session, *name, *n, *body, values)?;
+                            break code.feedback(
+                                session,
+                                *name,
+                                *n,
+                                *body,
+                                values,
+                                self.program.profile.as_ref().map(|_| profile.turn(depth)),
+                            )?;
                         }
                         Op::Prepared(held) => {
                             code.issue_cold(session, offset)?;
                             let call = held.instantiate(&code.locals);
-                            self.prepared_call(session, call)?;
+                            self.prepared_call(
+                                session,
+                                call,
+                                self.program.profile.as_ref().map(|_| profile.turn(depth)),
+                            )?;
                             continue 'turn;
                         }
                         Op::UserCall(name, n) => {
                             code.issue_cold(session, offset)?;
                             let args = guest::user_arguments(take(values, base, *n)?);
-                            self.user_call(session, *name, args)?;
+                            self.user_call(session, *name, args, profile)?;
                             continue 'turn;
                         }
                         Op::Stack => {
                             code.issue_cold(session, offset)?;
                             let value = match admitted(session, "Stack")? {
-                                Ok(_) => self.guest_stack(session),
+                                Ok(_) => {
+                                    if self.program.profile.is_some() {
+                                        profile.admitted(
+                                            session,
+                                            depth,
+                                            Symbol::system("Stack"),
+                                            0,
+                                            true,
+                                        );
+                                    }
+                                    self.guest_stack(session)
+                                }
                                 Err(denied) => denied,
                             };
                             self.values.push(value);
@@ -608,9 +680,9 @@ impl Machine {
                                 let head = Expr::Atom(Atom::Symbol(*name));
                                 let args =
                                     session.normalize_call_args_shared(&head, args.into(), attrs);
-                                self.build(session, *name, attrs, args, None)?;
+                                self.build(session, *name, attrs, args, None, profile)?;
                             } else {
-                                self.primitive(session, *name, args)?;
+                                self.primitive(session, *name, args, profile)?;
                             }
                             continue 'turn;
                         }
@@ -618,7 +690,7 @@ impl Machine {
                             code.issue_cold(session, offset)?;
                             let args = take(values, base, *n)?;
                             let function = pop(values, base)?;
-                            self.apply_inline(session, function, args)?;
+                            self.apply_inline(session, function, args, profile)?;
                             continue 'turn;
                         }
                         Op::PrepareArguments(source, end) => {
@@ -663,7 +735,20 @@ impl Machine {
                             }
                             let args = guest::user_arguments(take(values, base, *n)?);
                             let value = match admitted(session, "Input")? {
-                                Ok(_) => self.with_input(session, |s| s.vm_input_text(&args))?,
+                                Ok(_) => {
+                                    if self.program.profile.is_some() {
+                                        // Input owns the parsed reply up to the instruction after ParseReply.
+                                        profile.admitted_until(
+                                            session,
+                                            depth,
+                                            profile::End::Pc(code.pc + 1),
+                                            Symbol::system("Input"),
+                                            args.len(),
+                                            true,
+                                        );
+                                    }
+                                    self.with_input(session, |s| s.vm_input_text(&args))?
+                                }
                                 Err(denied) => denied,
                             };
                             self.values.push(value);
@@ -694,7 +779,7 @@ impl Machine {
                             let args = take(values, base, slots.len())?;
                             let (args, restore) =
                                 session.build_arguments(*name, *attrs, args, slots)?;
-                            self.build(session, *name, *attrs, args, restore)?;
+                            self.build(session, *name, *attrs, args, restore, profile)?;
                             continue 'turn;
                         }
                         Op::DispatchPrepared(name, splice, ordinary) => {
@@ -702,7 +787,7 @@ impl Machine {
                             let args = take(values, base, splice.len())?;
                             let args =
                                 guest::dispatch_arguments(session, *name, args, splice, *ordinary);
-                            self.dispatch_prepared(session, *name, args, active)?;
+                            self.dispatch_prepared(session, *name, args, active, profile)?;
                             continue 'turn;
                         }
                     },
@@ -807,24 +892,34 @@ impl Machine {
                     Instruction::Plus(name, n) => {
                         code.issue_cold(session, offset)?;
                         let args = take(values, base, *n)?;
-                        self.eager_primitive(session, *name, args)?;
+                        self.eager_primitive(session, *name, args, profile)?;
                         continue 'turn;
                     }
                     Instruction::Define(id) => {
                         code.issue_cold(session, offset)?;
-                        self.define(session, *id)?;
+                        self.define(
+                            session,
+                            *id,
+                            self.program.profile.as_ref().map(|_| profile.turn(depth)),
+                        )?;
                         continue 'turn;
                     }
                     Instruction::Call(name) => {
                         code.issue_cold(session, offset)?;
                         let name = *name;
                         let arg = pop(values, base)?;
-                        self.call_unary(session, name, arg)?;
+                        self.call_unary(session, name, arg, profile)?;
                         continue 'turn;
                     }
                     Instruction::Each(mode, body, path) => {
                         code.issue_cold(session, offset)?;
-                        break code.each(session, *mode, *body, path, values)?;
+                        let admitted = self
+                            .program
+                            .profile
+                            .as_ref()
+                            .and_then(|p| p.guard_arity(code.block, code.last_pc))
+                            .map(|arity| (profile.turn(depth), arity));
+                        break code.each(session, *mode, *body, path, values, admitted)?;
                     }
                     Instruction::InputString(n) => {
                         code.issue_cold(session, offset)?;
@@ -833,20 +928,43 @@ impl Machine {
                         } else {
                             poll_interrupt(session)?;
                         }
-                        let args = take(values, base, *n)?;
+                        let args = guest::user_arguments(take(values, base, *n)?);
+                        let profiled = self.program.profile.is_some();
                         let value = self.with_input(session, |s| {
-                            dispatch(
-                                s,
-                                Symbol::system("InputString"),
-                                guest::user_arguments(args),
-                            )
+                            let name = Symbol::system("InputString");
+                            let handler = match admitted_symbol(s, name)? {
+                                Ok(handler) => handler,
+                                Err(denied) => return Ok(denied),
+                            };
+                            if profiled {
+                                profile.admitted(s, depth, name, args.len(), true);
+                            }
+                            s.invoke_vm_body(handler, name, &args)
                         })?;
                         self.values.push(value);
                         continue 'turn;
                     }
                     Instruction::Guard(name, end) => {
                         code.issue_cold(session, offset)?;
-                        match admitted_symbol(session, *name)? {
+                        let admission = admitted_symbol(session, *name)?;
+                        if admission.is_ok() {
+                            if let Some(arity) = self
+                                .program
+                                .profile
+                                .as_ref()
+                                .and_then(|p| p.guard_arity(code.block, code.last_pc))
+                            {
+                                profile.admitted_until(
+                                    session,
+                                    depth,
+                                    profile::End::Pc(*end),
+                                    *name,
+                                    arity,
+                                    true,
+                                );
+                            }
+                        }
+                        match admission {
                             Err(denied) => {
                                 if name.is_system_name("If") {
                                     pop(values, base)?;
@@ -929,10 +1047,21 @@ impl Machine {
                         let args = take(values, base, *count)?;
                         if let Err(denied) = admitted(session, "Total")? {
                             values.push(denied);
-                        } else if let Some(tail) = total_tail(&args) {
-                            self.push_expression(session, tail, true)?;
                         } else {
-                            values.push(Expr::call(system_expr("Total"), args));
+                            if self.program.profile.is_some() {
+                                profile.admitted(
+                                    session,
+                                    depth,
+                                    Symbol::system("Total"),
+                                    args.len(),
+                                    true,
+                                );
+                            }
+                            if let Some(tail) = total_tail(&args) {
+                                self.push_expression(session, tail, true)?;
+                            } else {
+                                values.push(Expr::call(system_expr("Total"), args));
+                            }
                         }
                         continue 'turn;
                     }

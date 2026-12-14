@@ -140,7 +140,8 @@ impl Program {
     pub(in crate::runtime) fn compile(session: &Session, expr: &Expr) -> Result<Self, EvalError> {
         let mut program = Self {
             tracing: session.vm_trace_passes(),
-            profile: crate::runtime::profiling::lexical_profile_enabled().then(Box::default),
+            profile: crate::runtime::profiling::logical::resume_profile_configured()
+                .then(Box::default),
             ..Self::default()
         };
         program.entry = program.block(&mut Reads::plain(session), expr, &[], true)?;
@@ -195,6 +196,7 @@ impl Program {
             self.truncate_to(checkpoint);
             return Err(error);
         }
+        block.record_evaluation(0, expr);
         if matches!(expr, Expr::Call { .. }) {
             block.code.root = Some(expr.clone());
         }
@@ -358,9 +360,36 @@ impl Compiler<'_, '_> {
     fn argument_range(&mut self, args: &[Expr]) -> Result<(), EvalError> {
         let start = self.code.len();
         for (i, arg) in args.iter().enumerate() {
-            self.held_child(arg, i, false)?;
+            self.argument(arg, i)?;
         }
         self.record_range(start, super::profile::Site::Arguments);
+        Ok(())
+    }
+
+    // Plus and Total propagate emission errors directly. Keep their
+    // existing recursive child edge and record each issued argument.
+    #[inline(always)]
+    fn direct_arguments(&mut self, args: &[Expr]) -> Result<(), EvalError> {
+        let start = self.code.len();
+        for (i, arg) in args.iter().enumerate() {
+            let arg_start = self.code.len();
+            self.child(arg, i, false)?;
+            self.record_range(arg_start, super::profile::Site::Argument);
+        }
+        self.record_range(start, super::profile::Site::Arguments);
+        Ok(())
+    }
+
+    fn record_evaluation(&mut self, start: usize, expr: &Expr) {
+        if self.program.profile.is_some() {
+            self.record_range(start, super::profile::Site::evaluation(expr));
+        }
+    }
+
+    fn argument(&mut self, expr: &Expr, i: usize) -> Result<(), EvalError> {
+        let start = self.code.len();
+        self.held_child(expr, i, false)?;
+        self.record_range(start, super::profile::Site::Argument);
         Ok(())
     }
 
@@ -379,6 +408,7 @@ impl Compiler<'_, '_> {
         inline: Option<&[Expr]>,
     ) -> Result<(), EvalError> {
         use super::guest::Op;
+        self.record_range(start, super::profile::Site::Head);
         let resolve = self.code.len();
         self.code.push(Instruction::Jump(0));
         if let Some(args) = inline {
@@ -391,6 +421,7 @@ impl Compiler<'_, '_> {
         let end = self.code.len();
         let source = Held::new(expr, self.locals);
         self.code[resolve] = Instruction::Guest(Op::PrepareArguments(source.clone(), end));
+        self.record_range(resolve, super::profile::Site::Dispatch);
         self.code.completions.push((start, end, source));
         Ok(())
     }
@@ -437,6 +468,7 @@ impl Compiler<'_, '_> {
         let result = self.emit_inner(expr, top);
         self.nesting -= 1;
         result?;
+        self.record_evaluation(start, expr);
         if matches!(expr, Expr::Call { .. }) {
             self.code
                 .sources
@@ -557,15 +589,11 @@ impl Compiler<'_, '_> {
                 ("List", _) => return self.emit_list(*name, expr, args),
                 ("Derivative", _) => return self.emit_build(*name, expr, args),
                 ("Plus", _) => {
-                    for (i, arg) in args.iter().enumerate() {
-                        self.child(arg, i, false)?;
-                    }
+                    self.direct_arguments(args)?;
                     self.code.push(Instruction::Plus(*name, args.len()));
                 }
                 _ if eager => {
-                    for (i, arg) in args.iter().enumerate() {
-                        self.held_child(arg, i, false)?;
-                    }
+                    self.argument_range(args)?;
                     self.code.push(Instruction::Guest(super::guest::Op::Primitive(
                         *name, args.len(),
                     )));
@@ -582,7 +610,7 @@ impl Compiler<'_, '_> {
                 ("CompoundExpression", _) => {
                     let guard = self.guard(*name);
                     self.compound_items(args, top, Some(*name))?;
-                    self.finish_guard(guard, *name);
+                    self.finish_guard(guard, *name, args.len());
                 }
                 ("If", _) if args.iter().any(|arg| matches!(arg, Expr::Call { head, .. }
                     if expr_as_symbol(head).is_some_and(|sym| sym.is_system() && matches!(sym.name(), "Evaluate" | "Unevaluated" | "Sequence")))) => {
@@ -608,9 +636,7 @@ impl Compiler<'_, '_> {
                     self.emit_logic(*name, args)?;
                 }
                 ("Total", _) => {
-                    for (i, arg) in args.iter().enumerate() {
-                        self.child(arg, i, false)?;
-                    }
+                    self.direct_arguments(args)?;
                     self.code.push(Instruction::Total(args.len()));
                 }
                 ("SetDelayed", [lhs, rhs])
@@ -619,15 +645,15 @@ impl Compiler<'_, '_> {
                     if !self.map_needs_application(args)
                         && (!self.reads.library(*name)
                             || canonical_call_args(function, "Function").is_some()) => {
-                    self.emit_traversal(*name, Traversal::Map, function, None, source)?;
+                    self.emit_traversal(*name, Traversal::Map, args.len(), function, None, source)?;
                     return Ok(());
                 }
                 ("Scan", [function, source, ..]) if self.inline_scan(*name, args) => {
-                    self.emit_traversal(*name, Traversal::Scan, function, None, source)?;
+                    self.emit_traversal(*name, Traversal::Scan, args.len(), function, None, source)?;
                     return Ok(());
                 }
                 ("Fold", [function, seed, source]) if !self.reads.feedback(*name) => {
-                    self.emit_traversal(*name, Traversal::Fold, function, Some(seed), source)?;
+                    self.emit_traversal(*name, Traversal::Fold, args.len(), function, Some(seed), source)?;
                     return Ok(());
                 }
                 ("InputString", _) => {
