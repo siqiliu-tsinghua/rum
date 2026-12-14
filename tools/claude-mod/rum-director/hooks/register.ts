@@ -10,6 +10,8 @@ import type { Pending } from '../types'
 // - a push guard (user ruling 2026-10-30: every commit is pushed at once, so a
 //   commit or a dispatch is refused while HEAD is ahead of its upstream);
 // - compaction after every commit once the context reaches FLOOR_TOKENS;
+// - cleanup after every commit: prune the regenerable gate/worker build
+//   copies under .temp (clean-temp.py --post-commit);
 // - the same handoff instructions on every other compaction.
 // Pending work lives in $.state, so a reload of the mod does not lose it.
 // Outside the rum repository every hook passes through.
@@ -197,8 +199,25 @@ function wan(tokens: number | undefined): string {
   return tokens === undefined ? '?' : `${(tokens / 10_000).toFixed(1)}万`
 }
 
-async function compactAfterCommit($: EngineInterface, commit: Pending): Promise<void> {
-  // Read the size again: another instance of this mod (a resumed session that
+// After every commit, prune the regenerable build copies the port gate and
+// the worker dispatches leave under .temp. The script is conservative: it
+// deletes only allowlisted copies of verdicted receipts, never a running
+// gate, and skips while cargo/rustc is busy (the next commit retries).
+async function cleanAfterCommit($: EngineInterface, hash: string): Promise<void> {
+  try {
+    const ran = await $.process.run(
+      ['python3', '-B', 'scripts/clean-temp.py', '--post-commit'],
+      { cwd: await root($), timeoutMs: 300_000 },
+    )
+    if (ran.exitCode !== 0) {
+      $.ui.toast(`rum-director: post-commit cleanup after ${hash} failed (${ran.exitCode}); see .temp/logs/clean-temp-postcommit.log`)
+    }
+  } catch {
+    // A cleanup failure never blocks the session; the next commit retries.
+  }
+}
+
+async function compactAfterCommit($: EngineInterface, commit: Pending): Promise<void> {  // Read the size again: another instance of this mod (a resumed session that
   // loads it twice) or a compaction in between may already have brought it down.
   const { context } = await $.session.usage()
   if (context.tokens !== undefined && context.tokens < FLOOR_TOKENS) {
@@ -251,6 +270,9 @@ export const register: Register = on => {
     const after = await headOf($)
     if (after.hash !== before.hash) {
       await $.state.set(PENDING, { hash: after.hash.slice(0, 8) })
+      $.clock.after(500, () => {
+        void cleanAfterCommit($, after.hash.slice(0, 8))
+      })
     }
     return ran
   }).catch(($, e, next) =>

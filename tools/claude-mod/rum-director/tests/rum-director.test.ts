@@ -192,6 +192,28 @@ test('a dry-run dispatch is not held by the push guard', async ($, on) => {
   expect(ran.deny).toBeUndefined()
 })
 
+test('a commit schedules the post-commit cleanup once', async ($, on) => {
+  const clock = mock.clock(on)
+  const w = world()
+  seat(on, w)
+  await $.tool.call({ tool: 'Bash', command: 'git commit -q -F -' })
+  await clock.advance(600)
+  expect(
+    w.calls.filter(c => c === 'python3 -B scripts/clean-temp.py --post-commit').length,
+  ).toBe(1)
+})
+
+test('a failed commit does not schedule the cleanup', async ($, on) => {
+  const clock = mock.clock(on)
+  const w = world({ heads: ['aaaaaaaa1111 1000'] })
+  seat(on, w)
+  await $.tool.call({ tool: 'Bash', command: 'git commit -q -F -' })
+  await clock.advance(600)
+  expect(
+    w.calls.some(c => c === 'python3 -B scripts/clean-temp.py --post-commit'),
+  ).toBe(false)
+})
+
 const TURN = { answer: 'done', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' } as const
 
 test('a commit above the floor compacts at the turn end with the handoff instructions', async ($, on) => {

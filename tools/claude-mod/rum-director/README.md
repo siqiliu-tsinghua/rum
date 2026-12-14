@@ -39,6 +39,19 @@ Outside the rum repository every hook passes through.
   kept in `$.state` (`types/index.d.ts`), not in a module variable: an edit
   to the mod reloads it at the turn end and cancels its timers, and the
   reloaded copy's `session.start` schedules the compaction again.
+- **Cleanup after every commit.** A commit that moved HEAD schedules
+  `python3 -B scripts/clean-temp.py --post-commit` (bounded at 300 s; it
+  skips while cargo/rustc/dispatch run, and the next commit retries). It
+  keeps the newest two port-gate receipt trees and the newest worker
+  dispatch. Older verdict-bearing receipts lose only their regenerable
+  `plain/`, `sim/`, `target-plain/` and `target-sim/` copies; `log/`, `id/`,
+  `repair/` and verdict files stay. Older delivered worker trees lose
+  `probe/`, `bench-base/`, `bench-new/` and Cargo caches. Free-space valves:
+  below 120 GiB keep one gate tree, below 60 GiB none beyond the running
+  one. A gate with no verdict and every sealed evidence path are never
+  touched. Reports append to `.temp/logs/clean-temp-postcommit.log`. (Added
+  2026-12-14 after the P8 gate filled `/home`; the old manual-only script let
+  19 gate receipt trees accumulate 644 GiB.)
 - **Every other compaction** (manual, automatic, precomputed) gets the same
   instructions.
 - The status line shows the context size after each turn.
