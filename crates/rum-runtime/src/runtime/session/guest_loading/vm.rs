@@ -97,7 +97,9 @@ impl FileCursor {
         s: &mut Session,
         result: Result<Expr, EvalError>,
     ) -> Result<Next, EvalError> {
-        match s.finish_guest_form(&mut self.script, &self.scope, result, true) {
+        // The VM restores each evaluation prefix on its own return edge.
+        // The file owns the form environment, not another stack replacement.
+        match s.finish_guest_form(&mut self.script, &self.scope, result, false) {
             Ok(()) => Self::advance(s, self.transaction, self.script),
             Err(e) => close(s, &self.transaction, self.script.start, Err(e)),
         }
@@ -112,6 +114,10 @@ impl FileCursor {
 
     pub(in crate::runtime) fn visit_capacity(&self, v: &mut dyn FrameRootVisitor) {
         v.visit_vm_capacity(1, size_of::<Self>());
+        self.transaction.visit_vm_capacity(v);
+        self.script.caller_stack.visit_vm_capacity(v);
+        v.visit_vm_capacity(1, size_of::<GuestScriptPlan>() + 2 * size_of::<usize>());
+        v.visit_vm_capacity(1, size_of::<GuestFileSource>() + 2 * size_of::<usize>());
         v.visit_vm_capacity(self.script.plan.forms.capacity(), size_of::<ScriptForm>());
         v.visit_vm_capacity(self.script.plan.source.text.capacity(), 1);
         v.visit_vm_capacity(self.script.plan.source.path.capacity(), 1);

@@ -452,7 +452,14 @@ impl Machine {
         let handler = spec
             .handler
             .ok_or_else(|| error("missing extension handler"))?;
-        self.native_call(s, name, binding, handler, args, enclosing)
+        self.native_call(
+            s,
+            name,
+            super::machine::native::Binding::Extension(binding),
+            handler,
+            args,
+            enclosing,
+        )
     }
 }
 
@@ -467,7 +474,16 @@ impl Session {
     ) -> Result<Expr, EvalError> {
         #[cfg(test)]
         self.vm_issue_event(name, super::oracle::Event::NativeHandler)?;
-        self.run_builtin_handler(handler, &Expr::Atom(Atom::Symbol(name)), args)
+        let sink = self.interrupt_armed
+            && self.print_sink.is_some()
+            && name.is_system_name("Print")
+            && !self.abandonment_active
+            && !self.active_accepted_request_is_cancelled();
+        let result = self.run_builtin_handler(handler, &Expr::Atom(Atom::Symbol(name)), args);
+        if sink && self.active_accepted_request_is_cancelled() {
+            self.engine.output_cancelled();
+        }
+        result
     }
 }
 

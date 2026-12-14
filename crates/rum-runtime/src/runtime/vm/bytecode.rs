@@ -129,6 +129,7 @@ pub(in crate::runtime) struct Program {
     pub(super) temporaries: Vec<(usize, usize, usize)>,
     pub entry: usize,
     pub(super) max_inline_depth: usize,
+    pub(super) source_depth: u16,
     pub(super) tracing: bool,
     /// Headroom at a successful ordinary guarded integer emission (zero until sampled).
     pub(super) scalar_headroom: u32,
@@ -187,6 +188,7 @@ impl Program {
             },
             path: Vec::new(),
             profile_ranges: Vec::new(),
+            nesting: 0,
             has_inline_arguments: false,
         };
         if let Err(error) = block.emit_inner(expr, top) {
@@ -348,6 +350,7 @@ struct Compiler<'a, 's> {
     code: Block,
     path: Vec<usize>,
     profile_ranges: Vec<super::profile::Range>,
+    nesting: u16,
     has_inline_arguments: bool,
 }
 
@@ -426,7 +429,14 @@ impl Compiler<'_, '_> {
 
     fn emit(&mut self, expr: &Expr, top: bool) -> Result<(), EvalError> {
         let start = self.code.len();
-        self.emit_inner(expr, top)?;
+        self.nesting = self
+            .nesting
+            .checked_add(1)
+            .ok_or_else(|| error("compiler nesting overflow"))?;
+        self.program.source_depth = self.program.source_depth.max(self.nesting);
+        let result = self.emit_inner(expr, top);
+        self.nesting -= 1;
+        result?;
         if matches!(expr, Expr::Call { .. }) {
             self.code
                 .sources
@@ -436,7 +446,11 @@ impl Compiler<'_, '_> {
     }
 
     fn emit_inner(&mut self, expr: &Expr, top: bool) -> Result<(), EvalError> {
-        self.reads.check_stack()?;
+        // Emitting one atomic root has no recursive compiler edge. Keep
+        // the physical guard on nested operands, including held literals.
+        if self.nesting != 0 || !matches!(expr, Expr::Atom(_)) {
+            self.reads.check_stack()?;
+        }
         let start = self.code.len();
         let (name, args) = match expr {
             Expr::Atom(Atom::Symbol(name)) => {

@@ -33,20 +33,14 @@ impl Block {
 }
 
 impl Machine {
-    pub(super) fn inline_depth(&self) -> usize {
-        self.frames
-            .iter()
-            .filter_map(|frame| match frame {
-                Frame::Code(code) => self.program.blocks[code.block]
-                    .operand_depths
-                    .get(code.last_pc),
-                _ => None,
-            })
-            .sum()
-    }
-
     pub(super) fn guest_stack(&self, s: &Session) -> Expr {
-        let mut visible: Vec<_> = s.evaluation_stack.iter().map(|e| e.expr.clone()).collect();
+        // The projected prefix already covers the suspended Code levels.
+        let mut visible: Vec<_> = s
+            .evaluation_stack
+            .iter()
+            .take(self.outer_prefix())
+            .map(|e| e.expr.clone())
+            .collect();
         for frame in &self.frames {
             if let Frame::Code(code) = frame {
                 let block = &self.program.blocks[code.block];

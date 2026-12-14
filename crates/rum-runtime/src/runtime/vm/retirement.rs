@@ -32,11 +32,19 @@ struct Checkpoint {
 impl FrameRootTrace for Checkpoint {
     fn trace_roots(&self, visitor: &mut dyn FrameRootVisitor) {
         self.snapshot.trace_roots(visitor);
+        self.snapshot.visit_vm_capacity(visitor);
         visitor.visit_vm_capacity(1, size_of::<Self>());
+        if let Some(sink) = &self.sink {
+            visitor.visit_vm_capacity(1, size_of_val(sink.as_ref()));
+        }
     }
 }
 
 impl Trial {
+    pub(super) fn visit_capacity(&self, v: &mut dyn FrameRootVisitor) {
+        v.visit_vm_capacity(1, size_of_val(self.0.as_ref()) + 2 * size_of::<usize>());
+    }
+
     pub(super) fn start(s: &mut Session, args: &[Expr]) -> Result<Next, EvalError> {
         let [target] = args else {
             return Ok(Next::Return(
@@ -87,11 +95,14 @@ impl Trial {
 }
 
 impl Machine {
-    pub(super) fn restore_panicked_trials(&self, s: &mut Session) {
-        for frame in self.frames.iter().rev() {
+    /// Roll back each structural owner in unwind order. No new guest
+    /// computation may be started by a Rust panic.
+    pub(super) fn restore_panicked_scopes(&self, s: &mut Session, floor: usize) {
+        for frame in self.frames.iter().skip(floor).rev() {
             if let Frame::Scope(scope) = frame {
-                if let Phase::Trial(_, trial) = &scope.phase {
-                    trial.restore(s);
+                if let Some(guard) = scope.phase.retirement() {
+                    s.rollback_capture_output(guard.output_boundary());
+                    guard.restore(&mut crate::runtime::kernel_api::AbandonmentContext::vm_fault(s));
                 }
             }
         }
@@ -102,10 +113,11 @@ impl Machine {
         s: &mut Session,
         _request: &RuntimeInputRequest,
         profile: &mut super::profile::Active,
+        floor: usize,
     ) -> Result<bool, EvalError> {
         self.materialize_guarded_scalar();
         let mut boundary = None;
-        for (index, frame) in self.frames.iter().enumerate().rev() {
+        for (index, frame) in self.frames.iter().enumerate().skip(floor).rev() {
             if matches!(frame, Frame::NativeReturn(slot) if slot.calling()) {
                 // A Rust caller has not yet decided to forward the wait.
                 break;
@@ -140,7 +152,7 @@ impl Machine {
         }
         #[cfg(test)]
         if let Some(key) = self.direct_input_listener(s) {
-            crate::resume_or_suspend!(insert s, BoundaryFrame {payload: Boundary::Scope(super::scope::Retirement::Observed(key))});
+            crate::resume_or_suspend!(insert s, BoundaryFrame {payload: Boundary::Scope(super::scope::Retirement::Observed(key), None)});
         }
         self.detach_above(s, index + 1);
         let Some(Frame::Scope(scope)) = self.frames.pop() else {
@@ -150,14 +162,14 @@ impl Machine {
         self.values.truncate(scope.base);
         // ValueQ restores its policy and sink before its rollback drains cleanup.
         if reason != AbandonReason::CheckpointRollbackDiscard {
-            s.abandon_pending_suspension(reason);
+            self.with_caller_roots(s, |s| s.abandon_pending_suspension(reason))?;
         }
         let next = scope.phase.resume(
             s,
             Err(EvalError::InputRequired {
                 request: _request.clone(),
             }),
-            &mut self.program,
+            self,
         )?;
         self.scope_step(s, next)?;
         Ok(true)
@@ -166,14 +178,33 @@ impl Machine {
     /// Transfer only the child's retirement actions, in unwind order. The
     /// caller, including any older native return boundary, is still live.
     pub(super) fn detach_above(&mut self, s: &mut Session, floor: usize) {
+        // The first borrowed child with a queued receiver has already
+        // installed every guard above its return slot.
+        let queued = self
+            .frames
+            .iter()
+            .enumerate()
+            .skip(floor.saturating_sub(1))
+            .find_map(|(i, frame)| {
+                matches!(frame, Frame::NativeReturn(n) if n.transfer.is_some()).then_some(i)
+            })
+            .unwrap_or(self.frames.len());
+        let caller = s.evaluation_depth;
         while self.frames.len() > floor {
             match self.frames.pop() {
                 Some(Frame::Scope(mut scope)) => {
                     if let Some(block) = scope.phase.take_iterator_block() {
                         block.release(&mut self.program);
                     }
-                    if let Some(guard) = scope.phase.retirement() {
-                        crate::resume_or_suspend!(insert s, BoundaryFrame { payload: Boundary::Scope(guard) });
+                    let index = self.frames.len();
+                    if index < queued {
+                        if let Some(guard) = scope.phase.retirement() {
+                            s.evaluation_depth
+                                .restore(self.projected_depth(index).unwrap_or(caller.get()));
+                            let stack = self.projected_prefix(index);
+                            crate::resume_or_suspend!(insert s, BoundaryFrame { payload: Boundary::Scope(guard,stack) });
+                            s.evaluation_depth = caller;
+                        }
                     }
                 }
                 Some(Frame::Code(code)) => self.program.release_block(code.block),
@@ -181,6 +212,7 @@ impl Machine {
             }
         }
         self.active_evaluations.leave(floor);
+        self.discard_levels(floor);
     }
 }
 

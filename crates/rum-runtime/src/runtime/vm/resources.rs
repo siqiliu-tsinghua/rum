@@ -4,8 +4,8 @@ use super::frames::Frame;
 use super::machine::Machine;
 use crate::runtime::debug_tools::resources::vm_payload_bytes;
 use crate::runtime::kernel_api::{FrameRootTrace, FrameRootVisitor};
-use crate::runtime::{EvalError, NATIVE_STACK_DEPTH_POLL_STRIDE, Session};
-use rum_core::Symbol;
+use crate::runtime::{EvalError, Session};
+use rum_core::{Expr, SharedArgs, Symbol};
 use std::time::Instant;
 
 #[inline(always)]
@@ -31,6 +31,24 @@ pub(super) fn poll_interrupt(session: &Session) -> Result<(), EvalError> {
     Ok(())
 }
 
+/// The host may request cancellation *inside* a synchronous print sink.
+/// Preserve the evaluator's bounded guest poll interval so a following
+/// input stop can publish its cleanup owners before the request retires.
+/// A wake, queued answer, native wait, debugger or drain always polls now.
+#[inline]
+pub(super) fn poll_guest(s: &Session) -> Result<bool, EvalError> {
+    match poll_interrupt(s) {
+        Err(EvalError::Cancelled)
+            if !s.abandonment_active
+                && s.engine.within_output_interval()
+                && s.eval_deadline.is_none_or(|d| Instant::now() < d) =>
+        {
+            Ok(true)
+        }
+        result => result.map(|()| false),
+    }
+}
+
 /// The host boundary owns the machine inline. Root derivation still checks
 /// every payload; the additional visitor channel describes its backing arrays.
 pub(super) struct ParkedMachine(pub Machine);
@@ -41,11 +59,26 @@ impl FrameRootTrace for ParkedMachine {
     }
 }
 
+/// SharedArgs is an Arc<Vec<Expr>>. The live entries have already been
+/// visited as expression occurrences. Include the backing allocation and
+/// spare slots once per retained argument list.
+pub(super) fn visit_args(args: &SharedArgs, v: &mut dyn FrameRootVisitor) {
+    v.visit_vm_capacity(1, 2 * size_of::<usize>() + size_of::<Vec<Expr>>());
+    v.visit_vm_capacity(args.capacity() - args.len(), size_of::<Expr>());
+}
+
 impl Machine {
     fn visit_payload(&self, visitor: &mut dyn FrameRootVisitor) {
         self.trace_roots(visitor);
         fn vector<T>(v: &Vec<T>, visitor: &mut dyn FrameRootVisitor) {
             visitor.visit_vm_capacity(v.capacity(), size_of::<T>());
+        }
+        if let Some(state) = &self.state {
+            visitor.visit_vm_capacity(1, size_of_val(state.as_ref()));
+            vector(&state.returns, visitor);
+            if let Some(meter) = &state.meter {
+                meter.visit_capacity(visitor);
+            }
         }
         self.active_evaluations.visit_capacity(visitor);
         visitor.visit_vm_capacity(
@@ -57,8 +90,12 @@ impl Machine {
         for frame in &self.frames {
             match frame {
                 Frame::Code(code) => vector(&code.locals, visitor),
-                Frame::Literal(_) | Frame::GuardedScalar(_) | Frame::NativeReturn(_) => (),
-                Frame::Each(each) => vector(&each.captures, visitor),
+                Frame::Literal(_) | Frame::GuardedScalar(_) => (),
+                Frame::NativeReturn(slot) => slot.visit_capacity(visitor),
+                Frame::Each(each) => {
+                    visit_args(&each.elements, visitor);
+                    vector(&each.captures, visitor);
+                }
                 Frame::Feedback(f) => f.visit_capacity(visitor),
                 Frame::Prepared(f) => f.visit_capacity(visitor),
                 Frame::Scope(f) => f.visit_capacity(visitor),
@@ -102,53 +139,39 @@ impl Machine {
         session: &mut Session,
         enclosing: usize,
     ) -> Result<(), EvalError> {
+        self.refresh_active(session, enclosing);
+        session.enforce_vm_storage()
+    }
+
+    pub(super) fn refresh_active(&mut self, session: &mut Session, enclosing: usize) {
         self.materialize_guarded_scalar();
-        let bytes =
-            size_of::<Machine>().saturating_add(vm_payload_bytes(|v| self.visit_payload(v)));
-        session.set_vm_active_bytes(enclosing.saturating_add(bytes));
-        session.enforce_active_memory_limit_for_projected_bytes(0)
+        self.meter_levels(session);
+        session.set_vm_active_bytes(enclosing.saturating_add(self.payload_bytes()));
     }
 
-    pub(super) fn check_stack(&self, session: &Session) -> Result<(), EvalError> {
-        self.check_stack_at(session, self.frames.len())
-    }
-
-    pub(super) fn check_stack_at(&self, session: &Session, frames: usize) -> Result<(), EvalError> {
-        // Calibrated with the staged unary call / CompoundExpression program.
-        // Each descent adds a call and a body level. The walker samples actual
-        // stack bytes every four levels. Debug / optimized frames differ.
-        const BYTES_PER_LEVEL: usize = if cfg!(debug_assertions) {
-            37 * 512
-        } else {
-            14 * 512
-        };
-        let depth = frames.saturating_sub(2).saturating_mul(2);
-        let sampled = depth - depth % NATIVE_STACK_DEPTH_POLL_STRIDE;
-        let limit = session.resource_limits.native_stack_limit;
-        if sampled > 0
-            && sampled
-                .saturating_mul(BYTES_PER_LEVEL)
-                .saturating_add(9 * 1024)
-                > limit
-        {
-            return Err(EvalError::StackLimitExceeded { limit });
-        }
-        let limit = session.resource_limits.recursion_limit;
-        let inline = self.program.max_inline_depth;
-        if depth >= limit
-            || (inline != 0
-                && depth.saturating_add(frames.saturating_mul(inline)) >= limit
-                && depth.saturating_add(self.inline_depth()) >= limit)
-        {
-            return Err(EvalError::RecursionLimitExceeded {
-                limit: session.resource_limits.recursion_limit,
-            });
-        }
-        Ok(())
+    pub(super) fn payload_bytes(&self) -> usize {
+        size_of::<Machine>().saturating_add(vm_payload_bytes(|v| self.visit_payload(v)))
     }
 }
 
+mod depth;
+pub(super) use depth::StackEntry;
+
 impl Session {
+    /// Active and queued owners contribute to the same maintained total.
+    /// This check must never discharge a builtin's Preflight obligation.
+    pub(in crate::runtime) fn enforce_vm_storage(&self) -> Result<(), EvalError> {
+        if let Some(limit) = self.current_memory_limit {
+            let total = self
+                .checkpoint_memory_proxy_bytes()
+                .and_then(|n| n.checked_add(self.retained_admission_bytes()?));
+            if total.is_none_or(|n| n > limit) {
+                return Err(EvalError::MemoryConstraintExceeded { limit });
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn set_vm_active_bytes(&mut self, bytes: usize) {
         if let super::Mode::Vm(debug) = &mut self.engine.mode {
             if debug.active_bytes != bytes {
@@ -160,3 +183,6 @@ impl Session {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

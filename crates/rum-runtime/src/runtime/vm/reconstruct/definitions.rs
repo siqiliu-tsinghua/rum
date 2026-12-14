@@ -132,6 +132,9 @@ impl Scan {
     pub(super) fn visit_capacity(&self, v: &mut dyn FrameRootVisitor) {
         v.visit_vm_capacity(1, size_of::<Self>());
         v.visit_vm_capacity(self.prior.capacity(), size_of::<(Candidate, Expr)>());
+        if let Some((_, Some(args))) = &self.build {
+            super::super::resources::visit_args(args, v);
+        }
         for (candidate, _) in &self.prior {
             matching::visit_capacity(&candidate.matcher, v);
         }
@@ -148,6 +151,11 @@ pub(super) struct Matched {
 }
 
 impl Reconstruction {
+    pub(in crate::runtime::vm) fn observes_memory(&self) -> bool {
+        matches!(self.work.last(), Some(Work::Scan(scan))
+            if matches!(scan.build, Some((name,_)) if super::super::guest::observes_memory(name)))
+    }
+
     pub(in crate::runtime::vm) fn definitions(
         s: &mut Session,
         head: Expr,

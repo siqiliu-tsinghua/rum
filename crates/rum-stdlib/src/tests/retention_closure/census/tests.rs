@@ -417,7 +417,8 @@ fn baseline(source: &Source) {
     // the profile-plan site from 122 to 141. The machine entry stays at 22;
     // all 1236 common and 1262 VM rejection rows pair through the diff.
     // P5's fresh-binder flag moves the five bytecode.rs sites by one.
-    for (file, line) in [("/vm/machine.rs", 22), ("/vm/bytecode.rs", 142)] {
+    // P8 adds two machine modules and the Program source depth.
+    for (file, line) in [("/vm/machine.rs", 24), ("/vm/bytecode.rs", 143)] {
         assert!(vm.rejected.iter().any(|r| r.site.file.ends_with(file)
             && r.site.start.0 == line
             && r.kind == Kind::RET002));
@@ -572,7 +573,10 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
     for f in source.functions.values().flatten().filter(|f| {
         let path = &f.site.file;
         path.contains("/runtime/vm/scope/")
+            || path.ends_with("/suspension/core/vm_wake.rs")
             || path.ends_with("/vm/boundary.rs")
+            || path.ends_with("/vm/resources.rs")
+            || path.contains("/runtime/vm/resources/")
             || path.ends_with("/vm/cycles.rs")
             || path.ends_with("/vm/stack.rs")
             || path.ends_with("/vm/frames.rs")
@@ -626,7 +630,18 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
                 "::vm_check_abort_explicit",
                 "::vm_update_attributes",
                 "::vm_finish_update_attributes",
-                "::resume_vm_boundary",
+                "::trace_active_vm_roots",
+                "::wait_for_pause",
+                "::resume_suspended_slot_host_input",
+                "::unwind_vm_worklist",
+                "::insert_suspension_frame",
+                "::insert_typed_erased_frame",
+                "::begin_vm_pause",
+                "::checkpoint_memory_proxy_bytes",
+                "::frame_insertion_context",
+                "::typed_insertion_context",
+                "::evaluate_request_expression",
+                "::assert_terminal_request_owners",
                 "::resume_lone_vm",
                 "::park_vm_caller_suffix",
                 "::pop_legacy_with_markers",
@@ -685,13 +700,19 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
     // P6: after_stored and vm_check_upvalue replace four obsolete helpers
     // (require_stable_symbol, unguarded_target, supported_definition, user_rule).
     // P7: Cover the data entry points, borrowed machine, input preparation and Build.
-    assert_eq!(bodies, 326);
+    // P8 includes VM resources, stack and parked receiver transfers, native
+    // insertion and request boundaries. Keep all their unresolved sites.
+    // 2026-12-14: the resumed-pass depth fix adds Return::closing_prefix in
+    // vm/machine/levels.rs, one counted body, +14 rejected RET002.
+    // finish_call skips closed-data stability walks except Set completions,
+    // which keep the proof for later incremental updates: +3 RET002, +1 RET003.
+    assert_eq!(bodies, 395);
     assert_eq!(
         rejected,
         BTreeMap::from([
-            (Kind::RET001, 26),
-            (Kind::RET002, 4034),
-            (Kind::RET003, 130)
+            (Kind::RET001, 27),
+            (Kind::RET002, 4711),
+            (Kind::RET003, 146)
         ])
     );
 }
@@ -798,10 +819,11 @@ fn vm_reconstruction_and_comparison_retention_edges_are_inventoried() {
     // P6: include the lazy partition constructor and structural definition
     // decisions alongside the scoped guards, checked answers, defaults and retry cursors.
     // P7: Include the installed tail builders, target traversal and option readers.
-    assert_eq!(bodies, 220);
+    // P8 includes the memory observation on a definition miss.
+    assert_eq!(bodies, 221);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 44), (Kind::RET002, 3016), (Kind::RET003, 80)])
+        BTreeMap::from([(Kind::RET001, 44), (Kind::RET002, 3016), (Kind::RET003, 81)])
     );
     // The inherent-method census stops at trait dispatch. Discover the
     // implementations that a saved cursor and its ordered batch plan can call.
@@ -955,10 +977,11 @@ fn vm_loop_and_lazy_retention_edges_are_inventoried() {
     // unresolved edges stay rejected.
     // P6: the named Slot and lexical binder decisions add one net RET002.
     // P7: Account for Scan selection and the installed iterator preflight.
+    // P8 records the maximum source nesting during guest compilation.
     assert_eq!(bodies, 166);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 22), (Kind::RET002, 1473), (Kind::RET003, 57)])
+        BTreeMap::from([(Kind::RET001, 22), (Kind::RET002, 1482), (Kind::RET003, 58)])
     );
 }
 
@@ -971,6 +994,9 @@ fn vm_package_and_retirement_edges_are_inventoried() {
         let path = &f.site.file;
         path.ends_with("/builtins_context_loader/vm.rs")
             || path.ends_with("/session/guest_loading/vm.rs")
+            || path.ends_with("/session/session_helpers/vm_capacity.rs")
+            || f.id.ends_with("::visit_vm_capacity")
+            || f.id.ends_with("::restore_vm_form")
             || path.ends_with("/debug_tools/monitor/vm.rs")
             || path.ends_with("/vm/retirement.rs")
             || [
@@ -1008,9 +1034,11 @@ fn vm_package_and_retirement_edges_are_inventoried() {
     // 2026-12-13: P3 factors held List operands into emit_build (C3b).
     // The remaining emit_list has two fewer RET002 and one fewer RET003.
     // P7: Account for the ValueQ trial and suppression probes.
-    assert_eq!(bodies, 50);
+    // P8 includes guest form restoration and snapshot capacity walks
+    // alongside the caller prefix and trial retirement edges.
+    assert_eq!(bodies, 58);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET002, 342), (Kind::RET003, 8)])
+        BTreeMap::from([(Kind::RET002, 443), (Kind::RET003, 8)])
     );
 }

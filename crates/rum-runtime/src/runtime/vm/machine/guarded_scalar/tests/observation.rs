@@ -239,15 +239,23 @@ fn parked_push_and_guard_snapshot_have_ordinary_roots_and_charges() {
                 f.trace_roots(&mut inline);
                 old.trace_roots(&mut ordinary);
                 assert_eq!(inline, ordinary);
+                let compact = vm_payload_bytes(|v| {
+                    f.trace_roots(v);
+                    f.visit_capacity(v);
+                });
+                let ordinary = vm_payload_bytes(|v| {
+                    old.trace_roots(v);
+                    old.visit_capacity(v);
+                });
+                // The compact scalar phase stores its snapshot inline and
+                // owns no SharedArgs allocation. The ordinary route's owner
+                // header is the only difference; every other byte must agree.
                 assert_eq!(
-                    vm_payload_bytes(|v| {
-                        f.trace_roots(v);
-                        f.visit_capacity(v);
-                    }),
-                    vm_payload_bytes(|v| {
-                        old.trace_roots(v);
-                        old.visit_capacity(v);
-                    })
+                    compact
+                        + 2 * std::mem::size_of::<usize>()
+                        + std::mem::size_of::<Vec<rum_core::Expr>>(),
+                    ordinary,
+                    "compact parks the ordinary roots; it omits only the replaced owner header"
                 );
             }
         }

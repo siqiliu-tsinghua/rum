@@ -1,12 +1,14 @@
 //! The host input boundary owns one machine. Normal returns, calls and
 //! traversal callbacks run in a loop over the machine's two stacks.
-use std::sync::Mutex;
 
-use super::boundary::{Boundary, BoundaryFrame};
+mod handoff;
+mod levels;
+mod meter;
+
 use super::bytecode::Program;
 use super::error;
 use super::frames::{Code, Frame};
-use super::resources::{ParkedMachine, poll_interrupt};
+use super::resources::poll_interrupt;
 use crate::runtime::kernel_api::{FrameRootTrace, FrameRootVisitor};
 use crate::runtime::{EvalError, Session};
 use rum_core::{Expr, Symbol};
@@ -27,7 +29,7 @@ pub(in crate::runtime) fn evaluate(session: &mut Session, expr: Expr) -> Result<
     let machine = Machine::new(session, expr)?;
     // Resuming a native return slot can itself read another guest option.
     let native_resume = session.resuming_suspension.is_some();
-    machine.drive_segment(session, None, native_resume)
+    machine.drive_segment(session, None, native_resume, 0)
 }
 
 #[derive(Default, rum_derive::FrameRootTrace)]
@@ -40,10 +42,25 @@ pub(in crate::runtime) struct Machine {
     /// Immediate own values verified symbol-free, with the generation and the
     /// attribute revision that made the verdict valid.
     pub(super) closed_own_values: Vec<(Symbol, u64, u64)>,
-    pub(super) parked_profile: Option<Box<super::profile::Parked>>,
+    pub(super) state: Option<Box<State>>,
+}
+
+/// Optional owners which survive a segment. Keep this cold allocation out
+/// of the layout of every frame and of the ordinary unarmed interpreter.
+#[derive(Default, rum_derive::FrameRootTrace)]
+pub(super) struct State {
+    /// Link between distinct public requests, never a guest return edge.
+    /// Present only while the caller is displaced in the engine.
+    displaced: Option<Box<Machine>>,
+    pub(super) meter: Option<meter::Meter>,
+    pub(super) returns: Vec<levels::Return>,
+    pub(super) profile: Option<Box<super::profile::Parked>>,
 }
 
 impl Machine {
+    pub(super) fn take_profile(&mut self) -> Option<Box<super::profile::Parked>> {
+        self.state.as_mut()?.profile.take()
+    }
     pub(in crate::runtime) fn new(session: &Session, expr: Expr) -> Result<Self, EvalError> {
         if session.resource_limits.evaluation_pass_limit == 0 {
             return Err(EvalError::EvaluationPassLimitExceeded { limit: 0 });
@@ -61,20 +78,22 @@ impl Machine {
             values: Vec::new(),
             active_evaluations: Default::default(),
             closed_own_values: Vec::new(),
-            parked_profile: None,
+            state: None,
         })
     }
 
+    #[cfg(test)]
     pub(super) fn drive(self, session: &mut Session) -> Result<Expr, EvalError> {
-        self.drive_after_wake(session, None)
+        self.drive_after_wake(session, None, 0)
     }
 
     pub(super) fn drive_after_wake(
         self,
         session: &mut Session,
         wake_error: Option<EvalError>,
+        floor: usize,
     ) -> Result<Expr, EvalError> {
-        self.drive_segment(session, wake_error, false)
+        self.drive_segment(session, wake_error, false, floor)
     }
 
     fn drive_segment(
@@ -82,32 +101,44 @@ impl Machine {
         session: &mut Session,
         wake_error: Option<EvalError>,
         native_resume: bool,
+        floor: usize,
     ) -> Result<Expr, EvalError> {
         let parent = session.engine.enter_segment(native_resume);
         // An explicit resume from a callback runs the already published
         // owner, not a low-level child of the borrowing native handler.
-        let caller = session.engine.take_native();
+        let caller = session.engine.displace_native();
         let active = session.engine.active_bytes();
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            self.run_after_wake(session, wake_error)
+            self.run_after_wake(session, wake_error, floor)
         }));
         session.engine.leave_segment(parent);
-        if let Some(caller) = caller {
-            session.engine.lend_native(caller)?;
+        if caller {
+            session.engine.restore_native()?;
         }
         let outcome = match outcome {
             Ok(result) => result,
             Err(payload) => {
-                self.restore_panicked_trials(session);
+                self.restore_panicked_scopes(session, floor);
+                if !native_resume {
+                    session.disarm_panicked_vm();
+                }
+                if session.abandonment_active {
+                    session.unwind_vm_worklist(None);
+                }
                 session.set_vm_active_bytes(active);
                 std::panic::resume_unwind(payload)
             }
         };
+        if let Some(meter) = self.state.as_mut().and_then(|s| s.meter.as_mut()) {
+            meter.park();
+        }
         if matches!(outcome, Err(crate::suspended_request_error!(EvalError))) {
             let input = matches!(outcome, Err(EvalError::InputRequired { .. }));
             session.engine.parked(input);
             if !input {
+                let prefix = self.project_levels(session);
                 session.begin_vm_pause();
+                self.restore_prefix(session, prefix, true);
             }
             #[cfg(any(test, feature = "test-continuation-slots"))]
             let listeners = if input {
@@ -115,52 +146,7 @@ impl Machine {
             } else {
                 Vec::new()
             };
-            let guards = self
-                .frames
-                .iter()
-                .rev()
-                .filter_map(|frame| match frame {
-                    Frame::Scope(f) => f.phase.retirement(),
-                    _ => None,
-                })
-                .collect::<Vec<_>>();
-            // A nested cleanup can itself wait for input. The retirement driver
-            // compares the leaf depth with its caller before requeueing it.
-            for frame in self.frames.iter().rev() {
-                if let Frame::Scope(scope) = frame {
-                    #[cfg(any(test, feature = "test-continuation-slots"))]
-                    if input {
-                        if let super::scope::Phase::Monitor(m) = &scope.phase {
-                            m.count_parked_option();
-                        }
-                    }
-                    if let super::scope::Phase::File(cursor) = &scope.phase {
-                        cursor.leave_segment(session);
-                    }
-                }
-            }
-            #[cfg(test)]
-            let guards = input
-                .then(|| self.direct_input_listener(session))
-                .flatten()
-                .map(super::scope::Retirement::Observed)
-                .into_iter()
-                .chain(guards);
-            let caller = session.evaluation_depth;
-            let leaf_depth = caller.get().saturating_add(self.frames.len());
-            let boundary = Boundary::Machine {
-                machine: Mutex::new(Some(ParkedMachine(self))),
-                input,
-                caller_depth: caller.get(),
-            };
-            let scopes = guards
-                .into_iter()
-                .map(|guard| (caller.get(), Boundary::Scope(guard)));
-            for (depth, payload) in std::iter::once((leaf_depth, boundary)).chain(scopes) {
-                session.evaluation_depth.restore(depth);
-                crate::resume_or_suspend!(insert session, BoundaryFrame { payload });
-            }
-            session.evaluation_depth = caller;
+            self.park_segment(session, input, floor)?;
             #[cfg(any(test, feature = "test-continuation-slots"))]
             if let Err(EvalError::InputRequired { request }) = &outcome {
                 for key in listeners {
@@ -174,7 +160,9 @@ impl Machine {
             }
             return outcome;
         }
-        if parent == super::pause::Segment::Idle && !native_resume {
+        if floor != 0 {
+            self.deliver_parent(session, floor)?;
+        } else if parent == super::pause::Segment::Idle && !native_resume {
             session.engine.resume_step(false);
         }
         outcome
@@ -185,25 +173,34 @@ impl Machine {
         &mut self,
         session: &mut Session,
     ) -> Result<Expr, EvalError> {
-        self.run_after_wake(session, None)
+        self.run_after_wake(session, None, 0)
     }
 
     fn run_after_wake(
         &mut self,
         session: &mut Session,
         wake_error: Option<EvalError>,
+        floor: usize,
     ) -> Result<Expr, EvalError> {
-        let mut profile = super::profile::Active::resume(self.parked_profile.take());
-        if let Some(error) = wake_error {
-            self.raise(session, error, &mut profile)?;
+        let _stack = super::resources::StackEntry::enter();
+        let mut profile = super::profile::Active::resume(self.take_profile());
+        let result = match wake_error {
+            Some(error) => self.raise(session, error, &mut profile),
+            None => Ok(()),
         }
-        let result = self.run_segment(session, &mut profile, session.engine.active_bytes());
+        .and_then(|()| {
+            self.run_segment(session, &mut profile, session.engine.active_bytes(), floor)
+        });
         if matches!(result, Err(crate::suspended_request_error!(EvalError))) {
             self.materialize_guarded_scalar();
             self.park_profile(
                 &mut profile,
                 matches!(result, Err(EvalError::InputRequired { .. })),
             );
+        } else if floor != 0 {
+            // The native consumer runs before these caller records close.
+            // Handoff is not a new input pause.
+            self.park_profile(&mut profile, false);
         }
         result
     }
@@ -213,11 +210,12 @@ impl Machine {
         session: &mut Session,
         profile: &mut super::profile::Active,
         active: usize,
+        floor: usize,
     ) -> Result<Expr, EvalError> {
         let mut result = self.run(session, active, profile);
         while let Err(err) = result {
             if let EvalError::InputRequired { request } = &err {
-                match self.retire_child(session, request, profile) {
+                match self.retire_child(session, request, profile, floor) {
                     Ok(true) => {
                         result = self.run(session, active, profile);
                         continue;
@@ -278,6 +276,9 @@ impl Machine {
         s: &Session,
     ) -> Result<(), EvalError> {
         for frame in frames {
+            if let Frame::NativeReturn(slot) = frame {
+                slot.spec(s)?;
+            }
             let application = match frame {
                 Frame::Prepared(f) => f.apply.as_deref(),
                 Frame::Reconstruct(f) => f.application.as_deref(),

@@ -158,7 +158,7 @@ pub(in crate::runtime) enum Op {
 }
 
 mod build;
-pub(super) use build::{Built, append_argument, plan_argument};
+pub(super) use build::{Built, append_argument, observes_memory, plan_argument};
 
 impl Op {
     pub(in crate::runtime::vm) fn visit_capacity(&self, visitor: &mut dyn FrameRootVisitor) {
@@ -371,6 +371,9 @@ impl Machine {
                 )));
                 return Ok(());
             }
+            Some(Issue::PreparedControl) if s.vm_accounted_compound(name) => {
+                return self.accounted_compound(s, name, handler, args, enclosing);
+            }
             Some(Issue::PreparedControl) => {
                 if name.is_system_name("If") && !(2..=4).contains(&args.len()) {
                     s.invalid_call_with_arg_range("If", &args, 2, 4)
@@ -452,7 +455,19 @@ impl Machine {
             if passes >= limit {
                 return Err(EvalError::EvaluationPassLimitExceeded { limit });
             }
-            if !s.cached_expr_is_evaluation_stable(&result) && !Self::flat_scalar_data(s, &result) {
+            // Closed-data answers need no stability walk; retaining a fresh
+            // occurrence for them thrashes the cache on trace/monitor work.
+            // A Set completion returns the stored definition value: keep its
+            // stability proof so later incremental list updates can consume it.
+            let stored_value = matches!(
+                before,
+                Expr::Call { head, .. }
+                    if expr_as_symbol(head).is_some_and(|name| name.is_system_name("Set"))
+            );
+            if (!stable_data(s, &result) || stored_value)
+                && !s.cached_expr_is_evaluation_stable(&result)
+                && !Self::flat_scalar_data(s, &result)
+            {
                 // The next pass is an evaluation root. In particular, a
                 // re-headed scalar user call must keep its own completion.
                 self.push_expression(s, result, true)?;

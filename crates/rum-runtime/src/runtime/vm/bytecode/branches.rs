@@ -208,6 +208,7 @@ impl Program {
             },
             path: Vec::new(),
             profile_ranges: Vec::new(),
+            nesting: 0,
             has_inline_arguments: false,
         };
         match (name.name(), args.as_ref()) {

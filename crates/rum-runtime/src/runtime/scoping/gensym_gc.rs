@@ -34,13 +34,14 @@ impl Session {
         self.for_each_root_expr(&mut |root| {
             seed_live_gensyms_from_expr(root, &self.gc_candidate_gensyms, &mut live, &mut worklist);
         });
-
         {
             let mut visitor = GensymSuspensionRootVisitor {
                 candidates: &self.gc_candidate_gensyms,
                 live: &mut live,
                 worklist: &mut worklist,
             };
+            #[cfg(any(test, feature = "suspension-vm"))]
+            self.trace_active_vm_roots(&mut visitor);
             for suspension in [
                 self.pending_suspension.as_ref(),
                 self.resuming_suspension.as_ref(),
@@ -54,7 +55,6 @@ impl Session {
                 suspension.trace_frame_roots(&mut visitor);
             }
         }
-
         while let Some(gensym) = worklist.pop() {
             let Some(definition) = self.definitions.get(&gensym) else {
                 continue;
@@ -350,6 +350,19 @@ pub(in crate::runtime) fn for_each_definition_expr(
         visit(&value.rhs);
         for guard in &value.guards {
             visit(guard);
+        }
+    }
+}
+
+#[cfg(any(test, feature = "suspension-vm"))]
+impl Session {
+    fn trace_active_vm_roots(&self, visitor: &mut dyn FrameRootVisitor) {
+        self.engine.trace_vm_callers(visitor);
+        for owner in &self.abandonment_worklist {
+            for entry in &owner.active_stack {
+                visitor.visit_expr(&entry.expr);
+            }
+            owner.trace_frame_roots(visitor);
         }
     }
 }

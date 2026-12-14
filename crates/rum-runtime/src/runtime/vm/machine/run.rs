@@ -9,8 +9,8 @@ use crate::runtime::vm::dispatch::{admitted, admitted_symbol, dispatch};
 use crate::runtime::vm::feedback::Step;
 use crate::runtime::vm::frames::Frame;
 use crate::runtime::vm::guest::{self, Op};
-use crate::runtime::vm::resources::poll_interrupt;
-use crate::runtime::vm::trace::{at_path, pass};
+use crate::runtime::vm::resources::{poll_guest, poll_interrupt};
+use crate::runtime::vm::trace::{at_path, pass, pass_at_depth};
 use crate::runtime::vm::{error, profile, scope};
 use crate::runtime::{
     EvalError, Session, expr_as_symbol, is_system_symbol_name, system_expr, truthiness_symbol,
@@ -42,8 +42,11 @@ impl Machine {
                 probe::record(probe::Event::Turn);
                 probe::observe_turn(self, session)?;
             }
-            poll_interrupt(session)?;
+            let output_interval = poll_guest(session)?;
             session.enforce_active_time_limit()?;
+            if self.state.is_some() {
+                self.finish_levels(session)?;
+            }
             self.check_stack(session)?;
             let stamp = crate::runtime::vm::bytecode::Stamp::new(session);
             if checked != Some(stamp) {
@@ -63,6 +66,8 @@ impl Machine {
             }
             if session.current_memory_limit.is_some() {
                 self.charge_active(session, active)?;
+            } else if self.state.as_mut().and_then(|st| st.meter.take()).is_some() {
+                session.set_vm_active_bytes(active);
             }
             if self.program.tracing && self.dispatch_monitor_event(session)? {
                 continue;
@@ -106,7 +111,7 @@ impl Machine {
                 }
                 Frame::NativeReturn(slot) => {
                     slot.check_operand(self.values.len())?;
-                    if slot.calling() {
+                    if slot.stops_child() {
                         return pop(&mut self.values, slot.base);
                     }
                     let result = pop(&mut self.values, slot.base)?;
@@ -186,7 +191,25 @@ impl Machine {
                     }
                     #[cfg(test)]
                     let listener = cursor.origin.and_then(|n| session.vm_event_key(n));
-                    let step = cursor.advance(session, &mut self.values, &self.program)?;
+                    // A live definition scan may end at the same observational
+                    // leaf as direct Build. Sample before popping the scan.
+                    let sample = cursor.observes_memory() && session.current_memory_limit.is_none();
+                    let (cursor, parents) = if sample {
+                        session.set_vm_active_bytes(active.saturating_add(self.payload_bytes()));
+                        let Some((Frame::Reconstruct(cursor), parents)) =
+                            self.frames.split_last_mut()
+                        else {
+                            return Err(error("missing observed definition cursor"));
+                        };
+                        (cursor, parents)
+                    } else {
+                        (cursor, parents)
+                    };
+                    let step = cursor.advance(session, &mut self.values, &self.program);
+                    if sample {
+                        session.set_vm_active_bytes(active);
+                    }
+                    let step = step?;
                     match Self::after_advance(
                         session,
                         step,
@@ -367,7 +390,7 @@ impl Machine {
                         return Err(error("missing scope frame"));
                     };
                     let phase = std::mem::replace(&mut scope.phase, scope::Phase::Tail);
-                    let step = phase.resume(session, Ok(value), &mut self.program)?;
+                    let step = phase.resume(session, Ok(value), self)?;
                     self.scope_step(session, step)?;
                     continue;
                 }
@@ -635,12 +658,15 @@ impl Machine {
                         }
                         Op::Input(n) => {
                             code.issue_cold(session, offset)?;
+                            if !session.queued_input_responses.is_empty() {
+                                poll_interrupt(session)?;
+                            }
                             let args = guest::user_arguments(take(values, base, *n)?);
                             let value = match admitted(session, "Input")? {
-                                Ok(_) => session.vm_input_text(&args)?,
+                                Ok(_) => self.with_input(session, |s| s.vm_input_text(&args))?,
                                 Err(denied) => denied,
                             };
-                            values.push(value);
+                            self.values.push(value);
                             continue 'turn;
                         }
                         Op::RuleAtKey(key) => {
@@ -802,23 +828,38 @@ impl Machine {
                     }
                     Instruction::InputString(n) => {
                         code.issue_cold(session, offset)?;
-                        poll_interrupt(session)?;
+                        if session.queued_input_responses.is_empty() {
+                            poll_guest(session)?;
+                        } else {
+                            poll_interrupt(session)?;
+                        }
                         let args = take(values, base, *n)?;
-                        values.push(dispatch(
-                            session,
-                            Symbol::system("InputString"),
-                            guest::user_arguments(args),
-                        )?);
+                        let value = self.with_input(session, |s| {
+                            dispatch(
+                                s,
+                                Symbol::system("InputString"),
+                                guest::user_arguments(args),
+                            )
+                        })?;
+                        self.values.push(value);
                         continue 'turn;
                     }
                     Instruction::Guard(name, end) => {
                         code.issue_cold(session, offset)?;
-                        if let Err(denied) = admitted_symbol(session, *name)? {
-                            if name.is_system_name("If") {
-                                pop(values, base)?;
+                        match admitted_symbol(session, *name)? {
+                            Err(denied) => {
+                                if name.is_system_name("If") {
+                                    pop(values, base)?;
+                                }
+                                values.push(denied);
+                                code.pc = *end;
                             }
-                            values.push(denied);
-                            code.pc = *end;
+                            Ok(handler) if session.vm_accounted_compound(*name) => {
+                                let args = code.compound_arguments(session, block, *name)?;
+                                code.pc = *end;
+                                self.accounted_compound(session, *name, handler, args, active)?;
+                            }
+                            Ok(_) => (),
                         }
                         continue 'turn;
                     }
@@ -903,7 +944,30 @@ impl Machine {
                             .ok_or_else(|| error("missing trace source"))?;
                         let value = values.last().ok_or_else(|| error("missing trace result"))?;
                         if !code.delegated || !path.is_empty() {
-                            pass(session, at_path(source, path)?, value);
+                            let before = at_path(source, path)?;
+                            // A wait keeps the closed level's root live, so the
+                            // session's stack is one longer than the caller's.
+                            // Use the mark's own prefix when it proves the level;
+                            // otherwise the session's own length stands.
+                            let caller = self
+                                .state
+                                .as_ref()
+                                .and_then(|state| state.returns.last())
+                                .and_then(|mark| {
+                                    mark.closing_prefix(
+                                        depth - 1,
+                                        code.pc,
+                                        path.is_empty() && code.pc == block.len(),
+                                    )
+                                })
+                                .filter(|&prefix| {
+                                    session.evaluation_stack.len() == prefix + 1
+                                        && session
+                                            .evaluation_stack
+                                            .last()
+                                            .is_some_and(|entry| &entry.expr == before)
+                                });
+                            pass_at_depth(session, before, value, caller);
                         }
                         continue 'turn;
                     }
@@ -928,6 +992,7 @@ impl Machine {
                         || session.current_memory_limit.is_some()
                         || self.program.tracing
                         || self.program.profile.is_some()
+                        || output_interval
                     {
                         continue 'turn;
                     }
@@ -947,6 +1012,7 @@ impl Machine {
                 self.frames.push(frame);
             }
         }
+        self.finish_levels(session)?;
         pop(&mut self.values, 0)
     }
 }

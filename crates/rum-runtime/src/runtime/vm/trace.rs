@@ -28,6 +28,24 @@ pub(super) fn pass(session: &mut Session, before: &Expr, after: &Expr) {
     }
 }
 
+/// A passing instruction can close a level that a wait kept live, so the
+/// session's stack is one longer than the caller's. `caller` is that level's
+/// caller prefix, proven by the instruction's own mark and root; the pass
+/// then belongs to the caller's depth, as it does without a wait.
+pub(super) fn pass_at_depth(
+    session: &mut Session,
+    before: &Expr,
+    after: &Expr,
+    caller: Option<usize>,
+) {
+    if before != after {
+        match caller {
+            Some(depth) => session.push_evaluation_pass_trace_at(before, after, depth),
+            None => session.push_evaluation_pass_trace(before, after),
+        }
+    }
+}
+
 #[derive(rum_derive::FrameRootTrace)]
 pub(super) struct TraversalTrace {
     function: Expr,

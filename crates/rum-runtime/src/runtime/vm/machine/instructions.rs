@@ -4,7 +4,7 @@ use crate::runtime::vm::bytecode::Traversal;
 use crate::runtime::vm::dispatch::{admitted, admitted_symbol, require_inert_tag};
 use crate::runtime::vm::frames::{Code, Each, Frame};
 use crate::runtime::vm::prepared::Prepared;
-use crate::runtime::vm::resources::poll_interrupt;
+use crate::runtime::vm::resources::{poll_guest, poll_interrupt};
 use crate::runtime::vm::trace::{TraversalTrace, at_path, pass};
 use crate::runtime::vm::{error, guest};
 use crate::runtime::{EvalError, Session, expr_as_symbol, is_system_symbol_name};
@@ -22,7 +22,7 @@ impl Code {
     #[inline]
     pub(super) fn issue_cold(&mut self, session: &Session, offset: usize) -> Result<(), EvalError> {
         if offset != 0 {
-            poll_interrupt(session)?;
+            poll_guest(session)?;
         }
         self.issue();
         Ok(())

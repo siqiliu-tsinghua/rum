@@ -463,6 +463,7 @@ pub(in crate::runtime) const MANUAL_FRAME_ROOT_TRACE_IMPLS: &[&str] = &[
     "PreparedDefinitionLhsCallback",
     "RandomState",
     "Rational",
+    "Receiver",
     "Result<T,E>",
     "SharedArgs",
     "SharedExpr",

@@ -4,29 +4,43 @@
 use super::{Machine, error};
 use crate::runtime::kernel_api::{FrameRootTrace, FrameRootVisitor};
 use crate::runtime::suspension::{AbandonReason, SuspensionGeneration};
-use crate::runtime::vm::{Engine, Mode, frames::Frame, profile};
+use crate::runtime::vm::{Engine, Mode, bytecode::Stamp, frames::Frame, profile};
 use crate::runtime::{
     BuiltinFn, EvalError, Session, eval_dispatch::builtin_memory_growth_test_enabled,
 };
 use rum_core::{Expr, SharedArgs, Symbol};
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
+#[derive(Clone, Copy, rum_derive::FrameRootTrace)]
+pub(in crate::runtime::vm) enum Binding {
+    Extension(u64),
+    Companion(Stamp),
+}
+
 #[derive(rum_derive::FrameRootTrace)]
 pub(in crate::runtime) struct NativeReturn {
     pub(in crate::runtime::vm) base: usize,
     name: Symbol,
-    binding: u64,
+    binding: Binding,
     args: SharedArgs,
-    projection: u64,
+    projected: bool,
     /// Some while Rust can receive a synchronous answer. The parent and
     /// child share the same VM charge; don't charge the borrowed stack twice.
     enclosing: Option<usize>,
-    child: Option<(SuspensionGeneration, usize)>,
+    pub(super) child: Option<(SuspensionGeneration, usize)>,
+    pub(in crate::runtime::vm) transfer: Option<super::super::boundary::Transfer>,
 }
 
 impl NativeReturn {
+    pub(in crate::runtime::vm) fn visit_capacity(&self, v: &mut dyn FrameRootVisitor) {
+        super::super::resources::visit_args(&self.args, v);
+    }
+
     pub(in crate::runtime::vm) fn calling(&self) -> bool {
         self.enclosing.is_some()
+    }
+    pub(in crate::runtime::vm) fn stops_child(&self) -> bool {
+        self.calling() || self.transfer.is_some()
     }
     pub(super) fn check_operand(&self, len: usize) -> Result<(), EvalError> {
         if len.checked_sub(self.base) != Some(1) {
@@ -34,16 +48,33 @@ impl NativeReturn {
         }
         Ok(())
     }
+    pub(super) fn spec(&self, s: &Session) -> Result<crate::runtime::BuiltinSpec, EvalError> {
+        match self.binding {
+            Binding::Extension(epoch) => s.extension_spec(self.name, epoch),
+            Binding::Companion(at) => {
+                at.check_binding(s, &self.name)?;
+                s.builtin_dispatch_spec_for_symbol(&self.name)
+                    .ok_or_else(|| error("missing accounting companion"))
+            }
+        }
+    }
+
     pub(super) fn finish(&self, s: &mut Session, value: Expr) -> Result<Expr, EvalError> {
-        let spec = s.extension_spec(self.name, self.binding)?;
+        let spec = self.spec(s)?;
         s.enforce_active_resource_limits_for_expr(&value)?;
         let result = Ok(value);
-        if builtin_memory_growth_test_enabled() {
+        if builtin_memory_growth_test_enabled()
+            && !(self.projected
+                && matches!(
+                    spec.memory_growth,
+                    crate::runtime::MemoryGrowthContract::Preflight
+                ))
+        {
             s.validate_builtin_memory_growth_slow(
                 spec.name,
                 spec.memory_growth,
                 &self.args,
-                self.projection,
+                s.builtin_memory_projection_count.get(),
                 &result,
             );
         }
@@ -96,6 +127,24 @@ impl Session {
         Some(machine.evaluate_native(self, Child::Rewrite(operation, args.clone())))
     }
 
+    /// A reentrant public request publishes its own suspension and report.
+    /// Keep the enclosing loan out of low-level evaluate until publication,
+    /// including when the independent request fails or unwinds.
+    pub(in crate::runtime) fn evaluate_vm_request(
+        &mut self,
+        expr: Expr,
+    ) -> Result<Expr, EvalError> {
+        if !self.engine.displace_native() {
+            return self.evaluate(expr);
+        }
+        let result = catch_unwind(AssertUnwindSafe(|| self.evaluate(expr)));
+        self.engine.restore_native()?;
+        match result {
+            Ok(result) => result,
+            Err(payload) => resume_unwind(payload),
+        }
+    }
+
     /// Raw top-level input is not a tail handoff. Transfer just the child
     /// guards to the existing ordered abandonment drain before it runs.
     pub(in crate::runtime::vm) fn detach_native_child(&mut self) {
@@ -123,10 +172,13 @@ impl Machine {
             self.values.truncate(slot.base);
             slot.child = None;
         }
-        if let Some(p) = self.parked_profile.take() {
+        if let Some(p) = self.take_profile() {
             p.abandon(AbandonReason::HelperBestEffortDiscard);
         }
         self.detach_above(s, index + 1);
+        if let Frame::NativeReturn(slot) = &mut self.frames[index] {
+            slot.transfer = None;
+        }
     }
 
     pub(super) fn evaluate_child(
@@ -143,13 +195,30 @@ impl Machine {
         work: Child,
     ) -> Result<Expr, EvalError> {
         let bytes = s.engine.active_bytes();
+        // Projections made by guest code belong to the nested call, never
+        // to the lending builtin, even when its child suspends or panics.
+        let projections = s.builtin_memory_projection_count.get();
         let result = catch_unwind(AssertUnwindSafe(|| self.child_segment(s, work)));
-        s.set_vm_active_bytes(bytes);
+        s.builtin_memory_projection_count.set(projections);
+        // A child can grow the program or retain a new wait. Refresh the
+        // actual borrowed machine before the callback allocates its frame.
+        if s.current_memory_limit.is_some() && result.is_ok() {
+            self.refresh_active(s, self.native_enclosing().unwrap_or_default());
+        } else {
+            s.set_vm_active_bytes(bytes);
+        }
         s.engine.lend_native(self)?;
         match result {
             Ok(outcome) => outcome,
             Err(payload) => resume_unwind(payload),
         }
+    }
+
+    fn native_enclosing(&self) -> Option<usize> {
+        self.frames.iter().rev().find_map(|f| match f {
+            Frame::NativeReturn(n) => n.enclosing,
+            _ => None,
+        })
     }
 
     fn child_segment(&mut self, s: &mut Session, work: Child) -> Result<Expr, EvalError> {
@@ -159,7 +228,13 @@ impl Machine {
         let enclosing = slot
             .enclosing
             .ok_or_else(|| error("inactive native call"))?;
-        if self.values.len() != slot.base || s.pending_suspension_generation().is_some() {
+        // Raw queued input may retire a separately published request. It
+        // cannot overwrite the return slot of an outstanding borrowed child.
+        let takeover = s.pending_request.is_some() && !s.queued_input_responses.is_empty();
+        if self.values.len() != slot.base
+            || slot.child.is_some()
+            || (s.pending_suspension_generation().is_some() && !takeover)
+        {
             return Err(error("occupied native return slot"));
         }
         self.recheck_callers(s)?;
@@ -193,7 +268,7 @@ impl Machine {
                 self.frames.push(Frame::Reconstruct(Box::new(cursor)));
             }
         }
-        let result = self.run_segment(s, &mut child, enclosing);
+        let result = self.run_segment(s, &mut child, enclosing, floor);
         if matches!(result, Err(EvalError::InputRequired { .. })) {
             self.park_profile(&mut child, true);
             let Some(Frame::NativeReturn(slot)) = self.frames.get_mut(floor - 1) else {
@@ -208,11 +283,12 @@ impl Machine {
         &mut self,
         s: &mut Session,
         name: Symbol,
-        binding: u64,
+        binding: Binding,
         handler: BuiltinFn,
         args: SharedArgs,
         enclosing: usize,
     ) -> Result<(), EvalError> {
+        s.poll_resumed_native_stack()?;
         let index = self.frames.len();
         let owner = s.pending_suspension_generation();
         self.frames.push(Frame::NativeReturn(NativeReturn {
@@ -220,22 +296,27 @@ impl Machine {
             name,
             binding,
             args: args.clone(),
-            projection: s.builtin_memory_projection_count.get(),
+            projected: false,
             enclosing: Some(enclosing),
             child: None,
+            transfer: None,
         }));
+        self.publish_caller();
+        let prefix = self.project_levels(s);
         if s.current_memory_limit.is_some() {
-            self.charge_active(s, enclosing)?;
+            if let Err(err) = self.charge_active(s, enclosing) {
+                self.frames.truncate(index);
+                self.restore_prefix(s, prefix, false);
+                return Err(err);
+            }
         }
+        let projections = s.builtin_memory_projection_count.get();
         s.engine.lend_native(Box::new(std::mem::take(self)))?;
-        let depth = s.evaluation_depth;
-        s.evaluation_depth.enter_level(depth.get());
         let segment = s.engine.enter_segment(true);
         let invoked = catch_unwind(AssertUnwindSafe(|| {
             s.invoke_vm_handler(handler, name, &args)
         }));
         s.engine.leave_segment(segment);
-        s.evaluation_depth = depth;
         *self = *s
             .engine
             .take_native()
@@ -244,22 +325,44 @@ impl Machine {
             Ok(value) => value,
             Err(payload) => resume_unwind(payload),
         };
+        self.restore_prefix(
+            s,
+            prefix,
+            matches!(result, Err(EvalError::InputRequired { .. })),
+        );
+        if let Some(Frame::NativeReturn(slot)) = self.frames.get_mut(index) {
+            slot.projected = s.builtin_memory_projection_count.get() != projections;
+        }
         // A reentrant public resume may have advanced a pre-existing request.
         // It owns the new prompt; never append this raw caller to that owner.
         if s.pending_request.is_some() && matches!(result, Err(EvalError::InputRequired { .. })) {
             return Err(EvalError::NestedEvaluationInputBoundary);
         }
         let waiting = s.vm_input_slot().filter(|(at, _)| Some(*at) != owner);
+        if waiting.is_none()
+            && !matches!(result, Ok(_) | Err(EvalError::InputRequired { .. }))
+            && matches!(self.frames.get(index), Some(Frame::NativeReturn(slot)) if slot.child.is_some())
+        {
+            // The callback refused its frame and retired the suspension.
+            // Preserve that failure, without evaluating the suspended suffix.
+            self.frames.truncate(index);
+            return result.map(|_| ());
+        }
         let checked = self.recheck_callers(s).and_then(|()| {
             let Some(Frame::NativeReturn(slot)) = self.frames.get(index) else {
                 return Err(error("missing native return slot"));
             };
-            s.extension_spec(name, binding)?;
+            slot.spec(s)?;
             match &result {
                 Err(EvalError::InputRequired { request })
                     if waiting.is_some()
                         && s.pending_input_request() == Some(request)
                         && (slot.child == waiting
+                            || (slot.transfer.is_some()
+                                && slot
+                                    .child
+                                    .zip(waiting)
+                                    .is_some_and(|((old, n), (new, m))| old == new && n < m))
                             || (slot.child.is_none() && self.frames.len() == index + 1)) =>
                 {
                     Ok(())
@@ -279,8 +382,16 @@ impl Machine {
         });
         if let Err(fault) = checked {
             if waiting.is_some() {
+                #[cfg(any(debug_assertions, test))]
+                if s.pending_request.is_none()
+                    && !matches!(result, Err(EvalError::InputRequired { .. }))
+                {
+                    s.assert_terminal_request_owners();
+                }
                 self.discard_child(s);
-                s.abandon_pending_suspension(AbandonReason::HelperBestEffortDiscard);
+                self.with_caller_roots(s, |s| {
+                    s.abandon_pending_suspension(AbandonReason::HelperBestEffortDiscard);
+                })?;
             }
             self.frames.truncate(index);
             return Err(fault);

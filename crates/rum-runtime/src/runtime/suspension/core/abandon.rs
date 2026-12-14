@@ -251,3 +251,46 @@ impl Session {
         self.emit_top_level_control_flow_messages(error);
     }
 }
+
+#[cfg(any(test, feature = "suspension-vm"))]
+impl Session {
+    /// Restore queued owners after a Rust panic. Skip every cleanup expression,
+    /// even when the interruption happened inside the abandonment drain.
+    #[cold]
+    pub(in crate::runtime) fn unwind_vm_worklist(&mut self, active: Option<SuspendedEvaluation>) {
+        use crate::runtime::debug_tools::resources::MemoryOwner;
+        let reason = AbandonReason::HelperBestEffortDiscard;
+        let mut skip = true;
+        let mut skipped = 0;
+        let (floor, prior) = if let Some(mut owner) = active {
+            let floor = self.abandonment_worklist.len();
+            owner.active_stack = self.replace_accounted_evaluation_stack(Vec::new());
+            self.abandonment_worklist.push(owner);
+            (floor, self.abandonment_active)
+        } else {
+            (0, false)
+        };
+        self.abandonment_active = true;
+        while self.abandonment_worklist.len() > floor {
+            let Some(mut owner) = self.abandonment_worklist.pop() else {
+                break;
+            };
+            self.refresh_memory_owner(MemoryOwner::AbandonmentWorklist);
+            self.replace_accounted_evaluation_stack(std::mem::take(&mut owner.active_stack));
+            if let Some(environment) = owner.guest_form_environment.take() {
+                environment.install(self);
+            }
+            if owner.frames.is_profiled() {
+                self.abandon_frames_profiled(owner, reason, &mut skip, &mut skipped);
+            } else {
+                self.abandon_frames::<profile_mode::Ordinary>(
+                    owner,
+                    reason,
+                    &mut skip,
+                    &mut skipped,
+                );
+            }
+        }
+        self.abandonment_active = prior;
+    }
+}

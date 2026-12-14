@@ -327,7 +327,7 @@ impl Session {
             .replace(checkpoint.mark);
         let previous_message_list_dirty =
             std::mem::replace(&mut self.current_message_list_dirty, false);
-        let outcome = self.evaluate(expr);
+        let outcome = self.evaluate_request_expression(expr);
         let finalized = if self.has_continuation_fault() {
             Err(self.continuation_fault_outcome(outcome))
         } else {
@@ -814,21 +814,21 @@ impl Session {
         result: Result<SessionEvalResponse, SessionRequestFailure>,
     ) -> Result<SessionEvalResponse, SessionRequestFailure> {
         #[cfg(any(debug_assertions, test))]
-        assert!(
-            matches!(
-                &result,
-                Err(SessionRequestFailure {
-                    error: suspended_request_error!(SessionRequestError),
-                    ..
-                })
-            ) || (self.pending_suspension.is_none()
-                && self.resuming_suspension.is_none()
-                && self.abandonment_worklist.is_empty()
-                && !self.abandonment_active
-                && self.pending_input_request.is_none()
-                && self.pending_request.is_none()),
-            "terminal request outcome retained a suspension owner"
-        );
+        if !matches!(
+            &result,
+            Err(SessionRequestFailure {
+                error: suspended_request_error!(SessionRequestError),
+                ..
+            })
+        ) {
+            // This includes public script, file and restore requests.
+            // Admission has succeeded. A terminal outcome, even a failure
+            // or cancellation, must have retired all of its owners. The VM
+            // also checks a native handler that suppresses its child's wait
+            // before discarding the invalid return slot. Otherwise disposing
+            // of that slot would silently erase the leaked owner.
+            self.assert_terminal_request_owners();
+        }
         result
     }
 
@@ -951,4 +951,28 @@ fn suggest_continuation_indent(input: &str) -> String {
         .unwrap_or_default();
 
     format!("{base_indent}  ")
+}
+
+impl Session {
+    #[cfg(any(debug_assertions, test))]
+    pub(in crate::runtime) fn assert_terminal_request_owners(&self) {
+        assert!(
+            self.pending_suspension.is_none()
+                && self.resuming_suspension.is_none()
+                && self.abandonment_worklist.is_empty()
+                && !self.abandonment_active
+                && self.pending_input_request.is_none()
+                && self.pending_request.is_none(),
+            "terminal request outcome retained a suspension owner"
+        );
+    }
+
+    #[inline]
+    fn evaluate_request_expression(&mut self, expr: Expr) -> Result<Expr, EvalError> {
+        #[cfg(any(test, feature = "suspension-vm"))]
+        if self.engine.enabled() {
+            return self.evaluate_vm_request(expr);
+        }
+        self.evaluate(expr)
+    }
 }

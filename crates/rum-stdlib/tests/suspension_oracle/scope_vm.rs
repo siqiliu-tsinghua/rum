@@ -18,9 +18,7 @@ enum CancelAt {
 #[test]
 fn retirement_uses_the_request_deadline_and_each_new_interrupt() {
     use rum_core::Expr;
-    use rum_runtime::{
-        EvalTerminationReason, Session, SessionRequestError, kernel_api::ClosurePrintSink,
-    };
+    use rum_runtime::{EvalTerminationReason, SessionRequestError, kernel_api::ClosurePrintSink};
     use std::time::Duration;
 
     for (case, expected, skipped) in [
@@ -31,12 +29,11 @@ fn retirement_uses_the_request_deadline_and_each_new_interrupt() {
         let mut observations = Vec::new();
         for vm in [false, true] {
             let mut session = if vm {
-                Session::new_suspension_vm()
+                super::support::session::forced()
             } else {
-                Session::new()
+                super::support::session::walker()
             };
             assert_eq!(session.vm_pause_handle().is_some(), vm);
-            rum_stdlib::install_core(&mut session);
             session
                 .eval_request("started=0; finished=0; outer=0; tail=0; spin=False")
                 .unwrap();
@@ -233,4 +230,82 @@ fn trace_collects_calls_compiled_before_capture() {
         "walker {} / VM {}",
         observations[0].value, observations[1].value
     );
+}
+
+// Use the same input stop, cancellation ticket and first resumed output on
+// both engines. LazyDrop must pull the source, even though it holds no list
+// of intermediate results. Each pull is native work without a guest callback.
+#[test]
+fn long_native_pulls_observe_cancellation_after_the_same_input() {
+    use rum_core::Expr;
+    use rum_runtime::{EvalTerminationReason, kernel_api::ClosurePrintSink};
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+
+    for vm in [false, true] {
+        let mut s = if vm {
+            super::support::session::forced()
+        } else {
+            super::support::session::walker()
+        };
+        assert_eq!(s.vm_pause_handle().is_some(), vm);
+        let mut limits = s.resource_limits();
+        limits.iteration_work_limit = 10_000_000;
+        s.set_resource_limits(limits);
+        for count in [128, 9_000_000] {
+            let src = format!(
+                r#"tail=0; InputString["gate"]; Print["pull"]; result=First[LazyDrop[LazyRange[1,1],{count}]]; tail=1; result"#
+            );
+            let ticket = s.accept_cancellable_request().unwrap();
+            let cancel = ticket.cancel_handle();
+            let (sender, receiver) = mpsc::channel();
+            s.set_print_sink(Box::new(ClosurePrintSink::assert_bounded_destruction(
+                move |line| sender.send(line.to_string()).unwrap(),
+            )));
+            let pending = s.eval_accepted_request(ticket, &src).unwrap_err();
+            assert_eq!(s.pending_input_request().unwrap().prompt, "gate");
+            assert!(pending.prints.is_empty() && receiver.try_recv().is_err());
+            let (out, elapsed) = std::thread::scope(|scope| {
+                let worker = scope.spawn(move || {
+                    assert_eq!(
+                        receiver.recv_timeout(Duration::from_secs(5)).unwrap(),
+                        "pull"
+                    );
+                    if count == 128 {
+                        return None;
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
+                    let start = Instant::now();
+                    cancel.cancel();
+                    Some(start)
+                });
+                let result = s.resume_eval_request_with_input("run").unwrap();
+                let end = Instant::now();
+                (
+                    result,
+                    worker
+                        .join()
+                        .unwrap()
+                        .map(|start| end.checked_duration_since(start).unwrap()),
+                )
+            });
+            s.clear_print_sink();
+            assert!(s.pending_input_request().is_none());
+            let tail = s.eval_request("tail").unwrap().value;
+            if count == 128 {
+                assert_eq!(out.termination, None);
+                assert_eq!(out.value, Expr::small_integer(129));
+                assert_eq!(tail, Expr::small_integer(1));
+            } else {
+                assert_eq!(out.termination, Some(EvalTerminationReason::Cancelled));
+                assert_eq!(tail, Expr::small_integer(0));
+                let elapsed = elapsed.unwrap();
+                println!("native pulls vm={vm} gate=pull tail=0 cancel_latency={elapsed:?}");
+                assert!(
+                    elapsed < Duration::from_secs(1),
+                    "cancel observation took {elapsed:?}"
+                );
+            }
+        }
+    }
 }

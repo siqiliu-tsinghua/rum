@@ -1,0 +1,182 @@
+//! Validate the original input kind and convert a host reply only while
+//! its machine, dynamic scopes and any native consumers are still owned.
+use super::*;
+
+impl Session {
+    pub(in crate::runtime) fn resume_vm_boundary(
+        &mut self,
+        reply: Option<impl Into<String>>,
+    ) -> Result<Expr, EvalError> {
+        let wait = self
+            .pending_suspension
+            .as_ref()
+            .ok_or_else(|| EvalError::VmError("missing parked VM".into()))?;
+        let mut machines = 0;
+        let mut input_kind = None;
+        let mut native = false;
+        wait.frames.visit(|entry| match entry {
+            EntryRef::Legacy(frame) => match frame.vm_role() {
+                VmRole::Machine(kind) => {
+                    if machines == 0 {
+                        input_kind = kind;
+                    }
+                    machines += 1;
+                }
+                VmRole::Native => native = true,
+                VmRole::Scope(_) => (),
+            },
+            _ => native = true,
+        });
+        if machines == 0 {
+            return Err(EvalError::VmError("expected a parked VM".into()));
+        }
+        let reply = match (input_kind, reply) {
+            (Some(kind), Some(line)) => Some((kind, line)),
+            (None, None) => None,
+            _ => return Err(EvalError::VmError("wrong VM reply kind".into())),
+        };
+        // An armed wake must keep the actual queue charged while the
+        // host reply is checked. A guest file can reinstall a local limit.
+        if machines == 1
+            && !native
+            && self.current_memory_limit.is_none()
+            && wait.guest_form_environment.is_none()
+        {
+            return self.resume_lone_vm(reply);
+        }
+        // The native continuation consumes its reply at the head of the queue.
+        // The validated result reaches the machine in its expression slot.
+        // A host input wake checks cancel/deadline before conversion; the
+        // generic typed resume keeps its own continuation slot validation
+        // order, so an error identity survives an expired success check.
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            self.resume_suspended_slot_host_input(reply)
+        }));
+        match result {
+            Ok(value) => value,
+            Err(payload) => {
+                if let Some(owner) = self.resuming_suspension.take() {
+                    self.refresh_memory_owner(
+                        crate::runtime::debug_tools::resources::MemoryOwner::ResumingSuspension,
+                    );
+                    self.unwind_vm_worklist(Some(owner));
+                }
+                std::panic::resume_unwind(payload)
+            }
+        }
+    }
+
+    /// While the VM is still in the native ABI, the leaf owns the input
+    /// queue. A newly appended consumer cannot run ahead of its VM child.
+    pub(in crate::runtime) fn vm_input_slot(&self) -> Option<(SuspensionGeneration, usize)> {
+        let owner = self.pending_suspension.as_ref()?;
+        let mut entries = 0;
+        owner.frames.visit(|_| entries += 1);
+        Some((owner.generation, entries))
+    }
+
+    #[cfg(test)]
+    pub(in crate::runtime) fn pending_vm_return_slots(&self) -> usize {
+        let mut count = 0;
+        if let Some(owner) = self.pending_suspension.as_ref() {
+            owner.frames.visit(|entry| {
+                if matches!(entry, EntryRef::Legacy(f) if matches!(f.vm_role(), VmRole::Machine(_)))
+                {
+                    count += 1;
+                }
+            });
+        }
+        count
+    }
+
+    /// Convert host input at the wake slot, after reinstalling the original
+    /// guest environment. Keep diagnostic text only if it was really read.
+    pub(in crate::runtime) fn resume_vm_with_input(
+        &mut self,
+        raw: impl Into<String>,
+    ) -> (Result<Expr, EvalError>, Option<String>) {
+        struct Reply<F>(F);
+        impl<F: FnOnce() -> String> From<Reply<F>> for String {
+            fn from(reply: Reply<F>) -> Self {
+                reply.0()
+            }
+        }
+        let mut text = None;
+        let outcome = self.resume_vm_boundary(Some(Reply(|| text.insert(raw.into()).clone())));
+        (outcome, text)
+    }
+
+    pub(super) fn lone_vm_reply(
+        &mut self,
+        reply: Option<(RuntimeInputKind, impl Into<String>)>,
+        owner: SuspendedEvaluation,
+    ) -> (SuspendedEvaluation, Result<Expr, EvalError>) {
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            self.checked_vm_reply(reply)
+        })) {
+            Ok(result) => (owner, result),
+            Err(payload) => {
+                self.unwind_vm_worklist(Some(owner));
+                std::panic::resume_unwind(payload)
+            }
+        }
+    }
+
+    pub(super) fn checked_vm_reply(
+        &mut self,
+        raw: Option<(RuntimeInputKind, impl Into<String>)>,
+    ) -> Result<Expr, EvalError> {
+        // Conversion is arbitrary host code. Check the *current* thread
+        // even for an armed or mixed queue, before calling into that code.
+        self.poll_resumed_native_stack()?;
+        self.poll_vm_wake()?;
+        self.enforce_vm_storage()?;
+        let Some((kind, line)) = raw else {
+            return Ok(system_expr("Null"));
+        };
+        let name = match kind {
+            RuntimeInputKind::Input => "Input",
+            RuntimeInputKind::InputString => "InputString",
+        };
+        if let Err(denied) = self.ensure_capability_allowed(name, Capability::Interactive) {
+            return Ok(denied);
+        }
+        let value = Expr::string(line.into());
+        // Into<String> is host code; it may itself signal a cancellation.
+        self.poll_vm_wake()?;
+        self.enforce_active_resource_limits_for_expr(&value)?;
+        Ok(value)
+    }
+
+    /// The currently running machine already restored its own guards.
+    /// Leave only the still-queued native and caller suffix to abandon.
+    pub(in crate::runtime) fn disarm_panicked_vm(&mut self) {
+        if let Some(owner) = &mut self.resuming_suspension {
+            if matches!(owner.front(), Some(Queued {payload: EntryRef::Legacy(f), ..}) if matches!(f.vm_role(), VmRole::Machine(_)))
+            {
+                owner.pop_front_legacy();
+            }
+        }
+    }
+}
+
+impl SuspendedEvaluation {
+    pub(super) fn take_lone_vm_frame(&mut self) -> Result<Arc<DynSuspensionFrame>, EvalError> {
+        let Some(Queued {
+            payload: Entry::Legacy(frame),
+            ..
+        }) = self.take_front()
+        else {
+            return Err(EvalError::VmError("expected a VM continuation".into()));
+        };
+        while let Some(cell) = self.take_front() {
+            if !matches!(cell.payload, Entry::Legacy(ref f) if matches!(f.vm_role(), VmRole::Scope(_)))
+            {
+                return Err(EvalError::VmError(
+                    "unexpected caller on VM continuation".into(),
+                ));
+            }
+        }
+        Ok(frame)
+    }
+}

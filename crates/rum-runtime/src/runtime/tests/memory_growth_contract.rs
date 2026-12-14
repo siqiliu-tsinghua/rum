@@ -352,3 +352,57 @@ fn preflight_contract_remembers_projection_across_input_resume() {
         .expect("the pre-suspension projection should remain visible after resume");
     assert_eq!(response.value, Expr::string("x".repeat(4096)));
 }
+
+// Both sides cross a real VM input boundary with an armed session. The
+// checkpoint and a host allocation made while parked are not this builtin's
+// projection. The large answer discriminates against the local growth bound.
+fn armed_vm_preflight(projected: bool) -> SessionEvalResponse {
+    let mut s = Session::new_suspension_vm();
+    s.resource_limits.eval_memory_limit = Some(usize::MAX);
+    if projected {
+        s.register_builtin(BuiltinSpec::ordinary(
+            "DeliberatelyProjectedSuspendingPreflightBuiltin",
+            "Preflight before parking.",
+            deliberately_projecting_then_suspending_builtin,
+            MemoryGrowthContract::Preflight,
+        ));
+    } else {
+        let input = core_builtin_specs()
+            .iter()
+            .find(|s| s.name == "InputString")
+            .unwrap();
+        s.register_builtin(BuiltinSpec {
+            memory_growth: MemoryGrowthContract::Preflight,
+            ..*input
+        });
+    }
+    let source = if projected {
+        r#"DeliberatelyProjectedSuspendingPreflightBuiltin["amount"]"#
+    } else {
+        r#"InputString["amount"]"#
+    };
+    assert_eq!(
+        s.eval_request(source).unwrap_err().error,
+        SessionRequestError::InputRequired {
+            request: RuntimeInputRequest::new("amount")
+        }
+    );
+    s.assert_maintained_memory_accounting();
+    s.enforce_active_memory_limit_for_projected_bytes(8192)
+        .unwrap();
+    s.resume_eval_request_with_input("x".repeat(4096)).unwrap()
+}
+
+#[test]
+fn armed_vm_retains_its_own_preflight_across_host_work() {
+    assert_eq!(
+        armed_vm_preflight(true).value,
+        Expr::string("x".repeat(4096))
+    );
+}
+
+#[test]
+#[should_panic(expected = "declared Preflight")]
+fn armed_vm_cannot_borrow_a_checkpoint_or_host_projection() {
+    let _ = armed_vm_preflight(false);
+}

@@ -135,7 +135,7 @@ impl Session {
         };
 
         if !duration.is_zero() {
-            thread::sleep(duration);
+            wait_for_pause(self, duration)?;
         }
 
         Ok(system_expr("Null"))
@@ -540,4 +540,26 @@ impl Session {
 
         Ok(body)
     }
+}
+
+#[inline]
+fn wait_for_pause(_session: &Session, duration: Duration) -> Result<(), EvalError> {
+    // A suspended request keeps its absolute deadline. Bound the
+    // uninterruptible part of a native Pause on the resumed VM too.
+    #[cfg(any(test, feature = "suspension-vm"))]
+    if _session.engine.enabled()
+        && (_session.interrupt_armed || _session.current_time_deadline.is_some())
+    {
+        let start = std::time::Instant::now();
+        loop {
+            _session.poll_vm_wake()?;
+            let remaining = duration.saturating_sub(start.elapsed());
+            if remaining.is_zero() {
+                return Ok(());
+            }
+            thread::sleep(remaining.min(Duration::from_millis(5)));
+        }
+    }
+    thread::sleep(duration);
+    Ok(())
 }

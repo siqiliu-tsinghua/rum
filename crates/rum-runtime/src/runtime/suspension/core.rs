@@ -522,50 +522,50 @@ impl Session {
     #[cfg(any(test, feature = "suspension-vm"))]
     pub(in crate::runtime) fn begin_vm_pause(&mut self) {
         let environment = self.capture_guest_form_environment();
-        self.suspension_access().pending_owner.install(Vec::new());
+        let stack = self.evaluation_stack.clone();
+        self.suspension_access().pending_owner.install(stack);
         self.pending_suspension
             .as_mut()
             .expect("just installed VM pause owner")
             .guest_form_environment = environment;
+        self.refresh_memory_owner(
+            crate::runtime::debug_tools::resources::MemoryOwner::PendingSuspension,
+        );
     }
 
-    /// The B-stage VM parks exactly one machine. Take its owner before running
-    /// the next segment, which may install either kind of wait.
+    /// A single VM continuation can bypass the general queue driver.
+    /// Take its owner before the next segment installs either kind of wait.
+    /// A mixed queue must keep the caller parked until its consumer runs.
     #[cfg(any(test, feature = "suspension-vm"))]
     pub(in crate::runtime) fn resume_lone_vm(
         &mut self,
-        reply: Option<impl Into<String>>,
+        reply: Option<(RuntimeInputKind, impl Into<String>)>,
     ) -> Result<Expr, EvalError> {
         let _entry = NativeStackEntry::enter();
         let mut owner = self
             .take_accounted_pending_suspension_for_resume()
             .ok_or_else(|| EvalError::VmError("missing parked VM".into()))?;
-        let Some(Queued {
-            payload: Entry::Legacy(frame),
-            ..
-        }) = owner.take_front()
-        else {
-            return Err(EvalError::VmError("expected a VM continuation".into()));
-        };
-        while let Some(cell) = owner.take_front() {
-            if matches!(cell.payload, Entry::Legacy(ref f) if f.vm_role() == VmRole::Scope) {
-                continue;
-            }
-            return Err(EvalError::VmError(
-                "unexpected caller on VM continuation".into(),
-            ));
-        }
+        // Keep the armed markers through the host's Into<String> call.
         let displaced = owner
             .guest_form_environment
             .take()
             .map(|env| env.install_for_resume(self));
+        // The input reply can itself allocate a Module and trigger a sweep.
+        // Its caller prefix must already be visible to the collector. Keep
+        // the displaced native poll threshold with its own logical depth.
+        let active_stack = std::mem::take(&mut owner.active_stack);
+        let saved_stack = self.replace_accounted_evaluation_stack(active_stack);
+        let saved_depth = self.evaluation_depth;
+        // At a breakpoint the Expr acknowledgement is discarded by the VM
+        // before touching the operands. A panicking reply still owns the
+        // complete original queue, including every restoration marker.
+        let (mut owner, wake) = self.lone_vm_reply(reply, owner);
+        let frame = owner.take_lone_vm_frame()?;
         drop(owner);
-        // The legacy return slot has type Expr. At a breakpoint its unit
-        // acknowledgement is discarded by the VM before touching the operands.
-        let wake = self
-            .poll_resumed_native_stack()
-            .and_then(|()| self.checked_vm_reply(reply));
-        match frame.resume(self, wake) {
+        let action = frame.resume(self, wake);
+        self.replace_accounted_evaluation_stack(saved_stack);
+        self.evaluation_depth = saved_depth;
+        match action {
             FrameAction::Complete(outcome) => {
                 if matches!(outcome, Err(crate::suspended_request_error!(EvalError))) {
                     if let Some(env) = displaced {
@@ -623,7 +623,7 @@ impl Session {
     where
         F: SuspensionFrame,
     {
-        let context = self.resume_context();
+        let context = self.frame_insertion_context(&frame);
         let suspension = self
             .pending_suspension
             .as_mut()
@@ -658,7 +658,7 @@ impl Session {
         &mut self,
         frame: Arc<dyn ErasedFrame>,
     ) {
-        let context = self.resume_context();
+        let context = self.typed_insertion_context();
         self.pending_suspension
             .as_mut()
             .expect("input suspension should be initialized before frames are pushed")
@@ -804,7 +804,7 @@ impl Session {
     #[cfg(any(test, feature = "suspension-vm"))]
     fn resume_suspended_slot_host_input<O: SlotValue>(
         &mut self,
-        input: impl Into<String>,
+        input: Option<(RuntimeInputKind, impl Into<String>)>,
     ) -> Result<O, EvalError> {
         let _entry = NativeStackEntry::enter();
         debug_assert!(
@@ -847,11 +847,7 @@ impl Session {
         } else {
             None
         };
-        let outcome = if self.engine.enabled() {
-            self.checked_vm_reply(Some(input)).map(Slot::Value)
-        } else {
-            Ok(Slot::Value(Expr::string(input.into())))
-        };
+        let outcome = self.checked_vm_reply(input).map(Slot::Value);
         let result = self.drive_resuming_frames::<O>(outcome);
         if result.is_err() {
             self.unwind_continuation_fault();
@@ -959,6 +955,11 @@ impl AbandonmentContext<'_> {
     ) {
         trial.restore(self.session);
     }
+    /// VM return marks and queue contexts restore the caller prefix. The
+    /// native stack at file open predates publication of those guest roots.
+    pub(in crate::runtime) fn restore_vm_form(&mut self, scope: &GuestFormScope) {
+        scope.restore(self.session, false);
+    }
     pub(in crate::runtime) fn enable_vm_monitor_callbacks(&mut self) {
         self.session.monitor_callbacks_enabled = true;
     }
@@ -969,8 +970,8 @@ impl AbandonmentContext<'_> {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum VmRole {
     Native,
-    Machine,
-    Scope,
+    Machine(Option<RuntimeInputKind>),
+    Scope(Option<usize>),
 }
 
 impl SuspendedEvaluation {
@@ -978,11 +979,11 @@ impl SuspendedEvaluation {
     fn pop_legacy_with_markers(&mut self) -> Arc<DynSuspensionFrame> {
         let frame = self.frames.pop_front_legacy();
         #[cfg(any(test, feature = "suspension-vm"))]
-        if frame.vm_role() == VmRole::Machine {
+        if matches!(frame.vm_role(), VmRole::Machine(_)) {
             // Each park arms the live scopes anew. The old guards have finished
             // their lifetime when the machine consumes its incoming result.
             while matches!(self.front(), Some(Queued { payload: EntryRef::Legacy(marker), .. })
-                if marker.vm_role() == VmRole::Scope)
+                if matches!(marker.vm_role(), VmRole::Scope(_)))
             {
                 self.frames.pop_front_legacy();
             }
@@ -992,89 +993,10 @@ impl SuspendedEvaluation {
 }
 
 #[cfg(any(test, feature = "suspension-vm"))]
+mod vm_wake;
+
+#[cfg(any(test, feature = "suspension-vm"))]
 impl Session {
-    pub(in crate::runtime) fn resume_vm_boundary(
-        &mut self,
-        reply: Option<impl Into<String>>,
-    ) -> Result<Expr, EvalError> {
-        let wait = self
-            .pending_suspension
-            .as_ref()
-            .ok_or_else(|| EvalError::VmError("missing parked VM".into()))?;
-        let mut machines = 0;
-        let mut native = false;
-        wait.frames.visit(|entry| match entry {
-            EntryRef::Legacy(frame) => match frame.vm_role() {
-                VmRole::Machine => machines += 1,
-                VmRole::Native => native = true,
-                VmRole::Scope => (),
-            },
-            _ => native = true,
-        });
-        if machines == 0 {
-            return Err(EvalError::VmError("expected a parked VM".into()));
-        }
-        if machines == 1 && !native {
-            return self.resume_lone_vm(reply);
-        }
-        // The native continuation consumes its reply at the head of the queue.
-        // The validated result reaches the machine in its expression slot.
-        // A host input wake checks cancel/deadline before conversion; the
-        // generic typed resume keeps its own continuation slot validation
-        // order, so an error identity survives an expired success check.
-        match reply {
-            Some(line) => self.resume_suspended_slot_host_input(line),
-            None => self.resume_suspended_evaluation(""),
-        }
-    }
-
-    /// While the VM is still in the native ABI, the leaf owns the input
-    /// queue. A newly appended consumer cannot run ahead of its VM child.
-    pub(in crate::runtime) fn vm_input_slot(&self) -> Option<(SuspensionGeneration, usize)> {
-        let owner = self.pending_suspension.as_ref()?;
-        let mut entries = 0;
-        owner.frames.visit(|_| entries += 1);
-        Some((owner.generation, entries))
-    }
-
-    #[cfg(test)]
-    pub(in crate::runtime) fn pending_vm_return_slots(&self) -> usize {
-        let mut count = 0;
-        if let Some(owner) = self.pending_suspension.as_ref() {
-            owner.frames.visit(|entry| {
-                if matches!(entry, EntryRef::Legacy(f) if f.vm_role() == VmRole::Machine) {
-                    count += 1;
-                }
-            });
-        }
-        count
-    }
-
-    /// Convert host input at the wake slot, after reinstalling the original
-    /// guest environment. Keep diagnostic text only if it was really read.
-    pub(in crate::runtime) fn resume_vm_with_input(
-        &mut self,
-        raw: impl Into<String>,
-    ) -> (Result<Expr, EvalError>, Option<String>) {
-        struct Reply<F>(F);
-        impl<F: FnOnce() -> String> From<Reply<F>> for String {
-            fn from(reply: Reply<F>) -> Self {
-                reply.0()
-            }
-        }
-        let mut text = None;
-        let outcome = self.resume_vm_boundary(Some(Reply(|| text.insert(raw.into()).clone())));
-        (outcome, text)
-    }
-
-    fn checked_vm_reply(&self, raw: Option<impl Into<String>>) -> Result<Expr, EvalError> {
-        self.poll_vm_wake()?;
-        let value = raw.map_or_else(|| system_expr("Null"), |line| Expr::string(line.into()));
-        // Into<String> is host code; it may itself signal a cancellation.
-        self.poll_vm_wake()?;
-        Ok(value)
-    }
-
     fn park_vm_caller_suffix(&mut self) -> Result<(), EvalError> {
         let mut nested = self
             .pending_suspension
@@ -1090,5 +1012,46 @@ impl Session {
         self.refresh_memory_owner(MemoryOwner::ResumingSuspension);
         self.refresh_memory_owner(MemoryOwner::PendingSuspension);
         Ok(())
+    }
+}
+
+impl Session {
+    /// Legacy and typed consumers both reserve the already waiting VM
+    /// child before appending a native return. The two stack lengths of a
+    /// scope (tracked roots and logical depth) are distinct.
+    #[inline]
+    fn frame_insertion_context(&mut self, _frame: &impl SuspensionFrame) -> ResumeContext {
+        let context = self.resume_context();
+        #[cfg(any(test, feature = "suspension-vm"))]
+        match _frame.vm_role() {
+            VmRole::Native => self.reserve_vm_child(),
+            role => {
+                if let Some(wait) = self.pending_suspension.as_ref() {
+                    let available = wait
+                        .frames
+                        .back_context()
+                        .map_or(wait.active_stack.len(), |c| c.stack_len);
+                    let stack_len = match role {
+                        VmRole::Scope(Some(prefix)) => prefix.min(available),
+                        // A continuation may only unwind a prefix it observed.
+                        // Never raise a saved length to a waiting child's prefix:
+                        // the child's projected levels can be released first.
+                        _ => context.stack_len.min(available),
+                    };
+                    return ResumeContext {
+                        stack_len,
+                        ..context
+                    };
+                }
+            }
+        }
+        context
+    }
+
+    #[inline]
+    fn typed_insertion_context(&mut self) -> ResumeContext {
+        #[cfg(any(test, feature = "suspension-vm"))]
+        self.reserve_vm_child();
+        self.resume_context()
     }
 }

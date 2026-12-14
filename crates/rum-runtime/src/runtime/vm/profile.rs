@@ -278,10 +278,10 @@ impl super::machine::Machine {
     /// the caller's without ever putting thread-local segments in Session.
     pub(super) fn park_profile(&mut self, active: &mut Active, input: bool) {
         if let Some(mut parent) = active.park(input) {
-            if let Some(mut child) = self.parked_profile.take() {
+            if let Some(mut child) = self.take_profile() {
                 parent.0.append(&mut child.0);
             }
-            self.parked_profile = Some(parent);
+            self.state.get_or_insert_default().profile = Some(parent);
         }
     }
 }

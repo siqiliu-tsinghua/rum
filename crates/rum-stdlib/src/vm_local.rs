@@ -5,6 +5,7 @@ use rum_runtime::kernel_api::{EvalError, Session, vm_reconstruct::library};
 
 pub(crate) fn start(s: &mut Session, name: Symbol, args: SharedArgs) -> library::Result {
     match name.name() {
+        "Lookup" => crate::associations::basic::lookup::vm::start(s, args),
         "DeleteMissing" => crate::associations::delete_missing(s, args),
         "Mean" | "Median" => crate::arithmetic::vm_average(s, name, args),
         "Comap" | "ComapApply" => crate::functional_ops::vm_comap(s, name, args),

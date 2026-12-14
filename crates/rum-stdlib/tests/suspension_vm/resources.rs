@@ -1,5 +1,10 @@
 use super::*;
 
+#[path = "resources/handoff.rs"]
+mod handoff;
+#[path = "resources/panic.rs"]
+mod panic;
+
 #[test]
 fn instruction_pause_and_guest_input_have_distinct_resume_channels() {
     let mut vm = session(true);
@@ -213,5 +218,54 @@ fn cursor_frames_survive_instruction_steps_between_input_and_rebuild() {
         }
         assert_eq!(at.unwrap(), walker.eval_request(source).unwrap());
         assert!(vm.pending_input_request().is_none());
+    }
+}
+
+#[test]
+fn resumed_native_pause_checks_cancel_and_the_original_deadline() {
+    use rum_runtime::{EvalTerminationReason, kernel_api::ClosurePrintSink};
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+
+    for cancel in [true, false] {
+        let mut s = session(true);
+        let ticket = s.accept_cancellable_request().unwrap();
+        let handle = ticket.cancel_handle();
+        let (tx, rx) = mpsc::channel();
+        s.set_print_sink(Box::new(ClosurePrintSink::assert_bounded_destruction(
+            move |line| tx.send(line.to_owned()).unwrap(),
+        )));
+        if !cancel {
+            s.set_eval_timeout(Some(Duration::from_millis(200)));
+        }
+        s.eval_accepted_request(
+            ticket,
+            r#"tail=0; InputString["ready"]; Print["sleep"]; Pause[2]; tail=1"#,
+        )
+        .unwrap_err();
+        assert_eq!(s.pending_input_request().unwrap().prompt, "ready");
+        let control = std::thread::spawn(move || {
+            assert_eq!(rx.recv_timeout(Duration::from_secs(5)).unwrap(), "sleep");
+            std::thread::sleep(Duration::from_millis(20));
+            let start = Instant::now();
+            if cancel {
+                handle.cancel();
+            }
+            start
+        });
+        let done = s.resume_eval_request_with_input("go").unwrap();
+        let end = Instant::now();
+        let latency = end.checked_duration_since(control.join().unwrap()).unwrap();
+        let reason = if cancel {
+            EvalTerminationReason::Cancelled
+        } else {
+            EvalTerminationReason::TimeConstraint
+        };
+        assert_eq!(done.termination, Some(reason));
+        println!("resumed Pause[2] {reason:?} latency={latency:?}");
+        assert!(latency < Duration::from_secs(1));
+        s.clear_print_sink();
+        s.set_eval_timeout(None);
+        assert_eq!(s.eval_request("tail").unwrap().value, int(0));
     }
 }

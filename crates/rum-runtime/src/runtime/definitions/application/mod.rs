@@ -200,3 +200,37 @@ impl<F: crate::runtime::kernel_api::TypedFrame> DefinitionResumeRoute<F>
         Err(self.suspend(session, witness, request, fresh))
     }
 }
+
+/// A resumed pass can close a level whose root a wait kept live; `depth` is
+/// then the caller prefix the closing instruction's mark recorded. Only the
+/// suspended VM keeps levels across a wait. Kept out of the main impl so the
+/// default build's locations and identity bytes stay unchanged.
+#[cfg(any(test, feature = "suspension-vm"))]
+impl Session {
+    #[inline]
+    pub(in crate::runtime) fn push_evaluation_pass_trace_at(
+        &mut self,
+        before: &Expr,
+        after: &Expr,
+        depth: usize,
+    ) {
+        if !self.tracing_enabled
+            && (self.monitor_scopes.is_empty() || !self.monitor_callbacks_enabled)
+        {
+            return;
+        }
+
+        self.push_evaluation_pass_trace_at_slow(before, after, depth);
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn push_evaluation_pass_trace_at_slow(&mut self, before: &Expr, after: &Expr, depth: usize) {
+        let event = TraceEvent::EvaluationPass {
+            before: before.clone(),
+            after: after.clone(),
+        };
+
+        self.push_trace_with_depth(event, depth);
+    }
+}

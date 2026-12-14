@@ -197,7 +197,18 @@ impl Machine {
         {
             return self.scan_prepared(s, head, args, Some((name, restore)));
         }
-        match s.finish_build(name, args, restore)? {
+        // Explicit observations walk even an unarmed machine. Preserve
+        // an independent enclosing request without installing a meter.
+        let sample = (observes_memory(name) && s.current_memory_limit.is_none()).then(|| {
+            let enclosing = s.engine.active_bytes();
+            s.set_vm_active_bytes(enclosing.saturating_add(self.payload_bytes()));
+            enclosing
+        });
+        let result = s.finish_build(name, args, restore);
+        if let Some(enclosing) = sample {
+            s.set_vm_active_bytes(enclosing);
+        }
+        match result? {
             Built::Return(value) => self.values.push(value),
             Built::Evaluate(expr) => return self.push_expression(s, expr, false),
             Built::Library(owner, args) => self.frames.push(Frame::Library(Box::new(
@@ -263,4 +274,8 @@ impl Session {
             restore.unwrap_or(args),
         )))
     }
+}
+
+pub(in crate::runtime::vm) fn observes_memory(name: Symbol) -> bool {
+    name.is_system() && matches!(name.name(), "MemoryInUse" | "MaxMemoryUsed")
 }

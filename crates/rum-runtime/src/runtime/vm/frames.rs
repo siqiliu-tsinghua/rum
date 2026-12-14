@@ -113,7 +113,7 @@ enum Callback {
 pub(in crate::runtime) struct Each {
     mode: Traversal,
     body: usize,
-    elements: SharedArgs,
+    pub(super) elements: SharedArgs,
     next: usize,
     base: usize,
     pub(super) captures: Vec<Expr>,

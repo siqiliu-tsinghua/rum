@@ -254,7 +254,7 @@ impl Retirement {
             Self::OptionScope => c.pop_option_value_scope(),
             Self::BeginPackage(rollback) => c.rollback_begin_package_dependency(rollback),
             Self::File(scope, transaction) => {
-                c.restore_guest_form_scope(scope);
+                c.restore_vm_form(scope);
                 c.rollback_guest_file(transaction);
             }
             Self::Data(mark, prior) => c.restore_evaluation_data_capture(*mark, *prior),
@@ -281,10 +281,20 @@ impl Scope {
     pub(super) fn visit_capacity(&self, v: &mut dyn FrameRootVisitor) {
         v.visit_vm_capacity(1, size_of::<Self>());
         match &self.phase {
-            Phase::EmitMessage(key, _) => v.visit_vm_capacity(key.tag.capacity(), 1),
+            Phase::EmitMessage(key, args) => {
+                v.visit_vm_capacity(key.tag.capacity(), 1);
+                super::resources::visit_args(args, v);
+            }
+            Phase::AssertFunction(args)
+            | Phase::AssertTest(args, _)
+            | Phase::CheckAbortDefault(args)
+            | Phase::CheckAbortOption(args)
+            | Phase::OwnGuard(_, _, args, _)
+            | Phase::Limit(_, args) => super::resources::visit_args(args, v),
             Phase::Status(status) => status.visit_capacity(v),
             Phase::Bindings(b) => b.visit_capacity(v),
             Phase::File(cursor) => cursor.visit_capacity(v),
+            Phase::Trial(_, trial) => trial.visit_capacity(v),
             Phase::Monitor(monitor) => monitor.visit_capacity(v),
             Phase::Loader(loader) => loader.visit_capacity(v),
             Phase::Bound(r) => r.visit_capacity(v),
@@ -299,8 +309,9 @@ impl Scope {
             }
             Phase::Exceptions(exceptions) => exceptions.visit_capacity(v),
             Phase::Sow(sow) => sow.visit_capacity(v),
-            Phase::SetOptions(targets, ..) | Phase::UpdateAttributes(_, _, targets) => {
-                visit_vec(v, targets)
+            Phase::SetOptions(targets, _, args) | Phase::UpdateAttributes(_, args, targets) => {
+                super::resources::visit_args(args, v);
+                visit_vec(v, targets);
             }
             Phase::Message(_, Some(selectors), ..) => {
                 visit_selectors(v, selectors, selectors.capacity())
@@ -357,14 +368,34 @@ impl Phase {
         mut self,
         s: &mut Session,
         result: Outcome,
-        program: &mut super::bytecode::Program,
+        machine: &mut Machine,
     ) -> Result<Next, EvalError> {
+        // Module can cross the collection watermark both on normal exit
+        // and when an initializer fails. Most exits cannot reach it.
+        let module = match &self {
+            Self::Bound(bindings::Restore::Module(depth)) => Some(*depth),
+            Self::Bindings(b) if result.is_err() => match b.restore {
+                bindings::Restore::Module(depth) => Some(depth),
+                _ => None,
+            },
+            _ => None,
+        };
+        if module
+            .and_then(|depth| s.module_activations.get(depth))
+            .is_some_and(|a| {
+                s.gc_candidate_gensyms.len().saturating_add(a.gensyms.len())
+                    >= s.gensym_gc_watermark
+            })
+            || matches!(self, Self::Trial(..))
+        {
+            return machine.with_caller_roots(s, |s| self.resume_inner(s, result))?;
+        }
         let owner = self.take_iterator_block();
         let mut next = self.resume_inner(s, result);
         if let Some(block) = owner {
             match &mut next {
                 Ok(Next::IteratorBody(_, iter)) => iter.block = Some(block),
-                _ => block.release(program),
+                _ => block.release(&mut machine.program),
             }
         }
         next
@@ -671,6 +702,7 @@ impl Machine {
         self.materialize_guarded_scalar();
         while let Some(frame) = self.frames.pop() {
             self.active_evaluations.leave(self.frames.len());
+            self.unwind_levels(s, self.frames.len());
             if self.program.profile.is_some() {
                 profile.returned(self.frames.len() + 1, Some(&err));
             }
@@ -697,7 +729,7 @@ impl Machine {
                 }
                 Frame::NativeReturn(slot) => {
                     self.values.truncate(slot.base);
-                    if slot.calling() {
+                    if slot.stops_child() {
                         // The live ABI, not a caller's guest catch, owns this exit.
                         self.frames.push(Frame::NativeReturn(slot));
                         return Err(err);
@@ -721,7 +753,7 @@ impl Machine {
                     self.values.truncate(f.base);
                     match f
                         .phase
-                        .resume(s, Err(err), &mut self.program)
+                        .resume(s, Err(err), self)
                         .and_then(|next| self.scope_step(s, next))
                     {
                         Ok(()) => return Ok(()),

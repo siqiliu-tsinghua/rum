@@ -157,14 +157,21 @@ impl Feedback {
             visitor.visit_vm_capacity(v.capacity(), size_of::<T>());
         }
         visitor.visit_vm_capacity(1, size_of::<Self>());
+        super::resources::visit_args(&self.args, visitor);
         match &self.cursor {
             Cursor::Start | Cursor::Tail => (),
             Cursor::Batch(Some(cursor)) => {
                 super::reconstruct::library::visit(cursor.as_ref(), visitor)
             }
             Cursor::Batch(None) => (),
-            Cursor::Fold(f) => vector(&f.history, visitor),
-            Cursor::Predicate(p) => vector(&p.selected, visitor),
+            Cursor::Fold(f) => {
+                super::resources::visit_args(&f.items, visitor);
+                vector(&f.history, visitor);
+            }
+            Cursor::Predicate(p) => {
+                super::resources::visit_args(&p.items, visitor);
+                vector(&p.selected, visitor);
+            }
             Cursor::Differences(d) => {
                 vector(&d.row, visitor);
                 vector(&d.prefix, visitor);

@@ -187,6 +187,13 @@ impl Reconstruction {
         }
         for work in &self.work {
             match work {
+                Work::Start(_, args)
+                | Work::ConfirmValue(args)
+                | Work::ConfirmMatched(args, _)
+                | Work::ConfirmInfo(args)
+                | Work::SwitchSubject(args)
+                | Work::SwitchChoice(args, _, _)
+                | Work::ArrayLeaves(_, args, _) => super::resources::visit_args(args, v),
                 Work::Scan(scan) => scan.visit_capacity(v),
                 Work::Matched(matched) => matched.visit_capacity(v),
                 _ => (),

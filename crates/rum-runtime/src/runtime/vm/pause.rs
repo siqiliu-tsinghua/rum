@@ -37,11 +37,17 @@ pub(super) struct DebugControl {
     /// The one machine, lent to a synchronous downstream handler. Its
     /// allocation and roots remain part of active_bytes during the loan.
     pub(super) native: Option<Box<super::machine::Machine>>,
+    /// Roots excluded from low-level evaluation during an independent
+    /// request, retirement drain or collection at Module exit.
+    pub(super) displaced: Option<Box<super::machine::Machine>>,
     handle: VmPauseHandle,
     exported: std::cell::Cell<bool>,
     step: Option<u8>,
     pub(super) active_bytes: usize,
     paused: bool,
+    // Cancellation requested from inside an output callback belongs to
+    // the current guest poll interval. Never carry it across a segment.
+    output_polls: std::cell::Cell<u16>,
     segment: Segment,
     monitor_events: std::collections::VecDeque<bool>,
     #[cfg(any(test, feature = "test-continuation-slots"))]
@@ -111,7 +117,30 @@ impl Engine {
     pub(super) fn leave_segment(&mut self, parent: Segment) {
         if let Mode::Vm(debug) = &mut self.mode {
             debug.segment = parent;
+            debug.output_polls.set(0);
         }
+    }
+
+    pub(super) fn output_cancelled(&mut self) {
+        if let Mode::Vm(debug) = &mut self.mode {
+            if debug.segment == Segment::Guest {
+                debug
+                    .output_polls
+                    .set(super::machine::Machine::MAX_SIMPLE_RUN as u16);
+            }
+        }
+    }
+
+    pub(super) fn within_output_interval(&self) -> bool {
+        let Mode::Vm(debug) = &self.mode else {
+            return false;
+        };
+        let left = debug.output_polls.get();
+        if left == 0 || debug.segment != Segment::Guest || self.debugger_needs_turn() {
+            return false;
+        }
+        debug.output_polls.set(left - 1);
+        true
     }
 
     pub(super) fn pause_before_instruction(&mut self) -> bool {

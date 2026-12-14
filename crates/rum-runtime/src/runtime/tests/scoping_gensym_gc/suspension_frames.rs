@@ -359,3 +359,44 @@ fn large_frame_state_trips_memory_limit_and_session_recovers() {
     assert_eq!(recovered.value.to_string(), "2");
     assert_eq!(recovered.termination, None);
 }
+
+#[test]
+fn vm_sweeps_trace_the_active_caller_and_computed_prefix_until_release() {
+    if !enter_threshold_one_subprocess(
+        "suspension_frames::vm_sweeps_trace_the_active_caller_and_computed_prefix_until_release",
+        "vm-live-roots",
+    ) {
+        return;
+    }
+    let mut s = Session::new_suspension_vm();
+    test_builtins::register_test_control_builtins(&mut s);
+    let suffix = allocate_named_candidate(&mut s, "gcSuffix", 701);
+    // Too large for an inline evaluation-stack root. Only the live program
+    // retains the suffix, and neither program contains the computed prefix.
+    let a = s
+        .eval_request(&format!(
+            r#"List[1,2,3,4,5,6,7,8,9,Input["first"],Input["second"],{suffix}]"#
+        ))
+        .unwrap_err();
+    assert_input_required(&a, "first");
+    let sweeps = s.gensym_gc_sweep_count;
+    let b = s
+        .resume_suspended_evaluation("Module[{gcPrefix}, gcPrefix = 711; Hold[gcPrefix]]")
+        .unwrap_err();
+    assert!(matches!(b, EvalError::InputRequired { .. }), "{b:?}");
+    assert!(s.gensym_gc_sweep_count > sweeps);
+    assert!(s.gc_candidate_gensyms.contains(&suffix), "lost caller code");
+    let sweeps = s.gensym_gc_sweep_count;
+    let result = s
+        .resume_suspended_evaluation("Module[{g1,g2},g1=13;g2=17;Hold[g1,g2]]")
+        .unwrap();
+    assert!(s.gensym_gc_sweep_count > sweeps);
+    assert_eq!(
+        result.to_string(),
+        "List[1, 2, 3, 4, 5, 6, 7, 8, 9, Hold[gcPrefix$2], Hold[g1$3, g2$4], 701]"
+    );
+    assert_eq!(eval_string(&mut s, "gcPrefix$2"), "711");
+    s.collect_and_sweep_dead_gensyms(&[]);
+    assert_eq!(eval_string(&mut s, "gcPrefix$2"), "gcPrefix$2");
+    assert_eq!(eval_string(&mut s, &suffix.to_string()), suffix.to_string());
+}

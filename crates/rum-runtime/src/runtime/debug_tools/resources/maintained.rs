@@ -50,7 +50,7 @@ impl Session {
         }
     }
 
-    pub(super) fn checkpoint_memory_proxy_bytes(&self) -> Option<usize> {
+    pub(in crate::runtime) fn checkpoint_memory_proxy_bytes(&self) -> Option<usize> {
         #[cfg(test)]
         self.assert_maintained_memory_accounting();
         let total = self.accounting_route.as_ref()?.total_bytes?;

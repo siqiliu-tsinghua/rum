@@ -772,3 +772,6 @@ fn uncaught_throw_message_expr(value: &Expr, tag: &Expr, explicit_tag: bool) -> 
 
 #[cfg(any(test, feature = "suspension-vm"))]
 use crate::runtime::kernel_api::{FrameRootTrace, FrameRootVisitor};
+
+#[cfg(any(test, feature = "suspension-vm"))]
+mod vm_capacity;

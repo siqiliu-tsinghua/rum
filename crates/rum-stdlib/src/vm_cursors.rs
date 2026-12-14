@@ -65,7 +65,6 @@ pub(crate) fn start(s: &mut Session, name: Symbol, args: SharedArgs) -> library:
         }
         "GroupBy" | "MergeNested" => crate::associations::grouping::vm::start(s, name, args),
         "StringCases" | "StringReplace" => crate::strings::patterns::vm::start(s, name, args),
-        "Lookup" => crate::associations::basic::lookup::vm::start(s, args),
         "MapAt" | "SubsetMap" => crate::functional_ops::targeted_map::vm::start(s, name, args),
         _ => crate::vm_local::start(s, name, args),
     }
