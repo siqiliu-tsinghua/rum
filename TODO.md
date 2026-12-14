@@ -620,6 +620,40 @@ v0.3.0 was tagged 2026-12-01 at `72b3e5d3`; release notes are in `CHANGELOG.md`.
   Records: `.temp/vm-d/port/director/P6-boundary-adjudication.md`.
   Checklist: `.temp/director/stage-d-checklist.md`.
 
+  P7 landed 2026-12-14 at 82 files plus this TODO (nominal 42/7, stop
+  126/21; cdx, 5 h 0 min, exit 0, no deferrals). Specialized drivers and
+  local suffixes: installed terminal option consumers (`Depth`/`Level`
+  Heads, `Names`, `DumpSave` compression with a commit-time `FileWrite`
+  recheck, `String*`/`Url*` readers) resume through a typed `Plan` cursor;
+  `Comap`/`ComapApply`/`DeleteMissing`/`Mean`/`Median`/`Operate`/`Through`
+  become Library-driven builds that transfer prepared operands after a
+  definition miss, with the finite-target DeleteMissing cursor owning
+  prefixes, pending delayed entries and siblings; `Scan` compiles inline
+  at level one and otherwise runs the installed postorder cursor, catching
+  each applied Function's Return per element; input arguments and parsed
+  replies suspend independently; ReplacePart guard candidates carry their
+  own option scope; unreleased ValueQ trials refuse capability-denied
+  effects; rewrite rule diagnostics keep the issuing head; Part stores
+  recheck a removed owner after the last selector; a doc-hidden
+  `with_vm_kernel!` macro compiles the local suffixes when another
+  dependency enabled the runtime VM, closing the mixed-build
+  missing-driver boundary. Seven pin audits (positives with discriminating
+  faults and independent negatives), 55 faults / 38 witnesses / 68 named
+  reds, 54 omission proofs, and the 130-case, 235-arity and 70-exit
+  matrices were calibrated in disposable copies. Gate P7-g1 (68 min):
+  plain 4,599/0/67, feature 4,639/0/67, four oracle arms 529/529 with
+  profile 858/858, identity byte-identical, rehearsal 1,193 closed / 4
+  adjudicated exemptions vs R3 and 21 closed / 0 new vs P6-g1, 1,025 due
+  cases, six parser-loss names proved serially, both focus tests, 9
+  native ZeroMQ. Boundary: no moves; the P7-vs-P6 census timing check
+  (matched median peak 1.0569x `replacepart-guarded-decline-fallback`, no
+  median >1.10x, no pair >2x) is not a P7 input and binds the D1 panel
+  re-measure under the confirmed P5 ruling; the complete stdlib cursor
+  install in the plain non-test build stays a D1 obligation; P4's
+  DeleteMissing item is closed. Records:
+  `.temp/vm-d/port/director/P7-boundary-adjudication.md`; checklist
+  `.temp/director/stage-d-checklist.md`.
+
 ## Standing engineering debt
 
 - Deep `Expr` trees constructed directly through the Rust API can overflow the
