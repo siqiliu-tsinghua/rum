@@ -707,6 +707,38 @@ v0.3.0 was tagged 2026-12-01 at `72b3e5d3`; release notes are in `CHANGELOG.md`.
   `.temp/vm-d/port/director/P9-boundary-adjudication.md`; checklist
   `.temp/director/stage-d-checklist.md`.
 
+  P10 landed 2026-12-15 at 9 files plus this TODO (nominal 16/4, stop
+  48/12; cdx dispatched 03:39 and finished 08:16, no filter event,
+  exit 0; the director applied the patch, read the full diff and gated
+  from source). Unlocalized failures and readiness on the fresh
+  selector rehearsal: all seven P10 names localized and closed. The VM
+  keyed-sort invalid-arity text now uses the canonical counted
+  formatters through an `associations/vm.rs` helper in
+  `structure_ops/ordering_sets/vm.rs`, with a two-wake suspended,
+  stepped and cancelled oracle witness; the public restore fixture
+  pairs its inner host session with the caller's engine
+  (`session::walker()/forced()`, clearing the outer seeds); the P4
+  wide-symbol rendering pin keeps its guest input and SHA-256 digest
+  when hash is absent by digesting the rendered bytes in the test
+  (`sha2` dev-dependency only, no registered Hash); ownership and
+  retention census refreshed (bodies 221->224, RET002 3043->3044). All
+  four P1-adjudicated restore names are green in the selector rehearsal
+  and P10's `name_gate` requires zero failures by name, no exemption.
+  Gate P10-g1 (3 h 10 min): plain 4,628/0/67, feature 4,670/0/67, four
+  oracle arms 532/532 with LP01 858/858, plain-hashless and
+  sim-hashless 4,670/0/67, identity byte-identical, selector rehearsal
+  4,670/0/67 (1,348 closed / 0 new vs R3, 5 closed / 0 new vs P9-g1,
+  four pinned-rehearsal names green, eight parser-loss names proved
+  serially, 1,417 due cases), D-card adapters and stack debug/release
+  green, shape four modes, rehearsal copy discarded, untouched shipping
+  selector and identity re-certified, 9 native ZeroMQ, warnings none.
+  The worker's sandbox denied loopback (nine native EPERM), certified
+  by the director host gate. Boundary: no moves; D1 is next with the P9
+  timing obligations, and the P6 boundary confirmation remains pending
+  with the user. Records:
+  `.temp/vm-d/port/director/P10-boundary-adjudication.md`; checklist
+  `.temp/director/stage-d-checklist.md`.
+
 ## Standing engineering debt
 
 - Deep `Expr` trees constructed directly through the Rust API can overflow the
