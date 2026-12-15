@@ -196,3 +196,11 @@ impl Cursor for Transform {
         }
     }
 }
+
+pub(crate) fn key_sort_arity_message(name: &str, count: usize, by: bool) -> String {
+    if by {
+        resumable::one_to_three_argument_count_message(name, count)
+    } else {
+        resumable::one_or_two_argument_count_message(name, count)
+    }
+}

@@ -268,13 +268,31 @@ fn wide_symbol_sort_matches_the_full_list_and_pinned_base_rendering() {
     );
 
     // Captured from the unmodified release CLI before replacing the comparator.
-    assert_eq!(
-        eval_to_string(
-            &mut session,
+    let pin = "b6cb5c1ec67c0fba1eeb7ff1f43f9e8bbe2e699631296f458b5984d2a0d50fae";
+    let outcome = session
+        .eval_text(
             "Hash[ToString[Sort[Reverse[Table[Symbol[StringJoin[\"brief360Wide\", ToString[i]]], {i, 1, 16000}]]]], \"SHA256\", \"HexString\"]",
-        ),
-        "\"b6cb5c1ec67c0fba1eeb7ff1f43f9e8bbe2e699631296f458b5984d2a0d50fae\""
-    );
+        )
+        .unwrap();
+    assert!(outcome.messages.is_empty());
+    #[cfg(feature = "hash")]
+    assert_eq!(outcome.value.to_string(), format!("\"{pin}\""));
+    #[cfg(not(feature = "hash"))]
+    {
+        use sha2::{Digest, Sha256};
+
+        // Hash stays symbolic. Check its evaluated input against the same pin.
+        let Expr::Call { head, args } = outcome.value else {
+            panic!("expected an uninstalled Hash call");
+        };
+        assert_eq!(head.as_ref(), &Expr::symbol("Hash"));
+        let [Expr::Atom(Atom::String(rendered)), algorithm, format] = args.as_ref() else {
+            panic!("expected the rendered list and both digest options");
+        };
+        assert_eq!(algorithm, &Expr::string("SHA256"));
+        assert_eq!(format, &Expr::string("HexString"));
+        assert_eq!(format!("{:x}", Sha256::digest(rendered.as_bytes())), pin);
+    }
 }
 
 #[test]

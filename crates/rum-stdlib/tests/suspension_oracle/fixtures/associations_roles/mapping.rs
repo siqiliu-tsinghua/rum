@@ -161,3 +161,72 @@ pub fn sort_by_ordering(entry: &str, v: Variant) -> Fixture {
         &association((1..=5).rev().map(|i| (i, (i * 10).to_string()))),
     )
 }
+
+#[cfg(feature = "suspension-vm")]
+#[test]
+fn key_sort_by_rejects_extra_operands_only_after_their_inputs() {
+    use super::super::super::{
+        descriptors::{Checks, Pause, accept},
+        support::{observe::Observation, session},
+        vm_family::cancel_at,
+    };
+    use rum_runtime::SessionRequestError;
+
+    let mut f = Fixture::new(
+        "KeySortBy.arity",
+        r#"KeySortBy[<|1->a|>, f, InputString["order"], InputString["extra"], x]"#,
+    );
+    f.configure = |s| s.enable_tracing(true);
+    f.expected_prints = Some(vec![]);
+    f.setup = "f[k_]:=AppendTo[Global`log,k]".into();
+    for prompt in ["order", "extra"] {
+        f.pauses.push(Pause {
+            kind: rum_runtime::RuntimeInputKind::InputString,
+            prompt: prompt.into(),
+            answer: prompt.into(),
+        });
+    }
+    f.expected_value = Some(r#"KeySortBy[Association[Rule[1, a]], f, "order", "extra", x]"#.into());
+    f.expected_log = Some("List[]".into());
+    f.pause_messages = Some(vec![vec![], vec![]]);
+    // The answers change the call. Its fixed-point pass sees the residual again.
+    f.expected_messages = Some(vec![
+        rum_runtime::RuntimeMessage {
+            symbol: "KeySortBy".into(),
+            tag: "argt".into(),
+            text: "KeySortBy called with 5 arguments; 1, 2, or 3 arguments are expected.".into(),
+        };
+        2
+    ]);
+
+    f.new_session = Some(session::walker);
+    let mut vm = f.clone();
+    vm.new_session = Some(session::forced);
+    for stop in 0..f.pauses.len() {
+        assert_eq!(cancel_at(&f, stop), cancel_at(&vm, stop));
+    }
+    let reference = accept(&f, Checks::ALL).unwrap();
+    let actual = accept(&vm, Checks::ALL).unwrap();
+    assert!(!reference.observation.trace.is_empty());
+    assert!(reference.observation.termination.is_none());
+    assert_eq!(reference.pauses, actual.pauses);
+    assert_eq!(reference.log, actual.log);
+    assert_eq!(reference.observation, actual.observation);
+
+    let mut s = vm.session();
+    for pause in &vm.pauses {
+        s.queue_input_response(&pause.answer);
+    }
+    s.vm_pause_handle().unwrap().request_pause();
+    let mut result = s.eval_request(&vm.source);
+    let mut steps = 0;
+    while matches!(&result, Err(failure) if failure.error == SessionRequestError::Paused) {
+        steps += 1;
+        assert!(steps < 10000);
+        result = s.resume_paused_vm_request(true);
+    }
+    assert!(steps > 1);
+    assert_eq!(Observation::from_output(&result), reference.observation);
+    session::empty_queue(&mut s).unwrap();
+    assert_eq!(s.eval_request("Global`log").unwrap().value, reference.log);
+}

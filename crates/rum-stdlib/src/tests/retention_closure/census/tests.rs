@@ -744,6 +744,9 @@ fn vm_reconstruction_and_comparison_retention_edges_are_inventoried() {
             || path.contains("/vm_cursors")
             || path.ends_with("/vm_local.rs")
             || path.ends_with("/associations/vm.rs")
+            || (path.ends_with("/associations/resumable.rs")
+                && (f.id.ends_with("::one_or_two_argument_count_message")
+                    || f.id.ends_with("::one_to_three_argument_count_message")))
             || path.ends_with("/associations/missing/vm.rs")
             || path.ends_with("/functional_ops/apply_map/vm.rs")
             || path.ends_with("/accounting_mode/options/terminal.rs")
@@ -832,10 +835,11 @@ fn vm_reconstruction_and_comparison_retention_edges_are_inventoried() {
     // P7: Include the installed tail builders, target traversal and option readers.
     // P8 includes the memory observation on a definition miss.
     // P9: Keep candidate identities across matcher and selected RHS cursors.
-    assert_eq!(bodies, 221);
+    // P10 includes the keyed sort diagnostic and both count formatters.
+    assert_eq!(bodies, 224);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 44), (Kind::RET002, 3043), (Kind::RET003, 81)])
+        BTreeMap::from([(Kind::RET001, 44), (Kind::RET002, 3044), (Kind::RET003, 81)])
     );
     // The inherent-method census stops at trait dispatch. Discover the
     // implementations that a saved cursor and its ordered batch plan can call.

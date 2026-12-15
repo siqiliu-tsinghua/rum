@@ -85,17 +85,7 @@ pub(crate) fn start(s: &mut Session, name: Symbol, args: SharedArgs) -> library:
     }
     if args.is_empty() || args.len() > 2 + usize::from(by) {
         let value = if keyed {
-            let msg = if by {
-                format!(
-                    "{n} called with {} arguments; between 1 and 3 arguments are expected.",
-                    args.len()
-                )
-            } else {
-                format!(
-                    "{n} called with {} arguments; 1 or 2 arguments are expected.",
-                    args.len()
-                )
-            };
+            let msg = crate::associations::vm::key_sort_arity_message(n, args.len(), by);
             s.invalid_call_with_message(n, &args, "argt", msg)
         } else if n == "ReverseSort" {
             s.invalid_call_with_exact_arg_count(n, &args, 1)

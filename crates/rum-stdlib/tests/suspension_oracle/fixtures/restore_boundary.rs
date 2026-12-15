@@ -71,14 +71,24 @@ fn restore(caller: &mut Session, _: &Expr, args: &SharedArgs) -> Result<Expr, Ev
         builder
             .with_config(providers.clone())
             .with_builtin_installer(move |s| {
-                if vm {
-                    let config = s.configuration();
-                    *s = Session::new_suspension_vm();
-                    s.apply_config(config);
-                    s.set_file_io(providers.file_io.clone());
-                    s.set_entropy_source(providers.entropy_source.clone());
-                    rum_stdlib::install_core(s);
-                }
+                use super::super::support::session;
+
+                let config = s.configuration();
+                *s = if vm {
+                    session::forced()
+                } else {
+                    session::walker()
+                };
+                // Both factories install core and seed the outer oracle. The
+                // snapshot must supply its own log in the new host session.
+                let cleared = s
+                    .eval_request("ClearAll[Global`log,Global`probe];ValueQ[Global`log]")
+                    .unwrap();
+                assert!(cleared.termination.is_none() && cleared.messages.is_empty());
+                assert_eq!(cleared.value, Expr::system_symbol("False"));
+                s.apply_config(config);
+                s.set_file_io(providers.file_io.clone());
+                s.set_entropy_source(providers.entropy_source.clone());
                 assert_eq!(s.vm_pause_handle().is_some(), vm);
             })
     };
