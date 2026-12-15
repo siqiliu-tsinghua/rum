@@ -770,7 +770,8 @@ v0.3.0 was tagged 2026-12-01 at `72b3e5d3`; release notes are in `CHANGELOG.md`.
   user. D2 is next (540/8, stop 1,620/24) with `GREEN_D1=D1-gate3` and
   the green gate directory immutable; historical `impl-p*` and old
   P8/P9/P10 gate build trees were cleaned (home free 285G -> 575G;
-  preserved logs in `.temp/vm-d/port/impl-preserved/`). Records:
+  stage briefs/logs and director adjudication notes remain under
+  `.temp/vm-d/port/`). Records:
   `.temp/vm-d/D1-gate3/`, `.temp/vm-d/port/director/D1-performance-repair.md`,
   `.temp/director/stage-d-checklist.md`.
 
