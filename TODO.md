@@ -739,6 +739,41 @@ v0.3.0 was tagged 2026-12-01 at `72b3e5d3`; release notes are in `CHANGELOG.md`.
   `.temp/vm-d/port/director/P10-boundary-adjudication.md`; checklist
   `.temp/director/stage-d-checklist.md`.
 
+  D1 landed 2026-12-16 at `59d70f18` (225 files plus this TODO; nominal
+  175/5, stop 525/15; the worker patch plus director performance repairs
+  and refreshed inventories). The default selector now constructs the
+  suspension VM; both engines compile in default and no-default builds,
+  the explicit legacy-walker constructor remains for the D1/D2 window,
+  and the suspension-vm feature spelling is inert until D2. Gate1
+  failed the panel (median +54%, 33 labels >2x); performance repairs
+  boxed large VM payloads, added fast symbol/cycle hashing, maintained
+  incremental frame stack bounds, poll and stability fast paths and
+  shallow/flat stable-data checks. Gate2 failed four runtime tests in
+  workspace (direct test frame-vector assignments bypassed the new
+  weights; layout expectations matched the old sizes); fixed with
+  `push_frame`/`replace_frames`, updated layout assertions, refreshed
+  ownership inventory and oracle/retention expectations. Gate
+  D1-gate3 (1 h 39 min): format, workspace 4,674/0/67, shape green in
+  both feature configurations (slots 10/0/1 each; std 67/0 each;
+  runtime 98/0), both-engine oracles 532/532 each in both hash
+  configurations with LP01 858/858 in all five modes, profiles,
+  adapters, stack debug/release, spike and images/sections green;
+  three fresh 120-label panel rounds against pinned walker `dab750bb...`
+  had medians -2.00/-1.70/-1.34% and zero labels >2x (watch labels
+  merge-nested-small 79.4/80.1/75.6, matchq-integer-fail
+  82.3/83.2/81.2, sort-default-wide 55.3/59.2/59.7). Default CLI
+  sha256 `0a813939e75795ba2fbf080181d6df9f161e7d861280185a4b9cb2445c67f81e`;
+  `.text` `9260f81d6bb3fbd555e8f0b93d4bfbec065678016fa5e90768ef44d579e6a6d5`
+  10,002,496 B; `.rodata`
+  `d9d70d38fcd1a671d121c181fd0d7f08b9479efc365fa4d8ca6a8f2363e92f9f`
+  395,556 B. The P6 boundary confirmation remains pending with the
+  user. D2 is next (540/8, stop 1,620/24) with `GREEN_D1=D1-gate3` and
+  the green gate directory immutable; historical `impl-p*` and old
+  P8/P9/P10 gate build trees were cleaned (home free 285G -> 575G;
+  preserved logs in `.temp/vm-d/port/impl-preserved/`). Records:
+  `.temp/vm-d/D1-gate3/`, `.temp/vm-d/port/director/D1-performance-repair.md`,
+  `.temp/director/stage-d-checklist.md`.
+
 ## Standing engineering debt
 
 - Deep `Expr` trees constructed directly through the Rust API can overflow the
