@@ -1,5 +1,5 @@
 use rum_core::{Atom, Expr};
-use rum_runtime::{CapabilityPolicy, RequestCancelHandle, Session};
+use rum_runtime::{CapabilityPolicy, RequestCancelHandle, Session, SessionConfig};
 use std::any::Any;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
@@ -17,10 +17,8 @@ use crate::model::{
     synthesized_host_failure,
 };
 
-#[cfg(feature = "suspension-vm")]
 #[path = "session/vm.rs"]
 mod vm;
-#[cfg(feature = "suspension-vm")]
 pub use vm::{HostVmOutcome, HostVmSession};
 
 /// Builder for [`HostSession`].
@@ -31,8 +29,6 @@ pub use vm::{HostVmOutcome, HostVmSession};
 #[derive(Clone, Debug)]
 pub struct HostSessionBuilder {
     config: HostConfig,
-    #[cfg(feature = "suspension-vm")]
-    suspension_vm: bool,
 }
 
 impl Default for HostSessionBuilder {
@@ -46,8 +42,6 @@ impl HostSessionBuilder {
     pub fn new() -> Self {
         Self {
             config: HostConfig::default(),
-            #[cfg(feature = "suspension-vm")]
-            suspension_vm: false,
         }
     }
 
@@ -93,11 +87,20 @@ impl HostSessionBuilder {
 
     /// Builds a new host session from the builder configuration.
     pub fn build(self) -> HostSession {
-        let session = HostSession::build_inner_session(
-            &self.config,
-            #[cfg(feature = "suspension-vm")]
-            self.suspension_vm,
-        );
+        self.build_with(Session::with_config)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn build_legacy_for_test(self) -> HostSession {
+        self.build_with(|config| {
+            let mut session = Session::new_legacy_walker();
+            session.apply_config(config);
+            session
+        })
+    }
+
+    fn build_with(self, construct: fn(SessionConfig) -> Session) -> HostSession {
+        let session = HostSession::build_inner_session(&self.config, construct);
         let install_core_builtins = self.config.install_core_builtins;
 
         HostSession {
@@ -178,18 +181,11 @@ impl HostSession {
 
     fn build_inner_session(
         config: &HostConfig,
-        #[cfg(feature = "suspension-vm")] suspension_vm: bool,
+        construct: fn(SessionConfig) -> Session,
     ) -> Session {
-        #[cfg(not(feature = "suspension-vm"))]
-        let mut session = Session::with_config(config.runtime_config());
-        #[cfg(feature = "suspension-vm")]
-        let mut session = if suspension_vm {
-            // Mirror with_config even on the explicit VM: only the optional
-            // installer below may supply the catalog.
-            Session::suspension_vm_with_config(config.runtime_config())
-        } else {
-            Session::with_config(config.runtime_config())
-        };
+        // Both constructors start empty. Only the optional installer below
+        // supplies a catalog, before any downstream overrides.
+        let mut session = construct(config.runtime_config());
         session.set_file_io(config.file_io.clone());
         session.set_entropy_source(config.entropy_source.clone());
 
@@ -215,11 +211,7 @@ impl HostSession {
     /// poisoned by a caught panic, reset clears the poisoned flag.
     /// Dropping a suspended request during reset runs no guest cleanup.
     pub fn reset(&mut self) {
-        self.session = Self::build_inner_session(
-            &self.config,
-            #[cfg(feature = "suspension-vm")]
-            false,
-        );
+        self.session = Self::build_inner_session(&self.config, Session::with_config);
         self.poisoned = false;
         self.owns_eval_timeout = false;
     }
@@ -763,7 +755,6 @@ impl HostSession {
                 // owns its deadline. Completion, failure, and cancellation via
                 // any guest-code entrypoint release it at this shared boundary.
                 if self.session.pending_input_request().is_none() {
-                    #[cfg(feature = "suspension-vm")]
                     if self.session.vm_paused() {
                         return outcome;
                     }
@@ -789,6 +780,11 @@ impl HostSession {
             |_session| panic!("host panic boundary test"),
             panic_eval_outcome,
         )
+    }
+
+    #[cfg(test)]
+    pub(crate) fn runtime_for_test(&mut self) -> &mut Session {
+        &mut self.session
     }
 
     #[cfg(test)]

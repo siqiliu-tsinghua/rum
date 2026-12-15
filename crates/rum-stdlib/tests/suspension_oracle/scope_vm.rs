@@ -110,8 +110,9 @@ fn input_inside_retiring_cleanup_retires_the_nested_owner_first() {
         let mut session = if vm {
             Session::new_suspension_vm()
         } else {
-            Session::new()
+            Session::new_legacy_walker()
         };
+        assert_eq!(session.vm_pause_handle().is_some(), vm);
         rum_stdlib::install_core(&mut session);
         session.eval_request("order={};tail=0").unwrap();
         let source = r#"WithCleanup[WithCleanup[InputString["body"], WithCleanup[(AppendTo[order,1];InputString["cleanup"];tail++),AppendTo[order,2]]], AppendTo[order,3]]"#;
@@ -198,8 +199,9 @@ fn catch_evaluates_computed_tag_forms_after_the_throw() {
         let mut session = if vm {
             Session::new_suspension_vm()
         } else {
-            Session::new()
+            Session::new_legacy_walker()
         };
+        assert_eq!(session.vm_pause_handle().is_some(), vm);
         rum_stdlib::install_core(&mut session);
         let source = r#"Catch[Throw[73,"match"],(InputString["form"]; "match")]"#;
         let pause = session.eval_request(source).unwrap_err();
@@ -220,8 +222,9 @@ fn trace_collects_calls_compiled_before_capture() {
         let mut session = if vm {
             Session::new_suspension_vm()
         } else {
-            Session::new()
+            Session::new_legacy_walker()
         };
+        assert_eq!(session.vm_pause_handle().is_some(), vm);
         rum_stdlib::install_core(&mut session);
         observations.push(session.eval_request(source).unwrap());
     }

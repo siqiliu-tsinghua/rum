@@ -84,7 +84,6 @@ impl Session {
         self.drive_input_request(request)
     }
 
-    #[cfg(any(test, feature = "suspension-vm"))]
     pub(in crate::runtime) fn vm_input_text(&mut self, args: &[Expr]) -> Result<Expr, EvalError> {
         match self.compile_input_request("Input", args, "?".into()) {
             Ok(request) => self.drive_input_request(request),
@@ -513,7 +512,6 @@ impl crate::runtime::suspension::SuspensionFrame for ResumeInputAfterTextSuspens
     }
 }
 
-#[cfg(any(test, feature = "suspension-vm"))]
 impl Session {
     pub(in crate::runtime) fn vm_dialog_body(&mut self, args: &[Expr]) -> Result<Expr, Expr> {
         let config = match self.compile_dialog_call(args) {
@@ -546,7 +544,6 @@ impl Session {
 fn wait_for_pause(_session: &Session, duration: Duration) -> Result<(), EvalError> {
     // A suspended request keeps its absolute deadline. Bound the
     // uninterruptible part of a native Pause on the resumed VM too.
-    #[cfg(any(test, feature = "suspension-vm"))]
     if _session.engine.enabled()
         && (_session.interrupt_armed || _session.current_time_deadline.is_some())
     {

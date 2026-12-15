@@ -83,6 +83,7 @@ impl Machine {
                 && matches!(name.name(), "Length" | "SameQ")
                 && args.iter().all(|arg| plain_data(s, arg))
         {
+            self.publish_output_caller(s, name);
             self.values.push(dispatch(s, name, args.into())?);
             return Ok(());
         }
@@ -97,6 +98,7 @@ impl Machine {
         // expose a tag that was not a direct operand before flattening.
         let args = s.normalize_call_args_shared(&head, args.into(), attrs);
         if !may_have_tag(s, &args) {
+            self.publish_output_caller(s, name);
             self.values.push(dispatch(s, name, args)?);
             return Ok(());
         }
@@ -105,6 +107,7 @@ impl Machine {
             match structural_upvalue(s, &head, &args, self.child_profile(profile))? {
                 Structural::Hit(rhs) => return self.push_rule_rhs(s, rhs),
                 Structural::Miss => {
+                    self.publish_output_caller(s, name);
                     self.values.push(dispatch(s, name, args)?);
                     return Ok(());
                 }

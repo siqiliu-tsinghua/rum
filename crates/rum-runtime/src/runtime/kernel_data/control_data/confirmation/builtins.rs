@@ -527,7 +527,6 @@ impl Session {
     }
 }
 
-#[cfg(any(test, feature = "suspension-vm"))]
 impl Session {
     pub(in crate::runtime) fn vm_confirm_match_info(args: &SharedArgs) -> Option<Expr> {
         args.get(2)

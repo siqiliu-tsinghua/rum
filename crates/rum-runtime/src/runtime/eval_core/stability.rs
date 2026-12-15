@@ -83,7 +83,7 @@ impl Session {
         bloom: StabilityBloom,
     ) -> Option<(bool, StabilityBloom)> {
         let symbol = expr_as_symbol(head)?;
-        if !self.literal_data_eligible(symbol) {
+        if !self.literal_data_eligible(symbol, args) {
             return None;
         }
 
@@ -95,7 +95,7 @@ impl Session {
             }
             "HoldAllComplete" | "HoldComplete" => Some((true, bloom)),
             "Function" | "Hold" | "HoldAll" | "HoldPattern" => {
-                Some((hold_all_literal_args_are_stable(args), bloom))
+                Some(hold_literal_stability_with_bloom(args, bloom))
             }
             "Rule" => Some(self.rule_data_stability_with_bloom(args, bloom)),
             "RuleDelayed" => Some(self.rule_delayed_data_stability_with_bloom(args, bloom)),
@@ -111,7 +111,7 @@ impl Session {
         remaining_depth: usize,
     ) -> Option<(bool, StabilityBloom)> {
         let symbol = expr_as_symbol(head)?;
-        if !self.literal_data_eligible(symbol) {
+        if !self.literal_data_eligible(symbol, args) {
             return None;
         }
 
@@ -133,7 +133,7 @@ impl Session {
             ),
             "HoldAllComplete" | "HoldComplete" => Some((true, bloom)),
             "Function" | "Hold" | "HoldAll" | "HoldPattern" => {
-                Some((hold_all_literal_args_are_stable(args), bloom))
+                Some(hold_literal_stability_with_bloom(args, bloom))
             }
             "Rule" => Some(self.rule_data_stability_with_bloom_association_rooted(
                 args,
@@ -561,16 +561,27 @@ impl Session {
     /// A literal shortcut must not hide a live VM call in a returned
     /// expression (for example the wrapper constructed by Extract).
     #[inline(always)]
-    fn literal_data_eligible(&self, symbol: &Symbol) -> bool {
+    fn literal_data_eligible(&self, symbol: &Symbol, args: &[Expr]) -> bool {
         if symbol.context() != SYSTEM_CONTEXT {
             return false;
         }
-        #[cfg(any(test, feature = "suspension-vm"))]
-        if self.vm_hold_requires_dispatch(*symbol) {
+        if self.vm_hold_requires_dispatch(*symbol, args) {
             return false;
         }
         true
     }
+}
+
+fn hold_literal_stability_with_bloom(
+    args: &[Expr],
+    mut bloom: StabilityBloom,
+) -> (bool, StabilityBloom) {
+    for symbol in crate::runtime::collect_upvalue_candidate_symbols(args) {
+        bloom.union_assign(
+            crate::runtime::evaluation_cache::stability::symbol_stability_bloom(&symbol),
+        );
+    }
+    (hold_all_literal_args_are_stable(args), bloom)
 }
 
 #[inline(never)]

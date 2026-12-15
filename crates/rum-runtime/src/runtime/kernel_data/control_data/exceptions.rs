@@ -159,7 +159,6 @@ impl Session {
         &mut self,
         args: &SharedArgs,
     ) -> Result<Expr, EvalError> {
-        #[cfg(any(test, feature = "suspension-vm"))]
         if let Some(result) = self.vm_delegate_exceptions(args) {
             return result;
         }
@@ -577,7 +576,5 @@ const _: fn() = || {
     traces::<SuspendedExceptionDispatch>();
 };
 
-#[cfg(any(test, feature = "suspension-vm"))]
 mod vm;
-#[cfg(any(test, feature = "suspension-vm"))]
 pub(in crate::runtime) use vm::VmExceptions;

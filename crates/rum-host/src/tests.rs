@@ -3,6 +3,8 @@ mod common;
 mod capability_profiles;
 mod editor_surface;
 mod eval_contract;
+mod interrupt_latency;
 mod option_rule;
 mod session_lifecycle;
 mod typed_bridge;
+mod vm_cutover;

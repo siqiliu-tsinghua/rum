@@ -107,7 +107,10 @@ pub(super) fn resume(s: &mut Session, phase: Phase, result: Outcome) -> Result<N
                         {
                             catch_form(s, e, handler, s.normalize_match_expr(form))
                         } else {
-                            Ok(Next::Eval(form.clone(), Phase::CatchForm(e, handler)))
+                            Ok(Next::Eval(
+                                form.clone(),
+                                Phase::CatchForm(Box::new(e), handler),
+                            ))
                         }
                     }
                 }
@@ -116,13 +119,13 @@ pub(super) fn resume(s: &mut Session, phase: Phase, result: Outcome) -> Result<N
         },
         Phase::CatchForm(e, handler) => {
             let form = s.normalize_match_expr(&result?);
-            catch_form(s, e, handler, form)
+            catch_form(s, *e, handler, form)
         }
         Phase::CatchMatch(e, handler) => {
-            caught(e, handler, is_system_symbol_name(&result?, "True"))
+            caught(*e, handler, is_system_symbol_name(&result?, "True"))
         }
-        Phase::Exceptions(cursor) => cursor.resume(s, result),
-        Phase::Sow(cursor) => cursor.advance(s, Some(result?)),
+        Phase::Exceptions(cursor) => (*cursor).resume(s, result),
+        Phase::Sow(cursor) => (*cursor).advance(s, Some(result?)),
         Phase::Reap => {
             let scope = s
                 .pop_accounted_reap_scope()
@@ -178,7 +181,7 @@ fn catch_form(
         return Err(e);
     };
     let (test, _) = pattern(s, &form, tag)?;
-    Ok(Next::Eval(test, Phase::CatchMatch(e, handler)))
+    Ok(Next::Eval(test, Phase::CatchMatch(Box::new(e), handler)))
 }
 fn caught(e: EvalError, handler: Option<Expr>, matched: bool) -> Result<Next, EvalError> {
     if !matched {
@@ -222,7 +225,7 @@ impl Sow {
         while let Some(scope) = s.reap_scopes.get(self.scope) {
             if let Some(p) = scope.patterns.get(self.pattern).cloned() {
                 let (test, _) = pattern(s, &p, &self.tag)?;
-                return Ok(Next::Eval(test, Phase::Sow(self)));
+                return Ok(Next::Eval(test, Phase::Sow(Box::new(self))));
             }
             self.scope += 1;
             self.pattern = 0;

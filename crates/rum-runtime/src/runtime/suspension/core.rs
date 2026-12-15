@@ -30,11 +30,7 @@ use storage::FrameStorage;
 
 type DynSuspensionFrame = dyn SuspensionFrame;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-#[cfg_attr(
-    any(test, feature = "suspension-vm"),
-    derive(rum_derive::FrameRootTrace)
-)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, rum_derive::FrameRootTrace)]
 pub(in crate::runtime) struct SuspensionGeneration(u64);
 
 pub(in crate::runtime) struct SuspendedEvaluation {
@@ -112,7 +108,6 @@ pub trait SuspensionFrame: FrameRootTrace + FrameAbandon + Send + Sync + 'static
         outcome: Result<Expr, EvalError>,
     ) -> FrameAction;
 
-    #[cfg(any(test, feature = "suspension-vm"))]
     fn vm_role(&self) -> VmRole {
         VmRole::Native
     }
@@ -519,7 +514,6 @@ impl Session {
     }
 
     /// The VM owns one continuation at a host breakpoint, with no guest input request.
-    #[cfg(any(test, feature = "suspension-vm"))]
     pub(in crate::runtime) fn begin_vm_pause(&mut self) {
         let environment = self.capture_guest_form_environment();
         let stack = self.evaluation_stack.clone();
@@ -536,7 +530,6 @@ impl Session {
     /// A single VM continuation can bypass the general queue driver.
     /// Take its owner before the next segment installs either kind of wait.
     /// A mixed queue must keep the caller parked until its consumer runs.
-    #[cfg(any(test, feature = "suspension-vm"))]
     pub(in crate::runtime) fn resume_lone_vm(
         &mut self,
         reply: Option<(RuntimeInputKind, impl Into<String>)>,
@@ -783,7 +776,6 @@ impl Session {
                 }
                 Err(EvalError::InputRequired { request })
             }
-            #[cfg(any(test, feature = "suspension-vm"))]
             Ok(Err(EvalError::VmPaused)) => {
                 if let Some(displaced) = displaced_guest_environment {
                     displaced.restore(self);
@@ -799,9 +791,8 @@ impl Session {
 
     /// Host input wakes check cancel/deadline before converting or delivering
     /// the reply. Kept separate from the generic typed resume so its slot
-    /// validation order is unchanged. The default build does not compile it.
+    /// validation order is unchanged.
     #[inline(always)]
-    #[cfg(any(test, feature = "suspension-vm"))]
     fn resume_suspended_slot_host_input<O: SlotValue>(
         &mut self,
         input: Option<(RuntimeInputKind, impl Into<String>)>,
@@ -875,7 +866,6 @@ impl Session {
                 }
                 Err(EvalError::InputRequired { request })
             }
-            #[cfg(any(test, feature = "suspension-vm"))]
             Ok(Err(EvalError::VmPaused)) => {
                 if let Some(displaced) = displaced_guest_environment {
                     displaced.restore(self);
@@ -933,7 +923,6 @@ mod occurrence_memory {
     crate::runtime::debug_tools::resources::occurrence::suspension::define_oracle!();
 }
 
-#[cfg(any(test, feature = "suspension-vm"))]
 impl<'a> AbandonmentContext<'a> {
     pub(in crate::runtime) fn vm_fault(session: &'a mut Session) -> Self {
         Self {
@@ -943,7 +932,6 @@ impl<'a> AbandonmentContext<'a> {
     }
 }
 
-#[cfg(any(test, feature = "suspension-vm"))]
 impl AbandonmentContext<'_> {
     #[cfg(test)]
     pub(in crate::runtime) fn notify_vm_retirement(&self, key: crate::runtime::vm::oracle::Key) {
@@ -965,7 +953,6 @@ impl AbandonmentContext<'_> {
     }
 }
 
-#[cfg(any(test, feature = "suspension-vm"))]
 #[doc(hidden)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum VmRole {
@@ -978,7 +965,6 @@ impl SuspendedEvaluation {
     #[inline(always)]
     fn pop_legacy_with_markers(&mut self) -> Arc<DynSuspensionFrame> {
         let frame = self.frames.pop_front_legacy();
-        #[cfg(any(test, feature = "suspension-vm"))]
         if matches!(frame.vm_role(), VmRole::Machine(_)) {
             // Each park arms the live scopes anew. The old guards have finished
             // their lifetime when the machine consumes its incoming result.
@@ -992,10 +978,8 @@ impl SuspendedEvaluation {
     }
 }
 
-#[cfg(any(test, feature = "suspension-vm"))]
 mod vm_wake;
 
-#[cfg(any(test, feature = "suspension-vm"))]
 impl Session {
     fn park_vm_caller_suffix(&mut self) -> Result<(), EvalError> {
         let mut nested = self
@@ -1022,7 +1006,6 @@ impl Session {
     #[inline]
     fn frame_insertion_context(&mut self, _frame: &impl SuspensionFrame) -> ResumeContext {
         let context = self.resume_context();
-        #[cfg(any(test, feature = "suspension-vm"))]
         match _frame.vm_role() {
             VmRole::Native => self.reserve_vm_child(),
             role => {
@@ -1056,7 +1039,6 @@ impl Session {
 
     #[inline]
     fn typed_insertion_context(&mut self) -> ResumeContext {
-        #[cfg(any(test, feature = "suspension-vm"))]
         self.reserve_vm_child();
         self.resume_context()
     }

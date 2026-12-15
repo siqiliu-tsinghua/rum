@@ -908,7 +908,6 @@ fn option_symbol_matches(expr: &Expr, option_name: &str) -> bool {
     }
 }
 
-#[cfg(any(test, feature = "suspension-vm"))]
 impl Session {
     pub(in crate::runtime) fn vm_replace_depth(expr: &Expr, heads: bool) -> usize {
         replace_expr_depth_for_heads(expr, heads)

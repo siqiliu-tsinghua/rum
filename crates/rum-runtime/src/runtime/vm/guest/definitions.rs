@@ -42,7 +42,7 @@ pub(in crate::runtime::vm) fn own_guard(
         )
         && !program.scalar_observed(s)
     {
-        Phase::ScalarGuard(name, body.clone(), first.clone())
+        Phase::ScalarGuard(name, body.clone(), Box::new(first.clone()))
     } else {
         Phase::OwnGuard(name, body.clone(), guards.to_vec().into(), 1)
     };
@@ -294,8 +294,25 @@ fn structural_scan(
 }
 
 fn options_definition(lhs: &Expr) -> bool {
-    matches!(lhs,Expr::Call{head,args} if expr_as_symbol(head).is_some_and(|s|!s.is_system())
-        && matches!(args.as_ref(),[p] if matches!(call_items_with_head(p,&system_expr("OptionsPattern")),Some([]))))
+    let Expr::Call { head, args } = lhs else {
+        return false;
+    };
+    if expr_as_symbol(head).is_none_or(Symbol::is_system) {
+        return false;
+    }
+    let [pattern] = args.as_ref() else {
+        return false;
+    };
+    matches!(
+        pattern,
+        Expr::Call { head: pattern_head, args: pattern_args }
+            if pattern_args.is_empty()
+                && matches!(
+                    pattern_head.as_ref(),
+                    Expr::Atom(Atom::Symbol(symbol))
+                        if symbol.is_system() && symbol.name() == "OptionsPattern" && symbol.identity().is_none()
+                )
+    )
 }
 
 impl Machine {

@@ -383,7 +383,6 @@ const _: fn() = || {
     assert_traces::<MergeSortState<Expr, Expr>>();
 };
 
-#[cfg(any(test, feature = "suspension-vm"))]
 pub(super) mod vm {
     use super::*;
     use rum_runtime::kernel_api::vm_reconstruct::library::{self, Cursor, Next};

@@ -269,15 +269,19 @@ impl Prepared {
                 };
                 match s.vm_held_update(name, &args, part)? {
                     Ok((store, expr)) => {
-                        self.work.push(Work::StoreUpdate(store));
-                        return Ok(Step::Evaluate(expr));
+                        if !s.vm_trace_passes() && super::literal::literal_value(s, &expr) {
+                            values.push(store.commit(s, expr)?);
+                        } else {
+                            self.work.push(Work::StoreUpdate(Box::new(store)));
+                            return Ok(Step::Evaluate(expr));
+                        }
                     }
                     Err(result) => values.push(result),
                 }
             }
             Work::StoreUpdate(store) => {
                 let value = pop(values, self.base)?;
-                values.push(store.commit(s, value)?);
+                values.push((*store).commit(s, value)?);
             }
             Work::AssociationPart(name, args, owner, count) => {
                 let selectors =
@@ -307,14 +311,15 @@ impl Prepared {
                 } else {
                     // The outer call is ready, NOT raw syntax. The machine
                     // consumes its captured application at this child issue.
-                    self.work.push(Work::StoreAssociation(name, args, prepared));
+                    self.work
+                        .push(Work::StoreAssociation(name, args, Box::new(prepared)));
                     return Ok(Step::Evaluate(lhs));
                 }
             }
             Work::StoreAssociation(name, args, prepared) => {
                 let value = pop(values, self.base)?;
                 values.push(
-                    association_stage(s, name, &args, AssociationStage::Store(prepared, value))?
+                    association_stage(s, name, &args, AssociationStage::Store(*prepared, value))?
                         .ok_or_else(|| error("missing association store result"))?,
                 );
             }

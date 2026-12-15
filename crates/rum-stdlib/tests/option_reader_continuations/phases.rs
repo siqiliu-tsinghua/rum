@@ -449,7 +449,6 @@ fn save_leaves_compression_unread() {
     assert_eq!(files.0.lock().unwrap().len(), 1);
 }
 
-#[cfg(feature = "suspension-vm")]
 #[test]
 fn dumpsave_checks_current_write_permission_after_compression_input() {
     use rum_runtime::{Capability, CapabilityPolicy, Session, SessionRequestError};

@@ -369,11 +369,7 @@ impl<'a> IntoIterator for &'a ReapBucketGroup {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-#[cfg_attr(
-    any(test, feature = "suspension-vm"),
-    derive(rum_derive::FrameRootTrace)
-)]
+#[derive(Clone, Debug, PartialEq, Eq, rum_derive::FrameRootTrace)]
 pub(in crate::runtime) struct ReapScope {
     pub(in crate::runtime) patterns: Vec<Expr>,
     pub(in crate::runtime) pattern_list_form: bool,
@@ -381,11 +377,7 @@ pub(in crate::runtime) struct ReapScope {
     pub(in crate::runtime) buckets_by_pattern: Vec<ReapBucketGroup>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-#[cfg_attr(
-    any(test, feature = "suspension-vm"),
-    derive(rum_derive::FrameRootTrace)
-)]
+#[derive(Clone, Debug, PartialEq, Eq, rum_derive::FrameRootTrace)]
 pub(in crate::runtime) struct MonitorScope {
     pub(in crate::runtime) display_expr: Expr,
     pub(in crate::runtime) evaluation_monitor: Option<Expr>,
@@ -579,7 +571,6 @@ pub enum EvalError {
     Continue,
     #[error("Exit[{code}]")]
     Exit { code: i64 },
-    #[cfg(any(test, feature = "suspension-vm"))]
     #[error("paused at a VM instruction boundary")]
     VmPaused,
     #[error("{request}")]
@@ -588,7 +579,6 @@ pub enum EvalError {
     NestedEvaluationInputBoundary,
     #[error("uncaught exception: {exception}")]
     ExceptionThrown { exception: Expr },
-    #[cfg(any(test, feature = "suspension-vm"))]
     #[doc(hidden)]
     #[error("suspension VM: {0}")]
     VmError(String),
@@ -619,7 +609,12 @@ impl EvalError {
 }
 
 impl Session {
+    #[cfg(test)]
     pub(in crate::runtime) fn empty() -> Self {
+        Self::empty_with_engine(vm::Engine::selected())
+    }
+
+    fn empty_with_engine(engine: vm::Engine) -> Self {
         Self {
             accounting_route: None,
             builtins: BuiltinSpecMap::default(),
@@ -720,23 +715,37 @@ impl Session {
             interrupt_poll_counter: 0,
             capability_policy: CapabilityPolicy::unrestricted(),
             value_q_effect_suppression_active: false,
-            engine: vm::Engine::WALKER,
+            engine,
         }
     }
-}
 
-impl Default for Session {
-    fn default() -> Self {
-        let mut session = Self::empty();
-        for spec in core_builtin_specs() {
-            session.register_builtin(*spec);
-        }
+    pub(in crate::runtime) fn configured_on(config: SessionConfig, engine: vm::Engine) -> Self {
+        let mut session = Self::empty_with_engine(engine);
+        session.apply_config(config);
+        session
+    }
+
+    pub(in crate::runtime) fn new_on(engine: vm::Engine) -> Self {
+        let mut session = Self::empty_with_engine(engine);
+        // Attest only the trusted kernel registrations. Later installers and
+        // downstream replacements each retain their own binding generation.
+        session.bind_core_vm_builtins(|session| {
+            for spec in core_builtin_specs() {
+                session.register_builtin(*spec);
+            }
+        });
         #[cfg(test)]
         test_builtins::register_test_arithmetic_builtins(&mut session);
         #[cfg(test)]
         crate::runtime::tests::install_test_file_io(&mut session);
 
         session
+    }
+}
+
+impl Default for Session {
+    fn default() -> Self {
+        Self::new_on(vm::Engine::selected())
     }
 }
 

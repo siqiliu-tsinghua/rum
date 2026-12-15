@@ -8,7 +8,7 @@ pub(in crate::runtime) struct VmDelete {
 }
 
 pub(in crate::runtime) enum DeleteStep {
-    Match(Expr, Expr, VmDelete),
+    Match(Expr, Expr),
     Complete(Expr),
 }
 
@@ -68,7 +68,7 @@ impl VmDelete {
     }
 
     pub(in crate::runtime) fn step(
-        mut self,
+        &mut self,
         s: &mut Session,
         matched: bool,
     ) -> Result<DeleteStep, EvalError> {
@@ -103,7 +103,7 @@ impl VmDelete {
                     let exhausted = self.state.traversal.limit_reached(deleted_before);
                     if !exhausted && self.state.traversal.levels.matches(level, depth) {
                         self.pending = Some((expr.clone(), depth, subtree_start, deleted_before));
-                        return Ok(DeleteStep::Match(self.state.pattern.clone(), expr, self));
+                        return Ok(DeleteStep::Match(self.state.pattern.clone(), expr));
                     }
                     completed = Some(DeleteCasesOutcome {
                         result: DeleteCasesResult::Keep(expr),

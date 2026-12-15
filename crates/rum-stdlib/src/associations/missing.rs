@@ -2,10 +2,7 @@ use rum_runtime::kernel_api::{FrameRootTrace, FrameRootVisitor};
 mod resume_frames;
 mod target;
 mod traversal;
-#[cfg(any(test, feature = "suspension-vm"))]
 pub(crate) mod vm;
-#[cfg(not(any(test, feature = "suspension-vm")))]
-rum_runtime::with_vm_kernel! { pub(crate) mod vm; }
 use resume_frames::*;
 use target::*;
 use traversal::*;

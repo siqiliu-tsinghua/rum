@@ -71,7 +71,7 @@ pub(in crate::runtime) fn symbol_stability_bloom_bit(symbol: &Symbol) -> u128 {
     1u128 << (mix >> 57)
 }
 
-fn symbol_stability_bloom(symbol: &Symbol) -> StabilityBloom {
+pub(in crate::runtime) fn symbol_stability_bloom(symbol: &Symbol) -> StabilityBloom {
     let bit = symbol_stability_bloom_bit(symbol);
     if symbol_uses_generated_stability_bloom(symbol) {
         StabilityBloom::generated(bit)

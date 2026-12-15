@@ -2,7 +2,7 @@
 //! as structured output so the builder's active path cannot mask a lost caller.
 use super::support::Flags;
 use crate::runtime::{
-    EvalError, Expr, Session, TraceEvent, model::OutputMark, profiling::logical::test_support, vm,
+    EvalError, Expr, Session, TraceEvent, model::OutputMark, profiling::logical::test_support,
 };
 
 fn trace(
@@ -13,10 +13,11 @@ fn trace(
     source: &str,
     replies: &[(&str, &str)],
 ) -> (Expr, Vec<TraceEvent>, Vec<usize>) {
-    let mut s = Session::new_suspension_vm();
-    if !vm {
-        s.engine = vm::Engine::WALKER;
-    }
+    let mut s = if vm {
+        Session::new_suspension_vm()
+    } else {
+        Session::new_legacy_walker()
+    };
     assert_eq!(s.engine.enabled(), vm);
     for setup in setup.lines() {
         s.eval_request(setup).unwrap();

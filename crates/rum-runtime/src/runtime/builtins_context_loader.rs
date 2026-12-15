@@ -505,5 +505,4 @@ fn begin_package_context_path(target_context: &str, dependencies: &[String]) -> 
     path
 }
 
-#[cfg(any(test, feature = "suspension-vm"))]
 pub(in crate::runtime) mod vm;

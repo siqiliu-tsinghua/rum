@@ -37,7 +37,6 @@ struct Entry {
 }
 
 fn entries(text: &str) -> Result<Vec<Entry>, String> {
-    let layout = super::layout::Layout::current();
     let mut lines = text.lines();
     if lines.next() != Some(HEADER) {
         return Err("invalid host payload ledger header".into());
@@ -65,8 +64,7 @@ fn entries(text: &str) -> Result<Vec<Entry>, String> {
                 "PublicInput" => Disposition::PublicInput,
                 other => return Err(format!("unknown disposition {other}: {line}")),
             };
-            let mut row = columns[..5].join("\t");
-            layout.relocate(std::slice::from_mut(&mut row));
+            let row = columns[..5].join("\t");
             Ok(Entry {
                 row,
                 disposition,

@@ -338,7 +338,6 @@ impl crate::runtime::suspension::TypedFrame for EvaluateStoredOwnValueSuspension
     }
 }
 
-#[cfg(any(test, feature = "suspension-vm"))]
 impl Session {
     pub(in crate::runtime) fn vm_context_symbol(
         &mut self,

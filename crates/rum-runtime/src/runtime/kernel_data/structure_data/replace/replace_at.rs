@@ -431,7 +431,6 @@ impl crate::runtime::suspension::SuspensionFrame for ResumeSuspendedReplaceAtPat
     }
 }
 
-#[cfg(any(test, feature = "suspension-vm"))]
 impl Session {
     pub(in crate::runtime) fn vm_replace_at_operator(rules: Expr, pos: Expr) -> Expr {
         replace_at_operator_form(rules, pos)

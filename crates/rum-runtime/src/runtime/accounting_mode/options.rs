@@ -241,5 +241,4 @@ impl<M: Mode> OptionState<M> {
     }
 }
 
-#[cfg(any(test, feature = "suspension-vm"))]
 mod terminal;

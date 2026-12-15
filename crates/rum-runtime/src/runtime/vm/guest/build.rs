@@ -191,11 +191,18 @@ impl Machine {
         if !name.is_system() && self.scoped_options_call(s, name, &args, profile)? {
             return Ok(());
         }
-        if (s.has_up_value_definitions && !attrs.contains(Attribute::HoldAllComplete))
-            || s.definitions
-                .get(&name)
-                .is_some_and(|d| !d.down_values.is_empty())
-        {
+        let scan_upvalues = s.has_up_value_definitions
+            && !attrs.contains(Attribute::HoldAllComplete)
+            && args.iter().any(|arg| {
+                crate::runtime::upvalue_tag_symbol_at_position(arg)
+                    .and_then(|symbol| s.definitions.get(symbol))
+                    .is_some_and(|d| !d.up_values.is_empty())
+            });
+        let scan_downvalues = s
+            .definitions
+            .get(&name)
+            .is_some_and(|d| !d.down_values.is_empty());
+        if scan_upvalues || scan_downvalues {
             return self.scan_prepared(s, head, args, Some((name, restore)));
         }
         // Explicit observations walk even an unarmed machine. Preserve
@@ -205,6 +212,7 @@ impl Machine {
             s.set_vm_active_bytes(enclosing.saturating_add(self.payload_bytes()));
             enclosing
         });
+        self.publish_output_caller(s, name);
         let result = s.finish_build(name, args, restore);
         if let Some(enclosing) = sample {
             s.set_vm_active_bytes(enclosing);
@@ -212,7 +220,7 @@ impl Machine {
         match result? {
             Built::Return(value) => self.values.push(value),
             Built::Evaluate(expr) => return self.push_expression(s, expr, false),
-            Built::Library(owner, args) => self.frames.push(Frame::Library(Box::new(
+            Built::Library(owner, args) => self.push_frame(Frame::Library(Box::new(
                 LibraryCall::new(owner, args, self.values.len()),
             ))),
         }

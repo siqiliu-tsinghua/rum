@@ -389,7 +389,5 @@ fn rewrite_untagged_confirms(expr: Expr, tag: &Expr) -> Expr {
     }
 }
 
-#[cfg(any(test, feature = "suspension-vm"))]
 mod vm;
-#[cfg(any(test, feature = "suspension-vm"))]
 pub(in crate::runtime) use vm::VmConfirmation;

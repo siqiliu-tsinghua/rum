@@ -22,7 +22,7 @@ fn operand(width: usize) -> Expr {
 
 fn empty_machine(s: &Session) -> Machine {
     let mut m = Machine::new(s, Expr::small_integer(0)).unwrap();
-    m.frames.clear();
+    m.clear_frames();
     m
 }
 

@@ -36,6 +36,10 @@ pub(in crate::runtime) fn evaluate(session: &mut Session, expr: Expr) -> Result<
 pub(in crate::runtime) struct Machine {
     pub(in crate::runtime) program: Program,
     pub(in crate::runtime) frames: Vec<Frame>,
+    /// Maintained per-frame stack-check bounds, parallel to `frames`.
+    pub(super) frame_weights: Vec<usize>,
+    /// Maintained sum of per-frame stack-check bounds; see `frame_weight`.
+    pub(super) frame_bound: usize,
     pub(in crate::runtime) values: Vec<Expr>,
     /// Active symbol evaluations retain their entry epoch through host pauses.
     pub(super) active_evaluations: super::cycles::Active,
@@ -72,14 +76,89 @@ impl Machine {
             Vec::new(),
             program.tracing.then_some(expr),
         );
+        let frame_bound = 2usize.saturating_add(program.blocks[root.block].depth_width);
         Ok(Self {
             program,
             frames: vec![Frame::Code(root)],
+            frame_weights: vec![frame_bound],
+            frame_bound,
             values: Vec::new(),
             active_evaluations: Default::default(),
             closed_own_values: Vec::new(),
             state: None,
         })
+    }
+
+    /// Conservative per-frame logical depth bound. Matches `live_levels`
+    /// roots and inline sources, counting every Reconstruct frame as a leaf.
+    #[inline(always)]
+    pub(in crate::runtime::vm) fn frame_weight(&self, frame: &Frame) -> usize {
+        match frame {
+            Frame::Code(code) => self
+                .program
+                .blocks
+                .get(code.block)
+                .map_or(2, |block| 2usize.saturating_add(block.depth_width)),
+            Frame::GuardedScalar(_) => 2,
+            Frame::Literal(_) | Frame::Reconstruct(_) => 1,
+            _ => 0,
+        }
+    }
+
+    #[inline(always)]
+    pub(in crate::runtime::vm) fn push_frame(&mut self, frame: Frame) {
+        let weight = self.frame_weight(&frame);
+        self.frame_bound = self.frame_bound.saturating_add(weight);
+        self.frame_weights.push(weight);
+        self.frames.push(frame);
+    }
+
+    #[inline(always)]
+    pub(in crate::runtime::vm) fn pop_frame(&mut self) -> Option<Frame> {
+        let frame = self.frames.pop()?;
+        let weight = self.frame_weights.pop().unwrap_or(0);
+        self.frame_bound = self.frame_bound.saturating_sub(weight);
+        Some(frame)
+    }
+
+    pub(in crate::runtime::vm) fn truncate_frames(&mut self, len: usize) {
+        while self.frames.len() > len {
+            if self.frames.pop().is_some() {
+                let weight = self.frame_weights.pop().unwrap_or(0);
+                self.frame_bound = self.frame_bound.saturating_sub(weight);
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub(in crate::runtime::vm) fn clear_frames(&mut self) {
+        self.frames.clear();
+        self.frame_weights.clear();
+        self.frame_bound = 0;
+    }
+
+    #[cfg(test)]
+    pub(in crate::runtime::vm) fn resize_frames_with(
+        &mut self,
+        len: usize,
+        mut frame: impl FnMut() -> Frame,
+    ) {
+        while self.frames.len() > len {
+            let _ = self.pop_frame();
+        }
+        while self.frames.len() < len {
+            self.push_frame(frame());
+        }
+    }
+
+    #[cfg(test)]
+    pub(in crate::runtime) fn replace_frames(&mut self, frames: Vec<Frame>) {
+        self.frames.clear();
+        self.frame_weights.clear();
+        self.frame_bound = 0;
+        for frame in frames {
+            self.push_frame(frame);
+        }
     }
 
     #[cfg(test)]

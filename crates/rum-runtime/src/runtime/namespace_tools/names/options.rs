@@ -54,7 +54,6 @@ impl NamesOptionWorking<'_> {
         };
         // Read each default at its own phase. A callback may change a
         // later default while the explicit options remain fixed.
-        #[cfg(any(test, feature = "suspension-vm"))]
         if session.vm_validating_options("Names") {
             return self.vm_read(session, name);
         }
@@ -135,7 +134,6 @@ fn names_ignore_case(value: Option<Expr>) -> bool {
     value.is_some_and(|value| is_system_symbol_name(&value, "True"))
 }
 
-#[cfg(any(test, feature = "suspension-vm"))]
 impl crate::runtime::vm::reconstruct::library::Cursor for NamesOptionRead {
     fn advance(
         self: Box<Self>,
@@ -160,7 +158,6 @@ impl crate::runtime::vm::reconstruct::library::Cursor for NamesOptionRead {
 }
 
 impl NamesOptionWorking<'_> {
-    #[cfg(any(test, feature = "suspension-vm"))]
     fn vm_read(self, s: &mut Session, name: &str) -> Result<Expr, EvalError> {
         match s.raw_option_value_for_symbol(self.explicit, &Symbol::system("Names"), name) {
             Some((call, false)) => s.vm_request_option(call, Box::new(self.into_owned())),

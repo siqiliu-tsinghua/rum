@@ -1134,8 +1134,6 @@ const _: fn() = || {
     assert_traces::<SortCompletion>();
 };
 
-#[cfg(any(test, feature = "suspension-vm"))]
 pub(crate) mod vm_set;
 
-#[cfg(any(test, feature = "suspension-vm"))]
 pub(crate) mod vm;

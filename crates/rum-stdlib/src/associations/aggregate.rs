@@ -660,5 +660,4 @@ const _: fn() = || {
     assert_traces::<CatenateStep>();
 };
 
-#[cfg(any(test, feature = "suspension-vm"))]
 pub(super) mod vm;

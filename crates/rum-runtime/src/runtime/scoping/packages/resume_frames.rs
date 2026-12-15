@@ -79,12 +79,7 @@ impl crate::runtime::suspension::SuspensionFrame for ContinuePackageInstallFrame
     ) -> crate::runtime::suspension::FrameAction {
         let resumed = outcome.and_then(|payload| {
             let (plan, index) = PackageInstallPlan::from_continuation_expr(payload);
-            session.resume_package_install(
-                plan,
-                index,
-                #[cfg(any(test, feature = "suspension-vm"))]
-                None,
-            )
+            session.resume_package_install(plan, index, None)
         });
         crate::runtime::suspension::FrameAction::complete(resumed)
     }

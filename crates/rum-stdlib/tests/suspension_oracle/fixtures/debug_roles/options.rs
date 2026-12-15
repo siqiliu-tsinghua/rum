@@ -138,7 +138,6 @@ fn local_monitor_explicit_snapshot_freezes_for_each_option() {
             let mut views = Vec::new();
             let engines: &[fn() -> Session] = &[
                 super::super::super::support::session::walker,
-                #[cfg(feature = "suspension-vm")]
                 super::super::super::vm_family::forced,
             ];
             for &new in engines {
@@ -151,10 +150,7 @@ fn local_monitor_explicit_snapshot_freezes_for_each_option() {
                 expected[index] = usize::from(held);
                 assert_eq!(freezes, expected, "{key} held={held}");
                 println!("C6 {key} held={held} explicit_snapshot_freezes={freezes:?} PASS");
-                #[cfg(feature = "suspension-vm")]
                 let pauses = pair.pauses;
-                #[cfg(not(feature = "suspension-vm"))]
-                let pauses = ();
                 views.push((pair.observation, pair.log, pair.projections, pauses));
             }
             assert!(views.windows(2).all(|v| v[0] == v[1]));

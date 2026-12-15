@@ -6,7 +6,6 @@
 //! crate split ships.
 
 #[doc(hidden)]
-#[cfg(any(test, feature = "suspension-vm"))]
 pub use super::vm::feedback as vm_feedback;
 
 // Dormant typed continuation construction; installation belongs to the driver.
@@ -163,40 +162,23 @@ pub use super::kernel_data::text_rendering::{
 };
 
 #[doc(hidden)]
-#[cfg(any(test, feature = "suspension-vm"))]
 pub use super::vm::prepared as vm_prepared;
 
-#[cfg(any(test, feature = "suspension-vm"))]
 pub use super::vm::scope as vm_scope;
 
-#[cfg(any(test, feature = "suspension-vm"))]
 pub use super::vm::comparison as vm_comparison;
-#[cfg(any(test, feature = "suspension-vm"))]
 pub use super::vm::reconstruct as vm_reconstruct;
 
-#[cfg(any(test, feature = "suspension-vm"))]
 pub use super::vm::{lazy as vm_lazy, loops as vm_loops};
 
-#[cfg(any(test, feature = "suspension-vm"))]
 pub use super::builtins_context_loader::vm::FAMILY as VM_PACKAGE_FAMILY;
 
-#[cfg(any(test, feature = "suspension-vm"))]
 pub use super::vm::retirement::FAMILY as VM_RETIREMENT_FAMILY;
 
-// Cargo can enable the kernel VM via a different dependency. Select the
-// stdlib's local cursor items where the driver types are defined, just as
-// suspended_request_error! selects the available error variants. This
-// neither enables the VM nor exposes a way to enter it.
-#[cfg(any(test, feature = "suspension-vm"))]
+// Retain the existing macro for downstream callers. Both engines and all
+// driver types are always present, so the body is unconditional.
 #[doc(hidden)]
 #[macro_export]
 macro_rules! with_vm_kernel {
     ($($tokens:tt)*) => { $($tokens)* };
-}
-
-#[cfg(not(any(test, feature = "suspension-vm")))]
-#[doc(hidden)]
-#[macro_export]
-macro_rules! with_vm_kernel {
-    ($($tokens:tt)*) => {};
 }

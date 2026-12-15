@@ -291,7 +291,6 @@ fn inert_call(head: &Expr, args: &[Expr]) -> Expr {
     Expr::call(head.clone(), args.to_vec())
 }
 
-#[cfg(any(test, feature = "suspension-vm"))]
 pub(super) fn vm_key_group_by_groups(
     grouped: Vec<(Expr, Vec<AssociationEntryForm>)>,
 ) -> Vec<(Expr, Expr)> {

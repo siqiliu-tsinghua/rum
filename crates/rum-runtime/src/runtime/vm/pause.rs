@@ -1,4 +1,4 @@
-//! A host debugger can interrupt an opt-in VM without granting guest I/O.
+//! A host debugger can interrupt a VM without granting guest I/O.
 use super::{Engine, Mode, Session};
 use std::sync::{
     Arc,
@@ -196,7 +196,7 @@ impl Engine {
 }
 
 impl Session {
-    /// Returns the debugger trigger for an opt-in VM.
+    /// Returns the debugger trigger for this VM, or `None` on a legacy walker.
     pub fn vm_pause_handle(&self) -> Option<VmPauseHandle> {
         match &self.engine.mode {
             Mode::Vm(debug) => {

@@ -331,7 +331,6 @@ impl Session {
     #[inline(never)]
     fn evaluate_at_root(&mut self, expr: Expr) -> Result<Expr, EvalError> {
         let _entry = NativeStackEntry::enter();
-        #[cfg(any(test, feature = "suspension-vm"))]
         if self.engine.enabled() {
             return super::vm::machine::evaluate(self, expr);
         }

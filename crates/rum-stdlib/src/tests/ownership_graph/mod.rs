@@ -39,7 +39,7 @@ fn production_inventory_is_exact() {
 
     let discovered = graph::discover(source::production());
     let cycles = evidence::lines(include_str!("inventory/self_reaching.tsv"));
-    let mut hosts = evidence::lines(include_str!("inventory/host_payloads.tsv"));
+    let hosts = evidence::lines(include_str!("inventory/host_payloads.tsv"));
     let mut constructs = Vec::new();
     for text in [
         include_str!("inventory/unknown_attributes.tsv"),
@@ -52,10 +52,6 @@ fn production_inventory_is_exact() {
             .expect("each inventory partition must be sorted and unique");
         constructs.extend(rows);
     }
-    let layout = layout::Layout::current();
-    layout.relocate(&mut hosts);
-    layout.relocate(&mut constructs);
-    layout.add_attributes(&mut constructs);
     evidence::sort_rows(&mut constructs);
     for (kind, actual, expected) in [
         (

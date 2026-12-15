@@ -228,5 +228,4 @@ fn one_or_two_argument_count_message(symbol: &str, count: usize) -> String {
     format!("{symbol} called with {count} arguments; 1 or 2 arguments are expected.")
 }
 
-#[cfg(any(test, feature = "suspension-vm"))]
 pub(super) use key_collections::vm::start as vm_union;

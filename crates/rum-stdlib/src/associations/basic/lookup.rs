@@ -864,7 +864,4 @@ mod tests {
     }
 }
 
-#[cfg(any(test, feature = "suspension-vm"))]
 pub(crate) mod vm;
-#[cfg(not(any(test, feature = "suspension-vm")))]
-rum_runtime::with_vm_kernel! { pub(crate) mod vm; }

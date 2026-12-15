@@ -162,7 +162,6 @@ pub fn sort_by_ordering(entry: &str, v: Variant) -> Fixture {
     )
 }
 
-#[cfg(feature = "suspension-vm")]
 #[test]
 fn key_sort_by_rejects_extra_operands_only_after_their_inputs() {
     use super::super::super::{

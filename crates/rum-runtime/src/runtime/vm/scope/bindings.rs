@@ -121,13 +121,13 @@ pub(super) fn start(s: &mut Session, name: Symbol, args: &[Expr]) -> Result<Next
         s.refresh_memory_owner(MemoryOwner::ModuleActivations);
         Restore::Module(depth)
     };
-    Bindings {
+    Box::new(Bindings {
         restore,
         items,
         cursor: 0,
         locals,
         body: body.clone(),
-    }
+    })
     .advance(s, None)
 }
 
@@ -150,7 +150,7 @@ impl Restore {
 }
 impl Bindings {
     pub(super) fn advance(
-        mut self,
+        mut self: Box<Self>,
         s: &mut Session,
         result: Option<Outcome>,
     ) -> Result<Next, EvalError> {
@@ -185,6 +185,7 @@ impl Bindings {
             }
         }
         let body = substitute_lexical_bindings(&self.body, &self.locals, &BTreeSet::new());
-        Ok(Next::Eval(body, Phase::Bound(self.restore)))
+        let Bindings { restore, .. } = *self;
+        Ok(Next::Eval(body, Phase::Bound(restore)))
     }
 }

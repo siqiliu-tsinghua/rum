@@ -13,7 +13,7 @@ fn shallow_domain_checks_both_the_emitter_and_the_deepest_dispatch_turn() {
     ] {
         let (mut s, val) = fixture(1);
         let mut m = Machine::new(&s, Expr::small_integer(0)).unwrap();
-        m.frames.resize_with(frames, || Frame::Literal(None));
+        m.resize_frames_with(frames, || Frame::Literal(None));
         m.program.max_inline_depth = inline;
         s.set_recursion_limit(recursion);
         s.set_native_stack_limit(bytes);

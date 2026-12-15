@@ -543,7 +543,6 @@ const _: fn() = || {
     assert_traces::<RegexToken>();
 };
 
-#[cfg(any(test, feature = "suspension-vm"))]
 impl RegexPattern {
     pub(super) fn vm_capacity(&self, v: &mut dyn FrameRootVisitor) {
         v.visit_vm_capacity(self.branches.capacity(), size_of::<Vec<RegexToken>>());

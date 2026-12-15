@@ -562,7 +562,6 @@ fn render_input_request_memory_proxy_bytes(request: &RuntimeInputRequest) -> usi
         .saturating_add(1)
 }
 
-#[cfg(any(test, feature = "suspension-vm"))]
 pub(in crate::runtime) fn vm_payload_bytes(visit: impl FnOnce(&mut dyn FrameRootVisitor)) -> usize {
     let mut visitor = SuspensionMemoryRootVisitor::default();
     visit(&mut visitor);
@@ -591,7 +590,6 @@ struct SuspensionMemoryRootVisitor {
 }
 
 impl FrameRootVisitor for SuspensionMemoryRootVisitor {
-    #[cfg(any(test, feature = "suspension-vm"))]
     fn visit_vm_capacity(&mut self, slots: usize, slot_bytes: usize) {
         self.bytes = self.bytes.saturating_add(slots.saturating_mul(slot_bytes));
     }

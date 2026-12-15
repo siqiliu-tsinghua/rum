@@ -275,7 +275,7 @@ impl Machine {
                     args,
                     self.values.len(),
                 );
-                self.frames.push(Frame::Reconstruct(Box::new(cursor)));
+                self.push_frame(Frame::Reconstruct(Box::new(cursor)));
             }
         }
         let result = self.run_segment(s, &mut child, enclosing, floor);
@@ -301,7 +301,7 @@ impl Machine {
         s.poll_resumed_native_stack()?;
         let index = self.frames.len();
         let owner = s.pending_suspension_generation();
-        self.frames.push(Frame::NativeReturn(NativeReturn {
+        self.push_frame(Frame::NativeReturn(NativeReturn {
             base: self.values.len(),
             name,
             binding,
@@ -315,7 +315,7 @@ impl Machine {
         let prefix = self.project_levels(s);
         if s.current_memory_limit.is_some() {
             if let Err(err) = self.charge_active(s, enclosing) {
-                self.frames.truncate(index);
+                self.truncate_frames(index);
                 self.restore_prefix(s, prefix, false);
                 return Err(err);
             }
@@ -353,7 +353,7 @@ impl Machine {
         {
             // The callback refused its frame and retired the suspension.
             // Preserve that failure, without evaluating the suspended suffix.
-            self.frames.truncate(index);
+            self.truncate_frames(index);
             return result.map(|_| ());
         }
         let checked = self.recheck_callers(s).and_then(|()| {
@@ -401,7 +401,7 @@ impl Machine {
                     s.abandon_pending_suspension(AbandonReason::HelperBestEffortDiscard);
                 })?;
             }
-            self.frames.truncate(index);
+            self.truncate_frames(index);
             return Err(fault);
         }
         if let Frame::NativeReturn(slot) = &mut self.frames[index] {

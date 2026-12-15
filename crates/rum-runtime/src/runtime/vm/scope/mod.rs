@@ -111,7 +111,7 @@ pub(in crate::runtime) enum Next {
     MatchException(
         Expr,
         Expr,
-        crate::runtime::kernel_data::control_data::VmExceptions,
+        Box<crate::runtime::kernel_data::control_data::VmExceptions>,
     ),
     MonitorEventDone,
     Return(Expr),
@@ -153,18 +153,18 @@ pub(in crate::runtime) enum Phase {
     UpdateAttributes(Symbol, SharedArgs, Vec<Symbol>),
     CleanupInit(Expr, Expr),
     CleanupPrimary(Expr),
-    CleanupFinish(Outcome),
+    CleanupFinish(Box<Outcome>),
     AbortProtect(usize),
     Random(PrngState),
     Dialog,
     Report(Box<crate::runtime::debug_tools::test_report::ReportPhase>),
-    Data(Expr, Option<Expr>, OutputMark, bool, Instant),
+    Data(Expr, Option<Box<Expr>>, OutputMark, bool, Instant),
     Trace(Box<crate::runtime::debug_tools::VmTrace>),
-    Options(crate::runtime::options::VmOptions),
+    Options(Box<crate::runtime::options::VmOptions>),
     PopOptions,
     Catch(Option<Expr>, Option<Expr>),
-    CatchForm(EvalError, Option<Expr>),
-    CatchMatch(EvalError, Option<Expr>),
+    CatchForm(Box<EvalError>, Option<Expr>),
+    CatchMatch(Box<EvalError>, Option<Expr>),
     CheckAbortDefault(SharedArgs),
     CheckAbortOption(SharedArgs),
     CheckAbortBody(
@@ -177,11 +177,11 @@ pub(in crate::runtime) enum Phase {
         bool,
         usize,
     ),
-    Confirmation(crate::runtime::kernel_data::control_data::VmConfirmation),
-    Exceptions(crate::runtime::kernel_data::control_data::VmExceptions),
+    Confirmation(Box<crate::runtime::kernel_data::control_data::VmConfirmation>),
+    Exceptions(Box<crate::runtime::kernel_data::control_data::VmExceptions>),
     Reap,
     ReapGroups(Expr),
-    Sow(matches::Sow),
+    Sow(Box<matches::Sow>),
     Package(
         Arc<crate::runtime::scoping::packages::PackageInstallPlan>,
         usize,
@@ -191,17 +191,17 @@ pub(in crate::runtime) enum Phase {
     Limit(Symbol, SharedArgs),
     Time(Option<Instant>, Option<Expr>),
     Memory(Option<usize>, Option<Expr>),
-    Bindings(bindings::Bindings),
+    Bindings(Box<bindings::Bindings>),
     Bound(bindings::Restore),
     Message(
         Symbol,
         Option<Vec<MessageSelector>>,
         OutputMark,
-        Option<Expr>,
+        Option<Box<Expr>>,
     ),
     Loop(super::loops::ConditionalLoop),
     Iterator(Box<vm_iteration::Iteration>),
-    ScalarGuard(Symbol, Expr, Expr),
+    ScalarGuard(Symbol, Expr, Box<Expr>),
 }
 
 #[derive(rum_derive::FrameRootTrace)]
@@ -401,6 +401,7 @@ impl Phase {
         next
     }
 
+    #[inline(always)]
     fn resume_inner(self, s: &mut Session, result: Outcome) -> Result<Next, EvalError> {
         if matches!(result, Err(EvalError::VmError(_)))
             && !matches!(
@@ -469,7 +470,7 @@ impl Phase {
             Self::Iterator(iter) => iter.resume(s, result),
             Self::Loop(state) => state.resume(result),
             Self::Report(r) => r.resume(s, result),
-            Self::Options(o) => o.resume(s, result?),
+            Self::Options(o) => (*o).resume(s, result?),
             Self::PopOptions => {
                 s.option_value_scopes.pop();
                 s.refresh_memory_owner(
@@ -478,7 +479,14 @@ impl Phase {
                 result.map(Next::Return)
             }
             Self::Data(input, props, mark, prior, started) => s
-                .vm_finish_data(input, props, mark, prior, started, result)
+                .vm_finish_data(
+                    input,
+                    props.map(|props| *props),
+                    mark,
+                    prior,
+                    started,
+                    result,
+                )
                 .map(Next::Return),
             Self::Trace(t) => t.resume(s, result),
             Self::Catch(..)
@@ -505,7 +513,7 @@ impl Phase {
             Self::CheckAbortFallback(mode, protected, mark) => s
                 .resume_check_abort_after_fallback(mode, protected, mark, result)
                 .map(Next::Return),
-            Self::Confirmation(c) => c.resume(s, result),
+            Self::Confirmation(c) => (*c).resume(s, result),
             Self::Package(plan, i) => s.vm_package_form(plan, i, result),
             Self::Bindings(b) => b.advance(s, Some(result)),
             Self::Bound(restore) => restore.finish(s, result).map(Next::Return),
@@ -547,7 +555,7 @@ pub(super) fn start(
                     body.clone(),
                     Phase::Data(
                         body.clone(),
-                        args.get(1).cloned(),
+                        args.get(1).cloned().map(Box::new),
                         mark,
                         prior,
                         Instant::now(),
@@ -599,12 +607,12 @@ impl Machine {
             Next::OwnValue(name, value) => self.push_own_value(s, name, value),
             Next::GuardedScalar(name, value) => self.push_guarded_scalar(s, name, value),
             Next::MatchException(pattern, value, continuation) => {
-                self.frames.push(Frame::Reconstruct(Box::new(
+                self.push_frame(Frame::Reconstruct(Box::new(
                     super::reconstruct::Reconstruction::exception(
                         s,
                         pattern,
                         value,
-                        continuation,
+                        *continuation,
                         self.values.len(),
                     ),
                 )));
@@ -633,14 +641,14 @@ impl Machine {
                 other => super::guest::hostable_literal(other),
             };
         if host {
-            self.frames.push(Frame::Scope(Box::new(Scope {
+            self.push_frame(Frame::Scope(Box::new(Scope {
                 base,
                 phase,
                 pending: Some(expr),
             })));
             return Ok(());
         }
-        self.frames.push(Frame::Scope(Box::new(Scope {
+        self.push_frame(Frame::Scope(Box::new(Scope {
             base,
             phase,
             pending: None,
@@ -664,7 +672,7 @@ impl Machine {
                         Some(iter.observation_head()),
                         &mut iter.block,
                     )?;
-                    self.frames.push(Frame::Code(code));
+                    self.push_frame(Frame::Code(code));
                     return Ok(());
                 }
             }
@@ -681,7 +689,7 @@ impl Machine {
     ) -> Result<(), EvalError> {
         loop {
             let base = self.values.len();
-            self.frames.push(Frame::Scope(Box::new(Scope {
+            self.push_frame(Frame::Scope(Box::new(Scope {
                 base,
                 phase: Phase::Loader(loader),
                 pending: None,
@@ -700,7 +708,7 @@ impl Machine {
         profile: &mut super::profile::Active,
     ) -> Result<(), EvalError> {
         self.materialize_guarded_scalar();
-        while let Some(frame) = self.frames.pop() {
+        while let Some(frame) = self.pop_frame() {
             self.active_evaluations.leave(self.frames.len());
             self.unwind_levels(s, self.frames.len());
             if self.program.profile.is_some() {
@@ -742,13 +750,13 @@ impl Machine {
                     self.values.truncate(slot.base);
                     if slot.stops_child() {
                         // The live ABI, not a caller's guest catch, owns this exit.
-                        self.frames.push(Frame::NativeReturn(slot));
+                        self.push_frame(Frame::NativeReturn(slot));
                         return Err(err);
                     }
                 }
                 Frame::Prepared(mut target) => {
                     if target.recover_cycle(&err, &mut self.values) {
-                        self.frames.push(Frame::Prepared(target));
+                        self.push_frame(Frame::Prepared(target));
                         return Ok(());
                     }
                 }

@@ -252,7 +252,6 @@ impl Session {
     }
 }
 
-#[cfg(any(test, feature = "suspension-vm"))]
 impl Session {
     /// Restore queued owners after a Rust panic. Skip every cleanup expression,
     /// even when the interruption happened inside the abandonment drain.

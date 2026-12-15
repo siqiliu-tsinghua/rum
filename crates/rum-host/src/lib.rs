@@ -73,7 +73,6 @@ pub use rum_runtime::{
     NATIVE_STACK_UNPOLLED_LEVEL_RESERVE_BYTES, native_stack_limit_for_declared_stack,
 };
 pub use session::{HostCancelHandle, HostSession, HostSessionBuilder};
-#[cfg(feature = "suspension-vm")]
 pub use session::{HostVmOutcome, HostVmSession};
 
 #[cfg(test)]

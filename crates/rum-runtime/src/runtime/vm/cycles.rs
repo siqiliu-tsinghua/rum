@@ -4,6 +4,72 @@ use crate::runtime::kernel_api::{FrameRootTrace, FrameRootVisitor};
 use crate::runtime::{EvalError, expr_as_symbol, should_track_evaluation_cycle};
 use rum_core::{Atom, Expr, Symbol};
 use std::collections::HashSet;
+use std::hash::{BuildHasherDefault, Hasher};
+
+const NESTED_INDEX_THRESHOLD: usize = 8;
+
+#[derive(Default)]
+struct CycleHasher(u64);
+
+impl CycleHasher {
+    #[inline]
+    fn add(&mut self, word: u64) {
+        self.0 = (self.0.rotate_left(5) ^ word).wrapping_mul(0x517c_c1b7_2722_0a95);
+    }
+}
+
+impl Hasher for CycleHasher {
+    #[inline]
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    #[inline]
+    fn write(&mut self, mut bytes: &[u8]) {
+        while let [a, b, c, d, e, f, g, h, rest @ ..] = bytes {
+            self.add(u64::from_ne_bytes([*a, *b, *c, *d, *e, *f, *g, *h]));
+            bytes = rest;
+        }
+        while let [a, b, c, d, rest @ ..] = bytes {
+            self.add(u64::from(u32::from_ne_bytes([*a, *b, *c, *d])));
+            bytes = rest;
+        }
+        while let [a, b, rest @ ..] = bytes {
+            self.add(u64::from(u16::from_ne_bytes([*a, *b])));
+            bytes = rest;
+        }
+        if let [byte, ..] = bytes {
+            self.add(u64::from(*byte));
+        }
+    }
+
+    #[inline]
+    fn write_u8(&mut self, value: u8) {
+        self.add(u64::from(value));
+    }
+
+    #[inline]
+    fn write_u16(&mut self, value: u16) {
+        self.add(u64::from(value));
+    }
+
+    #[inline]
+    fn write_u32(&mut self, value: u32) {
+        self.add(u64::from(value));
+    }
+
+    #[inline]
+    fn write_u64(&mut self, value: u64) {
+        self.add(value);
+    }
+
+    #[inline]
+    fn write_usize(&mut self, value: usize) {
+        self.add(value as u64);
+    }
+}
+
+type CycleIndex = HashSet<(u64, Key), BuildHasherDefault<CycleHasher>>;
 
 #[derive(Clone, PartialEq, Eq, Hash, rum_derive::FrameRootTrace)]
 enum Key {
@@ -32,7 +98,7 @@ pub(super) struct Active {
 #[derive(Default, rum_derive::FrameRootTrace)]
 struct Nested {
     entries: Vec<(usize, (u64, Key))>,
-    index: HashSet<(u64, Key)>,
+    index: Option<CycleIndex>,
 }
 
 impl Active {
@@ -79,8 +145,23 @@ impl Active {
         }
         let nested = self.nested.get_or_insert_with(Box::default);
         let pair = (epoch, key);
-        if !nested.index.insert(pair.clone()) {
-            return Err(pair.1.error());
+        if let Some(index) = &mut nested.index {
+            if !index.insert(pair.clone()) {
+                return Err(pair.1.error());
+            }
+        } else {
+            if nested.entries.iter().any(|(_, existing)| existing == &pair) {
+                return Err(pair.1.error());
+            }
+            if nested.entries.len() + 1 >= NESTED_INDEX_THRESHOLD {
+                let mut index = CycleIndex::default();
+                index.reserve(nested.entries.len() + 1);
+                for (_, existing) in &nested.entries {
+                    index.insert(existing.clone());
+                }
+                index.insert(pair.clone());
+                nested.index = Some(index);
+            }
         }
         nested.entries.push((depth, pair));
         Ok(())
@@ -94,7 +175,9 @@ impl Active {
                 .is_some_and(|(entry, _)| *entry > depth)
             {
                 if let Some((_, key)) = nested.entries.pop() {
-                    nested.index.remove(&key);
+                    if let Some(index) = &mut nested.index {
+                        index.remove(&key);
+                    }
                 }
             }
         }
@@ -111,7 +194,9 @@ impl Active {
         if let Some(nested) = &self.nested {
             v.visit_vm_capacity(1, size_of::<Nested>());
             v.visit_vm_capacity(nested.entries.capacity(), size_of::<(usize, (u64, Key))>());
-            v.visit_vm_capacity(nested.index.capacity(), size_of::<(u64, Key)>());
+            if let Some(index) = &nested.index {
+                v.visit_vm_capacity(index.capacity(), size_of::<(u64, Key)>());
+            }
         }
     }
 }

@@ -194,7 +194,7 @@ impl Machine {
             let mut cursor =
                 self.definition_cursor(s, head.as_ref().clone(), args.clone(), None)?;
             cursor.application = Some(app);
-            self.frames.push(Frame::Reconstruct(cursor));
+            self.push_frame(Frame::Reconstruct(cursor));
             return Ok(());
         }
         self.apply_callable(s, *app, call)

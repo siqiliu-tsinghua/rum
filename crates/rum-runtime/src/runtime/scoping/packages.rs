@@ -235,9 +235,7 @@ impl Session {
     pub(in crate::runtime) fn eval_define_package(
         &mut self,
         args: &[Expr],
-        #[cfg(any(test, feature = "suspension-vm"))] prepared: Option<
-            &mut Option<PackageInstallPlan>,
-        >,
+        prepared: Option<&mut Option<PackageInstallPlan>>,
     ) -> Result<Expr, EvalError> {
         let Some(package_context) = args.first().and_then(valid_package_context_expr) else {
             return Ok(self.invalid_call_with_arg_form(
@@ -329,7 +327,6 @@ impl Session {
                 minted_sealed,
             },
             0,
-            #[cfg(any(test, feature = "suspension-vm"))]
             prepared,
         )
     }
@@ -337,7 +334,7 @@ impl Session {
     pub(in crate::runtime) fn eval_restore_sealed_references(
         &mut self,
         args: &[Expr],
-        #[cfg(any(test, feature = "suspension-vm"))] prepared: Option<&mut Option<Expr>>,
+        prepared: Option<&mut Option<Expr>>,
     ) -> Result<Expr, EvalError> {
         if !self.restoring_snapshot {
             self.push_message(
@@ -405,7 +402,6 @@ impl Session {
         }
 
         let rewritten = substitute_lexical_bindings(&held_args[0], &rewrites, &BTreeSet::new());
-        #[cfg(any(test, feature = "suspension-vm"))]
         if let Some(prepared) = prepared {
             *prepared = Some(rewritten);
             return Ok(system_expr("Null"));
@@ -444,11 +440,8 @@ impl Session {
         &mut self,
         plan: PackageInstallPlan,
         mut index: usize,
-        #[cfg(any(test, feature = "suspension-vm"))] prepared: Option<
-            &mut Option<PackageInstallPlan>,
-        >,
+        prepared: Option<&mut Option<PackageInstallPlan>>,
     ) -> Result<Expr, EvalError> {
-        #[cfg(any(test, feature = "suspension-vm"))]
         if let Some(prepared) = prepared {
             *prepared = Some(plan);
             return Ok(system_expr("Null"));
@@ -764,7 +757,6 @@ const _: fn() = || {
     assert_traces::<SourceUnit>();
 };
 
-#[cfg(any(test, feature = "suspension-vm"))]
 impl Session {
     pub(in crate::runtime) fn vm_define_package(
         &mut self,
@@ -797,7 +789,6 @@ impl Session {
     }
 }
 
-#[cfg(any(test, feature = "suspension-vm"))]
 impl PackageInstallPlan {
     pub(in crate::runtime) fn visit_capacity(&self, v: &mut dyn FrameRootVisitor) {
         use crate::runtime::vm::scope::visit_vec;
@@ -814,7 +805,6 @@ impl PackageInstallPlan {
     }
 }
 
-#[cfg(any(test, feature = "suspension-vm"))]
 impl Session {
     pub(in crate::runtime) fn vm_restore_references(
         &mut self,

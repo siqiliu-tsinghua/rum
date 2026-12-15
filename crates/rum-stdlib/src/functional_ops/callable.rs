@@ -3,7 +3,7 @@ use super::*;
 mod composition;
 mod curried;
 mod head_ops;
-rum_runtime::with_vm_kernel! { pub(crate) use head_ops::vm_head_call; }
+pub(crate) use head_ops::vm_head_call;
 mod reverse;
 
 pub(crate) use self::{

@@ -8,6 +8,8 @@ const CATALOG: &str =
     include_str!("../../crates/rum-stdlib/tests/suspension_oracle/inventory/catalog.tsv");
 const EFFECTS: &str =
     include_str!("../../crates/rum-stdlib/tests/suspension_oracle/inventory/effects.tsv");
+const C7: &str =
+    include_str!("../../crates/rum-stdlib/tests/suspension_oracle/inventory/vm-catalog-c7.tsv");
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Route {
@@ -25,6 +27,14 @@ fn project(name: &str, phases: &[(&str, &str)]) -> Option<(Route, &'static str)>
     let has = |role| phases.iter().any(|&(r, _)| r == role);
     let only = |roles: &[&str]| phases.iter().all(|(role, _)| roles.contains(role));
 
+    // P7 keeps the original delayed entry while its finite target cursor
+    // waits for the predicate. Require exactly that phase.
+    if name == "DeleteMissing" {
+        return (phases == [("delayedPredicate", "Frame")]).then_some((
+            GenericFrame,
+            "finite target cursor with a pending delayed entry",
+        ));
+    }
     if phases.iter().any(|&(_, policy)| policy == "Boundary") {
         return Some((NewFrame, "retire input at a nested evaluation boundary"));
     }
@@ -189,6 +199,10 @@ fn every_guest_callback_row_has_a_sizing_disposition() {
         assert!(matches!(r[5], "Frame" | "Tail" | "Boundary"));
         assert!(effects.insert(r[0], (r[1], r[2], r[5])).is_none());
     }
+    let mut routes = BTreeMap::new();
+    for r in rows(C7) {
+        assert!(routes.insert(r[0], r[1]).is_none());
+    }
     let mut names = BTreeSet::new();
     let mut phases_seen = BTreeSet::new();
     let mut groups = BTreeMap::<_, Vec<_>>::new();
@@ -205,6 +219,8 @@ fn every_guest_callback_row_has_a_sizing_disposition() {
         }
         let (route, reason) =
             project(name, &phases).unwrap_or_else(|| panic!("unclassified {name}: {phases:?}"));
+        let projected = format!("{route:?}");
+        assert_eq!(routes.remove(name), Some(projected.as_str()), "{name}");
         groups.entry((route, reason)).or_default().push(name);
         *totals.entry(route).or_default() += 1;
     }
@@ -217,12 +233,14 @@ fn every_guest_callback_row_has_a_sizing_disposition() {
         phases_seen.len()
     );
     assert_eq!(phases_seen.len(), effects.len());
-    assert_eq!((names.len(), effects.len()), (235, 436));
+    assert!(routes.is_empty(), "stale C7 rows {routes:?}");
+    // P7 added one generic frame and one phase to the 235 rows and 436 phases.
+    assert_eq!((names.len(), effects.len()), (236, 437));
     assert_eq!(
         totals,
         BTreeMap::from([
             (Route::Instruction, 8),
-            (Route::GenericFrame, 40),
+            (Route::GenericFrame, 41),
             (Route::SynchronousRust, 37),
             (Route::NewFrame, 150),
         ])

@@ -92,6 +92,8 @@ pub(in crate::runtime) struct Block {
     pub(super) sources: Vec<(usize, usize, Expr)>,
     pub(super) parameters: Vec<Parameter>,
     pub(super) operand_depths: Vec<usize>,
+    /// Upper bound on this block's root plus inline live levels at any pc.
+    pub(super) depth_width: usize,
     pub(super) guards: guards::Guards,
 }
 
@@ -203,7 +205,9 @@ impl Program {
         let ranges = block.profile_ranges;
         let mut code = block.code;
         if block.has_inline_arguments {
-            self.max_inline_depth = self.max_inline_depth.max(code.index_arguments());
+            let inline = code.index_arguments();
+            self.max_inline_depth = self.max_inline_depth.max(inline);
+            code.depth_width = code.depth_width.max(inline);
         }
         code.parameters = locals.to_vec();
         let index = self.blocks.len();
@@ -465,6 +469,7 @@ impl Compiler<'_, '_> {
             .checked_add(1)
             .ok_or_else(|| error("compiler nesting overflow"))?;
         self.program.source_depth = self.program.source_depth.max(self.nesting);
+        self.code.depth_width = self.code.depth_width.max(self.nesting as usize);
         let result = self.emit_inner(expr, top);
         self.nesting -= 1;
         result?;

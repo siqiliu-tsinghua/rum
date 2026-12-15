@@ -176,7 +176,6 @@ pub type NativeRows = Vec<(String, [u64; 10])>;
 
 #[derive(Debug)]
 pub struct ResultView {
-    #[cfg(feature = "suspension-vm")]
     pub pauses: Vec<Observation>,
     pub observation: Observation,
     pub log: Expr,
@@ -201,7 +200,6 @@ impl Checks {
 }
 
 pub fn run(f: &Fixture, queued: bool, checks: Checks) -> Result<ResultView, Rejection> {
-    #[cfg(feature = "suspension-vm")]
     if f.new_session.is_none() && session::force_requested() {
         let walker = run_on(f, queued, checks, session::walker);
         let vm = run_on(f, queued, checks, session::forced);
@@ -240,7 +238,6 @@ fn run_on(
     let r = f.drive(&mut s, queued, checks.transcript)?;
     // Native read immediately after the subject, before sentinels or projections.
     let collect_legacy = f.logical_profile;
-    #[cfg(feature = "suspension-vm")]
     let collect_legacy = collect_legacy && s.vm_pause_handle().is_none();
     let profile = collect_legacy.then(rum_runtime::test_logical_profile_snapshot);
     if !queued && checks.transcript {
@@ -289,7 +286,6 @@ fn run_on(
         .collect();
     session::fresh(&mut s)?;
     Ok(ResultView {
-        #[cfg(feature = "suspension-vm")]
         pauses: r.pauses,
         observation,
         log,
@@ -379,30 +375,24 @@ pub(super) fn check_local_phase(mut f: Fixture) {
     f.configure = |session| session.enable_tracing(true);
     f.new_session = Some(session::walker);
     let walker = accept(&f, Checks::ALL).unwrap_or_else(|e| panic!("walker {}: {e:?}", f.id));
-    #[cfg(feature = "suspension-vm")]
-    {
-        let row = include_str!("inventory/vm-local-c4.tsv")
-            .lines()
-            .find(|line| line.split('\t').next() == Some(f.id.as_str()))
-            .unwrap();
-        assert_eq!(row.split('\t').nth(3), Some("PAIRED"));
-        let cancelled = super::vm_family::cancel_at(&f, 0);
-        let mut f = f;
-        f.new_session = Some(super::vm_family::forced);
-        assert_eq!(
-            cancelled,
-            super::vm_family::cancel_at(&f, 0),
-            "abandon {}",
-            f.id
-        );
-        let vm = accept(&f, Checks::ALL).unwrap_or_else(|e| panic!("VM {}: {e:?}", f.id));
-        assert_eq!(walker.observation, vm.observation, "{}", f.id);
-        assert_eq!(walker.pauses, vm.pauses, "{}", f.id);
-        assert_eq!(walker.projections, vm.projections, "{}", f.id);
-        assert_eq!(walker.log, vm.log, "{}", f.id);
-    }
-    #[cfg(not(feature = "suspension-vm"))]
-    drop(walker);
+    let row = include_str!("inventory/vm-local-c4.tsv")
+        .lines()
+        .find(|line| line.split('\t').next() == Some(f.id.as_str()))
+        .unwrap();
+    assert_eq!(row.split('\t').nth(3), Some("PAIRED"));
+    let cancelled = super::vm_family::cancel_at(&f, 0);
+    f.new_session = Some(super::vm_family::forced);
+    assert_eq!(
+        cancelled,
+        super::vm_family::cancel_at(&f, 0),
+        "abandon {}",
+        f.id
+    );
+    let vm = accept(&f, Checks::ALL).unwrap_or_else(|e| panic!("VM {}: {e:?}", f.id));
+    assert_eq!(walker.observation, vm.observation, "{}", f.id);
+    assert_eq!(walker.pauses, vm.pauses, "{}", f.id);
+    assert_eq!(walker.projections, vm.projections, "{}", f.id);
+    assert_eq!(walker.log, vm.log, "{}", f.id);
 }
 
 /// Buffered lifecycle coverage checks the same exact pause observations as

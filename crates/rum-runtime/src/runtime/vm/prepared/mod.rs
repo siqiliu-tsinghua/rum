@@ -98,10 +98,10 @@ enum Work {
     NormalizeRules(Expr),
     SetPart(Symbol, SharedArgs, Selection, Expr),
     Update(Symbol, SharedArgs, Option<(Symbol, usize)>),
-    StoreUpdate(crate::runtime::definitions::VmHeldUpdate),
+    StoreUpdate(Box<crate::runtime::definitions::VmHeldUpdate>),
     AssociationPart(Symbol, SharedArgs, Symbol, usize),
     ReadAssociation(Symbol, SharedArgs),
-    StoreAssociation(Symbol, SharedArgs, PreparedDefinitionLhs),
+    StoreAssociation(Symbol, SharedArgs, Box<PreparedDefinitionLhs>),
 }
 
 #[derive(rum_derive::FrameRootTrace)]

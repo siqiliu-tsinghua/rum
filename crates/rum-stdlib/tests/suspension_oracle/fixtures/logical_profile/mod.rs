@@ -183,16 +183,12 @@ fn logical_counter_port() {
 }
 
 fn child(mode: &str) {
-    // The snapshot belongs to the engine that actually ran. The ordinary
-    // constructor can itself select the VM. The forced comparison still
-    // requires two different engines and a real legacy observation.
+    // Each snapshot belongs to a pinned oracle arm, independent of the default.
     use super::super::support::session;
     let subject_is_vm = session::new().vm_pause_handle().is_some();
-    if session::force_requested() {
-        assert!(subject_is_vm);
-        assert!(session::walker().vm_pause_handle().is_none());
-    }
+    assert_eq!(subject_is_vm, session::force_requested());
     if subject_is_vm {
+        assert!(session::walker().vm_pause_handle().is_none());
         return vm::run(mode);
     }
     control::run(mode);

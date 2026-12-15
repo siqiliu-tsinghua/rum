@@ -227,7 +227,6 @@ impl Session {
             context_filters,
         };
         if overwrite {
-            #[cfg(any(test, feature = "suspension-vm"))]
             if self.vm_validating_options("DumpSave") {
                 return next.vm_compression(self);
             }
@@ -741,7 +740,6 @@ fn is_module_gensym_name(name: &str) -> bool {
         .any(|(index, pair)| index > 0 && pair[0] == b'$' && pair[1].is_ascii_digit())
 }
 
-#[cfg(any(test, feature = "suspension-vm"))]
 impl Session {
     pub(in crate::runtime) fn vm_once(
         &mut self,

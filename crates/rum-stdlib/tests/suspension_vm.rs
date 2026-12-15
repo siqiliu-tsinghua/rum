@@ -10,7 +10,9 @@ fn session(vm: bool) -> Session {
     let mut session = if vm {
         Session::new_suspension_vm()
     } else {
-        Session::new()
+        let walker = Session::new_legacy_walker();
+        assert!(walker.vm_pause_handle().is_none());
+        walker
     };
     rum_stdlib::install_core(&mut session);
     session.enable_tracing(true);
@@ -112,8 +114,9 @@ fn align_trace(trace: &mut [TraceEvent]) {
     }
 }
 
+const FRESH: u64 = 1 << 63;
+
 fn align(expr: &Expr, binders: &mut HashMap<Symbol, Symbol>) -> Expr {
-    const FRESH: u64 = 1 << 63;
     match expr {
         Expr::Atom(Atom::Symbol(s)) if s.identity().is_some_and(|id| id & FRESH != 0) => {
             let next = FRESH | (binders.len() as u64 + 1);
@@ -128,6 +131,28 @@ fn align(expr: &Expr, binders: &mut HashMap<Symbol, Symbol>) -> Expr {
         ),
         _ => expr.clone(),
     }
+}
+
+#[test]
+fn fresh_binder_alignment_preserves_aliasing_and_ordinary_identities() {
+    let name = |id| Expr::Atom(Atom::Symbol(Symbol::with_identity("Global`", "x", id)));
+    let trace = |first, second, ordinary| {
+        let mut events = [
+            TraceEvent::EvaluationPass {
+                before: name(FRESH | first),
+                after: name(ordinary),
+            },
+            TraceEvent::EvaluationPass {
+                before: Expr::call(name(FRESH | second), vec![name(FRESH | second)]),
+                after: name(FRESH | second),
+            },
+        ];
+        align_trace(&mut events);
+        events
+    };
+    assert_eq!(trace(5, 7, 5), trace(7, 5, 5));
+    assert_ne!(trace(5, 7, 5), trace(7, 7, 5));
+    assert_ne!(trace(5, 7, 5), trace(5, 7, 7));
 }
 
 fn int(n: i64) -> Expr {
@@ -276,6 +301,11 @@ fn slot_callback_suspends_inside_scan_nested_in_map() {
 
 #[test]
 fn empty_traversals_skip_callback_and_integer_plus_is_exact() {
+    compare(
+        "Plus[1,x]",
+        &[],
+        Expr::call(Expr::system_symbol("Plus"), vec![int(1), Expr::symbol("x")]),
+    );
     compare("Map[Function[x, InputString[]], {}]", &[], list(vec![]));
     compare("Scan[Function[x, InputString[]], {}]", &[], null());
     compare(
@@ -490,7 +520,6 @@ mod resources;
 #[path = "suspension_vm/stores.rs"]
 mod stores;
 
-#[cfg(feature = "suspension-vm")]
 #[path = "suspension_vm/feedback.rs"]
 mod feedback;
 
@@ -538,7 +567,6 @@ fn unsupported_upvalue_dispatch_is_rejected_before_the_tag_is_stored() {
     );
 }
 
-#[cfg(feature = "suspension-vm")]
 #[path = "suspension_vm/iteration.rs"]
 mod iteration;
 

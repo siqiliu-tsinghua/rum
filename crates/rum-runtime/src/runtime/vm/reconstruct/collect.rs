@@ -77,7 +77,7 @@ impl Reconstruction {
             let target = args[0].clone();
             let spec = args[1].clone();
             self.work
-                .push(Work::Collect(Collect::ReadOptions(name, args)));
+                .push(Work::Collect(Box::new(Collect::ReadOptions(name, args))));
             if name.is_system_name("Cases")
                 && matches!(&spec, Expr::Call{head,..} if is_system_symbol_name(head,"Rule") || is_system_symbol_name(head,"RuleDelayed"))
             {
@@ -99,7 +99,7 @@ impl Reconstruction {
             Collect::ReadOptions(name, args) => {
                 let options = args[2..].to_vec();
                 self.work
-                    .push(Work::Collect(Collect::Configure(name, args)));
+                    .push(Work::Collect(Box::new(Collect::Configure(name, args))));
                 self.work.extend(options.into_iter().rev().map(Work::Eval));
                 match s.raw_option_value_for_symbol(None, &name, "Heads") {
                     Some((value, true)) => self.work.push(Work::Eval(value)),
@@ -142,8 +142,9 @@ impl Reconstruction {
                     }
                 };
                 if name.is_system_name("DeleteCases") {
-                    self.work
-                        .push(Work::Delete(VmDelete::new(target, spec, traversal)));
+                    self.work.push(Work::Delete(Box::new(VmDelete::new(
+                        target, spec, traversal,
+                    ))));
                     return Ok(());
                 }
                 let spec = if name.is_system_name("Cases") {
@@ -151,20 +152,21 @@ impl Reconstruction {
                 } else {
                     CasesSpec::Pattern(spec)
                 };
-                self.work.push(Work::Collect(Collect::Walking(Walking {
-                    scan: Scan {
-                        name,
-                        spec,
-                        walker: PostOrderPathTraversal::new(target, traversal.include_heads, 0),
-                        traversal,
-                        results: Vec::new(),
-                        count: 0,
-                    },
-                    candidate: None,
-                    path: 0,
-                    has_path: false,
-                    phase: WalkingPhase::Scan,
-                })));
+                self.work
+                    .push(Work::Collect(Box::new(Collect::Walking(Walking {
+                        scan: Scan {
+                            name,
+                            spec,
+                            walker: PostOrderPathTraversal::new(target, traversal.include_heads, 0),
+                            traversal,
+                            results: Vec::new(),
+                            count: 0,
+                        },
+                        candidate: None,
+                        path: 0,
+                        has_path: false,
+                        phase: WalkingPhase::Scan,
+                    }))));
             }
             Collect::Walking(_) => {
                 return Err(error("resident collection left its work slot"));
@@ -189,7 +191,10 @@ impl Reconstruction {
             Finish,
         }
         let action = {
-            let Some(Work::Collect(Collect::Walking(walk))) = self.work.last_mut() else {
+            let Some(Work::Collect(c)) = self.work.last_mut() else {
+                return Err(error("expected a walking collection"));
+            };
+            let Collect::Walking(walk) = c.as_mut() else {
                 return Err(error("expected a walking collection"));
             };
             match walk.phase {
@@ -268,7 +273,10 @@ impl Reconstruction {
             Action::Match(plan, value) => self.begin_compiled_match(plan, value),
             Action::Eval(expr) => self.work.push(Work::Eval(expr)),
             Action::Finish => {
-                let Some(Work::Collect(Collect::Walking(walk))) = self.work.pop() else {
+                let Some(Work::Collect(c)) = self.work.pop() else {
+                    return Err(error("expected a walking collection"));
+                };
+                let Collect::Walking(walk) = *c else {
                     return Err(error("expected a walking collection"));
                 };
                 let scan = walk.scan;

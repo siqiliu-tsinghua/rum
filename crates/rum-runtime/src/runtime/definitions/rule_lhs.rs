@@ -249,5 +249,4 @@ fn accept_rule_lhs_value(
     }
 }
 
-#[cfg(any(test, feature = "suspension-vm"))]
 pub(in crate::runtime) mod vm;

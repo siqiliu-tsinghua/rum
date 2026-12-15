@@ -201,5 +201,4 @@ const _: fn() = || {
     assert_traces::<SuspendedDeleteCallChildren>();
 };
 
-#[cfg(any(test, feature = "suspension-vm"))]
 pub(in crate::runtime) use iterative::{DeleteStep, VmDelete};

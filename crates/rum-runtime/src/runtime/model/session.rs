@@ -11,22 +11,14 @@ use std::time::{Duration, Instant};
 pub(in crate::runtime) type SymbolMap<T> =
     HashMap<Symbol, T, BuildHasherDefault<RuntimeCacheHasher>>;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-#[cfg_attr(
-    any(test, feature = "suspension-vm"),
-    derive(rum_derive::FrameRootTrace)
-)]
+#[derive(Clone, Debug, PartialEq, Eq, rum_derive::FrameRootTrace)]
 pub(in crate::runtime) struct ModuleActivation {
     pub(in crate::runtime) gensyms: Vec<Symbol>,
     pub(in crate::runtime) escaped: bool,
     pub(in crate::runtime) side_table_stamp: SideTableStamp,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(
-    any(test, feature = "suspension-vm"),
-    derive(rum_derive::FrameRootTrace)
-)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, rum_derive::FrameRootTrace)]
 pub(in crate::runtime) struct SideTableStamp {
     pub(in crate::runtime) once_values: usize,
     pub(in crate::runtime) monitor_scopes: usize,

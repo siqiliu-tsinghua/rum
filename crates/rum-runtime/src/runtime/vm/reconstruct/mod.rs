@@ -80,9 +80,9 @@ enum Work {
     Scan(Box<definitions::Scan>),
     Matched(Box<definitions::Matched>),
     DefinitionResult,
-    Collect(collect::Collect),
+    Collect(Box<collect::Collect>),
     Rewrite(rewrite::Task),
-    Delete(VmDelete),
+    Delete(Box<VmDelete>),
     Part(Box<part::Part>, bool),
     Library(Box<dyn library::Cursor>, bool),
     Eval(Expr),
@@ -233,6 +233,7 @@ impl Reconstruction {
         self.advance_turn(s, values, program, None)
     }
 
+    #[inline(always)]
     pub(super) fn advance_turn(
         &mut self,
         s: &mut Session,
@@ -260,7 +261,9 @@ impl Reconstruction {
                 value,
             ))) => Some(InPlace::Leaf(match_blank(head_constraint.as_ref(), value))),
             Some(Work::Boolean) => Some(InPlace::Boolean),
-            Some(Work::Collect(collect::Collect::Walking(_))) => Some(InPlace::Walking),
+            Some(Work::Collect(c)) if matches!(c.as_ref(), collect::Collect::Walking(_)) => {
+                Some(InPlace::Walking)
+            }
             Some(Work::Rewrite(rewrite::Task::Visit(_, 1) | rewrite::Task::Scan(_, 1, 0 | 1)))
                 if self
                     .rewrite
@@ -329,19 +332,19 @@ impl Reconstruction {
                 let step = p.advance(s, answer, &mut self.bindings)?;
                 self.part_step(s, step, values);
             }
-            Work::Delete(d) => {
+            Work::Delete(mut d) => {
                 let matched =
                     d.waiting() && is_system_symbol_name(&pop(values, self.base)?, "True");
                 match d.step(s, matched)? {
                     DeleteStep::Complete(expr) => values.push(expr),
-                    DeleteStep::Match(p, expr, d) => {
+                    DeleteStep::Match(p, expr) => {
                         self.work.push(Work::Delete(d));
                         self.begin_match(s, &p, expr);
                     }
                 }
             }
             Work::Rewrite(t) => self.rewrite_step(s, t, values, program)?,
-            Work::Collect(c) => self.collect(s, c, values)?,
+            Work::Collect(c) => self.collect(s, *c, values)?,
             Work::Start(name, args) => self.start(s, name, args, values, program)?,
             Work::Eval(expr) => return Ok(Step::Evaluate(expr)),
             // Only an outer HoldPattern is a transparent pattern inlet.
@@ -651,7 +654,8 @@ mod layout_tests {
 
     #[test]
     fn the_work_item_keeps_its_accounted_size() {
-        assert_eq!(size_of::<Work>(), 368);
+        // 2026-12-15 D1: large Work payloads are boxed; Walking keeps 368.
+        assert_eq!(size_of::<Work>(), 96);
         assert_eq!(size_of::<collect::Walking>(), 368);
     }
 }

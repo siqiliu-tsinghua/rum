@@ -40,7 +40,6 @@ impl Session {
                 live: &mut live,
                 worklist: &mut worklist,
             };
-            #[cfg(any(test, feature = "suspension-vm"))]
             self.trace_active_vm_roots(&mut visitor);
             for suspension in [
                 self.pending_suspension.as_ref(),
@@ -354,7 +353,6 @@ pub(in crate::runtime) fn for_each_definition_expr(
     }
 }
 
-#[cfg(any(test, feature = "suspension-vm"))]
 impl Session {
     fn trace_active_vm_roots(&self, visitor: &mut dyn FrameRootVisitor) {
         self.engine.trace_vm_callers(visitor);

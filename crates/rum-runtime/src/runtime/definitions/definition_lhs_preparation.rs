@@ -542,7 +542,6 @@ impl Session {
     fn evaluate_definition_lhs_active_expr(&mut self, source: &Expr) -> Result<Expr, EvalError> {
         // A tag's arithmetic upvalues act on calls. Preparing the bare tag is
         // synchronous, including when a second rule is installed for it.
-        #[cfg(any(test, feature = "suspension-vm"))]
         if expr_as_symbol(source).is_some_and(|symbol| self.vm_inert_arithmetic_tag(symbol)) {
             return Ok(source.clone());
         }
@@ -822,7 +821,5 @@ mod tests {
     }
 }
 
-#[cfg(any(test, feature = "suspension-vm"))]
 mod vm;
-#[cfg(any(test, feature = "suspension-vm"))]
 pub(in crate::runtime) use vm::{vm_contains_pattern, vm_definition_children};

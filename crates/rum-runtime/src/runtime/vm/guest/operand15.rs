@@ -75,7 +75,7 @@ impl Machine {
         if EMITTER_HEADROOM.get().is_some_and(|needed| room >= needed) {
             self.program.blocks.reserve(1);
             self.program.temporaries.reserve(1);
-            self.frames.push(Frame::Literal(Some(expr)));
+            self.push_frame(Frame::Literal(Some(expr)));
             return Ok(());
         }
 

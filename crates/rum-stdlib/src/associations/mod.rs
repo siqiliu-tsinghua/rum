@@ -16,7 +16,7 @@ pub(crate) mod grouping;
 mod join_across;
 mod key_reshape;
 mod missing;
-rum_runtime::with_vm_kernel! { pub(crate) use missing::vm::delete_missing; }
+pub(crate) use missing::vm::delete_missing;
 mod mutation;
 mod resumable;
 mod suspended_state;
@@ -52,14 +52,8 @@ pub(crate) use self::{
     },
 };
 
-#[cfg(any(test, feature = "suspension-vm"))]
 pub(crate) use mutation::vm_association_stage;
 
-#[cfg(any(test, feature = "suspension-vm"))]
 pub(crate) use resumable::vm_key_precedes;
 
-#[cfg(any(test, feature = "suspension-vm"))]
 pub(crate) mod vm;
-
-#[cfg(not(any(test, feature = "suspension-vm")))]
-rum_runtime::with_vm_kernel! { pub(crate) use mutation::vm_association_stage; }

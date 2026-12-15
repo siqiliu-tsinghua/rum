@@ -201,11 +201,10 @@ impl<F: crate::runtime::kernel_api::TypedFrame> DefinitionResumeRoute<F>
     }
 }
 
-/// A resumed pass can close a level whose root a wait kept live; `depth` is
-/// then the caller prefix the closing instruction's mark recorded. Only the
-/// suspended VM keeps levels across a wait. Kept out of the main impl so the
-/// default build's locations and identity bytes stay unchanged.
-#[cfg(any(test, feature = "suspension-vm"))]
+/// The VM keeps evaluation levels across a wait. When a resumed pass
+/// closes one of those levels, use the caller prefix recorded by its
+/// closing instruction. The saved `depth` belongs to that pass even if
+/// the active evaluation stack has changed.
 impl Session {
     #[inline]
     pub(in crate::runtime) fn push_evaluation_pass_trace_at(
@@ -239,7 +238,6 @@ impl Session {
     #[inline(always)]
     fn rule_trace_depth(&self) -> usize {
         let depth = self.evaluation_stack.len().saturating_sub(2);
-        #[cfg(any(test, feature = "suspension-vm"))]
         let depth = self.vm_rule_trace_depth(depth);
         depth
     }

@@ -4,10 +4,7 @@ use rum_syntax::SourceText;
 use std::num::NonZeroU64;
 use std::time::Instant;
 
-#[cfg_attr(
-    any(test, feature = "suspension-vm"),
-    derive(rum_derive::FrameRootTrace)
-)]
+#[derive(rum_derive::FrameRootTrace)]
 pub(in crate::runtime) struct EvaluationRollbackSnapshot {
     loader: LoaderSnapshot,
     option_value_scopes: Vec<OptionValueScope>,
@@ -110,10 +107,21 @@ impl Session {
         self.active_accepted_request_is_cancelled() && self.accepted_request_owned_by(owner)
     }
 
+    #[inline(always)]
     pub(in crate::runtime) fn active_accepted_request_is_cancelled(&self) -> bool {
         self.active_accepted_request
             .as_ref()
             .is_some_and(AcceptedRequest::is_cancelled)
+    }
+
+    /// Cheap poll fast path: an unmodified active word proves not cancelled;
+    /// every other state falls through to the exact generation check.
+    #[inline(always)]
+    #[allow(dead_code)]
+    pub(in crate::runtime) fn active_accepted_request_may_be_cancelled(&self) -> bool {
+        self.active_accepted_request
+            .as_ref()
+            .is_some_and(|request| !request.uncancelled_fast())
     }
 
     pub(in crate::runtime) fn take_active_accepted_request(&mut self) -> Option<AcceptedRequest> {
@@ -770,8 +778,6 @@ fn uncaught_throw_message_expr(value: &Expr, tag: &Expr, explicit_tag: bool) -> 
     }
 }
 
-#[cfg(any(test, feature = "suspension-vm"))]
 use crate::runtime::kernel_api::{FrameRootTrace, FrameRootVisitor};
 
-#[cfg(any(test, feature = "suspension-vm"))]
 mod vm_capacity;

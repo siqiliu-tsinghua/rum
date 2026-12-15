@@ -145,7 +145,6 @@ impl PersistOptionWorking<'_> {
     }
 }
 
-#[cfg(any(test, feature = "suspension-vm"))]
 impl PersistOptionWorking<'_> {
     pub(super) fn vm_compression(self, s: &mut Session) -> Result<Expr, EvalError> {
         match s.raw_option_value_for_symbol(
@@ -169,7 +168,6 @@ impl PersistOptionWorking<'_> {
 
 // The single-use VM phase moves the owned path and filters into the write.
 // It does not share the legacy continuation's replayable Arc payload.
-#[cfg(any(test, feature = "suspension-vm"))]
 #[derive(FrameRootTrace)]
 struct Compression {
     args: SharedArgs,
@@ -178,7 +176,6 @@ struct Compression {
     filters: PersistContextFilters,
 }
 
-#[cfg(any(test, feature = "suspension-vm"))]
 impl crate::runtime::vm::reconstruct::library::Cursor for Compression {
     fn advance(
         self: Box<Self>,

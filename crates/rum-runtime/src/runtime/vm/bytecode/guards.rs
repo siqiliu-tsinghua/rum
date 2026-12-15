@@ -32,6 +32,9 @@ impl Guards {
     pub(in crate::runtime::vm) fn current(&self, s: &Session) -> bool {
         self.at == Stamp::new(s)
     }
+    pub(in crate::runtime::vm) fn current_at(&self, stamp: Stamp) -> bool {
+        self.at == stamp
+    }
     pub(in crate::runtime::vm) fn visit_capacity(&self, v: &mut dyn FrameRootVisitor) {
         v.visit_vm_capacity(self.builds.capacity(), size_of::<(usize, usize)>());
         v.visit_vm_capacity(
@@ -236,6 +239,18 @@ impl Block {
         pc: usize,
     ) -> Result<Option<Redirect<'_>>, EvalError> {
         if self.guards.current(s) {
+            return Ok(None);
+        }
+        self.check_selected(s, pc)
+    }
+    #[inline]
+    pub(in crate::runtime::vm) fn check_issue_at(
+        &self,
+        s: &Session,
+        pc: usize,
+        stamp: Stamp,
+    ) -> Result<Option<Redirect<'_>>, EvalError> {
+        if self.guards.current_at(stamp) {
             return Ok(None);
         }
         self.check_selected(s, pc)

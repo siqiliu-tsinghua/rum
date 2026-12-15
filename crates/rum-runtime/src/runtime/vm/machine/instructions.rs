@@ -103,7 +103,7 @@ impl Machine {
             self.values.push(value);
         } else {
             let args = vec![def.lhs.clone(), def.rhs.clone()].into();
-            self.frames.push(Frame::Prepared(Box::new(Prepared::new(
+            self.push_frame(Frame::Prepared(Box::new(Prepared::new(
                 session,
                 op,
                 args,
@@ -207,6 +207,6 @@ impl Code {
             .checked_sub(usize::from(mode == Traversal::Fold))
             .ok_or_else(|| error("missing Fold seed"))?;
         let each = Each::new(mode, body, args, base, self.locals.clone(), trace);
-        Ok(Some(Frame::Each(each)))
+        Ok(Some(Frame::Each(Box::new(each))))
     }
 }

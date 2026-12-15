@@ -53,7 +53,6 @@ impl fmt::Display for SessionRequestError {
                 write!(f, "evaluation exceeded fixed-point pass limit ({limit})")
             }
             Self::Exit { code } => write!(f, "Exit[{code}]"),
-            #[cfg(any(test, feature = "suspension-vm"))]
             Self::Paused => f.write_str("paused at a VM instruction boundary"),
             Self::InputRequired { request } => write!(f, "{request}"),
             Self::NestedEvaluationInputBoundary => {
@@ -220,7 +219,6 @@ pub enum SessionRequestError {
         code: i64,
     },
     /// A host-requested VM instruction boundary. Resume without a line of guest input.
-    #[cfg(any(test, feature = "suspension-vm"))]
     Paused,
     InputRequired {
         request: RuntimeInputRequest,
@@ -231,18 +229,6 @@ pub enum SessionRequestError {
     NestedEvaluationInputBoundary,
 }
 
-// Select the error pattern in the crate that defines the variants. Cargo can
-// enable the runtime VM through another dependency of a walker-only host.
-#[cfg(not(any(test, feature = "suspension-vm")))]
-#[doc(hidden)]
-#[macro_export]
-macro_rules! suspended_request_error {
-    ($error:ident) => {
-        $crate::$error::InputRequired { .. }
-    };
-}
-
-#[cfg(any(test, feature = "suspension-vm"))]
 #[doc(hidden)]
 #[macro_export]
 macro_rules! suspended_request_error {
@@ -264,11 +250,7 @@ pub struct SessionRequestFailure {
 
 /// One published mark per channel. An input pause can settle the channels at
 /// different clocks, so the marks advance independently.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(
-    any(test, feature = "suspension-vm"),
-    derive(rum_derive::FrameRootTrace)
-)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, rum_derive::FrameRootTrace)]
 pub(in crate::runtime) struct ChannelMarks {
     pub(in crate::runtime) messages: OutputMark,
     pub(in crate::runtime) prints: OutputMark,
@@ -278,11 +260,7 @@ pub(in crate::runtime) struct ChannelMarks {
 /// What one request has shown its host. Append-only, and never touched by a
 /// rollback: publication copies session items, then the session lists may lose
 /// them.
-#[derive(Clone, Debug, PartialEq, Eq)]
-#[cfg_attr(
-    any(test, feature = "suspension-vm"),
-    derive(rum_derive::FrameRootTrace)
-)]
+#[derive(Clone, Debug, PartialEq, Eq, rum_derive::FrameRootTrace)]
 pub(in crate::runtime) struct ReportedOutput {
     pub(in crate::runtime) messages: Vec<RuntimeMessage>,
     pub(in crate::runtime) prints: Vec<String>,
@@ -384,11 +362,7 @@ impl ReportOwner {
 
 /// The request a pending suspension belongs to: its admission mark, the ticket
 /// it speaks for, and what the host has already been shown.
-#[derive(Clone, Debug, PartialEq, Eq)]
-#[cfg_attr(
-    any(test, feature = "suspension-vm"),
-    derive(rum_derive::FrameRootTrace)
-)]
+#[derive(Clone, Debug, PartialEq, Eq, rum_derive::FrameRootTrace)]
 pub(in crate::runtime) struct PendingReport {
     pub(in crate::runtime) mark: OutputMark,
     pub(in crate::runtime) owner: ReportOwner,
@@ -396,11 +370,7 @@ pub(in crate::runtime) struct PendingReport {
 }
 
 /// What a request left waiting when it returned `InputRequired`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-#[cfg_attr(
-    any(test, feature = "suspension-vm"),
-    derive(rum_derive::FrameRootTrace)
-)]
+#[derive(Clone, Debug, PartialEq, Eq, rum_derive::FrameRootTrace)]
 pub(in crate::runtime) enum PendingRequest {
     /// `eval`, `eval_expr` and `call`. Only this variant can be resumed.
     Resumable(PendingReport),

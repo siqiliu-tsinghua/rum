@@ -261,7 +261,6 @@ impl crate::runtime::suspension::SuspensionFrame for EvalUpdateAttributesSuspens
     }
 }
 
-#[cfg(any(test, feature = "suspension-vm"))]
 impl Session {
     pub(in crate::runtime) fn vm_update_attributes(
         &mut self,

@@ -144,7 +144,7 @@ impl Machine {
         let code = self
             .program
             .own_value_code(s, name, value, self.values.len())?;
-        self.frames.push(Frame::Code(code));
+        self.push_frame(Frame::Code(code));
         Ok(())
     }
 
@@ -215,7 +215,7 @@ impl Machine {
                 .push((start, end, Held::new(&source, &[])));
         }
         code.locals = args;
-        self.frames.push(Frame::Code(code));
+        self.push_frame(Frame::Code(code));
     }
 
     /// The inline plans are ordinary user calls, nested data with no hold

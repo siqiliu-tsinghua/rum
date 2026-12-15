@@ -28,7 +28,7 @@ fn owner_turns(force_code: bool) -> Vec<Turn> {
         .program
         .temporary_code(&s, callee, 0, false, None)
         .unwrap();
-    m.frames = vec![Frame::Code(code)];
+    m.replace_frames(vec![Frame::Code(code)]);
     let before = m.program.watermark();
     let parents = m.program.temporaries.clone();
     let child_lhs = s.lower_text("child[0]").unwrap();

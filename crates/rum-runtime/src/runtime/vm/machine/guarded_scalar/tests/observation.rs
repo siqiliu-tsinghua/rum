@@ -232,7 +232,12 @@ fn parked_push_and_guard_snapshot_have_ordinary_roots_and_charges() {
                 let old = Scope {
                     base: f.base,
                     pending: f.pending.clone(),
-                    phase: ScopePhase::OwnGuard(*name, body.clone(), vec![guard.clone()].into(), 1),
+                    phase: ScopePhase::OwnGuard(
+                        *name,
+                        body.clone(),
+                        vec![(**guard).clone()].into(),
+                        1,
+                    ),
                 };
                 let mut inline = Roots::default();
                 let mut ordinary = Roots::default();

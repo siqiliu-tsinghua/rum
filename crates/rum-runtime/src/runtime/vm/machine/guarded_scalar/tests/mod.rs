@@ -14,8 +14,9 @@ fn session(vm: bool) -> Session {
     let mut s = if vm {
         Session::new_suspension_vm()
     } else {
-        Session::new()
+        Session::new_legacy_walker()
     };
+    assert_eq!(s.engine.enabled(), vm);
     test_builtins::register_test_control_builtins(&mut s);
     test_builtins::register_test_vm_template_builtins(&mut s);
     test_builtins::register_test_arithmetic_builtins(&mut s);
@@ -229,5 +230,7 @@ fn charged_layout_matches_c12() {
         "charged layout Frame={} Machine={} Program={} Scope={}",
         sizes.0, sizes.1, sizes.2, sizes.3
     );
-    assert_eq!(sizes, (160, 328, 168, 216));
+    // 2026-12-15 D1: boxed VM payloads shrink Frame 160->120 and Scope
+    // 216->120; maintained frame weights add 32 bytes to Machine 328->360.
+    assert_eq!(sizes, (120, 360, 168, 120));
 }

@@ -85,6 +85,14 @@ impl AcceptedRequest {
         self.control.is_cancelled(self.generation)
     }
 
+    /// Exact active-generation word test. Any other word takes the full
+    /// generation-qualified cancellation check.
+    #[inline(always)]
+    #[allow(dead_code)]
+    pub(in crate::runtime) fn uncancelled_fast(&self) -> bool {
+        self.control.phase.load(Ordering::Relaxed) == self.generation.get() << GENERATION_SHIFT
+    }
+
     /// Records that a retirement has consumed this request's cancel.
     ///
     /// `is_cancelled` is then false until a later `cancel` of this same

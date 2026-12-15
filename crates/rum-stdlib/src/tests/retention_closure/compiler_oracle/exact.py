@@ -205,15 +205,15 @@ def run(workspace, directory, features):
             originals, spans = {}, {}
             batches = []
             production_rows = read_tsv(directory / 'production.tsv')
-            def arm(row):
-                return 'suspension-vm' if '/runtime/vm/' in row['file'] else 'production'
+            def vm_site(row):
+                return '/runtime/vm/' in row['file']
             for row in production_rows:
                 text = originals.setdefault(row['file'], (workspace / row['file']).read_text())
                 spans[row['name']] = (offset(text, row['start_line'], row['start_column']),
                                       offset(text, row['end_line'], row['end_column']))
                 start, end = spans[row['name']]
                 def compatible(other):
-                    if arm(row) != arm(other):
+                    if vm_site(row) != vm_site(other):
                         return False
                     if other['file'] != row['file']:
                         return True
@@ -285,7 +285,12 @@ def run(workspace, directory, features):
             primary_witnesses, fallback = set(), set()
             for index, batch in enumerate(batches):
                 label = f'production-batch-{index}'
-                exact_ok, witnessed = check_batch(batch, label, arm(batch[0]))
+                exact_ok, witnessed = check_batch(batch, label, 'production')
+                if vm_site(batch[0]):
+                    # The default graph must prove every VM claim. The inert
+                    # alias must see the same wrong-type sites as well.
+                    alias = check_batch(batch, label + '-alias', 'suspension-vm')
+                    assert alias == (exact_ok, witnessed), f'VM feature changed live witnesses: {label}'
                 primary_witnesses.update(witnessed)
                 missing = [row for row in batch if row['name'] not in witnessed]
                 if missing:

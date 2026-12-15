@@ -580,19 +580,15 @@ pub use logical_contract::LogicalProfileSnapshot;
 #[cfg(any(test, feature = "test-continuation-slots"))]
 pub(crate) use logical_contract::snapshot as logical_profile_snapshot;
 
-#[cfg(any(test, feature = "suspension-vm"))]
 pub(in crate::runtime) fn vm_definition_timing_enabled() -> bool {
     definition_rule_timing_enabled()
 }
-#[cfg(any(test, feature = "suspension-vm"))]
 pub(in crate::runtime) fn vm_builtin_timing_enabled() -> bool {
     builtin_timing_enabled()
 }
 
-#[cfg(any(test, feature = "suspension-vm"))]
 pub(in crate::runtime) fn vm_rhs_timing_enabled() -> bool {
     rule_rhs_timing_enabled()
 }
 
-#[cfg(any(test, feature = "suspension-vm"))]
 pub(in crate::runtime) use timing::Physical;

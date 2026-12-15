@@ -14,7 +14,6 @@ struct RequestCheckpoint {
     mark: OutputMark,
 }
 
-#[cfg(any(test, feature = "suspension-vm"))]
 enum ResumeRequest<I> {
     Input(I),
     Paused,
@@ -146,7 +145,6 @@ impl Session {
         }
 
         let message = "cannot start a new evaluation while the session is waiting for host input; call resume_with_input or reset first";
-        #[cfg(any(test, feature = "suspension-vm"))]
         let message = if self.vm_paused() {
             "cannot start a new evaluation while the VM is paused at an instruction"
         } else {
@@ -356,7 +354,6 @@ impl Session {
         &mut self,
         input: impl Into<String>,
     ) -> Result<SessionEvalResponse, SessionRequestFailure> {
-        #[cfg(any(test, feature = "suspension-vm"))]
         if self.vm_paused() {
             return Err(no_suspended_evaluation_failure());
         }
@@ -366,19 +363,12 @@ impl Session {
             }
         }
         let pending = self.take_resumable_report()?;
-        #[cfg(any(test, feature = "suspension-vm"))]
-        let input = {
-            self.engine.resume_step(false);
-            ResumeRequest::Input(input)
-        };
-        #[cfg(not(any(test, feature = "suspension-vm")))]
-        let input = input.into();
-        let result = self.resume_eval_request_from_checkpoint(input, pending);
+        self.engine.resume_step(false);
+        let result = self.resume_eval_request_from_checkpoint(ResumeRequest::Input(input), pending);
         self.package_eval_request_outcome(result)
     }
 
     /// Continues an instruction pause. A single step grants exactly one opcode.
-    #[cfg(any(test, feature = "suspension-vm"))]
     pub fn resume_paused_vm_request(
         &mut self,
         single_step: bool,
@@ -420,8 +410,7 @@ impl Session {
 
     fn resume_eval_request_from_checkpoint(
         &mut self,
-        #[cfg(not(any(test, feature = "suspension-vm")))] input: String,
-        #[cfg(any(test, feature = "suspension-vm"))] wake: ResumeRequest<impl Into<String>>,
+        wake: ResumeRequest<impl Into<String>>,
         pending: PendingReport,
     ) -> Result<SessionEvalResponse, SessionRequestFailure> {
         let checkpoint = RequestCheckpoint { mark: pending.mark };
@@ -434,9 +423,6 @@ impl Session {
             &mut self.current_message_list_dirty,
             self.messages.has_after(checkpoint.mark),
         );
-        #[cfg(not(any(test, feature = "suspension-vm")))]
-        let outcome = self.resume_suspended_evaluation(input.clone());
-        #[cfg(any(test, feature = "suspension-vm"))]
         let (outcome, converted) = match wake {
             ResumeRequest::Paused => (self.resume_vm_boundary(None::<String>), None),
             ResumeRequest::Input(line) if self.engine.enabled() => self.resume_vm_with_input(line),
@@ -445,7 +431,6 @@ impl Session {
                 (self.resume_suspended_evaluation(text.clone()), Some(text))
             }
         };
-        #[cfg(any(test, feature = "suspension-vm"))]
         let input = converted.as_deref();
         let outcome = match outcome {
             Err(error @ suspended_request_error!(EvalError)) => {
@@ -496,8 +481,6 @@ impl Session {
                 }),
             )),
             Err(err @ EvalError::Syntax { .. }) => {
-                #[cfg(not(any(test, feature = "suspension-vm")))]
-                let input = Some(input.as_str());
                 Err(self.finish_completed_request_failure(checkpoint, reported, input, err))
             }
             Err(err) => Err(self.finish_request_failure(checkpoint, reported, err)),
@@ -666,7 +649,6 @@ impl Session {
         self.store_pending_request(request);
         SessionRequestFailure {
             error: match self {
-                #[cfg(any(test, feature = "suspension-vm"))]
                 session if session.vm_paused() => SessionRequestError::Paused,
                 session => SessionRequestError::InputRequired {
                     request: session
@@ -969,7 +951,6 @@ impl Session {
 
     #[inline]
     fn evaluate_request_expression(&mut self, expr: Expr) -> Result<Expr, EvalError> {
-        #[cfg(any(test, feature = "suspension-vm"))]
         if self.engine.enabled() {
             return self.evaluate_vm_request(expr);
         }

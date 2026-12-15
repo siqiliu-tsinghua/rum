@@ -2,7 +2,8 @@ Apply to a disposable copy of the candidate with patch -p1. Select one
 mutation with RUM_DISPATCH_MUTANT and run the corresponding dispatch_loop
 unit test. For example, redispatch must fail both cold_input selection tests.
 
-    RUM_DISPATCH_MUTANT=redispatch cargo test -p rum-runtime --features suspension-vm dispatch_loop::selection::cold_input
+    RUM_DISPATCH_MUTANT=redispatch scripts/run-bounded.py --timeout 300 -- \
+        cargo test -j8 -p rum-runtime --lib -- dispatch_loop::selection::cold_input --test-threads=1
 
 Mutation and test filters
 
@@ -32,7 +33,7 @@ Mutation and test filters
 
 --- a/crates/rum-runtime/src/runtime/vm/machine/instructions.rs
 +++ b/crates/rum-runtime/src/runtime/vm/machine/instructions.rs
-@@ -10,6 +10,10 @@
+@@ -11,6 +11,10 @@
  use crate::runtime::{EvalError, Session, expr_as_symbol, is_system_symbol_name};
  use rum_core::{Atom, Expr, Symbol};
  
@@ -40,19 +41,19 @@ Mutation and test filters
 +    std::env::var("RUM_DISPATCH_MUTANT").as_deref() == Ok(name)
 +}
 +
- pub(super) const MAX_SIMPLE_RUN: usize = 1024;
- 
  impl Code {
-@@ -23,7 +27,7 @@
+     #[inline]
+     pub(super) fn issue(&mut self) {
+@@ -22,7 +26,7 @@
  
      #[inline]
      pub(super) fn issue_cold(&mut self, session: &Session, offset: usize) -> Result<(), EvalError> {
 -        if offset != 0 {
 +        if offset != 0 && !mutant("cold") {
-             poll_interrupt(session)?;
+             poll_guest(session)?;
          }
          self.issue();
-@@ -33,7 +37,7 @@
+@@ -32,7 +36,7 @@
  
  #[cold]
  pub(super) fn operand_fault(session: &Session, offset: usize, message: &str) -> EvalError {
@@ -61,85 +62,47 @@ Mutation and test filters
          if let Err(interrupt) = poll_interrupt(session) {
              return interrupt;
          }
-@@ -41,7 +45,42 @@
-     error(message)
- }
- 
-+impl Code {
-+    #[inline(never)]
-+    pub(super) fn issue_site(
-+        &mut self,
-+        session: &Session,
-+        offset: usize,
-+    ) -> Result<(usize, usize), EvalError> {
-+        self.issue_cold(session, offset)?;
-+        Ok((self.block, self.last_pc))
-+    }
-+}
-+
- impl Machine {
-+    #[inline(never)]
-+    pub(super) fn refetched_input(
-+        &mut self,
-+        session: &mut Session,
-+        block: usize,
-+        pc: usize,
-+        base: usize,
-+    ) -> Result<(), EvalError> {
-+        let crate::runtime::vm::bytecode::Instruction::InputString(n) =
-+            &self.program.blocks[block][pc]
-+        else {
-+            return Err(error("expected cold InputString site"));
-+        };
-+        poll_interrupt(session)?;
-+        let args = super::take(&mut self.values, base, *n)?;
-+        self.values.push(dispatch(
-+            session,
-+            Symbol::system("InputString"),
-+            args.into(),
-+        )?);
-+        Ok(())
-+    }
-+
-     /// The caller already checked atom stability for the selected symbol.
-     pub(super) fn push_unstable_symbol(
-         &mut self,
 --- a/crates/rum-runtime/src/runtime/vm/machine/run.rs
 +++ b/crates/rum-runtime/src/runtime/vm/machine/run.rs
 @@ -1,5 +1,5 @@
  //! Checked VM turns and bounded runs within the current borrowed Code frame.
--use super::instructions::{MAX_SIMPLE_RUN, operand_fault};
-+use super::instructions::{MAX_SIMPLE_RUN, mutant, operand_fault};
+-use super::instructions::operand_fault;
++use super::instructions::{mutant, operand_fault};
  #[cfg(test)]
  use super::probe;
  use super::{Machine, operand_start, pop, take};
-@@ -27,12 +27,22 @@
-         if session.has_up_value_definitions && !guest::supported_upvalues(session) {
+@@ -35,6 +35,9 @@
              return Err(error("unsupported session upvalues"));
          }
+         // Start a new validation interval on every wake, including a thread handoff.
 +        let initial_depth = self.frames.len();
 +        let initial_deadline = session.current_time_deadline.is_some();
 +        let mut first_turn = true;
+         let mut checked = None;
          'turn: while !self.frames.is_empty() {
              #[cfg(test)]
-             probe::record(probe::Event::Turn);
--            poll_interrupt(session)?;
+@@ -42,12 +45,17 @@
+                 probe::record(probe::Event::Turn);
+                 probe::observe_turn(self, session)?;
+             }
+-            let output_interval = poll_guest(session)?;
 -            session.enforce_active_time_limit()?;
--            self.check_stack(session)?;
-+            if first_turn || !mutant("boundary") {
-+                poll_interrupt(session)?;
-+            }
++            let output_interval = (first_turn || !mutant("boundary")) && poll_guest(session)?;
 +            first_turn = false;
 +            if initial_deadline || !mutant("time") {
 +                session.enforce_active_time_limit()?;
 +            }
+             if self.state.is_some() {
+                 self.finish_levels(session)?;
+             }
+-            self.check_stack(session)?;
 +            if initial_depth == self.frames.len() || !mutant("frame") {
 +                self.check_stack(session)?;
 +            }
-             if session.current_memory_limit.is_some() {
-                 self.charge_active(session, active)?;
-             }
-@@ -244,7 +254,9 @@
+             let stamp = crate::runtime::vm::bytecode::Stamp::new(session);
+             if checked != Some(stamp) {
+                 self.recheck_callers(session)?;
+@@ -430,7 +438,9 @@
              if let Some((start, end, source)) = completion {
                  if *end <= code.pc {
                      code.next_completion += 1;
@@ -150,63 +113,80 @@ Mutation and test filters
                          let result = self
                              .values
                              .last()
-@@ -536,14 +548,24 @@
-                         break code.each(session, *mode, *body, path, values)?;
+@@ -923,12 +933,23 @@
                      }
                      Instruction::InputString(n) => {
--                        code.issue_cold(session, offset)?;
--                        poll_interrupt(session)?;
-+                        if mutant("redispatch") {
-+                            let (block, pc) = code.issue_site(session, offset)?;
-+                            self.refetched_input(session, block, pc, base)?;
-+                            continue 'turn;
-+                        }
-+                        code.issue_cold(session, offset)?;
+                         code.issue_cold(session, offset)?;
+-                        if session.queued_input_responses.is_empty() {
+-                            poll_guest(session)?;
++                        let n = if mutant("redispatch") {
++                            // Select again through the real Block index after issue.
++                            let Instruction::InputString(arity) = &block[code.last_pc] else {
++                                return Err(error("expected cold InputString site"));
++                            };
++                            *arity
+                         } else {
+-                            poll_interrupt(session)?;
+-                        }
+-                        let args = guest::user_arguments(take(values, base, *n)?);
++                            *n
++                        };
 +                        if !mutant("pre_input") {
-+                            poll_interrupt(session)?;
++                            if session.queued_input_responses.is_empty() {
++                                poll_guest(session)?;
++                            } else {
++                                poll_interrupt(session)?;
++                            }
 +                        }
-                         let args = take(values, base, *n)?;
--                        values.push(dispatch(
--                            session,
--                            Symbol::system("InputString"),
--                            args.into(),
--                        )?);
-+                        let reply = dispatch(session, Symbol::system("InputString"), args.into());
++                        let args = guest::user_arguments(take(values, base, n)?);
+                         let profiled = self.program.profile.is_some();
+                         let value = self.with_input(session, |s| {
+                             let name = Symbol::system("InputString");
+@@ -940,8 +961,16 @@
+                                 profile.admitted(s, depth, name, args.len(), true);
+                             }
+                             s.invoke_vm_body(handler, name, &args)
+-                        })?;
+-                        self.values.push(value);
++                        });
 +                        if mutant("replay")
-+                            && *n == 0
-+                            && matches!(reply, Err(EvalError::InputRequired { .. }))
++                            && n == 0
++                            && matches!(value, Err(EvalError::InputRequired { .. }))
 +                        {
-+                            code.pc = code.last_pc;
++                            if let Some(Frame::Code(code)) = self.frames.last_mut() {
++                                code.pc = code.last_pc;
++                            }
 +                        }
-+                        values.push(reply?);
++                        self.values.push(value?);
                          continue 'turn;
                      }
                      Instruction::Guard(name, end) => {
-@@ -650,11 +672,12 @@
+@@ -1115,12 +1144,13 @@
                  #[cfg(test)]
                  probe::after_simple(session, code.last_pc, offset, instruction);
                  if offset == 0 {
 -                    if !block.operand_depths.is_empty()
++                    if mutant("single")
++                        || !block.operand_depths.is_empty() && !mutant("inline")
+                         || pass_limit <= 1
 -                        || session.current_time_deadline.is_some()
 -                        || session.current_memory_limit.is_some()
 -                        || self.program.tracing
 -                        || self.program.profile.is_some()
-+                    if mutant("single")
-+                        || !block.operand_depths.is_empty() && !mutant("inline")
 +                        || session.current_time_deadline.is_some() && !mutant("expiry")
 +                        || session.current_memory_limit.is_some() && !mutant("memory")
 +                        || self.program.tracing && !mutant("monitor")
 +                        || self.program.profile.is_some() && !mutant("profile")
+                         || output_interval
                      {
                          continue 'turn;
-                     }
-@@ -664,8 +687,15 @@
+@@ -1131,8 +1161,15 @@
                  }
                  offset += 1;
                  if code.pc >= end
--                    || offset == MAX_SIMPLE_RUN
+-                    || offset == Self::MAX_SIMPLE_RUN
 -                    || session.engine.debugger_needs_turn()
-+                    || (offset == MAX_SIMPLE_RUN && !mutant("cap"))
++                    || (offset == Self::MAX_SIMPLE_RUN && !mutant("cap"))
 +                    || (session.engine.debugger_needs_turn()
 +                        && !(mutant("pause") && code.pc == 15)
 +                        && {

@@ -1,5 +1,3 @@
-#![cfg(feature = "suspension-vm")]
-
 use rum_host::{Capability, CapabilityPolicy, HostEvalOutcome, HostSession, HostVmOutcome};
 
 #[test]

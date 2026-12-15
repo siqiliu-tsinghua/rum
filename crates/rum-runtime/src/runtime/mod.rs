@@ -62,7 +62,6 @@ mod suspension;
 mod test_builtins;
 mod tree_walkers;
 mod vm;
-#[cfg(any(test, feature = "suspension-vm"))]
 pub use vm::VmPauseHandle;
 
 #[allow(unused_imports)]

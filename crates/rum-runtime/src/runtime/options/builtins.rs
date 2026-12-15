@@ -585,7 +585,6 @@ impl crate::runtime::suspension::SuspensionFrame for OptionValuesSuspensionFrame
     }
 }
 
-#[cfg(any(test, feature = "suspension-vm"))]
 impl Session {
     pub(in crate::runtime) fn vm_set_options(
         &mut self,
@@ -607,8 +606,6 @@ impl Session {
     }
 }
 
-#[cfg(any(test, feature = "suspension-vm"))]
 #[path = "vm.rs"]
 mod vm;
-#[cfg(any(test, feature = "suspension-vm"))]
 pub(in crate::runtime) use vm::VmOptions;

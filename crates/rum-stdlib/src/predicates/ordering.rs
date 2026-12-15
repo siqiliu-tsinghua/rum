@@ -618,5 +618,4 @@ const _: fn() = || {
     assert_traces::<SuspendedLexicographicListComparatorState>();
 };
 
-#[cfg(any(test, feature = "suspension-vm"))]
 pub(crate) mod vm;

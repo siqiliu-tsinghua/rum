@@ -185,7 +185,6 @@ impl Session {
         _head: &Expr,
         args: &SharedArgs,
     ) -> Result<Expr, EvalError> {
-        #[cfg(any(test, feature = "suspension-vm"))]
         if let Some(result) = self.vm_delegate_rewrite(builtin, args) {
             return result;
         }
@@ -202,5 +201,4 @@ impl Session {
     }
 }
 
-#[cfg(any(test, feature = "suspension-vm"))]
 pub(in crate::runtime) use cases::{DeleteStep, VmDelete};

@@ -87,7 +87,8 @@ impl Machine {
                                     }
                                     Some((head, _))
                                         if head.is_system_name("List")
-                                            && s.cached_expr_is_evaluation_stable(&update) =>
+                                            && (literal_value(s, &update)
+                                                || s.cached_expr_is_evaluation_stable(&update)) =>
                                     {
                                         update
                                     }
@@ -99,10 +100,10 @@ impl Machine {
                                             listener,
                                             apply: None,
                                             base: self.values.len(),
-                                            work: vec![Work::StoreUpdate(store)],
+                                            work: vec![Work::StoreUpdate(Box::new(store))],
                                             original: Some(call),
                                         };
-                                        self.frames.push(Frame::Prepared(Box::new(frame)));
+                                        self.push_frame(Frame::Prepared(Box::new(frame)));
                                         #[cfg(test)]
                                         if let Some(key) = listener {
                                             s.vm_issue_key(
@@ -122,7 +123,7 @@ impl Machine {
             _ => {
                 let mut frame = Prepared::new(s, name, args.clone(), self.values.len());
                 frame.original = Some(call);
-                self.frames.push(Frame::Prepared(Box::new(frame)));
+                self.push_frame(Frame::Prepared(Box::new(frame)));
                 return Ok(());
             }
         };
@@ -150,7 +151,7 @@ impl Machine {
     }
 }
 
-fn literal_value(s: &mut Session, value: &Expr) -> bool {
+pub(in crate::runtime::vm) fn literal_value(s: &mut Session, value: &Expr) -> bool {
     if expr_is_self_evaluating_atom(value) {
         return true;
     }

@@ -60,11 +60,13 @@ pub(super) fn resume(s: &mut Session, phase: Phase, result: Outcome) -> Result<N
     match phase {
         Phase::CleanupInit(body, cleanup) => match result {
             Ok(_) => Ok(Next::Eval(body, Phase::CleanupPrimary(cleanup))),
-            Err(e) => Ok(Next::Eval(cleanup, Phase::CleanupFinish(Err(e)))),
+            Err(e) => Ok(Next::Eval(cleanup, Phase::CleanupFinish(Box::new(Err(e))))),
         },
-        Phase::CleanupPrimary(cleanup) => Ok(Next::Eval(cleanup, Phase::CleanupFinish(result))),
+        Phase::CleanupPrimary(cleanup) => {
+            Ok(Next::Eval(cleanup, Phase::CleanupFinish(Box::new(result))))
+        }
         Phase::CleanupFinish(primary) => {
-            finish_with_cleanup_outcomes(primary, result).map(Next::Return)
+            finish_with_cleanup_outcomes(*primary, result).map(Next::Return)
         }
         Phase::AbortProtect(mark) => s
             .resume_abort_protect_after_body(mark, result)

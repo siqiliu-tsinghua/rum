@@ -231,8 +231,9 @@ fn active_vm_bytes_transfer_to_pending_and_release_on_completion_and_cancel() {
         let mut s = if vm {
             Session::new_suspension_vm()
         } else {
-            Session::new()
+            Session::new_legacy_walker()
         };
+        assert_eq!(s.engine.enabled(), vm);
         test_builtins::register_test_vm_template_builtins(&mut s);
         s.resource_limits.eval_memory_limit = Some(usize::MAX);
         s
@@ -595,7 +596,7 @@ fn a_parked_literal_symbol_rechecks_its_stability_verdict() {
     assert!(session.symbol_is_atom_evaluation_stable(&name));
     let mut machine = Machine::new(&session, symbol.clone()).unwrap();
     // The fast path pushes a literal frame for a stable atom symbol.
-    machine.frames = vec![Frame::Literal(Some(symbol))];
+    machine.replace_frames(vec![Frame::Literal(Some(symbol))]);
     // A host installs an own value while the machine is parked. The compiled
     // Push path would resolve it; the literal frame must recheck and re-enter.
     session.install_system_own_value("gMicroParkedSymbol", Expr::small_integer(7));
@@ -613,11 +614,11 @@ fn a_parked_scope_pending_symbol_rechecks_its_stability_verdict() {
     assert!(session.symbol_is_atom_evaluation_stable(&name));
     let mut machine = Machine::new(&session, symbol.clone()).unwrap();
     // The scope hosts a symbol it can deliver without a literal frame.
-    machine.frames = vec![Frame::Scope(Box::new(Scope::pending_literal(
+    machine.replace_frames(vec![Frame::Scope(Box::new(Scope::pending_literal(
         0,
         Phase::Tail,
         symbol,
-    )))];
+    )))]);
     // A host installs an own value while the machine is parked. The delivery
     // turn must recheck the verdict and take the compiled Push path.
     session.install_system_own_value("gMicroParkedScopeSymbol", Expr::small_integer(7));
@@ -631,11 +632,11 @@ fn a_paused_scope_pending_literal_survives_the_park() {
     let _entry = NativeStackEntry::enter();
     let mut session = vm_session();
     let mut machine = Machine::new(&session, system_expr("Null")).unwrap();
-    machine.frames = vec![Frame::Scope(Box::new(Scope::pending_literal(
+    machine.replace_frames(vec![Frame::Scope(Box::new(Scope::pending_literal(
         0,
         Phase::Tail,
         system_expr("Null"),
-    )))];
+    )))]);
     session.vm_pause_handle().unwrap().request_pause();
     assert!(matches!(
         machine.run_until_input(&mut session),
@@ -660,7 +661,7 @@ fn a_parked_literal_inert_data_rechecks_its_stability_verdict() {
     assert!(session.cached_expr_is_evaluation_stable(&list));
     let mut machine = Machine::new(&session, list.clone()).unwrap();
     // The fast path pushes a literal frame for proven inert data.
-    machine.frames = vec![Frame::Literal(Some(list.clone()))];
+    machine.replace_frames(vec![Frame::Literal(Some(list.clone()))]);
     session.install_system_own_value("gMicroParkedElement", Expr::small_integer(7));
     assert!(!session.cached_expr_is_evaluation_stable(&list));
     let result = machine.run_until_input(&mut session).unwrap();

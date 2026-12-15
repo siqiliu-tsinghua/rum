@@ -11,7 +11,6 @@ use rum_runtime::kernel_api::{
 mod apply_map;
 mod arrays;
 mod callable;
-#[cfg(any(test, feature = "suspension-vm"))]
 pub(crate) mod feedback;
 mod iteration;
 mod sequence;
@@ -178,13 +177,9 @@ const _: fn() = || {
     assert_traces::<NestWhileTestArity>();
 };
 
-#[cfg(not(any(test, feature = "suspension-vm")))]
-rum_runtime::with_vm_kernel! { pub(crate) mod feedback; }
-rum_runtime::with_vm_kernel! { pub(crate) use apply_map::{vm_comap, vm_scan}; }
-#[cfg(any(test, feature = "suspension-vm"))]
+pub(crate) use apply_map::{vm_comap, vm_scan};
 pub(crate) use arrays::vm::start as vm_array;
 
-#[cfg(any(test, feature = "suspension-vm"))]
 pub(crate) fn vm_positive_usize(expr: &Expr) -> Option<usize> {
     expr_as_positive_usize(expr)
 }

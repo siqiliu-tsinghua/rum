@@ -155,7 +155,6 @@ impl crate::runtime::suspension::SuspensionFrame for TryApplyFunctionSuspensionF
     }
 }
 
-#[cfg(any(test, feature = "suspension-vm"))]
 impl Session {
     pub(in crate::runtime) fn vm_invalid_key_application(
         &mut self,

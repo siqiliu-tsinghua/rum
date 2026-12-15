@@ -191,7 +191,6 @@ pub fn run_with_native_stack_guard<R>(
 
 /// Remaining bytes at an iterator compilation boundary, relative to this
 /// thread's current outermost entry even after a host resumes on a new stack.
-#[cfg(any(test, feature = "suspension-vm"))]
 #[inline(never)]
 pub(in crate::runtime) fn native_stack_headroom(limit: usize) -> Option<usize> {
     let marker = 0_u8;

@@ -3,7 +3,7 @@
 //! and every resume poll the actual thread stack independently.
 use super::super::{frames::Frame, machine::Machine};
 use crate::runtime::{EvalError, NATIVE_STACK_DEPTH_POLL_STRIDE, Session, expr_as_symbol};
-use rum_core::Expr;
+use rum_core::{Expr, Symbol};
 use std::cell::Cell;
 
 // The staged call/body calibration, in bytes per evaluation level. Sample
@@ -61,34 +61,96 @@ impl Levels {
     }
 }
 
-impl Machine {
-    pub(in crate::runtime::vm) fn check_stack(&self, s: &Session) -> Result<(), EvalError> {
-        self.check_stack_at(s, self.frames.len())
-    }
+#[inline(always)]
+pub(in crate::runtime::vm) fn enclosing_guest() -> usize {
+    GUEST.get().0
+}
 
+#[inline]
+pub(in crate::runtime::vm) fn native_frames_limit(
+    native_stack_limit: usize,
+    enclosing: usize,
+) -> Option<usize> {
+    native_stack_limit
+        .checked_sub(enclosing)
+        .and_then(|value| value.checked_sub(ENTRY_BYTES))
+        .map(|value| value / LEVEL_BYTES)
+}
+
+impl Machine {
+    #[inline]
     pub(in crate::runtime::vm) fn check_stack_at(
         &self,
         s: &Session,
         frames: usize,
     ) -> Result<(), EvalError> {
+        self.check_stack_with_outer(s, frames, GUEST.get().0)
+    }
+
+    #[inline]
+    pub(in crate::runtime::vm) fn check_stack_with_outer(
+        &self,
+        s: &Session,
+        frames: usize,
+        enclosing: usize,
+    ) -> Result<(), EvalError> {
         let base = self.outer_depth(s);
-        let enclosing = GUEST.get().0;
         let limits = &s.resource_limits;
-        // A conservative upper bound can prove admission, never refusal.
-        let width = self
-            .program
-            .max_inline_depth
-            .max(self.program.source_depth as usize);
-        let bound = frames.saturating_mul(width.saturating_add(2));
-        if s.print_sink.is_none()
-            && base.saturating_add(bound) <= limits.recursion_limit
-            && enclosing
-                .saturating_add(bound.saturating_mul(LEVEL_BYTES))
-                .saturating_add(ENTRY_BYTES)
-                <= limits.native_stack_limit
+        let observed = (self.program.tracing
+            || s.tracing_enabled
+            || (!s.monitor_scopes.is_empty() && s.monitor_callbacks_enabled))
+            && s.print_sink.is_some();
+        if !observed {
+            // A conservative upper bound can prove admission, never refusal.
+            let bound = self
+                .frame_bound
+                .saturating_add(frames.saturating_sub(self.frames.len()));
+            if base <= limits.recursion_limit
+                && bound <= limits.recursion_limit - base
+                && native_frames_limit(limits.native_stack_limit, enclosing)
+                    .is_some_and(|limit| bound <= limit)
+            {
+                return Ok(());
+            }
+        }
+        self.check_stack_slow(s, frames, base, enclosing)
+    }
+
+    /// Fast path for the run loop, which checks the current frame stack and
+    /// passes a precomputed native-stack frame ceiling.
+    #[inline]
+    pub(in crate::runtime::vm) fn check_stack_run(
+        &self,
+        s: &Session,
+        enclosing: usize,
+        native_frames: Option<usize>,
+    ) -> Result<(), EvalError> {
+        let base = self.outer_depth(s);
+        let limits = &s.resource_limits;
+        let observed = (self.program.tracing
+            || s.tracing_enabled
+            || (!s.monitor_scopes.is_empty() && s.monitor_callbacks_enabled))
+            && s.print_sink.is_some();
+        if !observed
+            && base <= limits.recursion_limit
+            && self.frame_bound <= limits.recursion_limit - base
+            && native_frames.is_some_and(|limit| self.frame_bound <= limit)
         {
             return Ok(());
         }
+        self.check_stack_slow(s, self.frames.len(), base, enclosing)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn check_stack_slow(
+        &self,
+        s: &Session,
+        frames: usize,
+        base: usize,
+        enclosing: usize,
+    ) -> Result<(), EvalError> {
+        let limits = &s.resource_limits;
         let levels = self.live_levels();
         let extra = frames.saturating_sub(self.frames.len());
         let logical = base.saturating_add(levels.logical).saturating_add(extra);
@@ -121,6 +183,15 @@ impl Machine {
         let outer = GUEST.get().0;
         let levels = self.live_levels();
         GUEST.set((outer, outer.saturating_add(levels.bytes(levels.calls))));
+    }
+
+    /// Publish the caller depth before a direct handler can invoke the host
+    /// print sink without passing through the native ABI.
+    #[inline]
+    pub(in crate::runtime::vm) fn publish_output_caller(&self, s: &Session, name: Symbol) {
+        if s.print_sink.is_some() && matches!(name.name(), "Print" | "Echo") {
+            self.publish_caller();
+        }
     }
 
     #[inline(never)]

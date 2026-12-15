@@ -101,5 +101,4 @@ fn structural_head_expr(expr: &Expr) -> Expr {
     }
 }
 
-#[cfg(any(test, feature = "suspension-vm"))]
 pub(in crate::runtime) use replace::vm as vm_replace_part;

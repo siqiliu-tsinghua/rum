@@ -766,7 +766,5 @@ const _: fn() = || {
     assert_traces::<SuspendedHeldUpdateTarget>();
 };
 
-#[cfg(any(test, feature = "suspension-vm"))]
 mod vm;
-#[cfg(any(test, feature = "suspension-vm"))]
 pub(in crate::runtime) use vm::VmHeldUpdate;

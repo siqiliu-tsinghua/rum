@@ -264,7 +264,7 @@ fn cold_key_insertion_occurs_at_the_original_checked_turn() {
         // The same observer is called by the original dispatch and the private
         // polls. A shift can preserve total polls but not these cold insertions.
         let mut m = Machine::new(&s, Expr::small_integer(0)).unwrap();
-        m.frames.clear();
+        m.clear_frames();
         s.clear_evaluation_caches();
         POLLS.set(0);
         POLL_HOOK.set(Some(|s| {

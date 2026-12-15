@@ -1,4 +1,4 @@
-//! Experimental value requests pinned to the VM.
+//! Value requests pinned to the VM.
 use super::*;
 use crate::{HostMessage, HostStructuredOutput, HostTraceEvent};
 use rum_runtime::{SessionEvalResponse, SessionRequestError, SessionRequestFailure, VmPauseHandle};
@@ -21,21 +21,20 @@ pub enum HostVmOutcome {
     Evaluation(HostEvalOutcome),
 }
 
-/// Host access to the experimental VM's value-request and stepping protocol.
+/// Host access to the VM's value-request and stepping protocol.
 pub struct HostVmSession {
     host: HostSession,
-    handle: VmPauseHandle,
+    handle: Option<VmPauseHandle>,
 }
 
 impl HostSessionBuilder {
     /// Builds a session permanently pinned to the suspension VM.
-    pub fn build_suspension_vm(mut self) -> HostVmSession {
-        self.suspension_vm = true;
-        let host = self.build();
-        let handle = host
-            .session
-            .vm_pause_handle()
-            .expect("new_suspension_vm constructs a VM");
+    ///
+    /// If an installer substitutes a legacy session, value requests fail
+    /// before evaluation and pause triggers are inert.
+    pub fn build_suspension_vm(self) -> HostVmSession {
+        let host = self.build_with(Session::suspension_vm_with_config);
+        let handle = host.session.vm_pause_handle();
         HostVmSession { host, handle }
     }
 }
@@ -43,7 +42,7 @@ impl HostSessionBuilder {
 impl HostVmSession {
     /// A thread-safe, one-shot trigger independent of the guest capability policy.
     pub fn pause_handle(&self) -> VmPauseHandle {
-        self.handle.clone()
+        self.handle.clone().unwrap_or_default()
     }
 
     /// Begins a VM value request.
@@ -53,7 +52,8 @@ impl HostVmSession {
 
     /// Evaluates with an absolute deadline that also covers time spent paused.
     pub fn eval_with_timeout(&mut self, source: &str, timeout: Duration) -> HostVmOutcome {
-        if !self.host.session.vm_paused()
+        if self.handle.is_some()
+            && !self.host.session.vm_paused()
             && self.host.session.pending_input_request().is_none()
             && !self.host.owns_eval_timeout
         {
@@ -92,6 +92,12 @@ impl HostVmSession {
         &mut self,
         run: impl FnOnce(&mut Session) -> Result<SessionEvalResponse, SessionRequestFailure>,
     ) -> HostVmOutcome {
+        if self.handle.is_none() {
+            return HostVmOutcome::Evaluation(HostEvalOutcome::Failure(synthesized_host_failure(
+                HostFailureCode::Other,
+                "a builtin installer replaced the pinned VM",
+            )));
+        }
         if self.host.poisoned {
             return HostVmOutcome::Evaluation(poisoned_eval_outcome());
         }

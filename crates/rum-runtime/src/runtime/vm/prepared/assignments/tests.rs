@@ -31,7 +31,7 @@ fn extra_answers_are_rejected_before_publishing_a_definition_or_selection() {
             Work::StoreAssociation(
                 Symbol::system("AssociateTo"),
                 SharedArgs::default(),
-                s.vm_prepared_definition(Expr::symbol("data")),
+                Box::new(s.vm_prepared_definition(Expr::symbol("data"))),
             ),
             vec![rhs],
         ),

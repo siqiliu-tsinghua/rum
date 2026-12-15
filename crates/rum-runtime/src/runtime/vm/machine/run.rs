@@ -36,6 +36,10 @@ impl Machine {
         }
         // Start a new validation interval on every wake, including a thread handoff.
         let mut checked = None;
+        let stack_enclosing = super::super::resources::enclosing_guest();
+        let mut native_stack_limit = session.resource_limits.native_stack_limit;
+        let mut native_frames =
+            super::super::resources::native_frames_limit(native_stack_limit, stack_enclosing);
         'turn: while !self.frames.is_empty() {
             #[cfg(test)]
             {
@@ -47,7 +51,14 @@ impl Machine {
             if self.state.is_some() {
                 self.finish_levels(session)?;
             }
-            self.check_stack(session)?;
+            if session.resource_limits.native_stack_limit != native_stack_limit {
+                native_stack_limit = session.resource_limits.native_stack_limit;
+                native_frames = super::super::resources::native_frames_limit(
+                    native_stack_limit,
+                    stack_enclosing,
+                );
+            }
+            self.check_stack_run(session, stack_enclosing, native_frames)?;
             let stamp = crate::runtime::vm::bytecode::Stamp::new(session);
             if checked != Some(stamp) {
                 self.recheck_callers(session)?;
@@ -60,7 +71,7 @@ impl Machine {
                     }
                     // Replace the unissued frame at the same checked turn. A newly
                     // armed meter, monitor or debugger must see the ordinary block.
-                    self.frames.pop();
+                    self.pop_frame();
                     self.push_expression_compiled(session, Expr::Call { head, args }, false)?;
                 }
             }
@@ -98,7 +109,7 @@ impl Machine {
                         }
                         self.values.push(value);
                     } else {
-                        self.frames.pop();
+                        self.pop_frame();
                     }
                     continue;
                 }
@@ -106,9 +117,9 @@ impl Machine {
                     if let Some(code) =
                         each.advance(session, &mut self.values, &mut self.program, parents.last())?
                     {
-                        self.frames.push(Frame::Code(code));
+                        self.push_frame(Frame::Code(code));
                     } else {
-                        self.frames.pop();
+                        self.pop_frame();
                     }
                     continue;
                 }
@@ -119,7 +130,7 @@ impl Machine {
                     }
                     let result = pop(&mut self.values, slot.base)?;
                     let result = slot.finish(session, result)?;
-                    self.frames.pop();
+                    self.pop_frame();
                     self.values.push(result);
                     continue;
                 }
@@ -142,7 +153,7 @@ impl Machine {
                         Step::Continue => (),
                         Step::Evaluate(expr) => self.push_expression(session, expr, false)?,
                         Step::Return(value) => {
-                            self.frames.pop();
+                            self.pop_frame();
                             self.values.push(value);
                         }
                     }
@@ -177,7 +188,7 @@ impl Machine {
                         Step::Return(value) => {
                             let apply = f.apply.take();
                             let original = f.original.take();
-                            self.frames.pop();
+                            self.pop_frame();
                             if self.program.profile.is_some() {
                                 profile.returned(depth, None);
                             }
@@ -252,7 +263,7 @@ impl Machine {
                             }
                             let next = cursor.finish_exception(session, &value);
                             let application = cursor.application.take();
-                            self.frames.pop();
+                            self.pop_frame();
                             self.active_evaluations.leave(self.frames.len());
                             if let Some(app) = application {
                                 self.apply_callable(session, *app, value)?;
@@ -284,7 +295,7 @@ impl Machine {
                         Step::Continue => (),
                         Step::Evaluate(expr) => self.push_expression(session, expr, false)?,
                         Step::Return(value) => {
-                            self.frames.pop();
+                            self.pop_frame();
                             self.values.push(value);
                         }
                     }
@@ -401,7 +412,7 @@ impl Machine {
                             continue;
                         }
                     }
-                    let Some(Frame::Scope(mut scope)) = self.frames.pop() else {
+                    let Some(Frame::Scope(mut scope)) = self.pop_frame() else {
                         return Err(error("missing scope frame"));
                     };
                     let phase = std::mem::replace(&mut scope.phase, scope::Phase::Tail);
@@ -505,7 +516,7 @@ impl Machine {
                     }
                     profile.instruction(session, plan, code, block, depth)?
                 } else {
-                    block.check_issue(session, code.pc)?
+                    block.check_issue_at(session, code.pc, stamp)?
                 };
                 if let Some(plan) = redirect {
                     use crate::runtime::vm::bytecode::Redirect;
@@ -665,7 +676,10 @@ impl Machine {
                                 let start = operand_start(values.len(), base, *n)
                                     .ok_or_else(|| error("missing operands"))?;
                                 values.truncate(start);
-                                values.push(dispatch(session, *name, args.clone())?);
+                                let args = args.clone();
+                                self.publish_output_caller(session, *name);
+                                let value = dispatch(session, *name, args)?;
+                                self.values.push(value);
                                 continue 'turn;
                             }
                             let args = take(values, base, *n)?;
@@ -1138,7 +1152,7 @@ impl Machine {
                 }
             };
             if let Some(frame) = next_frame {
-                self.frames.push(frame);
+                self.push_frame(frame);
             }
         }
         self.finish_levels(session)?;

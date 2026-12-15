@@ -96,7 +96,7 @@ impl Machine {
             let (block, definitions) = self.program.watermark();
             self.program.blocks.push(Block::default());
             self.program.temporaries.push((block, block, definitions));
-            self.frames.push(Frame::GuardedScalar(GuardedScalar {
+            self.push_frame(Frame::GuardedScalar(GuardedScalar {
                 value,
                 source,
                 base,
@@ -110,7 +110,7 @@ impl Machine {
             if let Some(n) = bytes.and_then(|n| u32::try_from(n).ok()) {
                 self.program.scalar_headroom = n;
             }
-            self.frames.push(Frame::Code(code));
+            self.push_frame(Frame::Code(code));
         }
         Ok(())
     }
@@ -118,8 +118,27 @@ impl Machine {
     /// An unexpanded scalar has no child. Expand before transferring control
     /// to an observer, an ordinary child, or the shared unwind machinery.
     pub(in crate::runtime::vm) fn materialize_guarded_scalar(&mut self) {
-        if let Some(frame) = self.frames.last_mut() {
-            frame.expand_scalar(&mut self.program);
+        let changed = match self.frames.last_mut() {
+            Some(frame) if matches!(frame, Frame::GuardedScalar(_)) => {
+                frame.expand_scalar(&mut self.program);
+                true
+            }
+            _ => false,
+        };
+        if changed {
+            let after = self
+                .frames
+                .last()
+                .map(|frame| self.frame_weight(frame))
+                .unwrap_or(0);
+            if let Some(weight) = self.frame_weights.last_mut() {
+                let before = *weight;
+                *weight = after;
+                self.frame_bound = self
+                    .frame_bound
+                    .saturating_sub(before)
+                    .saturating_add(after);
+            }
         }
     }
 
@@ -178,7 +197,7 @@ impl Machine {
             profile.returned(self.frames.len(), None);
         }
         self.program.release_block(block);
-        self.frames.pop();
+        self.pop_frame();
         self.active_evaluations.leave(self.frames.len());
         Ok(())
     }

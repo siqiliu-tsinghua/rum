@@ -8,7 +8,7 @@ use rum_runtime::kernel_api::{
 };
 
 mod arrays;
-rum_runtime::with_vm_kernel! { pub(crate) use arrays::collect_array_leaves; }
+pub(crate) use arrays::collect_array_leaves;
 
 mod basic;
 pub(crate) mod collections;
@@ -464,7 +464,6 @@ pub(crate) use collections::{
     eval_subset_q_with_options,
 };
 
-#[cfg(any(test, feature = "suspension-vm"))]
 pub(crate) fn vm_array_plan(expr: &Expr, test_leaves: bool) -> Option<(usize, Vec<Expr>)> {
     let rank = array_shape(expr)?.len();
     let mut leaves = Vec::new();

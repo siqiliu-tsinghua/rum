@@ -412,7 +412,6 @@ impl rum_runtime::kernel_api::SuspensionFrame for EvalUncompressSuspensionFrame 
     }
 }
 
-#[cfg(any(test, feature = "suspension-vm"))]
 pub(super) fn vm_uncompress(
     s: &mut Session,
     args: SharedArgs,
@@ -424,7 +423,6 @@ pub(super) fn vm_uncompress(
     let (_, explicit) = uncompress_wrapper_and_options(&args[1..]);
     crate::vm_cursors::options::read(s, OptionConsumer::Uncompress, args.clone(), explicit)
 }
-#[cfg(any(test, feature = "suspension-vm"))]
 pub(crate) fn vm_uncompress_options(
     s: &mut Session,
     args: SharedArgs,

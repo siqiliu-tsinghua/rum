@@ -35,8 +35,29 @@ pub(super) fn poll_interrupt(session: &Session) -> Result<(), EvalError> {
 /// Preserve the evaluator's bounded guest poll interval so a following
 /// input stop can publish its cleanup owners before the request retires.
 /// A wake, queued answer, native wait, debugger or drain always polls now.
-#[inline]
+#[inline(always)]
 pub(super) fn poll_guest(s: &Session) -> Result<bool, EvalError> {
+    #[cfg(test)]
+    {
+        return poll_guest_slow(s);
+    }
+    #[cfg(not(test))]
+    {
+        if !s.interrupt_armed {
+            return Ok(false);
+        }
+        if s.active_accepted_request_may_be_cancelled()
+            || s.eval_deadline
+                .is_some_and(|deadline| Instant::now() >= deadline)
+        {
+            return poll_guest_slow(s);
+        }
+        Ok(false)
+    }
+}
+
+#[inline(never)]
+fn poll_guest_slow(s: &Session) -> Result<bool, EvalError> {
     match poll_interrupt(s) {
         Err(EvalError::Cancelled)
             if !s.abandonment_active
@@ -158,7 +179,7 @@ impl Machine {
 }
 
 mod depth;
-pub(super) use depth::StackEntry;
+pub(super) use depth::{StackEntry, enclosing_guest, native_frames_limit};
 
 impl Session {
     /// Active and queued owners contribute to the same maintained total.

@@ -56,11 +56,8 @@ fn install(s: &mut Session) {
         evidence,
         MemoryGrowthContract::Delegated,
     ));
-    #[cfg(feature = "suspension-vm")]
-    {
-        s.test_vm_bind_oracle_witness("OracleBoundaryAttempt", Some(observed));
-        s.test_vm_bind_oracle_witness("OracleBoundaryEvidence", None);
-    }
+    s.test_vm_bind_oracle_witness("OracleBoundaryAttempt", Some(observed));
+    s.test_vm_bind_oracle_witness("OracleBoundaryEvidence", None);
 }
 
 pub fn fixture(entry: &str, variant: Variant) -> Fixture {
@@ -163,22 +160,19 @@ pub(super) fn paired_caller(mut f: Fixture) {
             .map(ToString::to_string)
             .collect::<Vec<_>>()
     );
-    #[cfg(feature = "suspension-vm")]
-    {
-        let abandoned = super::super::vm_family::cancel_at(&f, 0);
-        f.new_session = Some(super::super::vm_family::forced);
-        assert_eq!(abandoned, super::super::vm_family::cancel_at(&f, 0));
-        let vm = accept(&f, Checks::ALL).unwrap_or_else(|e| panic!("VM {}: {e:?}", f.id));
-        assert_eq!(
-            (
-                walker.observation,
-                walker.pauses,
-                walker.projections,
-                walker.log
-            ),
-            (vm.observation, vm.pauses, vm.projections, vm.log)
-        );
-    }
+    let abandoned = super::super::vm_family::cancel_at(&f, 0);
+    f.new_session = Some(super::super::vm_family::forced);
+    assert_eq!(abandoned, super::super::vm_family::cancel_at(&f, 0));
+    let vm = accept(&f, Checks::ALL).unwrap_or_else(|e| panic!("VM {}: {e:?}", f.id));
+    assert_eq!(
+        (
+            walker.observation,
+            walker.pauses,
+            walker.projections,
+            walker.log
+        ),
+        (vm.observation, vm.pauses, vm.projections, vm.log)
+    );
 }
 #[test]
 fn resumed_caller_retires_each_monitor_child() {

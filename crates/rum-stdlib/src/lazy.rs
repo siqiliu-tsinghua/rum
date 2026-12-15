@@ -516,5 +516,4 @@ fn wrap_descriptor(descriptor: Expr) -> Expr {
 #[cfg(test)]
 mod tests;
 
-#[cfg(any(test, feature = "suspension-vm"))]
 pub(crate) mod vm;

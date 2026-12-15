@@ -155,7 +155,7 @@ impl Machine {
             crate::resume_or_suspend!(insert s, BoundaryFrame {payload: Boundary::Scope(super::scope::Retirement::Observed(key), None)});
         }
         self.detach_above(s, index + 1);
-        let Some(Frame::Scope(scope)) = self.frames.pop() else {
+        let Some(Frame::Scope(scope)) = self.pop_frame() else {
             return Err(super::error("missing child retirement boundary"));
         };
         self.active_evaluations.leave(self.frames.len());
@@ -191,7 +191,7 @@ impl Machine {
             .unwrap_or(self.frames.len());
         let caller = s.evaluation_depth;
         while self.frames.len() > floor {
-            match self.frames.pop() {
+            match self.pop_frame() {
                 Some(Frame::Scope(mut scope)) => {
                     if let Some(block) = scope.phase.take_iterator_block() {
                         block.release(&mut self.program);
@@ -237,11 +237,11 @@ mod tests {
         };
         // Mount the iterator immediately above the trial. A temporary for an
         // enclosing call would later truncate the same interval and mask a leak.
-        m.frames = vec![Frame::Scope(Box::new(Scope {
+        m.replace_frames(vec![Frame::Scope(Box::new(Scope {
             base: 0,
             phase: trial,
             pending: None,
-        }))];
+        }))]);
         let bounds = s.lower_text("{i,2}").unwrap();
         let step =
             Iteration::start(&mut s, Symbol::system("Table"), vec![expr, bounds].into()).unwrap();

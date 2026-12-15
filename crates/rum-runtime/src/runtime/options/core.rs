@@ -16,7 +16,6 @@ impl Session {
         fallback: bool,
         next: C,
     ) -> Result<Expr, EvalError> {
-        #[cfg(any(test, feature = "suspension-vm"))]
         if let Some(include) = self.vm_planned_heads(symbol_name) {
             return next.finish(self, include);
         }
@@ -141,7 +140,6 @@ impl Session {
         if !self.check_option_reentry::<R>() {
             return Ok(system_expr("$Failed"));
         }
-        #[cfg(any(test, feature = "suspension-vm"))]
         if self.vm_validating_options(reentry.symbol_name()) {
             return self.vm_terminal_options(reentry, head, args, explicit);
         }

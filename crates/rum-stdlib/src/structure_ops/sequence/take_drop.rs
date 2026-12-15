@@ -673,7 +673,6 @@ mod tests {
     }
 }
 
-#[cfg(any(test, feature = "suspension-vm"))]
 pub(crate) fn vm_lazy_take_limit(s: &mut Session, args: &[Expr]) -> Result<usize, Expr> {
     let residual = || Expr::call(system_expr("Take"), args.to_vec());
     let [_, spec] = args else {

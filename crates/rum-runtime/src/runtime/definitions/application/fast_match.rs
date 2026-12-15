@@ -292,7 +292,6 @@ impl Session {
     /// Definition lookup has a distinct structural decision before the
     /// general (possibly effectful) matcher. In particular a fixed-arity
     /// nested call can already have missed before OneIdentity promotion.
-    #[cfg(any(test, feature = "suspension-vm"))]
     pub(in crate::runtime) fn vm_nested_definition_miss(
         &self,
         lhs: &Expr,

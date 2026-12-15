@@ -81,5 +81,4 @@ const _: fn() = || {
     assert_traces::<ReplacePartTarget>();
 };
 
-#[cfg(any(test, feature = "suspension-vm"))]
 pub(in crate::runtime) mod vm;

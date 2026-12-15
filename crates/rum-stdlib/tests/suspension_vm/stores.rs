@@ -343,7 +343,6 @@ fn late_invalid_upvalue_table_entry_cannot_replace_or_extend_the_owner() {
     assert_eq!(s.eval_request("keep[t]").unwrap().value, int(5));
 }
 
-#[cfg(feature = "suspension-vm")]
 #[test]
 fn association_mutation_keeps_the_prepared_owner_through_a_suspended_read() {
     for (source, value) in [

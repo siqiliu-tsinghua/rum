@@ -1,7 +1,7 @@
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
-use std::hash::{Hash, Hasher};
+use std::hash::{BuildHasherDefault, Hash, Hasher};
 use std::num::NonZeroU64;
 use std::ops::Deref;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
@@ -39,22 +39,86 @@ pub struct Symbol {
     text: &'static SymbolText,
 }
 
+/// Small non-mixing Fx-style hasher for interned symbol tables.
+#[derive(Default)]
+pub(crate) struct FastSymbolHasher(u64);
+
+impl FastSymbolHasher {
+    #[inline]
+    fn add(&mut self, word: u64) {
+        self.0 = (self.0.rotate_left(5) ^ word).wrapping_mul(0x517c_c1b7_2722_0a95);
+    }
+}
+
+impl Hasher for FastSymbolHasher {
+    #[inline]
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    #[inline]
+    fn write(&mut self, mut bytes: &[u8]) {
+        while let [a, b, c, d, e, f, g, h, rest @ ..] = bytes {
+            self.add(u64::from_ne_bytes([*a, *b, *c, *d, *e, *f, *g, *h]));
+            bytes = rest;
+        }
+        while let [a, b, c, d, rest @ ..] = bytes {
+            self.add(u64::from(u32::from_ne_bytes([*a, *b, *c, *d])));
+            bytes = rest;
+        }
+        while let [a, b, rest @ ..] = bytes {
+            self.add(u64::from(u16::from_ne_bytes([*a, *b])));
+            bytes = rest;
+        }
+        if let [byte, ..] = bytes {
+            self.add(u64::from(*byte));
+        }
+    }
+
+    #[inline]
+    fn write_u8(&mut self, value: u8) {
+        self.add(u64::from(value));
+    }
+
+    #[inline]
+    fn write_u16(&mut self, value: u16) {
+        self.add(u64::from(value));
+    }
+
+    #[inline]
+    fn write_u32(&mut self, value: u32) {
+        self.add(u64::from(value));
+    }
+
+    #[inline]
+    fn write_u64(&mut self, value: u64) {
+        self.add(value);
+    }
+
+    #[inline]
+    fn write_usize(&mut self, value: usize) {
+        self.add(value as u64);
+    }
+}
+
+type FastBuildHasher = BuildHasherDefault<FastSymbolHasher>;
+
 struct SymbolInterner {
-    strings: HashSet<&'static str>,
-    pairs: HashMap<(usize, usize), &'static SymbolText>,
+    strings: HashSet<&'static str, FastBuildHasher>,
+    pairs: HashMap<(usize, usize), &'static SymbolText, FastBuildHasher>,
 }
 
 fn symbol_interner() -> &'static Mutex<SymbolInterner> {
     static SYMBOL_INTERNER: OnceLock<Mutex<SymbolInterner>> = OnceLock::new();
     SYMBOL_INTERNER.get_or_init(|| {
         Mutex::new(SymbolInterner {
-            strings: HashSet::new(),
-            pairs: HashMap::new(),
+            strings: HashSet::default(),
+            pairs: HashMap::default(),
         })
     })
 }
 
-fn intern_text(strings: &mut HashSet<&'static str>, value: &str) -> &'static str {
+fn intern_text(strings: &mut HashSet<&'static str, FastBuildHasher>, value: &str) -> &'static str {
     if let Some(canonical) = canonical_static_str(value) {
         strings.insert(canonical);
         return canonical;
@@ -95,8 +159,9 @@ fn intern_symbol_text(context: &str, name: &str) -> &'static SymbolText {
     })
 }
 
-fn canonical_system_symbols() -> &'static HashMap<&'static str, Symbol> {
-    static CANONICAL_SYSTEM_SYMBOLS: OnceLock<HashMap<&'static str, Symbol>> = OnceLock::new();
+fn canonical_system_symbols() -> &'static HashMap<&'static str, Symbol, FastBuildHasher> {
+    static CANONICAL_SYSTEM_SYMBOLS: OnceLock<HashMap<&'static str, Symbol, FastBuildHasher>> =
+        OnceLock::new();
     CANONICAL_SYSTEM_SYMBOLS.get_or_init(|| {
         crate::heads::CANONICAL_CORE_HEADS
             .iter()
@@ -137,32 +202,39 @@ impl Symbol {
         Self::new(SYSTEM_CONTEXT, name)
     }
 
+    #[inline]
     pub fn context(&self) -> &str {
         self.text.context
     }
 
+    #[inline]
     pub fn name(&self) -> &str {
         self.text.name
     }
 
+    #[inline]
     pub fn is_global(&self) -> bool {
         self.text.context == GLOBAL_CONTEXT
     }
 
+    #[inline]
     pub fn is_system(&self) -> bool {
         self.text.context == SYSTEM_CONTEXT
     }
 
+    #[inline]
     pub fn is_system_name(&self, name: &str) -> bool {
         self.is_system() && self.text.name == name
     }
 
+    #[inline]
     pub fn identity(&self) -> Option<u64> {
         self.identity.map(NonZeroU64::get)
     }
 
     /// Dense id of the interned `(context, name)` pair. Symbols with the
     /// same text share the id even when their `identity` differs.
+    #[inline]
     pub fn interned_id(&self) -> u32 {
         self.id
     }
@@ -574,6 +646,7 @@ fn write_escaped_string(f: &mut fmt::Formatter<'_>, value: &str) -> fmt::Result 
 pub struct SharedExpr(Arc<Expr>);
 
 impl SharedExpr {
+    #[inline]
     pub fn new(expr: Expr) -> Self {
         let shared = Self(Arc::new(expr));
         record_shared_expr_alloc();
@@ -593,6 +666,7 @@ impl SharedExpr {
         }
     }
 
+    #[inline]
     pub fn ptr_eq(lhs: &Self, rhs: &Self) -> bool {
         Arc::ptr_eq(&lhs.0, &rhs.0)
     }
@@ -603,6 +677,7 @@ impl SharedExpr {
 }
 
 impl PartialEq for SharedExpr {
+    #[inline]
     fn eq(&self, other: &Self) -> bool {
         Self::ptr_eq(self, other) || self.as_ref() == other.as_ref()
     }
@@ -638,6 +713,7 @@ impl fmt::Display for SharedExpr {
 pub struct SharedArgs(Arc<Vec<Expr>>);
 
 impl SharedArgs {
+    #[inline]
     pub fn new(args: Vec<Expr>) -> Self {
         let shared = Self(Arc::new(args));
         record_shared_args_alloc();
@@ -753,6 +829,7 @@ pub enum Expr {
 }
 
 impl PartialEq for Expr {
+    #[inline]
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Atom(lhs), Self::Atom(rhs)) => lhs == rhs,
@@ -806,10 +883,12 @@ impl Expr {
         Self::Atom(Atom::Symbol(Symbol::new(context, name)))
     }
 
+    #[inline]
     pub fn system_symbol(name: impl AsRef<str>) -> Self {
         Self::Atom(Atom::Symbol(Symbol::system(name)))
     }
 
+    #[inline]
     pub fn call(head: Expr, args: Vec<Expr>) -> Self {
         Self::Call {
             head: SharedExpr::new(head),
@@ -817,10 +896,12 @@ impl Expr {
         }
     }
 
+    #[inline]
     pub fn call_shared(head: SharedExpr, args: SharedArgs) -> Self {
         Self::Call { head, args }
     }
 
+    #[inline]
     pub fn call_with_shared_args(head: Expr, args: SharedArgs) -> Self {
         Self::Call {
             head: SharedExpr::new(head),

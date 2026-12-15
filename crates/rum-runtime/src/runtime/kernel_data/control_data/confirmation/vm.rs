@@ -34,7 +34,11 @@ impl Session {
                 );
                 return Ok(Next::Eval(
                     body,
-                    Phase::Confirmation(VmConfirmation::Enclose(args.get(1).cloned(), form, tag)),
+                    Phase::Confirmation(Box::new(VmConfirmation::Enclose(
+                        args.get(1).cloned(),
+                        form,
+                        tag,
+                    ))),
                 ));
             }
             "ConfirmBy" if (2..=4).contains(&args.len()) => VmConfirmation::Predicate(args.clone()),
@@ -72,7 +76,10 @@ impl Session {
                 )));
             }
         };
-        Ok(Next::Eval(args[0].clone(), Phase::Confirmation(phase)))
+        Ok(Next::Eval(
+            args[0].clone(),
+            Phase::Confirmation(Box::new(phase)),
+        ))
     }
 }
 
@@ -105,14 +112,14 @@ impl VmConfirmation {
                     };
                     Ok(Next::Eval(
                         test,
-                        Phase::Confirmation(Self::Match(
+                        Phase::Confirmation(Box::new(Self::Match(
                             handler,
                             EvalError::Thrown {
                                 value,
                                 tag,
                                 explicit_tag,
                             },
-                        )),
+                        ))),
                     ))
                 }
                 other => other.map(Next::Return),
@@ -136,7 +143,7 @@ impl VmConfirmation {
                 let value = result?;
                 Ok(Next::Eval(
                     Expr::call(args[1].clone(), vec![value.clone()]),
-                    Phase::Confirmation(Self::PredicateResult(args, value)),
+                    Phase::Confirmation(Box::new(Self::PredicateResult(args, value))),
                 ))
             }
             Self::PredicateResult(args, value) => {
@@ -180,7 +187,7 @@ impl VmConfirmation {
         {
             return Ok(Next::Eval(
                 info.clone(),
-                Phase::Confirmation(Self::FailureInfo(args, by)),
+                Phase::Confirmation(Box::new(Self::FailureInfo(args, by))),
             ));
         }
         Self::finish_predicate(&args, by, None)
@@ -217,7 +224,7 @@ impl VmConfirmation {
         {
             Ok(Next::Eval(
                 info.clone(),
-                Phase::Confirmation(Self::Info(raw, value, tag, message)),
+                Phase::Confirmation(Box::new(Self::Info(raw, value, tag, message))),
             ))
         } else {
             Self::finish(s, raw, value, tag, message, None)

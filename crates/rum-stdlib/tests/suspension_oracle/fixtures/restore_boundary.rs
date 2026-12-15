@@ -32,7 +32,6 @@ fn install_observer(s: &mut Session) {
         attempt,
         MemoryGrowthContract::Delegated,
     ));
-    #[cfg(feature = "suspension-vm")]
     s.test_vm_bind_oracle_witness("OracleRestoreAttempt", Some(observed));
 }
 fn value(s: &mut HostSession, source: &str, expected: &str) {
@@ -62,7 +61,6 @@ Global`after=99"#
 fn restore(caller: &mut Session, _: &Expr, args: &SharedArgs) -> Result<Expr, EvalError> {
     let twice = args[0].to_string() == "2";
     let builder = HostSession::builder();
-    #[cfg(feature = "suspension-vm")]
     let builder = {
         let vm = caller.vm_pause_handle().is_some();
         // restore_from_bytes rebuilds its session and reruns the installer.
@@ -92,8 +90,6 @@ fn restore(caller: &mut Session, _: &Expr, args: &SharedArgs) -> Result<Expr, Ev
                 assert_eq!(s.vm_pause_handle().is_some(), vm);
             })
     };
-    #[cfg(not(feature = "suspension-vm"))]
-    let _ = caller;
     let mut s = builder.with_builtin_installer(install_observer).build();
     value(&mut s, "Global`old=9", "9");
     let old = s.cancel_handle();
@@ -171,7 +167,6 @@ fn configure(s: &mut Session) {
         restore,
         MemoryGrowthContract::Delegated,
     ));
-    #[cfg(feature = "suspension-vm")]
     s.test_vm_bind_oracle_witness("OracleRestoreBoundary", None);
 }
 pub fn fixture(entry: &str, v: Variant) -> Fixture {

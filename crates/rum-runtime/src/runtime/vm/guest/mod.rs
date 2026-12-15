@@ -33,6 +33,87 @@ pub(super) use definitions::{
 /// The completion path otherwise walks large values through the call-stability
 /// cache, which inserts one entry per association entry and thrashes its cap.
 pub(in crate::runtime::vm) fn stable_data(s: &mut Session, expr: &Expr) -> bool {
+    let mut budget = STABLE_DATA_SHALLOW_NODES;
+    match stable_data_shallow(s, expr, 0, &mut budget) {
+        Some(stable) => stable,
+        None => stable_data_iterative(s, expr),
+    }
+}
+
+const STABLE_DATA_SHALLOW_DEPTH: u8 = 24;
+const STABLE_DATA_SHALLOW_NODES: u16 = 64;
+
+#[inline]
+fn stable_data_shallow(s: &mut Session, expr: &Expr, depth: u8, budget: &mut u16) -> Option<bool> {
+    if depth >= STABLE_DATA_SHALLOW_DEPTH || *budget == 0 {
+        return None;
+    }
+    *budget -= 1;
+    match expr {
+        Expr::Atom(Atom::Symbol(name)) => return Some(s.symbol_is_atom_evaluation_stable(name)),
+        Expr::Atom(_) => return Some(true),
+        Expr::Call { head, args } => {
+            let Some(name) = expr_as_symbol(head).copied() else {
+                return Some(false);
+            };
+            if !name.is_system() {
+                return Some(false);
+            }
+            if !stable_data_attributes_ok(s, &name) {
+                return Some(false);
+            }
+            match name.name() {
+                "List" | "Association" | "Rule" | "Key" => {
+                    if args.len() > usize::from(*budget) {
+                        return None;
+                    }
+                    for arg in args.iter() {
+                        match arg {
+                            Expr::Atom(Atom::Integer(_) | Atom::Rational(_) | Atom::String(_)) => {}
+                            Expr::Atom(Atom::Symbol(symbol)) => {
+                                if !s.symbol_is_atom_evaluation_stable(symbol) {
+                                    return Some(false);
+                                }
+                            }
+                            Expr::Call { .. } => {
+                                match stable_data_shallow(s, arg, depth + 1, budget) {
+                                    Some(true) => (),
+                                    other => return other,
+                                }
+                            }
+                        }
+                    }
+                    Some(true)
+                }
+                "RuleDelayed" => Some(true),
+                _ => Some(false),
+            }
+        }
+    }
+}
+
+#[inline]
+fn stable_data_attributes_ok(s: &Session, name: &Symbol) -> bool {
+    let default_attributes = match name.name() {
+        "List" => crate::runtime::AttributeSet::empty(),
+        "Association" | "Rule" | "Key" | "RuleDelayed" => {
+            crate::runtime::AttributeSet::empty().with(crate::runtime::Attribute::Protected)
+        }
+        _ => return false,
+    };
+    if s.attributes.is_empty() {
+        return true;
+    }
+    if name.identity().is_some() {
+        s.attribute_set_for_symbol(name) == crate::runtime::default_system_attribute_set(name)
+    } else {
+        !s.attributes
+            .get(name)
+            .is_some_and(|attributes| *attributes != default_attributes)
+    }
+}
+
+fn stable_data_iterative(s: &mut Session, expr: &Expr) -> bool {
     match expr {
         Expr::Atom(Atom::Symbol(name)) => return s.symbol_is_atom_evaluation_stable(name),
         Expr::Atom(_) => return true,
@@ -40,6 +121,21 @@ pub(in crate::runtime::vm) fn stable_data(s: &mut Session, expr: &Expr) -> bool 
             return false;
         }
         _ => (),
+    }
+    if let Expr::Call { head, args } = expr {
+        if let Some(name) = expr_as_symbol(head) {
+            if name.is_system_name("List")
+                && stable_data_attributes_ok(s, name)
+                && args.iter().all(|arg| {
+                    matches!(
+                        arg,
+                        Expr::Atom(Atom::Integer(_) | Atom::Rational(_) | Atom::String(_))
+                    )
+                })
+            {
+                return true;
+            }
+        }
     }
     let mut pending = vec![expr];
     while let Some(node) = pending.pop() {
@@ -54,12 +150,7 @@ pub(in crate::runtime::vm) fn stable_data(s: &mut Session, expr: &Expr) -> bool 
                 let Some(name) = expr_as_symbol(head) else {
                     return false;
                 };
-                if !name.is_system() {
-                    return false;
-                }
-                if s.attribute_set_for_symbol(name)
-                    != crate::runtime::default_system_attribute_set(name)
-                {
+                if !name.is_system() || !stable_data_attributes_ok(s, name) {
                     return false;
                 }
                 match name.name() {
@@ -91,10 +182,28 @@ pub(in crate::runtime::vm) fn closed_data(s: &Session, expr: &Expr) -> bool {
                 if !name.is_system() {
                     return false;
                 }
-                if s.attribute_set_for_symbol(name)
-                    != crate::runtime::default_system_attribute_set(name)
-                {
-                    return false;
+                let default_attributes = match name.name() {
+                    "List" => crate::runtime::AttributeSet::empty(),
+                    "Association" | "Rule" | "Key" | "RuleDelayed" => {
+                        crate::runtime::AttributeSet::empty()
+                            .with(crate::runtime::Attribute::Protected)
+                    }
+                    _ => return false,
+                };
+                if !s.attributes.is_empty() {
+                    if name.identity().is_some() {
+                        if s.attribute_set_for_symbol(name)
+                            != crate::runtime::default_system_attribute_set(name)
+                        {
+                            return false;
+                        }
+                    } else if s
+                        .attributes
+                        .get(name)
+                        .is_some_and(|attributes| *attributes != default_attributes)
+                    {
+                        return false;
+                    }
                 }
                 match name.name() {
                     "List" | "Association" | "Rule" | "Key" => pending.extend(args.iter()),
@@ -191,7 +300,7 @@ impl Machine {
             .program
             .temporary_code(s, rhs, self.values.len(), false, None)?;
         code.catch_return = true;
-        self.frames.push(Frame::Code(code));
+        self.push_frame(Frame::Code(code));
         Ok(())
     }
 
@@ -219,7 +328,7 @@ impl Machine {
                 )
                 || (inert_data_head(&expr) && session.cached_expr_is_evaluation_stable(&expr)))
         {
-            self.frames.push(Frame::Literal(Some(expr)));
+            self.push_frame(Frame::Literal(Some(expr)));
             return Ok(());
         }
         self.push_operand(session, expr, top)
@@ -249,7 +358,7 @@ impl Machine {
         if let Some((key, body)) = watch {
             self.program.blocks[code.block].body_listener = session.vm_compiled_key(key, &body);
         }
-        self.frames.push(Frame::Code(code));
+        self.push_frame(Frame::Code(code));
         Ok(())
     }
 
@@ -339,7 +448,7 @@ impl Machine {
         }
         let value = match issue {
             Some(Issue::Library) => {
-                self.frames.push(Frame::Library(Box::new(
+                self.push_frame(Frame::Library(Box::new(
                     super::reconstruct::library::LibraryCall::new(name, args, self.values.len()),
                 )));
                 return Ok(());
@@ -361,13 +470,17 @@ impl Machine {
                         if self.program.profile.is_some() {
                             profile.admitted(s, self.frames.len(), name, args.len(), true);
                         }
+                        self.publish_output_caller(s, name);
                         s.invoke_vm_body(handler, name, &args)?
                     }
                 }
             }
-            Some(Issue::LazyConstructor) => s.invoke_vm_body(handler, name, &args)?,
+            Some(Issue::LazyConstructor) => {
+                self.publish_output_caller(s, name);
+                s.invoke_vm_body(handler, name, &args)?
+            }
             Some(Issue::Feedback) => {
-                self.frames.push(Frame::Feedback(Box::new(Feedback {
+                self.push_frame(Frame::Feedback(Box::new(Feedback {
                     name,
                     args,
                     cursor: Cursor::Start,
@@ -377,7 +490,7 @@ impl Machine {
                 return Ok(());
             }
             Some(Issue::Reconstruct) => {
-                self.frames.push(Frame::Reconstruct(Box::new(
+                self.push_frame(Frame::Reconstruct(Box::new(
                     super::reconstruct::Reconstruction::new(name, args, self.values.len()),
                 )));
                 return Ok(());
@@ -392,7 +505,7 @@ impl Machine {
                     let code = self
                         .program
                         .prepared_control(s, name, args, self.values.len())?;
-                    self.frames.push(Frame::Code(code));
+                    self.push_frame(Frame::Code(code));
                     return Ok(());
                 }
             }
@@ -455,7 +568,7 @@ impl Machine {
             .program
             .temporary_code(s, call, self.values.len(), false, None)?;
         code.delegated = true;
-        self.frames.push(Frame::Code(code));
+        self.push_frame(Frame::Code(code));
         Ok(())
     }
 
@@ -533,7 +646,7 @@ impl Machine {
             self.values
                 .push(crate::runtime::render_association_entry_forms_preserving_heads(entries));
         } else {
-            self.frames.push(Frame::Feedback(Box::new(Feedback {
+            self.push_frame(Frame::Feedback(Box::new(Feedback {
                 name,
                 args,
                 base: self.values.len(),
@@ -580,7 +693,7 @@ impl Code {
         let (each, seed) = Each::prepared_fold(body, &args, values.len(), &self.locals)
             .ok_or_else(|| error("invalid compiled Fold operands"))?;
         values.push(seed);
-        Ok(Some(Frame::Each(each)))
+        Ok(Some(Frame::Each(Box::new(each))))
     }
 
     pub(super) fn feedback(
@@ -604,7 +717,7 @@ impl Code {
             body.and_then(|block| Each::prepared_fold(block, &operands, values.len(), &self.locals))
         {
             values.push(seed);
-            return Ok(Some(Frame::Each(each)));
+            return Ok(Some(Frame::Each(Box::new(each))));
         }
         let head = Expr::Atom(Atom::Symbol(name));
         let attrs = s.attribute_set_for_symbol(&name);

@@ -190,7 +190,6 @@ impl TraceFilterState {
     }
 }
 
-#[cfg(any(test, feature = "suspension-vm"))]
 impl TraceFilterState {
     pub(in crate::runtime) fn visit_capacity(&self, v: &mut dyn FrameRootVisitor) {
         use crate::runtime::vm::scope::visit_vec;

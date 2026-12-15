@@ -407,17 +407,14 @@ const _: fn() = || {
     assert_traces::<ValueTableKind>();
 };
 
-#[cfg(any(test, feature = "suspension-vm"))]
 #[derive(FrameRootTrace)]
 pub(in crate::runtime) struct VmValueTable(ValueTableAssignmentState);
 
-#[cfg(any(test, feature = "suspension-vm"))]
 pub(in crate::runtime) enum VmTableStep {
     Entry(Box<VmValueTable>, Expr),
     Done(Expr),
 }
 
-#[cfg(any(test, feature = "suspension-vm"))]
 impl VmValueTable {
     pub(in crate::runtime) fn start(
         s: &mut Session,

@@ -487,7 +487,5 @@ pub(crate) use patterns::{
     eval_string_starts_q_with_options,
 };
 
-#[cfg(any(test, feature = "suspension-vm"))]
 pub(crate) mod vm;
-#[cfg(any(test, feature = "suspension-vm"))]
 pub(crate) use encoding::vm_uncompress_options;

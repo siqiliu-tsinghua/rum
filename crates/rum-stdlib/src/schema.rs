@@ -175,5 +175,4 @@ impl rum_runtime::kernel_api::SuspensionFrame for EvalConformSchemaSuspensionFra
     }
 }
 
-#[cfg(any(test, feature = "suspension-vm"))]
 pub(crate) mod vm;

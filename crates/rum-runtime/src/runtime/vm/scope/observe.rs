@@ -52,7 +52,7 @@ fn message(
     match s.normalize_optional_message_selectors(args.get(index)) {
         Ok(selectors) => Ok(Next::Eval(
             args[0].clone(),
-            Phase::Message(name, selectors, s.output_mark(), fallback),
+            Phase::Message(name, selectors, s.output_mark(), fallback.map(Box::new)),
         )),
         Err(e) => Ok(Next::Return(s.invalid_call_with_arg_form(
             name.name(),
@@ -140,7 +140,7 @@ pub(super) fn resume(s: &mut Session, phase: Phase, result: Outcome) -> Result<N
             }
             if matched {
                 return Ok(Next::Eval(
-                    fallback.ok_or_else(|| error("missing Check fallback"))?,
+                    *fallback.ok_or_else(|| error("missing Check fallback"))?,
                     Phase::Tail,
                 ));
             }

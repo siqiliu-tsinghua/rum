@@ -1,7 +1,7 @@
 //! A child can move to a new thread between reads. Check the observable
 //! language contract independently of VM-specific logical admissions.
 use super::*;
-use crate::runtime::{EvalTerminationReason, Expr, SessionEvalResponse, vm};
+use crate::runtime::{EvalTerminationReason, Expr, SessionEvalResponse};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Delivery {
@@ -24,10 +24,11 @@ fn run(
     cancel: Option<usize>,
     enabled: &crate::runtime::profiling::lease::TestLease,
 ) -> (SessionEvalResponse, Expr) {
-    let mut s = Session::new_suspension_vm();
-    if !vm {
-        s.engine = vm::Engine::WALKER;
-    }
+    let mut s = if vm {
+        Session::new_suspension_vm()
+    } else {
+        Session::new_legacy_walker()
+    };
     assert_eq!(s.vm_pause_handle().is_some(), vm);
     s.eval_request("out=77").unwrap();
     if !case.setup.is_empty() {

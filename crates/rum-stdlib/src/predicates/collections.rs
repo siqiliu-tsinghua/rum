@@ -1016,5 +1016,4 @@ const _: fn() = || {
     assert_traces::<SameTestRelationKind>();
 };
 
-#[cfg(any(test, feature = "suspension-vm"))]
 pub(crate) mod vm;

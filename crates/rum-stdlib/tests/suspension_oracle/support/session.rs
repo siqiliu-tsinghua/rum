@@ -8,19 +8,17 @@ pub fn force_requested() -> bool {
 
 pub fn new() -> Session {
     if force_requested() {
-        #[cfg(feature = "suspension-vm")]
         return forced();
-        #[cfg(not(feature = "suspension-vm"))]
-        panic!("RUM_ORACLE_FORCE_VM=1 requires rum-stdlib's suspension-vm feature");
     }
     walker()
 }
 
 pub fn walker() -> Session {
-    initialize(Session::new())
+    let session = Session::new_legacy_walker();
+    assert!(session.vm_pause_handle().is_none());
+    initialize(session)
 }
 
-#[cfg(feature = "suspension-vm")]
 pub fn forced() -> Session {
     let session = Session::new_suspension_vm();
     assert!(session.vm_pause_handle().is_some());

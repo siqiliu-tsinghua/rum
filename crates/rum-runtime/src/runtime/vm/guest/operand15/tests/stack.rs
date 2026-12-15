@@ -11,8 +11,8 @@ fn a_new_upvalue_at_issue_cannot_skip_the_scan_frame_limit() {
         let mut s = session();
         calibrate(&mut s);
         let mut m = empty_machine(&s);
-        m.frames
-            .extend([Frame::Literal(None), Frame::Literal(None)]);
+        m.push_frame(Frame::Literal(None));
+        m.push_frame(Frame::Literal(None));
         if ordinary {
             m.push_expression_compiled(&mut s, operand(4), false)
                 .unwrap();

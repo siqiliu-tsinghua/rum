@@ -115,7 +115,7 @@ impl Session {
                     }
 
                     let data_symbol = expr_as_symbol(&head)
-                        .filter(|symbol| self.literal_data_eligible(symbol))
+                        .filter(|symbol| self.literal_data_eligible(symbol, &args))
                         .map(Symbol::name);
                     match data_symbol {
                         Some("Association") => {
@@ -157,7 +157,8 @@ impl Session {
                             result = Some((true, bloom));
                         }
                         Some("Function" | "Hold" | "HoldAll" | "HoldPattern") => {
-                            result = Some((hold_all_literal_args_are_stable(&args), bloom));
+                            let (stable, bloom) = hold_literal_stability_with_bloom(&args, bloom);
+                            result = Some((stable, bloom));
                         }
                         Some("Rule") => {
                             if args.len() != 2 {

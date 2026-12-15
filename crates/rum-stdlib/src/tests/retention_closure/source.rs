@@ -138,7 +138,7 @@ pub(super) fn production() -> &'static Source {
     PRODUCTION.get_or_init(|| fresh_production(None))
 }
 
-/// Reachability through module gates for the opt-in compiler witnesses.
+/// Repeat discovery with the inert feature spelling to detect split module graphs.
 pub(super) fn vm_production() -> &'static Source {
     static VM: std::sync::OnceLock<Source> = std::sync::OnceLock::new();
     VM.get_or_init(|| fresh_production(Some("suspension-vm")))

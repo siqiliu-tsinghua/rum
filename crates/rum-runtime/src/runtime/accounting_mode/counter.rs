@@ -76,10 +76,7 @@ impl AccountingMode for Unarmed {
 }
 
 /// Owns only the counter. No borrow of Session is held across guest code.
-#[cfg_attr(
-    any(test, feature = "suspension-vm"),
-    derive(rum_derive::FrameRootTrace)
-)]
+#[derive(rum_derive::FrameRootTrace)]
 pub(in crate::runtime) struct StackGuard(Option<AccountingShadow>);
 
 impl AccountingMode for AccountingShadow {

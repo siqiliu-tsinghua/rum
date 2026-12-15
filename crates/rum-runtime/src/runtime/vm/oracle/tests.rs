@@ -282,9 +282,7 @@ fn canonical_iterator_uses_the_same_trips_as_the_real_fixture_handler() {
         let mut s = if vm {
             session()
         } else {
-            let mut s = Session::new();
-            s.engine = crate::runtime::vm::Engine::WALKER;
-            s
+            Session::new_legacy_walker()
         };
         test_builtins::register_test_control_builtins(&mut s);
         assert_eq!(s.engine.enabled(), vm);
@@ -541,9 +539,7 @@ fn structural_first_uses_its_own_tail_on_both_engines() {
         let mut s = if vm {
             session()
         } else {
-            let mut s = Session::new();
-            s.engine = crate::runtime::vm::Engine::WALKER;
-            s
+            Session::new_legacy_walker()
         };
         assert_eq!(s.engine.enabled(), vm);
         test_builtins::register_test_first_builtin(&mut s);

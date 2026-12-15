@@ -2,7 +2,6 @@
 //! through argument preparation would consume an escape or splice twice.
 use super::*;
 
-#[cfg(feature = "suspension-vm")]
 #[test]
 fn definition_read_does_not_reenter_the_unevaluated_operand() {
     Interval {

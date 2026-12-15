@@ -25,8 +25,7 @@ fn jump_into_an_inline_operand_rechecks_last_pc_before_leaving_the_range() {
     let mut s = vm_session();
     let mut m = machine(&mut s, "f[g[1]]");
     let block = &mut m.program.blocks[m.program.entry];
-    // Enter an indexed operand directly, then leave it in the same simple
-    // run. Checking only its start and end would see depth zero both times.
+    // Jump into an indexed operand, then attempt to leave it immediately.
     let prepare = block
         .iter()
         .position(|op| matches!(op, Instruction::Guest(Op::PrepareArguments(..))))
@@ -39,11 +38,16 @@ fn jump_into_an_inline_operand_rechecks_last_pc_before_leaving_the_range() {
         Instruction::Discard,
         Instruction::Push(Expr::small_integer(72)),
     ]);
+    // A late poll at the completion can report the same limit after the
+    // exit jump. Require the depth check to stop before that jump issues.
+    thread_local! { static ISSUED: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) }; }
+    let _probe = Probe::install(|_, pc, _, _| ISSUED.with_borrow_mut(|pcs| pcs.push(pc)));
     s.set_recursion_limit(1);
     assert!(matches!(
         m.run_until_input(&mut s),
         Err(EvalError::RecursionLimitExceeded { limit: 1 })
     ));
+    assert_eq!(ISSUED.take(), [0, prepare + 1]);
 }
 
 #[test]

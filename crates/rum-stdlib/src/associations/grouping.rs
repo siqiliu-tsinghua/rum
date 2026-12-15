@@ -281,5 +281,4 @@ const _: fn() = || {
     assert_traces::<IndexedGroups<Expr>>();
 };
 
-#[cfg(any(test, feature = "suspension-vm"))]
 pub(crate) mod vm;

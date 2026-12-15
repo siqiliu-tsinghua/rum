@@ -47,16 +47,20 @@ impl Session {
     /// and an unchanged hold plan. Decline it on live VM work, including a
     /// replacement: the ordinary stability test then sees the installed ABI.
     #[inline]
-    pub(in crate::runtime) fn vm_hold_requires_dispatch(&self, name: Symbol) -> bool {
+    pub(in crate::runtime) fn vm_hold_requires_dispatch(
+        &self,
+        name: Symbol,
+        args: &[Expr],
+    ) -> bool {
         matches!(
             name.name(),
             "Function" | "Hold" | "HoldAll" | "HoldPattern" | "HoldAllComplete" | "HoldComplete"
         ) && self.engine.enabled()
-            && self.vm_live_hold(name)
+            && self.vm_live_hold(name, args)
     }
 
     #[inline(never)]
-    fn vm_live_hold(&self, name: Symbol) -> bool {
+    fn vm_live_hold(&self, name: Symbol, args: &[Expr]) -> bool {
         let spec = self.builtin_dispatch_spec_for_symbol(&name);
         self.engine.state(super::routes::descriptor(&name), spec) != super::routes::State::Canonical
             || self.definitions.contains_key(&name)
@@ -67,6 +71,11 @@ impl Session {
                         && !spec
                             .attributes
                             .contains(crate::runtime::Attribute::HoldAllComplete)
+                        && args.iter().any(|arg| {
+                            crate::runtime::upvalue_tag_symbol_at_position(arg)
+                                .and_then(|symbol| self.definitions.get(symbol))
+                                .is_some_and(|d| !d.up_values.is_empty())
+                        })
             })
     }
 
@@ -241,7 +250,7 @@ impl Machine {
                 };
                 let mut code = Code::new(block, self.values.len(), locals, source);
                 code.catch_return = true;
-                self.frames.push(Frame::Code(code));
+                self.push_frame(Frame::Code(code));
                 return Ok(());
             }
         }
@@ -314,7 +323,7 @@ impl Machine {
         build: Option<(Symbol, Option<SharedArgs>)>,
     ) -> Result<(), EvalError> {
         let cursor = self.definition_cursor(s, head, args, build)?;
-        self.frames.push(Frame::Reconstruct(cursor));
+        self.push_frame(Frame::Reconstruct(cursor));
         Ok(())
     }
 

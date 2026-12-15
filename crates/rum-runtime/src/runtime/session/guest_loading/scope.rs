@@ -193,7 +193,6 @@ impl GuestFormScope {
     }
 }
 
-#[cfg(any(test, feature = "suspension-vm"))]
 impl GuestCallerStack {
     pub(super) fn visit_vm_capacity(&self, v: &mut dyn FrameRootVisitor) {
         v.visit_vm_capacity(1, size_of::<Self>() + 2 * size_of::<usize>());

@@ -1,7 +1,6 @@
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-#[cfg(any(test, feature = "suspension-vm"))]
 use std::sync::Mutex;
 
 use super::*;
@@ -109,14 +108,7 @@ pub(super) fn default_system_attribute_set(symbol: &Symbol) -> AttributeSet {
         return AttributeSet::empty();
     }
 
-    #[cfg(any(test, feature = "suspension-vm"))]
-    {
-        cached_system_attribute_set(symbol)
-    }
-    #[cfg(not(any(test, feature = "suspension-vm")))]
-    {
-        catalog_system_attribute_set(symbol)
-    }
+    cached_system_attribute_set(symbol)
 }
 
 /// The VM stability and list-compilation paths ask for the default set once per
@@ -125,9 +117,7 @@ pub(super) fn default_system_attribute_set(symbol: &Symbol) -> AttributeSet {
 /// of the interned `(context, name)` pair: the interner gives that pair one id
 /// for the life of the process and the catalogs are static, so entries never
 /// go stale. Only System symbols reach the cache; the interner's leaked texts
-/// already bound how many keys can exist. The default walker build keeps the
-/// direct lookup so its binary stays byte-identical.
-#[cfg(any(test, feature = "suspension-vm"))]
+/// already bound how many keys can exist.
 fn cached_system_attribute_set(symbol: &Symbol) -> AttributeSet {
     // Generated identities share the text id, not the kernel spec. Never
     // let such a lookup either borrow or populate the canonical slot.

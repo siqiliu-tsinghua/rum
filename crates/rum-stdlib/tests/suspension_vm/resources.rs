@@ -164,24 +164,31 @@ fn stepping_through_a_computed_definition_keeps_its_single_vm_owner() {
 
 #[test]
 fn cursor_frames_survive_instruction_steps_between_input_and_rebuild() {
-    // Workspace dev-dependencies enable the runtime VM independently of the
-    // stdlib feature. Its kernel rebuild works; a missing stdlib driver faults.
-    #[cfg(not(feature = "suspension-vm"))]
+    // Isolate a genuinely missing driver. The catalog has the same Sort
+    // and Less handlers as the full installation, but no traversal driver.
+    let mut bare = Session::new_suspension_vm();
+    bare.bind_core_vm_builtins(|s| {
+        for spec in rum_stdlib::docgen::installed_builtin_specs() {
+            if matches!(spec.name, "Sort" | "Less") {
+                s.register_builtin(spec);
+            }
+        }
+    });
+    let sort = "Sort[{2,1},Less]";
     assert!(matches!(
-        session(true).eval_request("Sort[{2,1},Less]").unwrap_err().error,
+        bare.eval_request(sort).unwrap_err().error,
         SessionRequestError::Other { message } if message.contains("missing stdlib cursor driver")
     ));
+    assert_eq!(
+        session(true).eval_request(sort).unwrap().value,
+        list(vec![int(1), int(2)])
+    );
     for source in [
         r#"ReplaceAll[{1,2,3}, x_Integer:>(Print[x]; If[x==2,InputString["pause"]];x+1)]"#,
-        #[cfg(feature = "suspension-vm")]
         r#"Table[If[i==2, InputString["pause"]]; i+j, {i,3}, {j,2}]"#,
-        #[cfg(feature = "suspension-vm")]
         r#"Take[LazySelect[OddQ,LazyMap[Function[x,(If[x==2,InputString["pause"]];x)],LazyRange[]]],3]"#,
-        #[cfg(feature = "suspension-vm")]
         r#"Sort[{3,1,2}, Function[{x,y},(Print[x];If[y==3,InputString["pause"]];x<y)]]"#,
-        #[cfg(feature = "suspension-vm")]
         r#"Array[Function[i, (InputString["pause"]; i)], 3]"#,
-        #[cfg(feature = "suspension-vm")]
         r#"StringIndent["x", ">", "BlankLines" :> (InputString["pause"]; True)]"#,
     ] {
         let mut vm = session(true);

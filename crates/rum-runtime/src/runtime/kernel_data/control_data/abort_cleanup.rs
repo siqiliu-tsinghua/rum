@@ -434,7 +434,6 @@ fn check_abort_option_name(expr: &Expr) -> Option<Symbol> {
     }
 }
 
-#[cfg(any(test, feature = "suspension-vm"))]
 impl Session {
     pub(in crate::runtime) fn vm_check_abort(
         &mut self,

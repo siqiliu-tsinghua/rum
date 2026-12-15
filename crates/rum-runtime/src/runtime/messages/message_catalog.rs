@@ -472,7 +472,6 @@ impl Session {
     }
 }
 
-#[cfg(any(test, feature = "suspension-vm"))]
 impl Session {
     pub(in crate::runtime) fn vm_finish_render_message_text(
         &self,

@@ -59,7 +59,7 @@ impl VmExceptions {
 }
 impl HandlerPhase {
     fn phase(self) -> Phase {
-        Phase::Exceptions(VmExceptions(self))
+        Phase::Exceptions(Box::new(VmExceptions(self)))
     }
 }
 #[derive(rum_derive::FrameRootTrace)]
@@ -122,7 +122,7 @@ impl Dispatch {
         Ok(Next::MatchException(
             h.pattern.clone(),
             candidate,
-            VmExceptions(HandlerPhase::Match(self)),
+            Box::new(VmExceptions(HandlerPhase::Match(self))),
         ))
     }
     fn after_test(

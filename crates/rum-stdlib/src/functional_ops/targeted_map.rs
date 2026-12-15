@@ -798,5 +798,4 @@ const _: fn() = || {
     assert_traces::<SuspendedSubsetMapEvalState>();
 };
 
-#[cfg(any(test, feature = "suspension-vm"))]
 pub(crate) mod vm;

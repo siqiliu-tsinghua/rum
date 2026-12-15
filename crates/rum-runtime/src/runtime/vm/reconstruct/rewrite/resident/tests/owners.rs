@@ -8,7 +8,7 @@ use std::rc::Rc;
 fn the_domain_tag_fits_the_existing_parked_charge() {
     assert_eq!(
         (size_of::<Rewrite>(), size_of::<Task>(), size_of::<Work>()),
-        (112, 96, 368)
+        (112, 96, 96)
     );
 }
 

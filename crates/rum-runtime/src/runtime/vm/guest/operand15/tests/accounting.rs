@@ -124,7 +124,7 @@ fn cold_operand_preserves_interrupted_caller_and_cache() {
                         s.activate_pending_accepted_request().unwrap();
                         s.begin_top_level_interrupt_budget();
                         let mut m = empty_machine(&s);
-                        m.frames.push(Frame::Reconstruct(Box::new(pending_matcher(
+                        m.push_frame(Frame::Reconstruct(Box::new(pending_matcher(
                             &mut s, &m.program,
                         ))));
                         let before = caller(&m);
@@ -173,7 +173,7 @@ fn cold_operand_preserves_interrupted_caller_and_cache() {
                             assert_eq!(OBSERVED.get(), turns);
                             assert!(matches!(result, Err(EvalError::VmPaused)));
                             assert_eq!(m.values.pop(), Some(expr));
-                            m.frames.pop();
+                            m.pop_frame();
                         } else {
                             assert_eq!(OBSERVED.get(), inject);
                             assert!(matches!(result, Err(EvalError::Cancelled)));

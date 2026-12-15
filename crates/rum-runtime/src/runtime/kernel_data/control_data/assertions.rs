@@ -256,7 +256,6 @@ fn suspend_assert_after_function(
     )
 }
 
-#[cfg(any(test, feature = "suspension-vm"))]
 impl Session {
     pub(in crate::runtime) fn vm_assert_test(
         &mut self,

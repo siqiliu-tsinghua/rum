@@ -22,7 +22,6 @@ pub trait FrameRootVisitor {
     /// their existing root meanings and deliberately ignore this separate term.
     fn visit_retained_capacity(&mut self, _spare_slots: usize) {}
     /// Backing storage of an explicit VM stack or bytecode vector.
-    #[cfg(any(test, feature = "suspension-vm"))]
     fn visit_vm_capacity(&mut self, _slots: usize, _slot_bytes: usize) {}
 }
 

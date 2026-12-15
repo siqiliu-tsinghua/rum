@@ -949,5 +949,4 @@ pub(crate) use search::{
     eval_string_starts_q_with_options,
 };
 
-#[cfg(any(test, feature = "suspension-vm"))]
 pub(crate) mod vm;

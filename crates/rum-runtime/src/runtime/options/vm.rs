@@ -71,7 +71,7 @@ impl Session {
         if args.len() == 3 {
             return Ok(Next::Eval(
                 args[1].clone(),
-                Phase::Options(VmOptions::Explicit(query, args)),
+                Phase::Options(Box::new(VmOptions::Explicit(query, args))),
             ));
         }
         query.advance(self)
@@ -136,7 +136,7 @@ impl Query {
             if entry.delayed {
                 return Ok(Next::Eval(
                     entry.value.clone(),
-                    Phase::Options(VmOptions::Value(self)),
+                    Phase::Options(Box::new(VmOptions::Value(self))),
                 ));
             }
             self.values.push(entry.value.clone());

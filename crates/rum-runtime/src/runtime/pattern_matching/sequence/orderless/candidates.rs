@@ -202,7 +202,6 @@ const _: fn() = || {
     assert_traces::<OrderlessCandidateChoice>();
 };
 
-#[cfg(any(test, feature = "suspension-vm"))]
 impl Session {
     pub(in crate::runtime) fn vm_orderless_partition(
         values: &[Expr],

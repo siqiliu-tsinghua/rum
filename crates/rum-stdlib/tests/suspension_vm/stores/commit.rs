@@ -71,7 +71,6 @@ fn late_protection_and_bad_selector_do_not_publish_the_rhs() {
     }
 }
 
-#[cfg(feature = "suspension-vm")]
 #[test]
 fn association_owner_is_checked_on_both_sides_of_the_read() {
     for (op, symbol, tag) in [
@@ -103,7 +102,6 @@ fn association_owner_is_checked_on_both_sides_of_the_read() {
     }
 }
 
-#[cfg(feature = "suspension-vm")]
 #[test]
 fn a_changed_outer_hold_plan_stops_before_the_read_or_store() {
     let mut s = session(true);

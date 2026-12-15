@@ -12,7 +12,8 @@ use super::machine::{Completed, Machine, Outcome};
 use super::trace::{align_binders, compare_calls};
 
 fn session() -> Session {
-    let mut session = Session::new();
+    let mut session = Session::new_legacy_walker();
+    assert!(session.vm_pause_handle().is_none());
     rum_stdlib::install_core(&mut session);
     session
 }

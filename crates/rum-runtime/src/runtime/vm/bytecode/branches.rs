@@ -227,7 +227,9 @@ impl Program {
         let ranges = compiler.profile_ranges;
         let mut code = compiler.code;
         if compiler.has_inline_arguments {
-            self.max_inline_depth = self.max_inline_depth.max(code.index_arguments());
+            let inline = code.index_arguments();
+            self.max_inline_depth = self.max_inline_depth.max(inline);
+            code.depth_width = code.depth_width.max(inline);
         }
         let id = self.blocks.len();
         self.blocks.push(code);

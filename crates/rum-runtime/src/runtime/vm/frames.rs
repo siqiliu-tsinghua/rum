@@ -10,7 +10,7 @@ use super::trace::TraversalTrace;
 pub(in crate::runtime) enum Frame {
     Code(Code),
     Literal(Option<Expr>),
-    Each(Each),
+    Each(Box<Each>),
     Feedback(Box<super::feedback::Feedback>),
     Prepared(Box<super::prepared::Prepared>),
     NativeReturn(super::machine::native::NativeReturn),
@@ -38,7 +38,7 @@ pub(in crate::runtime) struct Code {
     pub(super) delegated: bool,
     pub(super) base: usize,
     pub(super) locals: Vec<Expr>,
-    pub(super) trace_source: Option<Expr>,
+    pub(super) trace_source: Option<Box<Expr>>,
     /// Number of tracked sources outside this block, computed on its first
     /// traced turn. Those callers cannot advance until the block returns.
     pub(super) trace_prefix: Option<usize>,
@@ -98,7 +98,7 @@ impl Code {
             delegated: false,
             base,
             locals,
-            trace_source,
+            trace_source: trace_source.map(Box::new),
             trace_prefix: None,
         }
     }

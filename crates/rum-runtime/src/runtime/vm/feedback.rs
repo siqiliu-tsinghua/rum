@@ -1,4 +1,4 @@
-//! Data crossing the opt-in stdlib/VM boundary. The installed driver takes one
+//! Data crossing the stdlib/VM boundary. The installed driver takes one
 //! answer and returns one guest call or a final value. It never evaluates a call.
 use crate::runtime::kernel_api::{FrameRootTrace, FrameRootVisitor};
 use crate::runtime::{EvalError, Session};

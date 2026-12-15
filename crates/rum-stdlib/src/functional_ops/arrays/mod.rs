@@ -16,16 +16,9 @@ pub(crate) use self::generators::{eval_array, eval_outer};
 use self::spec::*;
 use self::tensor::*;
 
-// Dot and Inner share the tensor parser with the ordinary handlers. Their
-// transitions also run when a downstream package supplied the VM feature,
-// independently of the array construction and filtering cursors.
-#[cfg(any(test, feature = "suspension-vm"))]
+// Dot and Inner share the tensor parser with the ordinary handlers.
 mod feedback;
-#[cfg(not(any(test, feature = "suspension-vm")))]
-rum_runtime::with_vm_kernel! { mod feedback; }
-rum_runtime::with_vm_kernel! {
-    pub(super) use self::feedback::{feedback_tensor, feedback_tensor_result};
-}
+pub(super) use self::feedback::{feedback_tensor, feedback_tensor_result};
 
 pub(crate) fn eval_inner(
     session: &mut Session,
@@ -223,5 +216,4 @@ pub(crate) fn eval_array_reduce(
     apply_array_reduce(session, operator, &shape, &flat, &spec)
 }
 
-#[cfg(any(test, feature = "suspension-vm"))]
 pub(super) mod vm;
