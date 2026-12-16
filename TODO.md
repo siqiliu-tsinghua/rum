@@ -815,6 +815,33 @@ v0.3.0 was tagged 2026-12-01 at `72b3e5d3`; release notes are in `CHANGELOG.md`.
   `.temp/vm-d/port/director/D2-gate-notes.md`,
   `.temp/vm-d/port/impl-d2/report.md`.
 
+  D3 landed 2026-12-16 at `4805b09a` (11 files: 1 modified, 10 deleted;
+  nominal 13/3, stop 39/9). The user confirmed the P6 boundary
+  adjudication (three names P6→P7; P6 280 / P7 121) on 2026-12-16, and
+  the recorded status is updated under `.temp/vm-d/port/director/`.
+  Spike retirement gate: `spikes/vm-stage-a` at the last runnable
+  revision `ea192f7aee4b9204852343f17a55bb7448801004` passed the
+  director rerun 19/19 (12 behavior cases + 7 census sizing tests);
+  every behavior case maps to production VM tests (ten same-name stdlib
+  regressions including the binder calibration in
+  `rum-stdlib/tests/suspension_vm.rs:181`, two same-name runtime
+  regressions, plus the runtime nested-bytecode and deep-guest checks
+  and the stdlib stack-budget test). Now-admitted typed blanks, Table
+  and symbolic `Plus[1,x]` have positive coverage
+  (`control::typed_definition_patterns_match_the_walker`; runtime
+  `unsupported_patterns_heads_and_operands_are_rejected` and iterator
+  tests; `empty_traversals_skip_callback_and_integer_plus_is_exact`).
+  `spikes/vm-stage-a` is deleted; the historical `01d97ae0` permalink
+  stays and the executable census link is repointed to the last runnable
+  revision. Gate D3-gate1 (39 min): format, workspace 4,690/0/67 with D2
+  name review clean and 9 native ZeroMQ, post_oracle 532/532 in both
+  hash configurations with LP01 858/858 in all five modes and five
+  producer lines each; oracle names identical to D2-gate3. Stage D is
+  complete; Stage E stays out of scope and the v0.4.0 tag remains
+  deferred. Records: `.temp/vm-d/D3-gate1/`,
+  `.temp/vm-d/port/director/run_gate_d3.sh`, `.temp/vm-d/d3/mapping.md`,
+  `.temp/vm-d/d3/retirement-evidence.txt`.
+
 ## Standing engineering debt
 
 - Deep `Expr` trees constructed directly through the Rust API can overflow the
