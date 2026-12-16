@@ -467,16 +467,20 @@ fn baseline(source: &Source) {
     // origins. option-receivers.tsv pins the resolved side independently.
     // list_items now exposes the slice conversion to the type oracle.
     // The method lookup stays outside the admitted resolution surface.
+    // 2026-12-16: the stable-inert own-value fast path in vm/guest/callable.rs
+    // adds two rejected RET002 edges in the per-phase loop/lazy inventory; the
+    // dollar-name guard chain in evaluation_cache/mod.rs adds one RET002 row
+    // here (method/closure chains remain unresolved; options resolves equal).
     assert!(options.rejected.iter().any(
         |r| r.site.file.ends_with("kernel_data/association_data.rs")
             && r.site.start == (191, 18)
             && r.site.end == (191, 31)
             && r.kind == Kind::RET002
     ));
-    assert_eq!(options.rejected.len(), 2091);
+    assert_eq!(options.rejected.len(), 2092);
     assert_eq!(
         kinds,
-        BTreeMap::from([(Kind::RET001, 20), (Kind::RET002, 1981), (Kind::RET003, 90)])
+        BTreeMap::from([(Kind::RET001, 20), (Kind::RET002, 1982), (Kind::RET003, 90)])
     );
     // 2026-12-12: the resident Replace domain and its checked turns add four
     // rejection rows under /runtime/vm/ (and two net in the VM frontier);
@@ -504,7 +508,7 @@ fn baseline(source: &Source) {
     // D1 follows vm_monitor_event through its former cfg boundary.
     // Its ten sites replace one rejected call. The root fixed-point call
     // also resolves. Three further method sites change rejection reason.
-    assert_eq!(vm.rejected.len(), 2091);
+    assert_eq!(vm.rejected.len(), 2092);
     assert_eq!(vm.resolved, options.resolved);
 
     // D2 retains the same four sites at the VM handoff.
@@ -797,12 +801,15 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
     // D2 counts the VM wake, mixed delivery, value-slot and typed entry
     // paths above. The two prepared-argument profile storage helpers and
     // their three unresolved calls retired with the argument producer.
-    assert_eq!(bodies, 553);
+    // 2026-12-16: the guarded plain-list own-value fast path adds two
+    // counted bodies (plain_list_data/plain_list_argument) and three rejected
+    // RET002 calls in callable; the helper and finish_call additions are +2.
+    assert_eq!(bodies, 555);
     assert_eq!(
         rejected,
         BTreeMap::from([
             (Kind::RET001, 27),
-            (Kind::RET002, 5511),
+            (Kind::RET002, 5516),
             (Kind::RET003, 179)
         ])
     );
@@ -1079,10 +1086,13 @@ fn vm_loop_and_lazy_retention_edges_are_inventoried() {
     // P9: Include compiler ranges, compound items and their argument boundaries.
     // 2026-12-15: D1 performance repairs change loop/lazy edges:
     // the literal stability and frame-bound fast paths net +4 RET002.
+    // 2026-12-16: the guarded stable-inert own-value fast path in
+    // vm/guest/callable.rs adds three rejected RET002 calls; the callable body
+    // count is unchanged.
     assert_eq!(bodies, 170);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 22), (Kind::RET002, 1503), (Kind::RET003, 58)])
+        BTreeMap::from([(Kind::RET001, 22), (Kind::RET002, 1506), (Kind::RET003, 58)])
     );
 }
 

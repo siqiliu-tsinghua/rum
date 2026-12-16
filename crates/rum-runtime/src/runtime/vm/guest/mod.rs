@@ -233,6 +233,23 @@ fn inert_data_head(expr: &Expr) -> bool {
     )
 }
 
+/// Plain nested list data whose calls are all `List`. Rule, key and held-rule
+/// own values keep their selected-read and owner-accounting paths.
+fn plain_list_data(expr: &Expr) -> bool {
+    let Expr::Call { head, args } = expr else {
+        return false;
+    };
+    expr_as_symbol(head).is_some_and(|name| name.is_system_name("List"))
+        && args.iter().all(plain_list_argument)
+}
+
+fn plain_list_argument(expr: &Expr) -> bool {
+    match expr {
+        Expr::Atom(_) => true,
+        Expr::Call { .. } => plain_list_data(expr),
+    }
+}
+
 /// Expressions a scope may deliver itself instead of through a literal frame:
 /// its delivery turn rechecks the stability verdict, so only the shape is
 /// decided here. Symbols are not included; the scope checks their verdict
@@ -601,10 +618,11 @@ impl Machine {
                 Expr::Call { head, .. }
                     if expr_as_symbol(head).is_some_and(|name| name.is_system_name("Set"))
             );
-            if (!stable_data(s, &result) || stored_value)
-                && !s.cached_expr_is_evaluation_stable(&result)
-                && !Self::flat_scalar_data(s, &result)
-            {
+            if !stored_value && stable_data(s, &result) {
+                self.values.push(result);
+                return Ok(());
+            }
+            if !s.cached_expr_is_evaluation_stable(&result) && !Self::flat_scalar_data(s, &result) {
                 // The next pass is an evaluation root. In particular, a
                 // re-headed scalar user call must keep its own completion.
                 self.push_expression(s, result, true)?;

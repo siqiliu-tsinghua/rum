@@ -135,6 +135,13 @@ impl Machine {
                 self.values.push(value);
                 return Ok(());
             }
+            if super::unobserved(&self.program, s)
+                && super::plain_list_data(&value)
+                && s.cached_expr_is_evaluation_stable(&value)
+            {
+                self.values.push(value);
+                return Ok(());
+            }
         }
         self.active_evaluations.enter(
             self.frames.len() + 1,

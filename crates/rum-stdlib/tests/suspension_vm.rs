@@ -361,6 +361,27 @@ fn empty_traversals_skip_callback_and_integer_plus_is_exact() {
 }
 
 #[test]
+fn stable_inert_own_value_observes_later_symbol_bindings() {
+    compare("Clear[a, x]; x = {a}; a = 1; x", &[], list(vec![int(1)]));
+    compare("Clear[a, x]; x = {a}; x; a = 1; x", &[], list(vec![int(1)]));
+    compare(
+        "Clear[a, x]; x = {a}; Block[{a = 1}, x]",
+        &[],
+        list(vec![int(1)]),
+    );
+    compare(
+        "Clear[a, x]; x = {a}; Block[{a = 1}, x]; x",
+        &[],
+        list(vec![Expr::symbol("a")]),
+    );
+    compare(
+        "Clear[a, x]; x = List[List[a]]; a = 2; x",
+        &[],
+        list(vec![list(vec![int(2)])]),
+    );
+}
+
+#[test]
 fn definitions_and_engine_survive_request_boundaries_and_abandonment() {
     let mut vm = delivery(false);
     let mut reference = delivery(true);

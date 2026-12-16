@@ -54,10 +54,16 @@ fn symbol_family_name(symbol: &Symbol) -> String {
 }
 
 fn symbol_has_generated_dollar_name(symbol: &Symbol) -> bool {
-    let Some((_, suffix)) = symbol.name().rsplit_once('$') else {
+    let name = symbol.name();
+    if !name
+        .as_bytes()
+        .last()
+        .is_some_and(|byte| byte.is_ascii_digit())
+    {
         return false;
-    };
-    !suffix.is_empty() && suffix.bytes().all(|byte| byte.is_ascii_digit())
+    }
+    name.rsplit_once('$')
+        .is_some_and(|(_, suffix)| suffix.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
 #[cfg(any(test, feature = "test-continuation-slots"))]

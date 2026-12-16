@@ -584,3 +584,24 @@ fn call_stability_profile_reports_per_source_head_outcomes() {
     );
     eprintln!("{}", rows[0]);
 }
+
+#[test]
+fn generated_dollar_name_requires_a_trailing_digit_suffix() {
+    for (name, expected) in [
+        ("x$1", true),
+        ("x$1$2", true),
+        ("x$", false),
+        ("x$1a", false),
+        ("x$abc", false),
+        ("x", false),
+        ("$1", true),
+        ("1", false),
+    ] {
+        let symbol = Symbol::new("Global`", name);
+        assert_eq!(
+            symbol_has_generated_dollar_name(&symbol),
+            expected,
+            "{name}"
+        );
+    }
+}
