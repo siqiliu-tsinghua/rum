@@ -300,8 +300,17 @@ impl Block {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum UnaryPattern<'a> {
+    Literal(&'a Expr),
+    Blank {
+        name: Symbol,
+        constraint: Option<&'a Expr>,
+    },
+}
+
 /// A literal argument has no parameter. A named blank binds only its own rhs.
-pub(super) fn unary_pattern(lhs: &Expr) -> Result<(&Expr, Option<Parameter>), EvalError> {
+pub(super) fn unary_pattern(lhs: &Expr) -> Result<UnaryPattern<'_>, EvalError> {
     let Expr::Call { head, args } = lhs else {
         return Err(error("expected a unary definition"));
     };
@@ -313,14 +322,34 @@ pub(super) fn unary_pattern(lhs: &Expr) -> Result<(&Expr, Option<Parameter>), Ev
         arg,
         Expr::Atom(Atom::Integer(_) | Atom::String(_) | Atom::Symbol(_))
     ) {
-        return Ok((arg, None));
+        return Ok(UnaryPattern::Literal(arg));
     }
     if let Some([param, blank]) = canonical_call_args(arg, "Pattern") {
-        if matches!(canonical_call_args(blank, "Blank"), Some([])) {
-            return Ok((arg, Some(Parameter::Named(binder(param)?))));
+        if let Some(blank_args) = canonical_call_args(blank, "Blank") {
+            match blank_args {
+                [] => {
+                    return Ok(UnaryPattern::Blank {
+                        name: binder(param)?,
+                        constraint: None,
+                    });
+                }
+                [constraint]
+                    if matches!(
+                        constraint,
+                        Expr::Atom(Atom::Symbol(symbol))
+                            if symbol.is_system() && symbol.identity().is_none()
+                    ) =>
+                {
+                    return Ok(UnaryPattern::Blank {
+                        name: binder(param)?,
+                        constraint: Some(constraint),
+                    });
+                }
+                _ => {}
+            }
         }
     }
-    Err(error("expected a literal or a named, untyped single blank"))
+    Err(error("expected a literal or a named single blank"))
 }
 
 /// Recognize a canonical system head without interning its name again.
@@ -431,12 +460,21 @@ impl Compiler<'_, '_> {
     }
 
     fn literal_definition(&mut self, lhs: &Expr, rhs: &Expr) -> bool {
-        let Ok((arg, parameter)) = unary_pattern(lhs) else {
+        let Ok(pattern) = unary_pattern(lhs) else {
             return false;
         };
-        if parameter.is_none() && !matches!(arg, Expr::Atom(Atom::Integer(_) | Atom::String(_))) {
-            return false;
-        }
+        let parameter = match pattern {
+            UnaryPattern::Literal(arg)
+                if matches!(arg, Expr::Atom(Atom::Integer(_) | Atom::String(_))) =>
+            {
+                None
+            }
+            UnaryPattern::Blank {
+                name,
+                constraint: None,
+            } => Some(Parameter::Named(name)),
+            _ => return false,
+        };
         match self
             .program
             .emit_definition(self.reads, lhs, rhs, parameter)

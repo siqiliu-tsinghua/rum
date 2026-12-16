@@ -176,6 +176,41 @@ fn compiled_downvalue_matcher_preserves_exact_vs_pattern_precedence() {
 }
 
 #[test]
+fn unary_downvalue_fast_paths_preserve_typed_blanks_and_immediate_rules_with_upvalues() {
+    let mut session = session_with_test_control_builtins();
+
+    session
+        .eval_text(
+            "upTag /: upHead[upTag, x_] := x; \
+             fExact[1] = 2; \
+             fPattern[x_Integer] := x + 1; \
+             fGuarded[x_Integer] := x + 2 /; MatchQ[x, 1]; \
+             fImmediate[x_] = x + 3;",
+        )
+        .unwrap();
+
+    for (expr, expected) in [
+        ("fExact[1]", "2"),
+        ("fExact[2]", "fExact[2]"),
+        ("fPattern[1]", "2"),
+        ("fPattern[\"x\"]", "fPattern[\"x\"]"),
+        ("fPattern[1 + 1]", "3"),
+        ("fPattern[{1}]", "fPattern[List[1]]"),
+        ("fPattern[a]", "fPattern[a]"),
+        ("fGuarded[1]", "3"),
+        ("fGuarded[2]", "fGuarded[2]"),
+        ("fImmediate[2]", "5"),
+        ("upHead[upTag, 4]", "4"),
+    ] {
+        assert_eq!(
+            session.eval_text(expr).unwrap().value.to_string(),
+            expected,
+            "{expr}"
+        );
+    }
+}
+
+#[test]
 fn wide_ground_downvalue_index_preserves_pattern_priority_fallback_and_invalidation() {
     let mut session = session_with_test_control_builtins();
 

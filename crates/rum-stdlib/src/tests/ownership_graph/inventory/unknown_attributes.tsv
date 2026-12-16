@@ -1690,6 +1690,7 @@ UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	44	1	unresolved a
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	71	1	unresolved attribute/expansion derive (rum_derive :: FrameRootTrace)
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	81	1	unresolved attribute/expansion derive (Default , rum_derive :: FrameRootTrace)
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	119	1	unresolved attribute/expansion derive (Default , rum_derive :: FrameRootTrace)
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode.rs	303	1	unresolved attribute/expansion derive (Clone , Copy)
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode/guards.rs	7	1	unresolved attribute/expansion derive (Clone , Copy , Default , PartialEq , Eq , FrameRootTrace)
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode/guards.rs	15	1	unresolved attribute/expansion derive (Default , FrameRootTrace)
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/bytecode/guards.rs	59	21	unresolved attribute/expansion cfg (any (test , feature = "test-continuation-slots"))

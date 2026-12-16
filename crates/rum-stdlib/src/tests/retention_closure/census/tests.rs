@@ -810,13 +810,15 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
     // +2 counted bodies and +8 rejected RET002 edges.
     // 2026-12-17: the simple-blank MatchQ fast path in dispatch_prepared adds
     // five rejected RET002 edges in vm/guest/mod.rs.
+    // 2026-12-17: the unary downvalue fast path for immediate literals and
+    // typed blanks in vm/dispatch.rs nets +19 RET002 and +4 RET003 edges.
     assert_eq!(bodies, 557);
     assert_eq!(
         rejected,
         BTreeMap::from([
             (Kind::RET001, 27),
-            (Kind::RET002, 5529),
-            (Kind::RET003, 179)
+            (Kind::RET002, 5548),
+            (Kind::RET003, 183)
         ])
     );
 }
@@ -1095,10 +1097,12 @@ fn vm_loop_and_lazy_retention_edges_are_inventoried() {
     // 2026-12-16: the guarded stable-inert own-value fast path in
     // vm/guest/callable.rs adds three rejected RET002 calls; the callable body
     // count is unchanged.
+    // 2026-12-17: the unary downvalue fast path in vm/dispatch.rs adds 18
+    // rejected RET002 edges and 4 RET003 edges; bodies stays 170.
     assert_eq!(bodies, 170);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 22), (Kind::RET002, 1506), (Kind::RET003, 58)])
+        BTreeMap::from([(Kind::RET001, 22), (Kind::RET002, 1524), (Kind::RET003, 62)])
     );
 }
 

@@ -1,5 +1,5 @@
 //! Resolve calls against this session's installed catalog and downvalues.
-use super::bytecode::{Parameter, unary_pattern};
+use super::bytecode::{Parameter, UnaryPattern, unary_pattern};
 use super::error;
 use super::frames::{Code, Frame};
 use super::machine::Machine;
@@ -174,7 +174,18 @@ impl Machine {
                 profile,
             );
         }
-        if !attrs.is_empty() || session.has_up_value_definitions {
+        if !attrs.is_empty() {
+            return self.general_call(session, name, vec![arg].into(), profile);
+        }
+        let unobserved = super::guest::unobserved(&self.program, session);
+        if session.has_up_value_definitions
+            && !(unobserved
+                && crate::runtime::expr_is_self_evaluating_atom(&arg)
+                && session
+                    .definitions
+                    .get(&name)
+                    .is_some_and(|d| d.up_values.is_empty() && !d.down_values.is_empty()))
+        {
             return self.general_call(session, name, vec![arg].into(), profile);
         }
         // A non-compact rule continues this same stage on the scan cursor
@@ -185,21 +196,56 @@ impl Machine {
         }
         if let Some(def) = session.definitions.get(&name) {
             for (index, rule) in def.down_values.iter().enumerate() {
-                let Ok((literal, param)) = unary_pattern(&rule.lhs) else {
-                    return self.general_call(session, name, vec![arg].into(), profile);
-                };
-                if !rule.delayed || !rule.guards.is_empty() {
+                if !rule.guards.is_empty() {
                     return self.general_call(session, name, vec![arg].into(), profile);
                 }
-                if param.is_none() && literal != &arg {
-                    if let Some(p) = &mut turn {
-                        p.fast_outcome(name, false);
+                let Ok(pattern) = unary_pattern(&rule.lhs) else {
+                    return self.general_call(session, name, vec![arg].into(), profile);
+                };
+                let parameter = match pattern {
+                    UnaryPattern::Literal(literal) => {
+                        if !rule.delayed && !unobserved {
+                            return self.general_call(session, name, vec![arg].into(), profile);
+                        }
+                        if literal != &arg {
+                            if let Some(p) = &mut turn {
+                                p.fast_outcome(name, false);
+                            }
+                            continue;
+                        }
+                        None
                     }
-                    continue;
+                    UnaryPattern::Blank {
+                        name: parameter_name,
+                        constraint,
+                    } => {
+                        if !rule.delayed {
+                            return self.general_call(session, name, vec![arg].into(), profile);
+                        }
+                        if let Some(constraint) = constraint {
+                            if !unobserved || !crate::runtime::expr_is_self_evaluating_atom(&arg) {
+                                return self.general_call(session, name, vec![arg].into(), profile);
+                            }
+                            if !crate::runtime::matcher_and_symbols::match_blank(
+                                Some(constraint),
+                                &arg,
+                            ) {
+                                if let Some(p) = &mut turn {
+                                    p.fast_outcome(name, false);
+                                }
+                                continue;
+                            }
+                        }
+                        Some(Parameter::Named(parameter_name))
+                    }
+                };
+                if unobserved && crate::runtime::expr_is_self_evaluating_atom(&rule.rhs) {
+                    self.values.push(rule.rhs.clone());
+                    return Ok(());
                 }
                 let id = self
                     .program
-                    .definition(session, &rule.lhs, &rule.rhs, param)?;
+                    .definition(session, &rule.lhs, &rule.rhs, parameter)?;
                 // The general definition path shares the freshly renamed
                 // RHS between the trace, the value and later applications.
                 if self.program.definitions[id].instantiate {
@@ -218,7 +264,7 @@ impl Machine {
                 )?;
                 let source = if self.program.tracing {
                     let mut bindings = SymbolExprMap::default();
-                    if let Some(Parameter::Named(symbol)) = param {
+                    if let Some(Parameter::Named(symbol)) = parameter {
                         bindings.insert(symbol, arg.clone());
                     }
                     let _source = turn
@@ -241,7 +287,7 @@ impl Machine {
                 } else {
                     None
                 };
-                let locals = if param.is_some() {
+                let locals = if parameter.is_some() {
                     vec![arg]
                 } else {
                     Vec::new()
