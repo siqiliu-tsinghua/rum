@@ -51,6 +51,35 @@ release notes are in `CHANGELOG.md`.
   -1.08/-2.27/-3.05%, zero labels >2x; persistent MatchQ medians +0.50%
   and +1.58% (was +75.44/+77.46%). Records: `.temp/vm-perf/pvm-gate2/`,
   `.temp/vm-perf/panel/pvm2-gate-r*`, `.temp/vm-perf/cg/pvm2-*`.
+- 2026-12-17: unary downvalue atoms landed at `67ffff52` (7 files):
+  `unary_pattern` exposes literal/named-blank patterns with optional
+  system-symbol constraints, and unobserved unary calls with a
+  self-evaluating atom argument bypass `general_call` when the head has
+  downvalues and no upvalues; literal, typed-blank and immediate rules
+  resolve directly, while guards, non-atoms, downvalue-less or upvalue
+  heads and observed paths keep the general scan. Test, ownership
+  inventories and both VM retention census counts refreshed (dynamic
+  scope RET002 5529->5548, RET003 179->183; loop/lazy RET002 1506->1524,
+  RET003 58->62); first gate round caught the over-broad bypass on
+  downvalue-less heads and missing C5 counts, fixed before PVM3B. Gate
+  PVM3B (1 h 22 min): format, workspace 4,696/0/67 (74 targets, D3 name
+  review clean), shape runtime 98/0, slots 11/0/1 and std 67/0 in both
+  configs, post_oracle 532/532 in both hash configs with LP01 858/858
+  in all five modes, images green. Default CLI sha256
+  `1d687fdad8cff4024de3f359499ad52f279ba321fea22b009d0e659048a72058`;
+  `.text` `2894a778610f9f0679fb5a270f1d1d4c5ad60b56d9e0051cccc749946fb26222`
+  9,588,032 B; `.rodata`
+  `81dab4ba4ffefa82ec465639c8bd27632530cc492988daf0d41c67c03e91a6e2`
+  392,532 B. Callgrind vs PVM2: exact-hit -70.83%, exact-miss -40.43%,
+  pattern-hit -52.67%, pattern-miss -49.52%, exact-miss-repeat -44.77%,
+  pattern-miss-repeat -53.27%, guarded-hit +0.83%, guarded-decline
+  +0.74%. Panel: three fresh 120-label rounds against the pinned walker
+  medians -5.80/-4.31/-5.23%, zero labels >2x; persistent downvalue
+  medians exact-hit -55.56%, pattern-hit -48.14%, exact-miss -28.70%,
+  pattern-miss -29.94%, exact-miss-repeat -34.31%, pattern-miss-repeat
+  -31.98%, guarded-hit -2.02%, guarded-decline +19.32%. Records:
+  `.temp/vm-perf/pvm-gate3b/`, `.temp/vm-perf/panel/pvm3-r*`,
+  `.temp/vm-perf/cg/pvm3-*`.
 
 ## Active line — suspension VM, route B (ruled 2026-12-01)
 
