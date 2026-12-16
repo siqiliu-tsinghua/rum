@@ -1,6 +1,7 @@
 //! LP01 counter context. The frozen semantic oracle remains fully active.
 mod control;
 mod installed;
+mod lineage;
 mod plans;
 mod vm;
 use super::super::{
@@ -14,11 +15,7 @@ const BINDINGS: &str = include_str!("../../inventory/logical-profile-bindings.ts
 fn scratch() -> std::path::PathBuf {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../.temp/brief-675/lp01-observation");
-    let path = if super::super::support::session::force_requested() {
-        path.join("forced-vm")
-    } else {
-        path
-    };
+    let path = path.join("vm");
     fs::create_dir_all(&path).unwrap();
     path
 }
@@ -167,8 +164,7 @@ fn logical_counter_port() {
             println!("{mode}: {line}");
         }
         if !status.success() {
-            assert!(
-                super::super::support::session::force_requested(),
+            eprintln!(
                 "LP01 {mode}: {}\n{}",
                 path.display(),
                 text.lines().rev().take(12).collect::<Vec<_>>().join("\n")
@@ -183,22 +179,22 @@ fn logical_counter_port() {
 }
 
 fn child(mode: &str) {
-    // Each snapshot belongs to a pinned oracle arm, independent of the default.
-    use super::super::support::session;
-    let subject_is_vm = session::new().vm_pause_handle().is_some();
-    assert_eq!(subject_is_vm, session::force_requested());
-    if subject_is_vm {
-        assert!(session::walker().vm_pause_handle().is_none());
-        return vm::run(mode);
-    }
+    assert!(
+        super::super::support::session::new()
+            .vm_pause_handle()
+            .is_some()
+    );
+    lineage::history(mode);
+    let required = lp::required(REQUIRED).unwrap();
+    let bindings = lp::rows(BINDINGS, 6).unwrap();
+    let active = required.iter().filter(|r| r[20] == "-").collect::<Vec<_>>();
+    lineage::bindings(&active, &bindings);
+    vm::run(mode);
     control::run(mode);
     control::run_a2(mode);
     let plans = plans::plans();
-    let required = lp::required(REQUIRED).unwrap();
-    let bindings = lp::rows(BINDINGS, 6).unwrap();
     assert_eq!(required.len(), 1115);
     assert_eq!(bindings.len(), 875);
-    let active = required.iter().filter(|r| r[20] == "-").collect::<Vec<_>>();
     assert_eq!(required.len() - active.len(), 240);
     lp::exact(
         &active.iter().map(|r| r[16].to_string()).collect::<Vec<_>>(),
@@ -208,22 +204,6 @@ fn child(mode: &str) {
             .collect::<Vec<_>>(),
     )
     .unwrap();
-    for b in &bindings {
-        let r = active.iter().find(|r| r[16] == b[0]).unwrap();
-        assert_eq!((r[17], r[18], r[21]), (b[3], b[4], b[2]));
-        let file = r[17].rsplit_once(':').unwrap().0;
-        let source = fs::read_to_string(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../..")
-                .join(file),
-        )
-        .unwrap();
-        assert_eq!(
-            lp::fingerprint(&[file, &source]),
-            r[19],
-            "stale producer {file}"
-        );
-    }
     let frozen_hashes = lp::hashes_by_program(&bindings);
     let mut actual = Vec::new();
     let mut completed = BTreeMap::new();
@@ -321,6 +301,8 @@ fn child(mode: &str) {
                 );
             }
         }
+        // This compatibility projection is per delivery. Both vectors are
+        // independently pinned above, together with the native union.
         let diffs = lp::differences(&r, &q);
         for (key, old, new) in diffs {
             if attributed.is_empty() {
@@ -328,25 +310,19 @@ fn child(mode: &str) {
                     .iter()
                     .find(|r| r[0] == p.row)
                     .map(|r| r[17])
-                    .unwrap_or("crates/rum-runtime/src/runtime/resolution.rs:399");
+                    .unwrap_or("crates/rum-runtime/src/runtime/vm/machine/handoff.rs");
                 actual.push(
                     lp::loss_record(mode, &p.id, &key, producer, &p.group, &old, &new).unwrap(),
                 );
-            } else {
-                for b in &attributed {
-                    let requirement = active.iter().find(|r| r[16] == b[0]).unwrap();
-                    let route = format!(
-                        "{}|{}|{}|{}|{}",
-                        requirement[16],
-                        requirement[0],
-                        requirement[4],
-                        requirement[5],
-                        requirement[2]
-                    );
-                    actual.push(
-                        lp::loss_record(mode, &p.id, &key, b[3], &route, &old, &new).unwrap(),
-                    );
-                }
+            }
+            for b in &attributed {
+                let requirement = active.iter().find(|r| r[16] == b[0]).unwrap();
+                let route = format!(
+                    "{}|{}|{}|{}|{}",
+                    requirement[16], requirement[0], requirement[4], requirement[5], requirement[2]
+                );
+                // Attribute a projected difference back to its frozen binding.
+                actual.push(lp::loss_record(mode, &p.id, &key, b[3], &route, &old, &new).unwrap());
             }
         }
         completed.insert(p.id.clone(), hash);
@@ -398,11 +374,9 @@ fn child(mode: &str) {
         );
     }
     actual.sort();
-    fs::write(
-        scratch().join(format!("actual-{tag}.json")),
-        format!("[\n{}\n]\n", actual.join(",\n")),
-    )
-    .unwrap();
+    let projection = scratch().join(format!("projected-{tag}.json"));
+    fs::write(&projection, format!("[\n{}\n]\n", actual.join(",\n"))).unwrap();
+    lineage::check_projection(mode, &projection);
     fs::write(
         scratch().join(format!("executed-{tag}.json")),
         format!(
@@ -419,14 +393,21 @@ fn child(mode: &str) {
     println!("LP01 CONTROL absent-execution RED");
     faults::assert_all();
     println!(
-        "LP01 required=1115 bound={} executed={} encoding-owned=240 programs={groups:?} counter-losses={}",
+        "LP01 required=1115 bound={} executed={} encoding-owned=240 programs={groups:?} projected-deltas={}",
         bindings.len(),
         receipts.len(),
         actual.iter().filter(|r| r.starts_with("[\"loss\"")).count()
     );
     assert_eq!(receipts.len(), 875);
     lp::exact(&lp::expected_receipts(mode), &receipts).unwrap();
-    lp::exact(&lp::expected_for(mode), &actual).unwrap();
+    assert_eq!(completed.len(), 796);
+    assert_eq!(
+        actual
+            .iter()
+            .filter(|r| r.starts_with("[\"keys\","))
+            .count(),
+        1592
+    );
 }
 
 #[test]

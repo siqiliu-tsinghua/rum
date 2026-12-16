@@ -95,3 +95,12 @@ pub(in crate::runtime) fn with_turn_observer<R>(
     let _restore = Restore(TURN_OBSERVER.replace(Some(observer)));
     run()
 }
+
+impl super::Machine {
+    pub(in crate::runtime) fn native_operand_base(&self) -> Option<usize> {
+        self.frames.iter().rev().find_map(|frame| match frame {
+            super::Frame::NativeReturn(slot) => Some(slot.base),
+            _ => None,
+        })
+    }
+}

@@ -33,6 +33,7 @@ impl EvaluationDepth {
     /// `depth` is this level's entry depth, read once by the evaluator.
     /// Today's rule on that depth: `depth >= next` then `next = depth + STRIDE`.
     #[inline(always)]
+    #[cfg(test)]
     pub(in crate::runtime) fn native_check_due(&mut self, depth: usize) -> bool {
         debug_assert_eq!(depth, self.depth);
         if depth >= self.next_native_check {
@@ -61,6 +62,7 @@ impl EvaluationDepth {
     /// threshold keeps its high-water mark, as today. A debug assertion checks
     /// the depth is `entered_at + 1` here.
     #[inline(always)]
+    #[cfg(test)]
     pub(in crate::runtime) fn leave_level(&mut self, entered_at: usize) {
         debug_assert_eq!(self.depth, entered_at + 1);
         self.depth = entered_at;

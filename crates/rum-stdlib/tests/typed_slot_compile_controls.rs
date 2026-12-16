@@ -246,13 +246,13 @@ mod evaluation_return_controls {
 type ReturnInput=Expr; // return event input
 type ReturnOutput=Expr; // return event output
 fn input(s:&mut Session,actual:Result<Expr,EvalError>,request:RuntimeInputRequest)->Result<Expr,EvalError>{
- slot_witness(&actual).suspend_evaluation_return(s,request,frame::<ReturnInput,Expr>()) // @return-event-input
+ slot_witness(&actual).suspend_checked_value(s,request,frame::<ReturnInput,Expr>()) // @return-event-input
 }
 fn output(s:&mut Session,actual:Result<Expr,EvalError>,request:RuntimeInputRequest)->Result<Expr,EvalError>{
- slot_witness(&actual).suspend_evaluation_return(s,request,frame::<Expr,ReturnOutput>()) // @return-event-output
+ slot_witness(&actual).suspend_checked_value(s,request,frame::<Expr,ReturnOutput>()) // @return-event-output
 }
 fn macro_form(s:&mut Session,actual:Result<Expr,EvalError>)->Result<Expr,EvalError>{
- crate::resume_typed_or_suspend!(s,actual,ok(value)=>Ok(value),evaluation_return=>frame::<Expr,Expr>())
+ crate::resume_typed_or_suspend!(s,actual,ok(value)=>Ok(value),suspend=>frame::<Expr,Expr>())
 }
 }
 ''')

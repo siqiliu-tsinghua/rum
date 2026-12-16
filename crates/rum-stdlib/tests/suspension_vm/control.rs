@@ -56,7 +56,7 @@ fn clear_and_clear_all_clear_many_targets_like_the_walker() {
 #[test]
 fn typed_definition_patterns_match_the_walker() {
     // Dynamically evaluated SetDelayed accepts typed blanks. A non-matching
-    // type leaves the call unevaluated; the walker is the reference.
+    // type leaves the call unevaluated; the reference is the reference.
     compare("f[x_Integer] := x + 1; f[2]", &[], int(3));
     compare(
         "f[x_Integer] := x + 1; f[\"a\"]",
@@ -105,7 +105,7 @@ fn native_lane_builtins_used_by_the_microbench_match_the_walker() {
         ),
     );
     compare("D[x^2, x] /. x -> 3", &[], int(6));
-    // Derivative operators are inert in rum; the walker leaves them alone.
+    // Derivative operators are inert in rum; the reference leaves them alone.
     let derivative = Expr::call(Expr::system_symbol("Derivative"), vec![int(1)]);
     let sin_head = Expr::call(
         derivative,
@@ -168,7 +168,7 @@ fn if_and_which_resume_tests_and_only_the_selected_branch() {
     // The changed Which retains the first pair. Its next fixed-point pass
     // evaluates that test again; both the third prompt and its trace matter.
     let which = "Which[(InputString[1];False),0,InputString[2],7]";
-    let residual = session(false)
+    let residual = session()
         .lower_text(r#"Which[(InputString[1];False),0,"?",7]"#)
         .unwrap();
     compare(which, &[("1", ""), ("2", "?"), ("1", "")], residual);
@@ -229,8 +229,8 @@ fn held_row_denials_precede_guest_work_and_handler_replacements_fail_closed() {
     ] {
         let source = format!("{name}[{args}]");
         let mut runs = Vec::new();
-        for vm in [false, true] {
-            let mut s = session(vm);
+        for breakpoint in [false, true] {
+            let mut s = delivery(breakpoint);
             s.set_capability_policy(CapabilityPolicy::allow([Capability::Interactive]));
             runs.push(s.eval_request(&source).unwrap());
             assert_eq!(runs.last().unwrap().value, Expr::system_symbol("$Failed"));
@@ -239,7 +239,7 @@ fn held_row_denials_precede_guest_work_and_handler_replacements_fail_closed() {
         assert_eq!(runs[0], runs[1]);
         // A fresh ordinary override at the held row runs by its own
         // contract: 42, without the canonical held branch or its guest work.
-        let mut vm = session(true);
+        let mut vm = session();
         vm.register_builtin(BuiltinSpec::ordinary(
             name,
             "",
@@ -252,7 +252,7 @@ fn held_row_denials_precede_guest_work_and_handler_replacements_fail_closed() {
     }
     // A compiled held row replaced after the pause is refused at issue; the
     // canonical denial and the guest read never run.
-    let mut vm = session(true);
+    let mut vm = session();
     vm.vm_pause_handle().unwrap().request_pause();
     let paused = vm.eval_request("If[True,InputString[]]").unwrap_err();
     assert_eq!(paused.error, SessionRequestError::Paused);
@@ -282,8 +282,8 @@ fn held_row_denials_precede_guest_work_and_handler_replacements_fail_closed() {
 #[test]
 fn if_evaluates_its_unheld_test_before_capability_denial() {
     let mut runs = Vec::new();
-    for vm in [false, true] {
-        let mut s = session(vm);
+    for breakpoint in [false, true] {
+        let mut s = delivery(breakpoint);
         s.set_capability_policy(CapabilityPolicy::allow([Capability::Interactive]));
         let pause = s
             .eval_request("If[InputString[1],InputString[2]]")
@@ -316,10 +316,10 @@ fn malformed_conditionals_report_the_walker_diagnostic_and_hold_unselected_argum
     ] {
         let direct = run(source, plan, false, true).0;
         assert!(!direct.messages.is_empty(), "{source}");
-        let walker = run(source, plan, false, false);
-        assert_eq!(walker.0, direct);
+        let reference = run(source, plan, false, false);
+        assert_eq!(reference.0, direct);
         assert_eq!(run(source, plan, true, true).0, direct, "{source}");
-        assert_eq!(run(source, plan, true, false), walker, "{source}");
+        assert_eq!(run(source, plan, true, false), reference, "{source}");
     }
 }
 
@@ -332,9 +332,9 @@ fn unselected_branches_do_not_exhaust_the_native_compilation_budget() {
         format!("And[(InputString[];False),{held}]"),
     ] {
         let mut runs = Vec::new();
-        for vm in [false, true] {
+        for breakpoint in [false, true] {
             for queued in [false, true] {
-                let mut s = session(vm);
+                let mut s = delivery(breakpoint);
                 s.set_native_stack_limit(262144);
                 let done = if queued {
                     s.queue_input_response("ok");

@@ -2,8 +2,8 @@ use super::*;
 use crate::runtime::suspension::trace::{FrameRootTrace, FrameRootVisitor};
 use std::sync::Arc;
 mod resume;
-use resume::{BeginPackageDependencyFrame, NeedsCompleteFrame};
-pub(in crate::runtime) use resume::{BeginPackageRollback, DeclaredStubLoadFrame};
+pub(in crate::runtime) use resume::BeginPackageRollback;
+use resume::{Dependencies, NeedsCompleteFrame};
 
 mod file_names;
 mod file_names_glob;
@@ -389,6 +389,11 @@ impl Session {
             }
         };
 
+        let state = self.begin_dependencies(config);
+        self.drive_begin_package_dependencies(state)
+    }
+
+    fn begin_dependencies(&mut self, config: BeginPackageConfig) -> Dependencies {
         let context_depth = self.context_stack.len();
         let package_count = self.loaded_packages.len();
         let begin_result = self.begin_package_context(config.target_context.clone());
@@ -397,12 +402,12 @@ impl Session {
             context_depth,
             package_count,
         };
-        self.drive_begin_package_dependencies(BeginPackageDependencyFrame {
+        Dependencies {
             config: Arc::new(config),
             dependency: 0,
             begin_result,
             rollback,
-        })
+        }
     }
 
     pub(super) fn eval_end_package(&mut self, args: &[Expr]) -> Result<Expr, EvalError> {

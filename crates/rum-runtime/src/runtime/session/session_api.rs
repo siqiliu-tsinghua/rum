@@ -66,7 +66,9 @@ impl Session {
     }
 
     pub fn with_config(config: SessionConfig) -> Self {
-        Self::configured_on(config, vm::Engine::selected())
+        let mut session = Self::empty();
+        session.apply_config(config);
+        session
     }
 
     pub fn eval_snapshot_restore_request(

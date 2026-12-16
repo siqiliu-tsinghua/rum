@@ -38,8 +38,8 @@ fn declined_guard_changes_the_next_matchers_argument_order() {
 
 #[test]
 fn prepared_rule_uses_the_special_form_raw_slot() {
-    for vm in [false, true] {
-        let mut s = session(vm);
+    for breakpoint in [false, true] {
+        let mut s = delivery(breakpoint);
         let out = s.eval_request("MatchQ[Rule[1,2],Rule[1,_]]").unwrap();
         assert_eq!(out.value, Expr::system_symbol("False"));
         assert_eq!(out.messages.len(), 1);
@@ -51,9 +51,9 @@ fn prepared_rule_uses_the_special_form_raw_slot() {
 #[test]
 fn cancelling_after_the_first_path_component_keeps_the_session_field() {
     // A definition snapshot alone would miss a partial $Path change.
-    for vm in [false, true] {
+    for breakpoint in [false, true] {
         for abandon in [false, true] {
-            let mut s = session(vm);
+            let mut s = delivery(breakpoint);
             let before = s.eval_request(r#"$Path={"prior"}"#).unwrap();
             let first = s
                 .eval_request(r#"$Path={InputString["a"],InputString["b"]}"#)

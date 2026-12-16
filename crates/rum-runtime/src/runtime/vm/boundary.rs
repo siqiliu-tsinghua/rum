@@ -4,10 +4,9 @@ use super::{
     scope::Retirement,
 };
 use crate::runtime::kernel_api::{
-    AbandonmentContext, FrameAbandon, FrameAbandonAction, FrameAction, FrameRootTrace,
-    FrameRootVisitor, SuspensionFrame,
+    AbandonmentContext, FrameAbandonAction, FrameRootTrace, FrameRootVisitor, SuspensionFrame,
 };
-use crate::runtime::suspension::OutputBoundary;
+use crate::runtime::suspension::{OutputBoundary, VmRole};
 use crate::runtime::{EvalError, Session};
 use rum_core::Expr;
 use std::sync::{Arc, Mutex};
@@ -25,13 +24,17 @@ impl FrameRootTrace for Receiver {
     }
 }
 
-/// One machine handles normal wakeups. The following markers give the existing
-/// retirement drain each active scope in unwind order, including a distinct
-/// interrupt poll and skipped-cleanup count for every armed cleanup.
-#[derive(rum_derive::FrameRootTrace)]
-pub(super) struct BoundaryFrame {
-    pub(super) payload: Boundary,
+/// VM expression receivers share a compact queue with native continuations.
+/// Only the VM can construct a parked machine or arm a restoration. A native
+/// trait implementation cannot impersonate either by reporting a role.
+#[derive(Clone)]
+pub(in crate::runtime) enum ValueSlot {
+    Vm(Arc<Parked>),
+    Native(Arc<dyn SuspensionFrame>),
 }
+
+#[derive(rum_derive::FrameRootTrace)]
+pub(in crate::runtime) struct Parked(Boundary);
 
 #[derive(rum_derive::FrameRootTrace)]
 pub(super) enum Boundary {
@@ -45,36 +48,41 @@ pub(super) enum Boundary {
     Scope(Retirement, Option<usize>),
 }
 
-impl SuspensionFrame for BoundaryFrame {
-    fn vm_role(&self) -> crate::runtime::suspension::VmRole {
-        use crate::runtime::suspension::VmRole;
-        match self.payload {
+impl Boundary {
+    pub(super) fn park(self, session: &mut Session) {
+        session.insert_vm_boundary(Parked(self));
+    }
+}
+
+impl Parked {
+    pub(in crate::runtime) fn role(&self) -> VmRole {
+        match self.0 {
             Boundary::Machine { input, .. } => VmRole::Machine(input),
             Boundary::Scope(_, stack) => VmRole::Scope(stack),
         }
     }
 
-    fn output_boundary(&self) -> OutputBoundary {
-        match &self.payload {
+    pub(in crate::runtime) fn output_boundary(&self) -> OutputBoundary {
+        match &self.0 {
             Boundary::Scope(guard, _) => guard.output_boundary(),
             Boundary::Machine { .. } => OutputBoundary::default(),
         }
     }
 
-    fn resume(
-        self: Arc<Self>,
+    pub(in crate::runtime) fn wake(
+        &self,
         session: &mut Session,
         outcome: Result<Expr, EvalError>,
-    ) -> FrameAction {
+    ) -> Result<Expr, EvalError> {
         let Boundary::Machine {
             machine,
             floor,
             base,
             input,
             caller_depth,
-        } = &self.payload
+        } = &self.0
         else {
-            return FrameAction::complete(Err(error("unexpected VM scope wakeup")));
+            return Err(error("unexpected VM scope wakeup"));
         };
         let parked = machine
             .0
@@ -82,7 +90,7 @@ impl SuspensionFrame for BoundaryFrame {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take();
         let Some(ParkedMachine(mut machine)) = parked else {
-            return FrameAction::complete(Err(error("VM continuation was already consumed")));
+            return Err(error("VM continuation was already consumed"));
         };
         session.refresh_memory_owner(
             crate::runtime::debug_tools::resources::MemoryOwner::ResumingSuspension,
@@ -100,22 +108,24 @@ impl SuspensionFrame for BoundaryFrame {
             }
             Ok(value)
         });
-        let result = match wake {
+        match wake {
             Ok(value) => {
                 if input.is_some() {
                     machine.values.push(value);
                 }
+                #[cfg(feature = "test-continuation-slots")]
+                let _reader = super::oracle::local_reader::enter(input.is_some(), &machine);
                 machine.drive_after_wake(session, None, *floor)
             }
             Err(error) => machine.drive_after_wake(session, Some(error), *floor),
-        };
-        FrameAction::complete(result)
+        }
     }
-}
 
-impl FrameAbandon for BoundaryFrame {
-    fn abandon(self: Arc<Self>, context: &mut AbandonmentContext<'_>) -> FrameAbandonAction {
-        match &self.payload {
+    pub(in crate::runtime) fn abandon(
+        &self,
+        context: &mut AbandonmentContext<'_>,
+    ) -> FrameAbandonAction {
+        match &self.0 {
             Boundary::Scope(Retirement::Cleanup(cleanup), _) => {
                 FrameAbandonAction::evaluate_cleanup(cleanup.clone())
             }
@@ -135,6 +145,46 @@ impl FrameAbandon for BoundaryFrame {
                     profile.abandon(context.reason());
                 }
                 FrameAbandonAction::Discard
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+impl Parked {
+    pub(in crate::runtime) fn cleanup_counts(&self) -> (usize, usize) {
+        use super::{frames::Frame, scope::Phase};
+        match &self.0 {
+            Boundary::Machine { machine, .. } => {
+                let owner = machine.0.lock().unwrap();
+                let parked = owner.as_ref().unwrap();
+                let primary = parked.0.frames.iter().filter(|f| {
+                    matches!(f, Frame::Scope(scope) if matches!(scope.phase, Phase::CleanupPrimary(_)))
+                }).count();
+                (primary, 0)
+            }
+            Boundary::Scope(Retirement::Cleanup(_), _) => (0, 1),
+            _ => (0, 0),
+        }
+    }
+}
+
+impl Parked {
+    /// Charge only the direct native return operand. A later VM outside
+    /// this segment or a scope guard is never a projection owner.
+    pub(in crate::runtime) fn credit_projection(&self) {
+        let Boundary::Machine { machine, base, .. } = &self.0 else {
+            return;
+        };
+        let mut parked = machine
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(ParkedMachine(machine)) = parked.as_mut() {
+            if let Some(super::frames::Frame::NativeReturn(slot)) = machine.frames.last_mut() {
+                if slot.base == *base && !slot.stops_child() {
+                    slot.projected = true;
+                }
             }
         }
     }

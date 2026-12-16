@@ -25,6 +25,18 @@ def freeze(expression, expected):
             f'__a1_check_frozen::<{expected}>(&__a1_frozen); __a1_frozen.0 }})')
 
 
+def probe_type(row):
+    # The census records the defining path. Inject inside the defining
+    # crate, using its visible path for the private output_log module.
+    ty = row['exact_type']
+    if row['file'].startswith('crates/rum-runtime/'):
+        return ty.replace('rum_runtime::runtime::model::output_log::OutputMark',
+                          'crate::runtime::model::OutputMark')
+    if row['file'].startswith('crates/rum-stdlib/'):
+        return ty.replace('rum_stdlib::', 'crate::')
+    return ty
+
+
 class Fixture:
     def __init__(self, workspace, directory):
         self.workspace, self.directory = workspace, directory
@@ -213,6 +225,10 @@ def run(workspace, directory, features):
                                       offset(text, row['end_line'], row['end_column']))
                 start, end = spans[row['name']]
                 def compatible(other):
+                    # A runtime error stops cargo before it can report a
+                    # dependent stdlib witness. Keep both sets observable.
+                    if Path(row['file']).parts[1] != Path(other['file']).parts[1]:
+                        return False
                     if vm_site(row) != vm_site(other):
                         return False
                     if other['file'] != row['file']:
@@ -221,7 +237,11 @@ def run(workspace, directory, features):
                     return (other['target'] == row['target']
                             and other['end_line'] != row['end_line']
                             and (end <= a or b <= start))
-                batch = next((b for b in batches if len(b) < 8 and all(map(compatible, b))), None)
+                # Keep eight sites per source file. Pack independent files
+                # together so the expanded frontier fits the same time bound.
+                batch = next((b for b in batches if len(b) < 12
+                              and sum(r['file'] == row['file'] for r in b) < 8
+                              and all(map(compatible, b))), None)
                 if batch is None:
                     batch = []
                     batches.append(batch)
@@ -255,7 +275,7 @@ def run(workspace, directory, features):
                     edits = {}
                     for row in batch:
                         start, end = spans[row['name']]
-                        expected = row['exact_type'] if mode == 'exact' else 'std::convert::Infallible'
+                        expected = probe_type(row) if mode == 'exact' else 'std::convert::Infallible'
                         edits.setdefault(row['file'], []).append((start, end, expected))
                     for file, changes in edits.items():
                         path, text = scratch.text(file)
@@ -282,21 +302,33 @@ def run(workspace, directory, features):
                             assert exact_ok, 'test-support exact compile failed:\n' + '\n'.join(d['rendered'] for d in errors)
                 return exact_ok, witnessed
 
+            # The source traversal sees cfg-gated expressions. Pin each
+            # by source and type, then require its wrong-type rejection
+            # in the support build and its absence in the ordinary build.
+            keys = ('file', 'start_line', 'start_column', 'end_line', 'end_column', 'target', 'exact_type')
+            support = {
+                ('crates/rum-runtime/src/runtime/evaluation_cache/profile/source.rs',
+                 '363', '16', '363', '20', 'std::option::Option::None', 'Option < Symbol >'),
+                ('crates/rum-runtime/src/runtime/suspension/core/vm_resume.rs',
+                 '143', '17', '146', '21', 'std::result::Result::Ok', 'Result < Transition , DriverFault >'),
+            }
+            support_site = {row['name'] for row in production_rows if tuple(row[k] for k in keys) in support}
+            assert len(support_site) == len(support), 'missing exact test-support site'
             primary_witnesses, fallback = set(), set()
             for index, batch in enumerate(batches):
                 label = f'production-batch-{index}'
                 exact_ok, witnessed = check_batch(batch, label, 'production')
                 if vm_site(batch[0]):
-                    # The default graph must prove every VM claim. The inert
-                    # alias must see the same wrong-type sites as well.
-                    alias = check_batch(batch, label + '-alias', 'suspension-vm')
-                    assert alias == (exact_ok, witnessed), f'VM feature changed live witnesses: {label}'
+                    # Both hash configurations must see every VM witness.
+                    alternate = check_batch(batch, label + '-other-hash', 'other-hash')
+                    assert alternate == (exact_ok, witnessed), f'hash configuration changed VM witnesses: {label}'
                 primary_witnesses.update(witnessed)
                 missing = [row for row in batch if row['name'] not in witnessed]
+                expected = support_site.intersection(row['name'] for row in batch)
+                assert {row['name'] for row in missing} == expected, f'unexpected production fallback rows: {missing}'
                 if missing:
                     fallback.update(row['name'] for row in missing)
                     print(f'A1_ORACLE_FALLBACK rows={sorted(fallback)}', flush=True)
-                    assert fallback == {'production_10'}, f'unexpected production fallback rows: {missing}'
                     _, support_witnesses = check_batch(batch, label + '-test-support', 'test-support')
                     for row in batch:
                         assert row['name'] in support_witnesses, f'production wrong-type control missed {row}'
@@ -304,7 +336,7 @@ def run(workspace, directory, features):
                 for row in batch:
                     results.append(('production-type', row['name'], result, row['file'], row['start_line'], row['exact_type']))
                     print(f"A1_ORACLE_PRODUCTION {row['name']} {result} site={row['file']}:{row['start_line']} target={row['target']} exact={row['exact_type']} wrong=E0308 negative_site_error=False", flush=True)
-            assert fallback == {'production_10'}, f'unexpected production fallback set: {sorted(fallback)}'
+            assert fallback == support_site, f'unexpected production fallback set: {sorted(fallback)}'
             print(f'A1_ORACLE_ARMS production_witnesses={len(primary_witnesses)} fallback={sorted(fallback)}', flush=True)
             observed = [row[1] for row in results if row[0] == 'production-type']
             assert sorted(observed) == sorted(row['name'] for row in production_rows), 'batched oracle lost or duplicated a production claim'

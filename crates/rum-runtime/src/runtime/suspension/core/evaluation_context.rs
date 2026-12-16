@@ -67,36 +67,19 @@ impl Session {
         }
     }
 
-    /// Called after a suspended native level has unwound, before its consumer.
-    pub(in crate::runtime) fn insert_evaluation_return(&mut self) {
+    /// Test witnesses can inject a checked VM expression slot before a
+    /// consumer without allocating a native frame or pretending to evaluate.
+    #[cfg(any(test, feature = "test-continuation-slots"))]
+    pub(in crate::runtime) fn insert_checked_value(&mut self) {
         let context = self.resume_context();
         self.pending_suspension
             .as_mut()
             .expect("evaluation return belongs to a pending input owner")
             .frames
-            .push_evaluation_return(context);
+            .push_checked_value(context);
         self.refresh_memory_owner(
             crate::runtime::debug_tools::resources::MemoryOwner::PendingSuspension,
         );
-    }
-
-    pub(super) fn complete_evaluation_return(
-        &mut self,
-        outcome: Result<Slot, EvalError>,
-    ) -> Result<Result<Slot, EvalError>, DriverFault> {
-        let value = match outcome {
-            Ok(Slot::Value(value)) => value,
-            Ok(actual) => {
-                return Err(self.record_slot_fault(DecodeFailure {
-                    expected: std::any::type_name::<Expr>(),
-                    actual,
-                }));
-            }
-            Err(error) => return Ok(Err(error)),
-        };
-        Ok(self
-            .enforce_active_resource_limits_for_expr(&value)
-            .map(|()| Slot::Value(value)))
     }
 }
 

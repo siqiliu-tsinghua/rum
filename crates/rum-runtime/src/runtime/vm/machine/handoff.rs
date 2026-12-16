@@ -1,7 +1,7 @@
-//! A native callback can append a typed or legacy continuation *after* its
+//! A native callback can append a typed or expression continuation *after* its
 //! guest child has requested input. Order the queue as child, native work,
 //! caller. Only one receiver contains the actual machine at any time.
-use super::super::boundary::{Boundary, BoundaryFrame, Receiver, Transfer};
+use super::super::boundary::{Boundary, Receiver, Transfer};
 use super::super::resources::ParkedMachine;
 use super::{EvalError, Frame, Machine, Session, error};
 use crate::runtime::debug_tools::resources::MemoryOwner;
@@ -28,9 +28,8 @@ impl Session {
                 }
             }
         }
-        if let super::super::Mode::Vm(debug) = &mut self.engine.mode {
-            debug.native = Some(machine);
-        }
+        let debug = &mut self.engine.debug;
+        debug.native = Some(machine);
     }
 }
 
@@ -64,9 +63,9 @@ impl Machine {
             base,
             caller_depth: depth,
         };
-        let insert = |session: &mut Session, depth, payload| {
+        let insert = |session: &mut Session, depth, payload: Boundary| {
             session.evaluation_depth.restore(depth);
-            crate::resume_or_suspend!(insert session, BoundaryFrame { payload });
+            payload.park(session);
             session.evaluation_depth = caller;
         };
         insert(session, depth, boundary);
@@ -164,20 +163,18 @@ impl Machine {
 
 impl super::super::Engine {
     fn displace(&mut self, mut machine: Box<Machine>) {
-        if let super::super::Mode::Vm(debug) = &mut self.mode {
-            if debug.displaced.is_some() {
-                machine.state.get_or_insert_default().displaced = debug.displaced.take();
-            }
-            debug.displaced = Some(machine);
+        let debug = &mut self.debug;
+        if debug.displaced.is_some() {
+            machine.state.get_or_insert_default().displaced = debug.displaced.take();
         }
+        debug.displaced = Some(machine);
     }
 
     fn restore(&mut self) -> Result<Box<Machine>, EvalError> {
-        if let super::super::Mode::Vm(debug) = &mut self.mode {
-            if let Some(mut caller) = debug.displaced.take() {
-                debug.displaced = caller.state.as_mut().and_then(|s| s.displaced.take());
-                return Ok(caller);
-            }
+        let debug = &mut self.debug;
+        if let Some(mut caller) = debug.displaced.take() {
+            debug.displaced = caller.state.as_mut().and_then(|s| s.displaced.take());
+            return Ok(caller);
         }
         Err(error("missing displaced VM caller"))
     }
@@ -198,10 +195,9 @@ impl super::super::Engine {
 
     pub(in crate::runtime) fn trace_vm_callers(&self, visitor: &mut dyn super::FrameRootVisitor) {
         use super::FrameRootTrace;
-        if let super::super::Mode::Vm(debug) = &self.mode {
-            debug.native.trace_roots(visitor);
-            debug.displaced.trace_roots(visitor);
-        }
+        let debug = &self.debug;
+        debug.native.trace_roots(visitor);
+        debug.displaced.trace_roots(visitor);
     }
 }
 
@@ -214,9 +210,6 @@ impl Machine {
         s: &mut Session,
         run: impl FnOnce(&mut Session) -> T,
     ) -> Result<T, EvalError> {
-        if !matches!(s.engine.mode, super::super::Mode::Vm(_)) {
-            return Ok(run(s));
-        }
         s.engine.displace(Box::new(std::mem::take(self)));
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(s)));
         *self = *s.engine.restore()?;

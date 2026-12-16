@@ -65,7 +65,28 @@ fn production_obligations_are_exact() {
         format!("{}::merged_option_exprs_for_symbol", regions::SESSION),
         format!("{}::evaluate_runtime_option_expr", regions::SESSION),
     ];
-    let frontier = regions::frontier(&source, &roots);
+    let direct = regions::frontier(&source, &roots);
+    println!(
+        "OPTION_DIRECT resolved_bodies={} rejected_edges={}",
+        direct.bodies.len(),
+        direct.rejected.len()
+    );
+    let frontier = regions::option_routes(&source, &roots);
+    assert!(direct.bodies.is_subset(&frontier.bodies));
+    assert!(
+        direct
+            .resolved
+            .iter()
+            .all(|edge| frontier.resolved.contains(edge))
+    );
+    for edge in &frontier.resolved {
+        println!(
+            "OPTION_EDGE\t{}\t{}\t{}",
+            edge.definition,
+            edge.target,
+            edge.site.display()
+        );
+    }
     let files = frontier
         .bodies
         .iter()
@@ -83,6 +104,20 @@ fn production_obligations_are_exact() {
             resolve::function(&source, id).unwrap().site.display()
         );
     }
+    assert_eq!((direct.bodies.len(), direct.rejected.len()), (48, 143));
+    let receivers = frontier
+        .bodies
+        .iter()
+        .map(|id| {
+            let f = resolve::function(source, id).unwrap();
+            format!("{id}\t{}\n", f.site.file)
+        })
+        .collect::<String>();
+    assert_eq!(
+        receivers,
+        include_str!("inventory/option-receivers.tsv"),
+        "a surviving option dependency or VM receiver changed"
+    );
     for error in &frontier.rejected {
         println!("REJECTED\t{error}");
     }
@@ -164,6 +199,19 @@ fn production_obligations_are_exact() {
             .into_iter()
             .collect::<Vec<_>>()
             .join(",");
+        if let Some(definition) =
+            targets.strip_prefix("rum_stdlib::functional_ops::feedback::prepared::")
+        {
+            let f = resolve::function(source, &targets).unwrap();
+            println!(
+                "OBLIGATION_SITE\t{name}\t{definition}\t{}:{}",
+                f.site.file, f.site.start.0
+            );
+        }
+        if targets.starts_with("rum_stdlib::functional_ops::feedback::prepared::") {
+            let site = &resolve::function(source, &targets).unwrap().site;
+            assert_eq!(row[6], format!("{}:{}", site.file, site.start.0));
+        }
         assert_eq!(row[7], targets, "canonical registered roots for {name}");
         assert!(!row[4].is_empty() && !row[5].is_empty() && !row[6].is_empty());
     }

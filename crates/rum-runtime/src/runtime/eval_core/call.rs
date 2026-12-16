@@ -1,86 +1,22 @@
 use super::*;
 use crate::runtime::kernel_api::{FrameRootTrace, FrameRootVisitor, SlotWitness, slot_witness};
-use crate::runtime::profiling::logical::{
-    complete_phase_error_at_finish, pause_call_stage_at_finish,
-};
+use crate::runtime::profiling::logical::pause_call_stage_at_finish;
 use crate::runtime::suspension::{ContinueToken, TypedAction, TypedFrame};
 use std::sync::Arc;
 
 #[derive(Clone, FrameRootTrace)]
 pub(in crate::runtime) struct SuspendedUnevaluatedRestorePlan {
-    pub(in crate::runtime) prepared_args: SharedArgs,
-    pub(in crate::runtime) wrappers: Arc<[(usize, Expr)]>,
+    prepared_args: SharedArgs,
+    wrappers: Arc<[(usize, Expr)]>,
 }
 
 impl SuspendedUnevaluatedRestorePlan {
-    fn freeze(plan: UnevaluatedRestorePlan) -> Self {
+    pub(in crate::runtime) fn freeze(args: SharedArgs, wrappers: Arc<[(usize, Expr)]>) -> Self {
         Self {
-            prepared_args: plan.prepared_args,
-            wrappers: Arc::from(plan.wrappers),
+            prepared_args: args,
+            wrappers,
         }
     }
-}
-
-#[cold]
-#[inline(never)]
-fn suspend_prepared_stage_with_boundary(
-    session: &mut Session,
-    evaluated_head: SharedExpr,
-    plan: SuspendedCallDispatchPlan,
-    state: CallDispatchState,
-    stage_index: usize,
-    token: Option<crate::runtime::profiling::RuntimePathTimingToken>,
-    witness: SlotWitness<PreparedCallArguments>,
-    request: crate::runtime::RuntimeInputRequest,
-) -> Result<Expr, EvalError> {
-    if let Some(token) = token {
-        return suspend_profiled_prepared_stage(
-            session,
-            evaluated_head,
-            plan,
-            state,
-            stage_index,
-            token,
-            witness,
-            request,
-        );
-    }
-    witness.suspend(
-        session,
-        request,
-        PreparedDispatchFrame::new(evaluated_head, plan, state, stage_index),
-    )
-}
-
-#[cold]
-#[inline(never)]
-fn suspend_resumed_prepared_stage_with_boundary(
-    session: &mut Session,
-    evaluated_head: SharedExpr,
-    plan: SuspendedCallDispatchPlan,
-    state: CallDispatchState,
-    stage_index: usize,
-    token: Option<crate::runtime::profiling::RuntimePathTimingToken>,
-    witness: SlotWitness<PreparedCallArguments>,
-    request: crate::runtime::RuntimeInputRequest,
-) -> Result<Expr, EvalError> {
-    if let Some(token) = token {
-        return suspend_profiled_prepared_stage(
-            session,
-            evaluated_head,
-            plan,
-            state,
-            stage_index,
-            token,
-            witness,
-            request,
-        );
-    }
-    witness.suspend(
-        session,
-        request,
-        PreparedDispatchFrame::new(evaluated_head, plan, state, stage_index),
-    )
 }
 
 #[cold]
@@ -133,116 +69,16 @@ fn suspend_resumed_call_stage_with_boundary(
     )
 }
 
-#[cold]
-#[inline(never)]
-fn suspend_profiled_prepared_stage(
-    session: &mut Session,
-    evaluated_head: SharedExpr,
-    plan: SuspendedCallDispatchPlan,
-    state: CallDispatchState,
-    stage_index: usize,
-    token: crate::runtime::profiling::RuntimePathTimingToken,
-    witness: SlotWitness<PreparedCallArguments>,
-    request: crate::runtime::RuntimeInputRequest,
-) -> Result<Expr, EvalError> {
-    record_profile_runtime_path_timing(Some(token), RuntimeProfileOutcome::InputRequired);
-    witness.suspend(
-        session,
-        request,
-        ProfiledPreparedDispatchFrame::new(evaluated_head, plan, state, stage_index),
-    )
-}
-
 impl Session {
-    pub(super) fn evaluate_call(
-        &mut self,
-        head: SharedExpr,
-        args: SharedArgs,
-    ) -> Result<Expr, EvalError> {
-        let runtime_profile_total = runtime_path_timing_start_adopted(self, "evaluate_call.total");
-        let runtime_profile_head =
-            runtime_path_timing_start_adopted(self, "evaluate_call.head_eval");
-        let head_kind = EvaluateAtomFastPathKind::classify(self, head.as_ref());
-        let runtime_profile_fast_path =
-            runtime_path_timing_start_adopted(self, "evaluate_atom_fast_path.total");
-        let runtime_profile_kind =
-            runtime_path_timing_start_adopted(self, head_kind.profile_name());
-        // Only the evaluating-head branch needs a return boundary for the
-        // witnessed macro. Stable heads recurse directly through the shared entry.
-        let result = match head_kind {
-            EvaluateAtomFastPathKind::StableSymbol | EvaluateAtomFastPathKind::Atom => {
-                record_profile_runtime_path_timing_adopted_ok(self, runtime_profile_kind);
-                record_profile_runtime_path_timing_adopted_ok(self, runtime_profile_fast_path);
-                record_profile_runtime_path_timing_adopted_ok(self, runtime_profile_head);
-                self.resume_call_after_head(head, args)
-            }
-            EvaluateAtomFastPathKind::UnstableSymbol | EvaluateAtomFastPathKind::Call => self
-                .evaluate_unstable_call_head(
-                    head,
-                    args,
-                    runtime_profile_kind,
-                    runtime_profile_fast_path,
-                    runtime_profile_head,
-                ),
-        };
-        record_profile_runtime_path_timing_adopted(self, runtime_profile_total, &result);
-        result
-    }
-
-    fn evaluate_unstable_call_head(
-        &mut self,
-        head: SharedExpr,
-        args: SharedArgs,
-        runtime_profile_kind: Option<crate::runtime::profiling::RuntimePathTimingToken>,
-        runtime_profile_fast_path: Option<crate::runtime::profiling::RuntimePathTimingToken>,
-        runtime_profile_head: Option<crate::runtime::profiling::RuntimePathTimingToken>,
-    ) -> Result<Expr, EvalError> {
-        let produced = self.evaluate(head.into_owned());
-        let witness = slot_witness(&produced);
-        record_profile_runtime_path_timing_adopted(self, runtime_profile_kind, &produced);
-        record_profile_runtime_path_timing_adopted(self, runtime_profile_fast_path, &produced);
-        record_profile_runtime_path_timing_adopted(self, runtime_profile_head, &produced);
-        match produced {
-            Ok(value) => self.resume_call_after_head(value, args),
-            Err(EvalError::InputRequired { request }) => witness.suspend(
-                self,
-                request,
-                EvaluateCallSuspensionFrame {
-                    args_for_resume: args,
-                },
-            ),
-            Err(error) => Err(error),
-        }
-    }
-
-    pub(super) fn resume_call_after_head(
-        &mut self,
-        evaluated_head: impl Into<SharedExpr>,
-        args: SharedArgs,
-    ) -> Result<Expr, EvalError> {
-        let evaluated_head = evaluated_head.into();
-        let runtime_profile_total =
-            runtime_path_timing_start_adopted(self, "evaluate_call.resume_after_head");
-        let runtime_profile_plan = runtime_path_timing_start("evaluate_call.build_dispatch_plan");
-        let plan = self.build_call_dispatch_plan(evaluated_head.as_ref());
-        record_profile_runtime_path_timing(runtime_profile_plan, RuntimeProfileOutcome::Ok);
-        let state = CallDispatchState::new(args);
-
-        let runtime_profile_dispatch =
-            runtime_path_timing_start_adopted(self, "evaluate_call.dispatch");
-        let result = self.resume_call_with_dispatch_plan(evaluated_head, plan, state, 0, None);
-        record_profile_runtime_path_timing_adopted(self, runtime_profile_dispatch, &result);
-        record_profile_runtime_path_timing_adopted(self, runtime_profile_total, &result);
-        result
-    }
-
+    // Prepared definitions and active patterns can enter after head evaluation.
+    // The caller supplies the captured dispatch plan and argument state.
     pub(in crate::runtime) fn resume_call_with_dispatch_plan(
         &mut self,
         evaluated_head: impl Into<SharedExpr>,
         plan: CallDispatchPlan,
-        mut state: CallDispatchState,
+        state: CallDispatchState,
         mut stage_index: usize,
-        mut unevaluated_restore: Option<Box<UnevaluatedRestorePlan>>,
+        unevaluated_restore: Option<Box<UnevaluatedRestorePlan>>,
     ) -> Result<Expr, EvalError> {
         let evaluated_head = evaluated_head.into();
         loop {
@@ -265,67 +101,19 @@ impl Session {
             }
 
             let stage = plan.stage(stage_index);
-            if stage == CallDispatchStage::PrepareArguments && state.is_prepared() {
+            if stage == CallDispatchStage::PrepareArguments {
                 stage_index += 1;
                 continue;
             }
 
             let runtime_profile_stage =
                 runtime_path_timing_start_adopted(self, stage.profile_name());
-            if stage == CallDispatchStage::PrepareArguments {
-                let raw_args = state.take_raw_args();
-                let produced = self.prepare_arguments_for_call_with_unevaluated_restore(
-                    evaluated_head.as_ref().clone(),
-                    plan.attributes,
-                    raw_args,
-                );
-                let witness = slot_witness(&produced);
-                debug_assert!(unevaluated_restore.is_none());
-                unevaluated_restore = 'prepared_arguments: {
-                    let failed: Result<Expr, EvalError> = match produced {
-                        Err(EvalError::InputRequired { request }) => {
-                            let failed = suspend_prepared_stage_with_boundary(
-                                self,
-                                evaluated_head,
-                                plan.into_suspended(),
-                                state,
-                                stage_index,
-                                runtime_profile_stage,
-                                witness,
-                                request,
-                            );
-                            pause_call_stage_at_finish(self, stage.profile_name());
-                            return failed;
-                        }
-                        Err(error) => {
-                            complete_phase_error_at_finish(self, &runtime_profile_stage, &error);
-                            Err(error)
-                        }
-                        Ok(prepared) => {
-                            break 'prepared_arguments self.install_prepared_call_arguments(
-                                evaluated_head.as_ref(),
-                                plan.attributes,
-                                &mut state,
-                                prepared,
-                            );
-                        }
-                    };
-                    record_profile_runtime_path_timing(
-                        runtime_profile_stage,
-                        runtime_profile_outcome_for_expr_result(&failed),
-                    );
-                    return failed;
-                };
-                record_profile_runtime_path_timing_adopted_none(self, runtime_profile_stage);
-                stage_index += 1;
-                continue;
-            }
             let produced = self.run_call_dispatch_stage(
                 stage,
                 evaluated_head.as_ref(),
                 plan.attributes,
                 plan.builtin_spec,
-                &mut state,
+                &state,
             );
             let witness = slot_witness(&produced);
             record_profile_runtime_path_timing_adopted_defer_pause(
@@ -364,9 +152,9 @@ impl Session {
         &mut self,
         evaluated_head: SharedExpr,
         plan: SuspendedCallDispatchPlan,
-        mut state: CallDispatchState,
+        state: CallDispatchState,
         mut stage_index: usize,
-        mut unevaluated_restore: Option<SuspendedUnevaluatedRestorePlan>,
+        unevaluated_restore: Option<SuspendedUnevaluatedRestorePlan>,
     ) -> Result<Expr, EvalError> {
         loop {
             if stage_index >= plan.len() {
@@ -389,69 +177,19 @@ impl Session {
             }
 
             let stage = plan.stage(stage_index);
-            if stage == CallDispatchStage::PrepareArguments && state.is_prepared() {
+            if stage == CallDispatchStage::PrepareArguments {
                 stage_index += 1;
                 continue;
             }
 
             let runtime_profile_stage =
                 runtime_path_timing_start_adopted(self, stage.profile_name());
-            if stage == CallDispatchStage::PrepareArguments {
-                let raw_args = state.take_raw_args();
-                let produced = self.prepare_arguments_for_call_with_unevaluated_restore(
-                    evaluated_head.as_ref().clone(),
-                    plan.attributes,
-                    raw_args,
-                );
-                let witness = slot_witness(&produced);
-                debug_assert!(unevaluated_restore.is_none());
-                unevaluated_restore = 'prepared_arguments: {
-                    let failed: Result<Expr, EvalError> = match produced {
-                        Err(EvalError::InputRequired { request }) => {
-                            let failed = suspend_resumed_prepared_stage_with_boundary(
-                                self,
-                                evaluated_head,
-                                plan,
-                                state,
-                                stage_index,
-                                runtime_profile_stage,
-                                witness,
-                                request,
-                            );
-                            pause_call_stage_at_finish(self, stage.profile_name());
-                            return failed;
-                        }
-                        Err(error) => {
-                            complete_phase_error_at_finish(self, &runtime_profile_stage, &error);
-                            Err(error)
-                        }
-                        Ok(prepared) => {
-                            break 'prepared_arguments self
-                                .install_prepared_call_arguments(
-                                    evaluated_head.as_ref(),
-                                    plan.attributes,
-                                    &mut state,
-                                    prepared,
-                                )
-                                .map(|restore| SuspendedUnevaluatedRestorePlan::freeze(*restore));
-                        }
-                    };
-                    record_profile_runtime_path_timing(
-                        runtime_profile_stage,
-                        runtime_profile_outcome_for_expr_result(&failed),
-                    );
-                    return failed;
-                };
-                record_profile_runtime_path_timing_adopted_none(self, runtime_profile_stage);
-                stage_index += 1;
-                continue;
-            }
             let produced = self.run_call_dispatch_stage(
                 stage,
                 evaluated_head.as_ref(),
                 plan.attributes,
                 plan.builtin_spec,
-                &mut state,
+                &state,
             );
             let witness = slot_witness(&produced);
             record_profile_runtime_path_timing_adopted_defer_pause(
@@ -484,50 +222,6 @@ impl Session {
                 Err(error) => Err(error),
             };
         }
-    }
-
-    fn install_prepared_call_arguments(
-        &mut self,
-        head: &Expr,
-        attributes: AttributeSet,
-        state: &mut CallDispatchState,
-        prepared: PreparedCallArguments,
-    ) -> Option<Box<UnevaluatedRestorePlan>> {
-        state.set_prepared_args(self.normalize_call_args_shared(
-            head,
-            prepared.evaluated_args,
-            attributes,
-        ));
-        prepared.unevaluated_restore
-    }
-
-    fn resume_prepared_call_dispatch_frame<const PROFILED: bool>(
-        &mut self,
-        evaluated_head: SharedExpr,
-        plan: SuspendedCallDispatchPlan,
-        mut state: CallDispatchState,
-        stage_index: usize,
-        outcome: Result<PreparedCallArguments, EvalError>,
-    ) -> Result<Expr, EvalError> {
-        let prepared = outcome?;
-        let restore = self
-            .install_prepared_call_arguments(
-                evaluated_head.as_ref(),
-                plan.attributes,
-                &mut state,
-                prepared,
-            )
-            .map(|restore| SuspendedUnevaluatedRestorePlan::freeze(*restore));
-        if PROFILED {
-            self.logical_complete_prepared_arguments();
-        }
-        self.resume_suspended_call_with_dispatch_plan(
-            evaluated_head,
-            plan,
-            state,
-            stage_index + 1,
-            restore,
-        )
     }
 
     fn resume_suspended_call_dispatch_frame(
@@ -574,31 +268,6 @@ impl CallDispatchStage {
 }
 
 #[derive(rum_derive::FrameRootTrace, rum_derive::PureFrameAbandon)]
-struct EvaluateCallSuspensionFrame {
-    args_for_resume: rum_core::SharedArgs,
-}
-
-impl TypedFrame for EvaluateCallSuspensionFrame {
-    type Input = Expr;
-    type Output = Expr;
-
-    fn resume<'resume>(
-        self: std::sync::Arc<Self>,
-        session: &mut Session,
-        outcome: Result<Expr, EvalError>,
-        _token: ContinueToken<'resume, Self>,
-    ) -> TypedAction<Expr> {
-        #[allow(unused_mut)]
-        let mut args_for_resume = self.args_for_resume.clone();
-        let resumed = match outcome {
-            Ok(value) => (|| session.resume_call_after_head(value, args_for_resume))(),
-            Err(error) => Err(error),
-        };
-        TypedAction::complete(resumed)
-    }
-}
-
-#[derive(rum_derive::FrameRootTrace, rum_derive::PureFrameAbandon)]
 struct ResumeCallWithDispatchPlanSuspensionFrame {
     pub(super) evaluated_head: rum_core::SharedExpr,
     pub(super) plan: crate::runtime::session::session_state::SuspendedCallDispatchPlan,
@@ -625,8 +294,9 @@ impl ResumeCallWithDispatchPlanSuspensionFrame {
             plan: plan.into_suspended(),
             state,
             stage_index,
-            unevaluated_restore: unevaluated_restore
-                .map(|restore| SuspendedUnevaluatedRestorePlan::freeze(*restore)),
+            unevaluated_restore: unevaluated_restore.map(|p| {
+                SuspendedUnevaluatedRestorePlan::freeze(p.prepared_args, p.wrappers.into())
+            }),
         }
     }
 }
@@ -724,90 +394,5 @@ impl TypedFrame for ResumeSuspendedCallWithDispatchPlanSuspensionFrame {
             outcome,
         );
         TypedAction::complete(resumed)
-    }
-}
-
-// T0025/T0026: this consumer is distinct from the Option<Expr> stage consumer.
-#[derive(rum_derive::FrameRootTrace, rum_derive::PureFrameAbandon)]
-struct PreparedDispatchFrame {
-    evaluated_head: SharedExpr,
-    plan: SuspendedCallDispatchPlan,
-    state: CallDispatchState,
-    stage_index: usize,
-}
-
-impl PreparedDispatchFrame {
-    #[cold]
-    #[inline(never)]
-    fn new(
-        evaluated_head: SharedExpr,
-        plan: SuspendedCallDispatchPlan,
-        state: CallDispatchState,
-        stage_index: usize,
-    ) -> Self {
-        Self {
-            evaluated_head,
-            plan,
-            state,
-            stage_index,
-        }
-    }
-}
-
-impl TypedFrame for PreparedDispatchFrame {
-    type Input = PreparedCallArguments;
-    type Output = Expr;
-
-    fn resume<'resume>(
-        self: Arc<Self>,
-        session: &mut Session,
-        outcome: Result<PreparedCallArguments, EvalError>,
-        _token: ContinueToken<'resume, Self>,
-    ) -> TypedAction<Expr> {
-        TypedAction::complete(session.resume_prepared_call_dispatch_frame::<false>(
-            self.evaluated_head.clone(),
-            self.plan.clone(),
-            self.state.clone(),
-            self.stage_index,
-            outcome,
-        ))
-    }
-}
-
-// Enabled-only static frame thunk; the evaluator body remains shared.
-#[derive(rum_derive::FrameRootTrace, rum_derive::PureFrameAbandon)]
-struct ProfiledPreparedDispatchFrame {
-    prepared: PreparedDispatchFrame,
-}
-impl ProfiledPreparedDispatchFrame {
-    #[cold]
-    #[inline(never)]
-    fn new(
-        evaluated_head: SharedExpr,
-        plan: SuspendedCallDispatchPlan,
-        state: CallDispatchState,
-        stage_index: usize,
-    ) -> Self {
-        Self {
-            prepared: PreparedDispatchFrame::new(evaluated_head, plan, state, stage_index),
-        }
-    }
-}
-impl TypedFrame for ProfiledPreparedDispatchFrame {
-    type Input = PreparedCallArguments;
-    type Output = Expr;
-    fn resume<'resume>(
-        self: Arc<Self>,
-        session: &mut Session,
-        outcome: Result<PreparedCallArguments, EvalError>,
-        _token: ContinueToken<'resume, Self>,
-    ) -> TypedAction<Expr> {
-        TypedAction::complete(session.resume_prepared_call_dispatch_frame::<true>(
-            self.prepared.evaluated_head.clone(),
-            self.prepared.plan.clone(),
-            self.prepared.state.clone(),
-            self.prepared.stage_index,
-            outcome,
-        ))
     }
 }

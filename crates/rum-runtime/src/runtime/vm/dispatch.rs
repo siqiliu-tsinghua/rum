@@ -43,7 +43,7 @@ impl Session {
                 .is_some_and(|s| s.dispatch == BuiltinDispatch::None && s.handler.is_none())
     }
 
-    /// The walker's hold-literal shortcut depends on the original binding
+    /// The hold-literal shortcut depends on the original binding
     /// and an unchanged hold plan. Decline it on live VM work, including a
     /// replacement: the ordinary stability test then sees the installed ABI.
     #[inline]
@@ -55,8 +55,7 @@ impl Session {
         matches!(
             name.name(),
             "Function" | "Hold" | "HoldAll" | "HoldPattern" | "HoldAllComplete" | "HoldComplete"
-        ) && self.engine.enabled()
-            && self.vm_live_hold(name, args)
+        ) && self.vm_live_hold(name, args)
     }
 
     #[inline(never)]
@@ -125,8 +124,7 @@ impl Session {
     }
 
     pub(in crate::runtime) fn vm_inert_arithmetic_tag(&self, name: &Symbol) -> bool {
-        self.engine.enabled()
-            && !name.is_system()
+        !name.is_system()
             && !self.removed_symbols.contains(name)
             && !self.declared_stubs.contains(name)
             && self.dynamic_own_value_binding(name).is_none()

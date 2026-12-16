@@ -12,7 +12,6 @@ mod apply_map;
 mod arrays;
 mod callable;
 pub(crate) mod feedback;
-mod iteration;
 mod sequence;
 mod suspended_state;
 pub(crate) mod targeted_map;
@@ -26,14 +25,9 @@ pub(crate) use self::{
     },
     arrays::{eval_array, eval_array_filter, eval_array_reduce, eval_dot, eval_inner, eval_outer},
     callable::*,
-    iteration::{
-        eval_fixed_point, eval_fixed_point_list, eval_nest, eval_nest_list, eval_nest_while,
-        eval_nest_while_list,
-    },
     sequence::{
-        eval_accumulate, eval_block_map, eval_fold, eval_fold_list, eval_fold_pair,
-        eval_fold_while, eval_length_while, eval_select, eval_select_first, eval_sequence_fold,
-        eval_sequence_fold_list, eval_take_while,
+        eval_accumulate, eval_block_map, eval_length_while, eval_select, eval_select_first,
+        eval_take_while,
     },
     targeted_map::{eval_map_at, eval_map_thread, eval_subset_map},
 };
@@ -151,30 +145,11 @@ fn generated_expr_nodes_memory_proxy_bytes(count: usize) -> usize {
     count.saturating_mul(std::mem::size_of::<Expr>())
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, FrameRootTrace)]
-enum NestWhileTestArity {
-    Count(usize),
-    All,
-}
-
-fn nest_while_test_args(history: &[Expr], arity: NestWhileTestArity) -> Vec<Expr> {
-    match arity {
-        NestWhileTestArity::Count(count) => history
-            .iter()
-            .rev()
-            .take(count)
-            .cloned()
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
-            .collect(),
-        NestWhileTestArity::All => history.to_vec(),
-    }
-}
 #[cfg(test)]
 const _: fn() = || {
     fn assert_traces<T: FrameRootTrace>() {}
-    assert_traces::<NestWhileTestArity>();
+    assert_traces::<rum_runtime::kernel_api::vm_feedback::Phase>();
+    assert_traces::<rum_runtime::kernel_api::vm_feedback::Fold>();
 };
 
 pub(crate) use apply_map::{vm_comap, vm_scan};

@@ -5,7 +5,7 @@ use super::*;
 // locally, preserving the precise diagnostic and the next queued reply.
 #[test]
 fn invalid_calls_keep_their_residuals_tags_and_queue() {
-    let mut s = session(true);
+    let mut s = session();
     s.enable_tracing(false);
     s.queue_input_response("sentinel");
     for (tag, heads) in [
@@ -54,8 +54,8 @@ fn invalid_calls_keep_their_residuals_tags_and_queue() {
 
 #[test]
 fn input_arguments_and_parsed_reply_suspend_independently() {
-    for vm in [false, true] {
-        let mut s = session(vm);
+    for breakpoint in [false, true] {
+        let mut s = delivery(breakpoint);
         let mut result = s.eval_request(r#"hits=0; {InputString[Sequence[(hits=hits+1; InputString["prompt"]), FieldMasked -> (InputString["mask"];True)]], Input["expression"],hits}"#);
         for (prompt, password, reply) in [
             ("prompt", false, "prepared"),
@@ -98,8 +98,8 @@ fn scan_owns_a_postorder_suffix_across_repeated_input_and_throw() {
 
 #[test]
 fn option_reads_follow_each_consumers_validation_order() {
-    for vm in [false, true] {
-        let mut s = session(vm);
+    for breakpoint in [false, true] {
+        let mut s = delivery(breakpoint);
         s.eval_request(r#"Unprotect[Depth,Level]; SetOptions[Depth,Heads:>(InputString["before"];True)]; SetOptions[Level,Heads:>(InputString["after"];True)]"#).unwrap();
         let failure = s.eval_request("Depth[]").unwrap_err();
         assert!(
@@ -125,7 +125,7 @@ fn option_reads_follow_each_consumers_validation_order() {
 
 #[test]
 fn changed_option_domain_stops_before_the_next_delayed_read() {
-    let mut s = session(true);
+    let mut s = session();
     s.eval_request(r#"hits=0; Unprotect[StringMatchQ]; SetOptions[StringMatchQ,IgnoreCase:>(InputString["first"];True)]"#).unwrap();
     let failure = s
         .eval_request(
@@ -169,7 +169,7 @@ fn each_return_belongs_to_one_callback_across_input_and_cleanup() {
             &[("step", "one"), ("step", "two")],
             expected.clone(),
         );
-        let mut s = session(true);
+        let mut s = session();
         s.enable_tracing(false);
         for reply in ["one", "two", "sentinel"] {
             s.queue_input_response(reply);
@@ -196,8 +196,8 @@ fn each_return_belongs_to_one_callback_across_input_and_cleanup() {
 #[test]
 fn nested_static_product_rejects_before_the_first_bound_or_read() {
     use rum_runtime::EvalTerminationReason;
-    for vm in [false, true] {
-        let mut s = session(vm);
+    for breakpoint in [false, true] {
+        let mut s = delivery(breakpoint);
         s.set_generated_element_limit(5);
         s.set_iteration_work_limit(4);
         s.eval_request("i=73").unwrap();
@@ -209,7 +209,7 @@ fn nested_static_product_rejects_before_the_first_bound_or_read() {
         assert_eq!(
             done.termination,
             Some(EvalTerminationReason::GeneratedElementLimit),
-            "VM={vm}"
+            "breakpoint={breakpoint}"
         );
         assert!(
             matches!(done.messages.as_slice(), [m] if m.symbol == "General" && m.tag == "reslim")

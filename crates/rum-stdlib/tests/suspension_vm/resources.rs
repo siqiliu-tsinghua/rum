@@ -7,7 +7,7 @@ mod panic;
 
 #[test]
 fn instruction_pause_and_guest_input_have_distinct_resume_channels() {
-    let mut vm = session(true);
+    let mut vm = session();
     let handle = vm.vm_pause_handle().unwrap();
     handle.request_pause();
     let stop = vm
@@ -49,8 +49,8 @@ fn deep_guest_calls_match_walker_stack_termination_at_host_budgets() {
     for limit in [262144, 1048576] {
         for (depth, exhausted) in [(2, false), (2048, true)] {
             let mut runs = Vec::new();
-            for vm in [false, true] {
-                let mut s = session(vm);
+            for breakpoint in [false, true] {
+                let mut s = delivery(breakpoint);
                 s.enable_tracing(false);
                 s.set_native_stack_limit(limit);
                 s.queue_input_response("ok");
@@ -78,8 +78,8 @@ fn deep_guest_calls_match_walker_stack_termination_at_host_budgets() {
         }
     }
     // A low logical limit wins independently of the much larger byte budget.
-    for vm in [false, true] {
-        let mut s = session(vm);
+    for breakpoint in [false, true] {
+        let mut s = delivery(breakpoint);
         s.set_recursion_limit(8);
         assert_eq!(
             s.eval_request("f[n_] := (f[n+1]; n); f[0]")
@@ -95,7 +95,7 @@ fn deadline_and_cancel_across_wait_precede_queued_input() {
     use std::time::Duration;
     for cancel in [false, true] {
         for input_wait in [false, true] {
-            let mut vm = session(true);
+            let mut vm = session();
             if !cancel {
                 vm.set_eval_timeout(Some(Duration::from_millis(50)));
             }
@@ -146,7 +146,7 @@ fn deadline_and_cancel_across_wait_precede_queued_input() {
 fn stepping_through_a_computed_definition_keeps_its_single_vm_owner() {
     let source = r#"f[InputString[1]] := 7; f["key"]"#;
     let expected = run(source, &[("1", "key")], true, true).0;
-    let mut vm = session(true);
+    let mut vm = session();
     vm.queue_input_response("key");
     vm.vm_pause_handle().unwrap().request_pause();
     let mut result = vm.eval_request(source);
@@ -180,7 +180,7 @@ fn cursor_frames_survive_instruction_steps_between_input_and_rebuild() {
         SessionRequestError::Other { message } if message.contains("missing stdlib cursor driver")
     ));
     assert_eq!(
-        session(true).eval_request(sort).unwrap().value,
+        session().eval_request(sort).unwrap().value,
         list(vec![int(1), int(2)])
     );
     for source in [
@@ -191,7 +191,7 @@ fn cursor_frames_survive_instruction_steps_between_input_and_rebuild() {
         r#"Array[Function[i, (InputString["pause"]; i)], 3]"#,
         r#"StringIndent["x", ">", "BlankLines" :> (InputString["pause"]; True)]"#,
     ] {
-        let mut vm = session(true);
+        let mut vm = session();
         vm.enable_tracing(false);
         vm.vm_pause_handle().unwrap().request_pause();
         let mut at = vm.eval_request(source);
@@ -218,12 +218,12 @@ fn cursor_frames_survive_instruction_steps_between_input_and_rebuild() {
         }
         assert!(prompts > 0, "{source}: {at:?}");
         assert!(steps > 1);
-        let mut walker = session(false);
-        walker.enable_tracing(false);
+        let mut reference = session();
+        reference.enable_tracing(false);
         for _ in 0..prompts {
-            walker.queue_input_response("ok");
+            reference.queue_input_response("ok");
         }
-        assert_eq!(at.unwrap(), walker.eval_request(source).unwrap());
+        assert_eq!(at.unwrap(), reference.eval_request(source).unwrap());
         assert!(vm.pending_input_request().is_none());
     }
 }
@@ -235,7 +235,7 @@ fn resumed_native_pause_checks_cancel_and_the_original_deadline() {
     use std::time::{Duration, Instant};
 
     for cancel in [true, false] {
-        let mut s = session(true);
+        let mut s = session();
         let ticket = s.accept_cancellable_request().unwrap();
         let handle = ticket.cancel_handle();
         let (tx, rx) = mpsc::channel();

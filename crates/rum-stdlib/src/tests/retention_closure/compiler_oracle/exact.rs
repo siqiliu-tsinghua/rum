@@ -127,7 +127,7 @@ fn exact_types_and_constructor_claims_match_rustc() {
     }
 
     let production = source::vm_production();
-    let frontier = regions::frontier(
+    let frontier = regions::option_routes(
         &production,
         &[
             format!("{}::merged_option_exprs_for_symbol", regions::SESSION),
@@ -180,13 +180,15 @@ fn exact_types_and_constructor_claims_match_rustc() {
     // live `Ok` contexts: 178. B2's VM instruction poll adds Cancelled,
     // TimeConstraintExceeded and the successful unit result. P5 adds the
     // Err for an exhausted pass budget at Machine::new entry.
+    // D2 checks the live VM and callable frontier together. Both old
+    // clone-return contexts are still checked independently above.
     assert_eq!(
-        total, 182,
+        total, 275,
         "all live constructor contexts, including the direct unarmed guest entry"
     );
     assert_eq!(
         total + legacy_clone_claims,
-        184,
+        277,
         "all live contexts and both preserved clone-return contexts"
     );
     fs::write(directory.join("production.tsv"), out).unwrap();

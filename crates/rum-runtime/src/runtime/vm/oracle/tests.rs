@@ -278,14 +278,9 @@ fn observer_unwind_restores_only_a_still_installed_generation() {
 
 #[test]
 fn canonical_iterator_uses_the_same_trips_as_the_real_fixture_handler() {
-    for vm in [false, true] {
-        let mut s = if vm {
-            session()
-        } else {
-            Session::new_legacy_walker()
-        };
+    for observed in [false, true] {
+        let mut s = session();
         test_builtins::register_test_control_builtins(&mut s);
-        assert_eq!(s.engine.enabled(), vm);
         s.eval_request("hits=0").unwrap();
         let run = |s: &mut Session| {
             let value = s
@@ -298,7 +293,7 @@ fn canonical_iterator_uses_the_same_trips_as_the_real_fixture_handler() {
                 Expr::small_integer(3)
             );
         };
-        if vm {
+        if observed {
             CALLS.set([0; 3]);
             s.with_vm_events(
                 Symbol::system("Table"),
@@ -535,24 +530,23 @@ fn replacement_during_body_entry_cannot_issue_the_old_tail() {
 
 #[test]
 fn structural_first_uses_its_own_tail_on_both_engines() {
-    for vm in [false, true] {
-        let mut s = if vm {
-            session()
-        } else {
-            Session::new_legacy_walker()
-        };
-        assert_eq!(s.engine.enabled(), vm);
+    for queued in [true, false] {
+        let mut s = session();
         test_builtins::register_test_first_builtin(&mut s);
-        let wait = s
-            .eval_request(r#"First[Hold[InputString["child"]]]"#)
-            .unwrap_err();
-        assert!(
-            matches!(wait.error,SessionRequestError::InputRequired{request} if request.prompt=="child")
-        );
-        assert_eq!(
-            s.resume_eval_request_with_input("ok").unwrap().value,
-            Expr::string("ok")
-        );
+        if queued {
+            s.queue_input_response("ok");
+        }
+        let result = s.eval_request(r#"First[Hold[InputString["child"]]]"#);
+        let done = if queued {
+            result.unwrap()
+        } else {
+            assert!(
+                matches!(result.unwrap_err().error,SessionRequestError::InputRequired{request} if request.prompt=="child")
+            );
+            s.resume_eval_request_with_input("ok").unwrap()
+        };
+        assert_eq!(done.value, Expr::string("ok"));
+        assert!(s.pending_input_request().is_none());
         // Canonical First would use the default; the structural double never does.
         let source = "First[{},side=1]";
         assert_eq!(

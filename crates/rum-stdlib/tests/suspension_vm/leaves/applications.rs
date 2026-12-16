@@ -8,7 +8,7 @@ fn computed_head_precedes_the_operand_that_rebinds_it() {
     let source = r#"choice=Function[{x,y},HoldComplete[x,y],HoldFirst];
         {(InputString["first"];choice)[InputString["never"],
             (choice=9; InputString["second"])],choice}"#;
-    let expected = session(true)
+    let expected = session()
         .lower_text(r#"{HoldComplete[InputString["never"],"8"],9}"#)
         .unwrap();
     two_reads(source, expected);
@@ -18,7 +18,7 @@ fn computed_head_precedes_the_operand_that_rebinds_it() {
 fn lexical_capture_survives_held_sequence_and_active_escape() {
     let source = r#"Function[p,Function[{x,y,z},HoldComplete[p,x,y,z],HoldAll]][InputString["first"]][
         Sequence[InputString["never"],2],Evaluate[InputString["second"]]]"#;
-    let expected = session(true)
+    let expected = session()
         .lower_text(r#"HoldComplete["12",InputString["never"],2,"8"]"#)
         .unwrap();
     two_reads(source, expected);
@@ -34,7 +34,7 @@ fn evaluate_in_a_function_constructor_runs_before_application() {
 
 #[test]
 fn callable_attributes_apply_to_the_resolved_function() {
-    let s = session(true);
+    let s = session();
     for (source, expected) in [
         (
             "Function[{x,y},HoldComplete[x,y],{Orderless,Protected}][2,1]",
@@ -79,7 +79,7 @@ fn a_resolved_stage_has_only_its_original_callers_completion() {
     );
     two_reads(
         r#"f := (InputString["first"]; Function[{x,y},HoldComplete[x,y],HoldAll]); f[Unevaluated[Print[1]],Evaluate[InputString["second"]]]"#,
-        session(true)
+        session()
             .lower_text(r#"HoldComplete[Print[1],"8"]"#)
             .unwrap(),
     );
@@ -101,9 +101,7 @@ fn a_rule_returning_a_function_uses_its_instantiated_binders() {
     two_reads_with_cancel(
         r#"mk[x_]:=Function[{y,z},HoldComplete[x,y,z],HoldRest];
            mk[y][InputString["first"],Evaluate[InputString["second"]]]"#,
-        session(true)
-            .lower_text(r#"HoldComplete[y,"12","8"]"#)
-            .unwrap(),
+        session().lower_text(r#"HoldComplete[y,"12","8"]"#).unwrap(),
         |first, second, done| {
             // Exact identities must persist across both wakes within a
             // session. Only then align the two sessions' fresh counters.
@@ -114,8 +112,8 @@ fn a_rule_returning_a_function_uses_its_instantiated_binders() {
             align_trace(done);
         },
     );
-    for vm in [false, true] {
-        let mut s = session(vm);
+    for breakpoint in [false, true] {
+        let mut s = delivery(breakpoint);
         s.eval_request("mk[x_]:=Function[q,HoldComplete[q],HoldFirst]")
             .unwrap();
         let make = |s: &mut Session| {
@@ -182,12 +180,12 @@ fn head_operand_and_body_publish_their_own_effects_exactly_once() {
     assert_eq!(direct.messages[0].symbol, "Power");
     assert_eq!(direct.messages[0].tag, "argx");
     assert_eq!(direct.value, text("8"));
-    for vm in [false, true] {
-        assert_eq!(run(source, &replies, vm, true).0, direct);
-        let (done, waits) = run(source, &replies, vm, false);
+    for breakpoint in [false, true] {
+        assert_eq!(run(source, &replies, breakpoint, true).0, direct);
+        let (done, waits) = run(source, &replies, breakpoint, false);
         assert_eq!(waits, pauses);
         assert_eq!(done, direct);
-        let mut s = session(vm);
+        let mut s = delivery(breakpoint);
         s.eval_request(source).unwrap_err();
         s.resume_eval_request_with_input("12").unwrap_err();
         s.request_cancel_handle().cancel();
@@ -206,7 +204,7 @@ fn head_operand_and_body_publish_their_own_effects_exactly_once() {
             list(vec![int(0), Expr::symbol("out")])
         );
     }
-    let mut s = session(true);
+    let mut s = session();
     for (_, reply) in replies {
         s.queue_input_response(reply);
     }
@@ -228,8 +226,8 @@ fn head_operand_and_body_publish_their_own_effects_exactly_once() {
 
 #[test]
 fn an_earlier_hold_changes_primitive_preparation_before_the_first_operand() {
-    for vm in [false, true] {
-        let mut s = session(vm);
+    for breakpoint in [false, true] {
+        let mut s = delivery(breakpoint);
         let source = r#"Power[InputString["never"],2]"#;
         let expected = s.lower_text(source).unwrap();
         let first = s
@@ -258,18 +256,18 @@ fn compact_calls_use_the_abi_at_entry_even_without_tracing() {
         "Unprotect[Function]; SetAttributes[Function,SequenceHold]; Function[x,x][2]",
     ] {
         for trace in [false, true] {
-            let [walker, vm] = [false, true].map(|vm| {
-                let mut s = session(vm);
+            let [reference, vm] = [false, true].map(|breakpoint| {
+                let mut s = delivery(breakpoint);
                 s.enable_tracing(trace);
                 s.eval_request(source).unwrap()
             });
-            assert!(walker.messages.is_empty());
+            assert!(reference.messages.is_empty());
             if source.starts_with("Unprotect[Print]") {
-                assert_eq!(walker.prints, ["12"]);
+                assert_eq!(reference.prints, ["12"]);
             } else {
-                assert_eq!(walker.value, int(2));
+                assert_eq!(reference.value, int(2));
             }
-            assert_eq!(walker, vm, "{source}");
+            assert_eq!(reference, vm, "{source}");
         }
     }
 }
@@ -278,12 +276,12 @@ fn compact_calls_use_the_abi_at_entry_even_without_tracing() {
 fn a_unary_splice_precedes_user_head_normalization() {
     two_reads(
         r#"SetAttributes[f,Orderless]; f[Sequence[InputString["first"],InputString["second"]]]"#,
-        session(true).lower_text(r#"f["12","8"]"#).unwrap(),
+        session().lower_text(r#"f["12","8"]"#).unwrap(),
     );
     compare(
         "SetAttributes[f,Orderless]; f[Sequence[2,1]]",
         &[],
-        session(true).lower_text("f[1,2]").unwrap(),
+        session().lower_text("f[1,2]").unwrap(),
     );
 }
 
@@ -304,11 +302,11 @@ fn a_compact_reheaded_call_finishes_before_the_outer_operands() {
     );
     assert_eq!(
         direct.value,
-        session(true).lower_text(r#"Power[1]["12","8"]"#).unwrap()
+        session().lower_text(r#"Power[1]["12","8"]"#).unwrap()
     );
-    for vm in [false, true] {
-        assert_eq!(run(source, &plan, vm, true).0, direct);
-        let (done, pauses) = run(source, &plan, vm, false);
+    for breakpoint in [false, true] {
+        assert_eq!(run(source, &plan, breakpoint, true).0, direct);
+        let (done, pauses) = run(source, &plan, breakpoint, false);
         assert_eq!(pauses, waits);
         assert_eq!(done, direct);
     }
@@ -321,7 +319,7 @@ fn a_mapped_function_checks_its_constructor_before_the_source() {
             Map[Function[x,x],{InputString["first"],InputString["second"]}]"#,
         list(vec![text("12"), text("8")]),
     );
-    let mut s = session(true);
+    let mut s = session();
     s.eval_request("Unprotect[Function]; SetAttributes[Function,SequenceHold]")
         .unwrap();
     assert_eq!(
@@ -332,7 +330,7 @@ fn a_mapped_function_checks_its_constructor_before_the_source() {
 
 #[test]
 fn changing_the_callback_plan_in_the_collection_cannot_restart_map() {
-    let mut s = session(true);
+    let mut s = session();
     let err = s
         .eval_request(
             r#"Unprotect[Function];n=0;
@@ -361,14 +359,11 @@ fn an_escaped_map_operand_is_prepared_by_the_function() {
         r#"Map[Function[x,f[x]], {Unevaluated[InputString["first"]],Unevaluated[InputString["second"]]}]"#,
         r#"items={Unevaluated[InputString["first"]],Unevaluated[InputString["second"]]}; Map[Function[x,f[x]],items]"#,
     ] {
-        two_reads(
-            source,
-            session(true).lower_text(r#"{f["12"],f["8"]}"#).unwrap(),
-        );
+        two_reads(source, session().lower_text(r#"{f["12"],f["8"]}"#).unwrap());
     }
     two_reads(
         r#"Map[Function[x,HoldComplete[x]], Unevaluated[{InputString["first"],InputString["second"]}]]"#,
-        session(true)
+        session()
             .lower_text(r#"{HoldComplete["12"],HoldComplete["8"]}"#)
             .unwrap(),
     );
@@ -385,7 +380,7 @@ fn a_mapped_function_checks_tags_before_the_body() {
 
 #[test]
 fn a_returned_function_constructor_uses_the_fresh_registration() {
-    let mut s = session(true);
+    let mut s = session();
     s.register_builtin(BuiltinSpec::ordinary_with_hold(
         "Function",
         "replacement",
@@ -400,7 +395,7 @@ fn a_returned_function_constructor_uses_the_fresh_registration() {
 
 #[test]
 fn the_literal_constructor_cannot_hide_a_released_hold() {
-    let mut s = session(true);
+    let mut s = session();
     let first = s
         .eval_request(
             r#"Unprotect[Function]; ClearAttributes[Function,HoldAll];
@@ -447,7 +442,7 @@ fn threaded_power_issues_the_produced_elements_in_order() {
         r#"{0,Power[Unevaluated[{If[InputString["first"]==="12",2,0],If[InputString["second"]==="8",3,0]}],3],9}"#,
         list(vec![int(0), list(vec![int(8), int(27)]), int(9)]),
     );
-    residual(&mut session(true), "Power[{2,3},{1}]", "Thread", "tdlen");
+    residual(&mut session(), "Power[{2,3},{1}]", "Thread", "tdlen");
 }
 
 #[test]
@@ -460,7 +455,7 @@ fn comparison_retains_its_completed_operand_and_caller() {
 
 #[test]
 fn compact_returns_and_reheaded_scalar_calls_pay_the_same_pass_budget() {
-    for vm in [false, true] {
+    for breakpoint in [false, true] {
         for tracing in [false, true] {
             for (limit, source) in [
                 (0, "1"),
@@ -469,11 +464,25 @@ fn compact_returns_and_reheaded_scalar_calls_pay_the_same_pass_budget() {
                 (1, "Print[1];Print[2]"),
                 (2, "f[(f=Function[x,0];3)]"),
             ] {
-                let mut s = session(vm);
+                let mut s = delivery(breakpoint);
                 s.eval_request("x=3").unwrap();
                 s.enable_tracing(tracing);
                 s.set_evaluation_pass_limit(limit);
-                let outcome = s.eval_request(source).unwrap();
+                let outcome = if breakpoint && limit == 0 {
+                    // The entry budget is exhausted before the first instruction.
+                    // A pending debugger stop cannot preempt that refusal.
+                    s.vm_pause_handle().unwrap().request_pause();
+                    let done = s.inner.eval_request(source).unwrap();
+                    assert!(!s.vm_paused());
+                    assert!(done.trace.is_empty() && done.prints.is_empty());
+                    done
+                } else {
+                    s.eval_request(source).unwrap()
+                };
+                assert_eq!(
+                    outcome.termination,
+                    Some(rum_runtime::EvalTerminationReason::IterationLimit)
+                );
                 assert_eq!(
                     outcome.value.to_string(),
                     r#"TerminatedEvaluation["IterationLimit"]"#,
@@ -529,7 +538,7 @@ fn replacement_during_a_wait_revokes_the_plan_not_the_fresh_override() {
             r#"Derivative[InputString["never"]]"#,
         ),
     ] {
-        let mut s = session(true);
+        let mut s = session();
         let first = s.eval_request(&format!("out={expression}")).unwrap_err();
         assert_eq!(
             first.error,

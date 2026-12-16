@@ -148,28 +148,28 @@ pub(super) fn paired_caller(mut f: Fixture) {
             .push(format!("List[{}]", vec![attempt; count].join(", ")));
         f.expected_log = Some(log.into());
     }
-    f.new_session = Some(super::super::support::session::walker);
-    let walker = accept(&f, Checks::ALL).unwrap_or_else(|e| panic!("walker {}: {e:?}", f.id));
+    f.breakpoint = false;
+    let direct = accept(&f, Checks::ALL).unwrap_or_else(|e| panic!("direct {}: {e:?}", f.id));
     println!(
         "C6 caller {} answer=accepted state={} projections={:?} pending=none queue=empty",
         f.id,
-        walker.log,
-        walker
+        direct.log,
+        direct
             .projections
             .iter()
             .map(ToString::to_string)
             .collect::<Vec<_>>()
     );
     let abandoned = super::super::vm_family::cancel_at(&f, 0);
-    f.new_session = Some(super::super::vm_family::forced);
+    f.breakpoint = true;
     assert_eq!(abandoned, super::super::vm_family::cancel_at(&f, 0));
     let vm = accept(&f, Checks::ALL).unwrap_or_else(|e| panic!("VM {}: {e:?}", f.id));
     assert_eq!(
         (
-            walker.observation,
-            walker.pauses,
-            walker.projections,
-            walker.log
+            direct.observation,
+            direct.pauses,
+            direct.projections,
+            direct.log
         ),
         (vm.observation, vm.pauses, vm.projections, vm.log)
     );

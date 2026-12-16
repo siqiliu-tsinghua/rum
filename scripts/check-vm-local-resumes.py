@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check C4 walker resume entries in a rustc 1.85 coverage-built suspension_oracle binary.
+"""Check C4 VM input readers in a rustc 1.85 coverage-built suspension_oracle binary.
 
 Run once per feature configuration. The binary must be built with
 -C instrument-coverage. Each fixture gets its own fresh LLVM profile.
@@ -20,6 +20,13 @@ TESTS = {
     "ArrayQ": ("predicate_roles::predicates::local_array_rank_match_resumes_before_the_leaf_decision", 2),
     "If": ("control_roles::conditions::local_if_test_resumes_into_the_selected_branch", 1),
     "Switch": ("control_roles::conditions::local_switch_test_resumes_into_the_selected_branch", 1),
+}
+
+
+READERS = {
+    "returned_array_q": "ArrayQ",
+    "returned_if": "If",
+    "returned_switch": "Switch",
 }
 
 
@@ -51,7 +58,7 @@ def resume_names(blob):
         if len(block) != length:
             raise ValueError("truncated LLVM profile names")
         for raw in block.split(b"\x01"):
-            if any(f"Eval{name}SuspensionFrame".encode() in raw for name in TESTS):
+            if b"local_reader" in raw and any(reader.encode() in raw for reader in READERS):
                 names[raw] = int.from_bytes(hashlib.md5(raw).digest()[:8], "little")
     decoded = subprocess.run(
         ["c++filt", "-s", "rust"], input=b"\n".join(names) + b"\n",
@@ -59,9 +66,9 @@ def resume_names(blob):
     ).stdout.decode().splitlines()
     selected = {}
     for key, label in zip(names.values(), decoded, strict=True):
-        match = re.search(r"::Eval(ArrayQ|If|Switch)SuspensionFrame as .*::SuspensionFrame>::resume$", label)
-        if match:
-            selected[key] = match[1]
+        match = re.search(r"::vm::oracle::local_reader::(returned_\w+)$", label)
+        if match and match[1] in READERS:
+            selected[key] = READERS[match[1]]
     return selected
 
 
@@ -110,7 +117,9 @@ def main():
                 env=dict(os.environ, TMPDIR=folder, LLVM_PROFILE_FILE=str(path)),
             )
             actual = entries(path)
-            if actual != {n: expected if n == name else 0 for n in TESTS}:
+            # Each original case now performs a real read twice, once
+            # directly and once after an explicit debugger stop.
+            if actual != {n: 2 * expected if n == name else 0 for n in TESTS}:
                 raise SystemExit(f"{name} dedicated resume counter mismatch: {actual}")
             print(f"{name} resume={actual[name]} off-target=0 PASS", flush=True)
 

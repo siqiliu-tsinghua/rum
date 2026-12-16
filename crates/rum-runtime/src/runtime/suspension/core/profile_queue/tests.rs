@@ -106,7 +106,7 @@ fn logical_sequence_preserves_order_join_and_stale_handle_rejection() {
                 kind: if i % 3 == 0 {
                     Kind::Guest
                 } else {
-                    Kind::EvaluationReturn
+                    Kind::CheckedValue
                 },
                 context: None,
                 deferred: false,
@@ -156,7 +156,7 @@ fn logical_sequence_preserves_order_join_and_stale_handle_rejection() {
     for _ in 0..100 {
         let id = arena
             .allocate(Cell {
-                kind: Kind::EvaluationReturn,
+                kind: Kind::CheckedValue,
                 context: None,
                 deferred: false,
             })
@@ -301,7 +301,7 @@ fn logical_deferred_markers_keep_sequence_order_after_a_return() {
     };
     let mut guest = GuestQueue::new();
     for _ in 0..12 {
-        guest.entries.push_evaluation_return(context);
+        guest.entries.push_checked_value(context);
     }
     let mut queue = match ProfileQueue::new(guest, Arc::clone(&epoch)) {
         Ok(queue) => queue,
@@ -366,7 +366,7 @@ fn logical_deferred_markers_keep_sequence_order_after_a_return() {
         .lock()
         .unwrap()
         .ordered_and_balanced(queue.root_id());
-    assert!(queue.push(context, Entry::EvaluationReturn, false));
+    assert!(queue.push(context, Entry::CheckedValue, false));
     let after = queue
         .arena
         .as_ref()

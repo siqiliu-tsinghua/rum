@@ -6,19 +6,14 @@ use crate::runtime::{
 };
 
 fn trace(
-    vm: bool,
+    host: bool,
     armed: bool,
     queued: bool,
     setup: &str,
     source: &str,
     replies: &[(&str, &str)],
 ) -> (Expr, Vec<TraceEvent>, Vec<usize>) {
-    let mut s = if vm {
-        Session::new_suspension_vm()
-    } else {
-        Session::new_legacy_walker()
-    };
-    assert_eq!(s.engine.enabled(), vm);
+    let mut s = Session::new();
     for setup in setup.lines() {
         s.eval_request(setup).unwrap();
     }
@@ -43,7 +38,7 @@ fn trace(
             if armed {
                 s.assert_maintained_memory_accounting();
             }
-            result = if vm {
+            result = if host {
                 s.resume_vm_with_input(*reply).0
             } else {
                 s.resume_suspended_evaluation(*reply)
@@ -93,15 +88,18 @@ fn nested_reply_depth_and_closing_pass_match_the_caller_stack() {
                 &[3, 2, 1, 0][..],
             ),
         ] {
-            let walker = trace(false, false, true, "", source, replies);
-            assert_eq!(walker.2, expected, "{source} {replies:?} {walker:?}");
-            for vm in [false, true] {
+            let queued_result = trace(false, false, true, "", source, replies);
+            assert_eq!(
+                queued_result.2, expected,
+                "{source} {replies:?} {queued_result:?}"
+            );
+            for host in [false, true] {
                 for armed in [false, true] {
                     for queued in [false, true] {
-                        let actual = trace(vm, armed, queued, "", source, replies);
+                        let actual = trace(host, armed, queued, "", source, replies);
                         assert_eq!(
-                            actual, walker,
-                            "{source} {replies:?} {mode} vm={vm} armed={armed} queued={queued}"
+                            actual, queued_result,
+                            "{source} {replies:?} {mode} host={host} armed={armed} queued={queued}"
                         );
                     }
                 }
@@ -223,14 +221,15 @@ fn nested_rule_identity_and_depth_survive_reentry() {
                 &[2, 4, 3, 2, 2, 1, 0, 0, 0][..],
             ),
         ] {
-            let walk = trace(false, false, true, setup, source, replies);
-            assert_eq!(walk.2, depths, "walker {name}");
+            let direct = trace(false, false, true, setup, source, replies);
+            assert_eq!(direct.2, depths, "queued_result {name}");
             if matches!(
                 name,
                 "unary" | "match" | "tag" | "deep" | "direct" | "guard" | "sub"
             ) {
                 assert_eq!(
-                    walk.1
+                    direct
+                        .1
                         .iter()
                         .filter(|event| matches!(event, TraceEvent::RuleApplied { .. }))
                         .count(),
@@ -238,13 +237,13 @@ fn nested_rule_identity_and_depth_survive_reentry() {
                     "{name}"
                 );
             }
-            for vm in [false, true] {
+            for host in [false, true] {
                 for armed in [false, true] {
                     for queued in [true, false] {
-                        let candidate = trace(vm, armed, queued, setup, source, replies);
+                        let candidate = trace(host, armed, queued, setup, source, replies);
                         assert_eq!(
-                            candidate, walk,
-                            "{mode} {name} vm={vm} armed={armed} queued={queued}"
+                            candidate, direct,
+                            "{mode} {name} host={host} armed={armed} queued={queued}"
                         );
                     }
                 }

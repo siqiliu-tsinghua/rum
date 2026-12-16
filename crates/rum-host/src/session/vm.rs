@@ -28,12 +28,9 @@ pub struct HostVmSession {
 }
 
 impl HostSessionBuilder {
-    /// Builds a session permanently pinned to the suspension VM.
-    ///
-    /// If an installer substitutes a legacy session, value requests fail
-    /// before evaluation and pause triggers are inert.
+    /// Enables host stepping on the session returned by the installers.
     pub fn build_suspension_vm(self) -> HostVmSession {
-        let host = self.build_with(Session::suspension_vm_with_config);
+        let host = self.build();
         let handle = host.session.vm_pause_handle();
         HostVmSession { host, handle }
     }
@@ -95,7 +92,7 @@ impl HostVmSession {
         if self.handle.is_none() {
             return HostVmOutcome::Evaluation(HostEvalOutcome::Failure(synthesized_host_failure(
                 HostFailureCode::Other,
-                "a builtin installer replaced the pinned VM",
+                "the pinned VM has no debugger handle",
             )));
         }
         if self.host.poisoned {
@@ -120,4 +117,28 @@ impl HostVmSession {
             |msg| HostVmOutcome::Evaluation(panic_eval_outcome(msg)),
         )
     }
+}
+
+#[cfg(test)]
+pub(crate) fn assert_missing_debugger_handle_fails_before_the_request() {
+    // No production constructor can select an engine without a debugger.
+    // Inject that missing channel directly to keep the fail-closed check.
+    let mut broken = HostVmSession {
+        host: HostSession::new(),
+        handle: None,
+    };
+    broken.pause_handle().request_pause();
+    assert!(matches!(broken.eval("ran=42"),
+        HostVmOutcome::Evaluation(HostEvalOutcome::Failure(f))
+        if f.code == HostFailureCode::Other && f.message.contains("pinned VM")));
+    assert_eq!(
+        broken
+            .host
+            .session
+            .eval_request("ValueQ[ran]")
+            .unwrap()
+            .value
+            .to_string(),
+        "False"
+    );
 }

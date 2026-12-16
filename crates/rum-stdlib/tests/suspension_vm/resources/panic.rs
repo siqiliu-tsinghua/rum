@@ -4,7 +4,7 @@ use super::*;
 fn panic_after_a_real_wake_unwinds_memory_reap_and_bindings_in_order() {
     use rum_runtime::kernel_api::ClosurePrintSink;
     use std::panic::{AssertUnwindSafe, catch_unwind};
-    let mut s = session(true);
+    let mut s = session();
     s.enable_tracing(false);
     s.eval_request("x=19;cleanup=0").unwrap();
     s.set_print_sink(Box::new(ClosurePrintSink::assert_bounded_destruction(
@@ -61,7 +61,7 @@ fn panicking_reply_and_cleanup_retire_unrun_scopes_without_guest_effects() {
     }
     for compound in [false, true] {
         for cancel in [false, true] {
-            let mut s = session(true);
+            let mut s = session();
             s.enable_tracing(false);
             s.eval_request("x=31;after=0; outer=0").unwrap();
             s.set_print_sink(Box::new(ClosurePrintSink::assert_bounded_destruction(

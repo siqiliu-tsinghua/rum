@@ -2,25 +2,17 @@ use super::observe::{Output, Rejection};
 use rum_core::Expr;
 use rum_runtime::Session;
 
-pub fn force_requested() -> bool {
-    std::env::var("RUM_ORACLE_FORCE_VM").as_deref() == Ok("1")
-}
-
 pub fn new() -> Session {
-    if force_requested() {
-        return forced();
-    }
-    walker()
-}
-
-pub fn walker() -> Session {
-    let session = Session::new_legacy_walker();
-    assert!(session.vm_pause_handle().is_none());
-    initialize(session)
-}
-
-pub fn forced() -> Session {
-    let session = Session::new_suspension_vm();
+    // The post-cutover target must run its VM children without a selector.
+    // Fail loudly if an obsolete dual-engine invocation is used.
+    assert!(
+        matches!(
+            std::env::var("RUM_ORACLE_FORCE_VM").as_deref(),
+            Err(std::env::VarError::NotPresent) | Ok("0")
+        ),
+        "obsolete RUM_ORACLE_FORCE_VM selector: use the ordinary post-cutover target"
+    );
+    let session = Session::new();
     assert!(session.vm_pause_handle().is_some());
     initialize(session)
 }

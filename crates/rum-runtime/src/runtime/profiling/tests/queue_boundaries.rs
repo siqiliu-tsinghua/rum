@@ -99,8 +99,8 @@ fn logical_diagnostic_cap_keeps_the_marker_free_guest_capacity() {
     let mut base = FrameStorage::new();
     let context = session.resume_context();
     for _ in 0..200 {
-        session.insert_evaluation_return();
-        base.push_evaluation_return(context);
+        session.insert_checked_value();
+        base.push_checked_value(context);
     }
     if let Some(boundary) = token.pause() {
         session.logical_insert_boundary(boundary, None, false);
@@ -133,7 +133,7 @@ fn logical_deferred_return_boundary_observes_the_return_resource_error() {
     begin(&mut session);
     let boundary = token.pause().unwrap();
     session.logical_insert_boundary(boundary, None, true);
-    session.insert_evaluation_return();
+    session.insert_checked_value();
     session.current_time_deadline = Some(std::time::Instant::now());
     assert!(matches!(
         session.resume_suspended_evaluation("reply"),
@@ -236,8 +236,8 @@ fn logical_queued_frames_have_one_owner_in_both_modes() {
             .frame_strong_counts()
     };
     observations.push(("push", counts(&ordinary), counts(&profiled)));
-    ordinary.insert_evaluation_return();
-    profiled.insert_evaluation_return();
+    ordinary.insert_checked_value();
+    profiled.insert_checked_value();
     observations.push(("widen", counts(&ordinary), counts(&profiled)));
     for session in [&mut ordinary, &mut profiled] {
         let mut suffix_session = Session::new();

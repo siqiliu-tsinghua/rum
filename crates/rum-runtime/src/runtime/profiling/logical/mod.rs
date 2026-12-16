@@ -24,7 +24,6 @@ pub(in crate::runtime) mod synchronous;
 mod totals;
 
 pub(in crate::runtime) use budget::Storage;
-pub(in crate::runtime) use collector::take_evaluation_pass_boundary;
 pub(in crate::runtime) use collector::{drain_attached, drain_attached_for, set_hooks_admitted};
 pub(in crate::runtime) use context::{
     Context, ContextGuard, ExecutionScope, refresh_execution_control,
@@ -523,12 +522,6 @@ pub(in crate::runtime) fn complete_definition_rule(
 pub(in crate::runtime) fn finish_logical_expr_ok(call: Option<Call>) {
     if let Some(call) = call {
         call.finish(Outcome::Ok);
-    }
-}
-
-pub(in crate::runtime) fn finish_logical_error(call: Option<Call>, error: &EvalError) {
-    if let Some(call) = call {
-        call.finish(error_outcome(error));
     }
 }
 
@@ -1294,86 +1287,6 @@ pub(in crate::runtime) fn open_logical_phase(
     }
     if let Some(key) = PhaseKey::from_name(phase) {
         open_phase(session, key, key.site());
-    }
-}
-
-#[inline]
-pub(in crate::runtime) fn complete_logical_expr_defer_pause(
-    session: &mut crate::runtime::Session,
-    phase: &'static str,
-    result: &Result<Expr, EvalError>,
-) {
-    if !crate::runtime::profiling::lexical_profile_enabled() {
-        return;
-    }
-    complete_logical_expr_defer_pause_slow(session, phase, result)
-}
-
-#[cold]
-#[inline(never)]
-fn complete_logical_expr_defer_pause_slow(
-    session: &mut crate::runtime::Session,
-    phase: &'static str,
-    result: &Result<Expr, EvalError>,
-) {
-    let Some(key) = PhaseKey::from_name(phase) else {
-        return;
-    };
-    let outcome = <Expr as PhaseCompletion>::timing_outcome(result);
-    if !matches!(outcome, super::RuntimeProfileOutcome::InputRequired) {
-        complete_phase(session, key, outcome, |call| {
-            finish_logical_expr(call, result)
-        });
-    }
-}
-
-#[inline]
-pub(in crate::runtime) fn pause_phase_at_finish(
-    session: &mut crate::runtime::Session,
-    phase: &'static str,
-) {
-    if !crate::runtime::profiling::lexical_profile_enabled() {
-        return;
-    }
-    pause_phase_at_finish_slow(session, phase)
-}
-
-#[cold]
-#[inline(never)]
-fn pause_phase_at_finish_slow(session: &mut crate::runtime::Session, phase: &'static str) {
-    if let Some(key) = PhaseKey::from_name(phase) {
-        complete_phase(
-            session,
-            key,
-            super::RuntimeProfileOutcome::InputRequired,
-            |_| {},
-        );
-    }
-}
-
-#[inline]
-pub(in crate::runtime) fn complete_phase_error_at_finish(
-    session: &mut crate::runtime::Session,
-    token: &Option<crate::runtime::profiling::RuntimePathTimingToken>,
-    error: &EvalError,
-) {
-    let Some(token) = token.as_ref() else {
-        return;
-    };
-    complete_phase_error_at_finish_slow(session, token.key.phase, error)
-}
-
-#[cold]
-#[inline(never)]
-fn complete_phase_error_at_finish_slow(
-    session: &mut crate::runtime::Session,
-    phase: &'static str,
-    error: &EvalError,
-) {
-    if let Some(key) = PhaseKey::from_name(phase) {
-        complete_phase(session, key, super::RuntimeProfileOutcome::Error, |call| {
-            finish_logical_error(call, error)
-        });
     }
 }
 

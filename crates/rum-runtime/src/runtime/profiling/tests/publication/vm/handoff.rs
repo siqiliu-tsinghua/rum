@@ -19,17 +19,13 @@ struct Case {
 
 fn run(
     case: &Case,
-    vm: bool,
+    cross_thread: bool,
     route: Delivery,
     cancel: Option<usize>,
     enabled: &crate::runtime::profiling::lease::TestLease,
 ) -> (SessionEvalResponse, Expr) {
-    let mut s = if vm {
-        Session::new_suspension_vm()
-    } else {
-        Session::new_legacy_walker()
-    };
-    assert_eq!(s.vm_pause_handle().is_some(), vm);
+    let mut s = Session::new();
+    assert!(s.vm_pause_handle().is_some());
     s.eval_request("out=77").unwrap();
     if !case.setup.is_empty() {
         s.eval_request(case.setup).unwrap();
@@ -78,7 +74,11 @@ fn run(
                 if route == Delivery::Stepped {
                     s.vm_pause_handle().unwrap().request_pause();
                 }
-                // The thread that issued the read is not its continuation.
+                if !cross_thread {
+                    result = s.resume_eval_request_with_input(answer);
+                    continue;
+                }
+                // Wake on a different thread, preserving caller and profile ownership.
                 result = std::thread::scope(|scope| {
                     std::thread::Builder::new()
                         .stack_size(2 * 1024 * 1024)
@@ -94,7 +94,7 @@ fn run(
                         .unwrap()
                 });
             }
-            e => panic!("{} {route:?} vm={vm}: {e:?}", case.body),
+            e => panic!("{} {route:?} cross_thread={cross_thread}: {e:?}", case.body),
         }
     };
     assert_eq!(
@@ -104,7 +104,7 @@ fn run(
         } else {
             cancel.unwrap_or(2)
         },
-        "{} vm={vm} {route:?} cancel={cancel:?} {terminal:?}",
+        "{} cross_thread={cross_thread} {route:?} cancel={cancel:?} {terminal:?}",
         case.body
     );
     assert_eq!(stops > 0, route == Delivery::Stepped);
@@ -164,19 +164,19 @@ fn selected_callers_survive_cross_thread_wake_step_and_cancel() {
         ] {
             for cancel in [None, Some(0), Some(1)] {
                 let reference = run(&case, false, Delivery::Waiting, cancel, enabled.lease());
-                for (vm, route) in [
+                for (cross_thread, route) in [
                     (false, Delivery::Queued),
-                    (true, Delivery::Queued),
+                    (false, Delivery::Stepped),
                     (true, Delivery::Waiting),
                     (true, Delivery::Stepped),
                 ] {
                     if route == Delivery::Queued && cancel.is_some() {
                         continue;
                     }
-                    let got = run(&case, vm, route, cancel, enabled.lease());
+                    let got = run(&case, cross_thread, route, cancel, enabled.lease());
                     assert_eq!(
                         got, reference,
-                        "{mode} {} vm={vm} {route:?} cancel={cancel:?}",
+                        "{mode} {} cross_thread={cross_thread} {route:?} cancel={cancel:?}",
                         case.body
                     );
                 }

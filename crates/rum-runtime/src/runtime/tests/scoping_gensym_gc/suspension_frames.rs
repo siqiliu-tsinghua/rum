@@ -289,6 +289,80 @@ fn executing_frame_and_queued_suffix_remain_rooted_during_resume_sweep() {
         .expect("both rooted probe frames should resume");
     assert!(session.gensym_gc_sweep_count > sweeps_before);
     assert_eq!(resumed.to_string(), "List[711, 712]");
+    vm_operand_roots_during_resumed_sweep();
+}
+
+/// Neither gensym occurs in the compiled source or a definition of a
+/// callback. Each is produced only when its operand executes. A native
+/// handler lends the machine to its child, leaving the first operand below
+/// the child's return base. The second operand belongs to the active child.
+fn vm_operand_roots_during_resumed_sweep() {
+    use crate::runtime::vm::machine::probe::with_turn_observer;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let mut s = session_with_test_control_builtins();
+    let (current, suffix) = allocate_current_and_suffix_candidates(&mut s);
+    s.register_builtin(BuiltinSpec::ordinary(
+        "GcReadOperand",
+        "Return one held candidate",
+        |session, _, args| {
+            let prefix = if args[0] == Expr::small_integer(1) {
+                "gcCurrent$"
+            } else {
+                "gcSuffix$"
+            };
+            let symbol = session
+                .gc_candidate_gensyms
+                .iter()
+                .find(|sym| sym.name().starts_with(prefix))
+                .copied()
+                .unwrap();
+            Ok(Expr::call(system_expr("Hold"), vec![symbol_expr(symbol)]))
+        },
+        MemoryGrowthContract::Delegated,
+    ));
+    s.register_builtin(BuiltinSpec::ordinary(
+        "GcChild", "Lend the caller to the collecting child",
+        |session, _, _| {
+            let child = session.lower_text(
+                r#"{GcReadOperand[1], InputString["child"], Module[{trigger},trigger=1;Hold[trigger]]}"#,
+            ).unwrap();
+            session.evaluate(child)
+        }, MemoryGrowthContract::Delegated,
+    ));
+    let wait = s.eval_request("{GcReadOperand[2],GcChild[]}").unwrap_err();
+    assert_input_required(&wait, "child");
+    let before = s.gensym_gc_sweep_count;
+    let observed = Arc::new(AtomicBool::new(false));
+    let seen = Arc::clone(&observed);
+    let done = with_turn_observer(
+        Box::new(move |machine, _| {
+            if !seen.swap(true, Ordering::Relaxed) {
+                let held = |symbol| Expr::call(system_expr("Hold"), vec![symbol_expr(symbol)]);
+                assert_eq!(machine.native_operand_base(), Some(1));
+                assert_eq!(machine.values[..2], [held(suffix), held(current)]);
+            }
+            Ok(())
+        }),
+        || s.resume_eval_request_with_input("go"),
+    )
+    .unwrap();
+    assert!(observed.load(Ordering::Relaxed));
+    assert!(s.gensym_gc_sweep_count > before);
+    assert!(
+        done.value
+            .to_string()
+            .contains(&format!("Hold[{current}], \"go\""))
+    );
+    assert_eq!(
+        s.evaluate(symbol_expr(current)).unwrap().to_string(),
+        "711",
+        "active child operand"
+    );
+    assert_eq!(
+        s.evaluate(symbol_expr(suffix)).unwrap().to_string(),
+        "712",
+        "caller operand suffix"
+    );
 }
 
 #[derive(rum_derive::FrameRootTrace, rum_derive::PureFrameAbandon)]

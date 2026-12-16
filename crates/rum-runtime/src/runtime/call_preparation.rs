@@ -74,6 +74,7 @@ impl PreparedArgumentAccumulator {
         }
     }
 
+    #[cfg(test)]
     pub(super) fn into_vec(self) -> Vec<Expr> {
         let mut suffix = Vec::with_capacity(self.len.saturating_sub(self.prefix.len()));
         let mut node = self.tail.into_inner();

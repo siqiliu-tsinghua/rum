@@ -1,5 +1,4 @@
-//! The permanent selector is part of the measured sources. The literal
-//! inventory must reject stale coordinates without any rehearsal offsets.
+//! The literal inventory must reject stale coordinates after a source move.
 use super::evidence;
 
 #[test]
@@ -9,12 +8,15 @@ fn relocated_coordinates_still_require_each_site_and_macro_end() {
     let mut moved = 0;
     for (index, row) in hosts.iter().enumerate() {
         if row.contains(API) {
-            // The old with_config body occupied two more lines.
-            let mut stale = hosts.clone();
+            // D1's with_config was two lines shorter. Reject drift either way.
             let mut columns: Vec<_> = row.split('\t').map(str::to_owned).collect();
-            columns[2] = (columns[2].parse::<usize>().unwrap() + 2).to_string();
-            stale[index] = columns.join("\t");
-            assert!(evidence::compare(&hosts, &stale).is_err());
+            let line = columns[2].parse::<usize>().unwrap();
+            for displaced in [line - 2, line + 2] {
+                let mut stale = hosts.clone();
+                columns[2] = displaced.to_string();
+                stale[index] = columns.join("\t");
+                assert!(evidence::compare(&hosts, &stale).is_err());
+            }
             moved += 1;
         }
     }
@@ -36,9 +38,9 @@ fn relocated_coordinates_still_require_each_site_and_macro_end() {
     let site = wrong_end
         .iter_mut()
         .find(|row| {
-            row.contains(API) && row.ends_with("563\t21\tunexpanded macro vec! (ends at 566:22)")
+            row.contains(API) && row.ends_with("565\t21\tunexpanded macro vec! (ends at 568:22)")
         })
         .unwrap();
-    *site = site.replace("566:22", "568:22");
+    *site = site.replace("568:22", "566:22");
     assert!(evidence::compare(&macros, &wrong_end).is_err());
 }

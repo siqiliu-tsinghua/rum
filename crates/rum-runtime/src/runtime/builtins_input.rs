@@ -544,9 +544,7 @@ impl Session {
 fn wait_for_pause(_session: &Session, duration: Duration) -> Result<(), EvalError> {
     // A suspended request keeps its absolute deadline. Bound the
     // uninterruptible part of a native Pause on the resumed VM too.
-    if _session.engine.enabled()
-        && (_session.interrupt_armed || _session.current_time_deadline.is_some())
-    {
+    if _session.interrupt_armed || _session.current_time_deadline.is_some() {
         let start = std::time::Instant::now();
         loop {
             _session.poll_vm_wake()?;

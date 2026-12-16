@@ -280,3 +280,80 @@ fn information_sealed_unit_row() {
     let hidden = information(&mut session);
     assert!(!hidden.contains("SealedUnit"), "{hidden}");
 }
+
+#[test]
+fn saved_restore_handler_resumes_only_within_the_admitted_snapshot() {
+    for stop in 0..=2 {
+        let mut s = session_with_test_control_builtins();
+        register(&mut s, STATE_PACKAGE, "StatePkg`");
+        let mut spec = *s
+            .registered_builtin_specs()
+            .find(|entry| entry.name == "RestoreSealedReferences")
+            .unwrap();
+        spec.name = "SavedRestore";
+        s.register_builtin(spec);
+        s.eval_text("ticks=0").unwrap();
+        let call = r#"SavedRestore["StatePkg`", HoldComplete[(ticks=1;InputString["a"];ticks=2;InputString["b"];ticks=3)]]"#;
+        // A public snapshot batch accepts queued answers, then waits
+        // for retirement if a prompt cannot be satisfied.
+        for _ in 0..stop {
+            s.queue_input_response("answer");
+        }
+        let cancel = s.request_cancel_handle();
+        let reply = s.eval_snapshot_restore_request(call);
+        if stop < 2 {
+            let prompt = ["a", "b"][stop];
+            let failed = reply.unwrap_err();
+            assert!(
+                matches!(&failed.error, SessionRequestError::InputRequired { request } if request.prompt == prompt),
+                "{failed:?}"
+            );
+            cancel.cancel();
+            let retired = s.resume_eval_request_with_input("unused").unwrap();
+            assert_eq!(retired.termination, Some(EvalTerminationReason::Cancelled));
+        } else {
+            assert_eq!(reply.unwrap().value.to_string(), "Null");
+        }
+        assert!(s.pending_input_request().is_none());
+        let expected = (stop + 1).to_string();
+        assert_eq!(s.eval_text("ticks").unwrap().value.to_string(), expected);
+        let refused = s.eval_text(call).unwrap();
+        assert_message(&refused, "RestoreSealedReferences", "mode");
+        assert_eq!(s.eval_text("ticks").unwrap().value.to_string(), expected);
+    }
+}
+
+#[test]
+fn reentrant_saved_restore_resumes_before_the_outer_batch_leaves_restore_mode() {
+    let mut s = session_with_test_control_builtins();
+    register(&mut s, STATE_PACKAGE, "StatePkg`");
+    let mut spec = *s
+        .registered_builtin_specs()
+        .find(|entry| entry.name == "RestoreSealedReferences")
+        .unwrap();
+    spec.name = "NestedRestore";
+    s.register_builtin(spec);
+    s.register_builtin(BuiltinSpec::ordinary(
+        "DriveRestore", "host request during restore",
+        |s,_,_| {
+            let mut out=s.eval_request(r#"NestedRestore["StatePkg`",HoldComplete[(ticks++;InputString["a"];ticks++;InputString["b"];ticks++)]]"#);
+            for prompt in ["a","b"] {
+                let blocked=out.unwrap_err();
+                assert!(matches!(&blocked.error, SessionRequestError::InputRequired{request} if request.prompt==prompt),"{blocked:?}");
+                out=s.resume_eval_request_with_input("answer");
+            }
+            Ok(out.unwrap().value)
+        },
+        crate::runtime::kernel_api::MemoryGrowthContract::Delegated,
+    ));
+    s.eval_text("ticks=0").unwrap();
+    assert_eq!(
+        s.eval_snapshot_restore_request("DriveRestore[]")
+            .unwrap()
+            .value
+            .to_string(),
+        "Null"
+    );
+    assert!(s.pending_input_request().is_none());
+    assert_eq!(s.eval_text("ticks").unwrap().value.to_string(), "3");
+}

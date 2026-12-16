@@ -48,7 +48,7 @@ pub(super) fn transitions(facts: &Facts, report: &Report) -> Result<(), String> 
             r[0] == "F"
                 && matches!(
                     r[2],
-                    "S5" | "S6" | "S7" | "S8" | "S9" | "G15-A" | "G15-C1" | "G15-C2"
+                    "S5" | "S6" | "S7" | "S8" | "S9" | "G15-A" | "G15-C1" | "G15-C2" | "D2"
                 )
                 && r[3] == "typed"
         })
@@ -74,18 +74,11 @@ pub(super) fn transitions(facts: &Facts, report: &Report) -> Result<(), String> 
         ("F0254", "Vec<Expr>", "CasesTraversalResolution"),
         ("F0255", "Vec<Expr>", "CasesTraversalResolution"),
         ("F0256", "Vec<Expr>", "TraversalWithoutLimitResolution"),
-        ("F0272", "Expr", "PreparedCallArguments"),
-        ("F0274", "Expr", "Expr"),
         ("F0275", "Option<Expr>", "Expr"),
         ("F0276", "Option<Expr>", "Expr"),
-        ("F0275P", "PreparedCallArguments", "Expr"),
-        ("F0277", "CompiledMatchOutcome", "Expr"),
         ("F0278", "Expr", "Option<Expr>"),
         ("F0279", "Expr", "Expr"),
-        ("F0526", "Expr", "Expr"),
-        ("F0527", "Expr", "Expr"),
         ("F0568", "", "Vec<Expr>"),
-        ("F0570", "", "PreparedCallArguments"),
     ];
     let actual: BTreeSet<_> = report
         .frames
@@ -108,7 +101,7 @@ pub(super) fn transitions(facts: &Facts, report: &Report) -> Result<(), String> 
             || f.input.replace(' ', "") != input
             || f.output.replace(' ', "") != output
             || f.kind
-                != if matches!(id, "F0568" | "F0570") {
+                != if id == "F0568" {
                     "SlotFinalizer"
                 } else {
                     "TypedFrame"
@@ -128,7 +121,7 @@ pub(super) fn transitions(facts: &Facts, report: &Report) -> Result<(), String> 
 
     let expected = [
         "M0205", "M0248", "M0249", "M0251", "M0252", "M0253", "M0254", "M0255", "M0256", "M0257",
-        "M0258", "M0259", "M0279", "M0285", "M0286", "M0287", "M0289",
+        "M0258", "M0259", "M0286", "M0287", "M0289",
     ];
     let identities: BTreeSet<_> = expected.iter().map(|id| by_id[id][4].to_owned()).collect();
     let actual: BTreeSet<_> = facts
@@ -162,6 +155,6 @@ pub(super) fn transitions(facts: &Facts, report: &Report) -> Result<(), String> 
     {
         return Err("D0002: same-type token repeat or S4 receipt missing".into());
     }
-    println!("S4 D0002 witnessed token live; typed=22 macros=24");
+    println!("S4 D0002 witnessed token live; typed=15 typed_macros=15 witnessed_sites=0 after D2");
     Ok(())
 }

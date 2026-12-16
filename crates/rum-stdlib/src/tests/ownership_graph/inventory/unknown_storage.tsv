@@ -90,31 +90,31 @@ UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/epoch.rs	46	38
 UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/epoch.rs	47	36	rum_runtime::runtime::profiling::logical::epoch::Epoch.faults: foreign representation std::sync::atomic::AtomicU64: AtomicU64
 UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/epoch.rs	63	18	rum_runtime::runtime::profiling::logical::epoch::Data.event_birth: foreign representation std::time::Instant: Instant
 UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/epoch.rs	1394	1	module brief713_context_drop has 0 source candidates
-UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/mod.rs	52	6	ambiguous conditional definition rum_runtime::runtime::profiling::logical::BoundaryStorage
-UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/mod.rs	310	12	rum_runtime::runtime::profiling::logical::DefinitionRuleRecord.start/std::option::Option[Own]/arg0: foreign representation std::time::Instant: std :: time :: Instant
-UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/mod.rs	627	12	rum_runtime::runtime::profiling::logical::LogicalProfileTestLease.inner: unresolved conditional storage: super :: lease :: TestLease
-UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/mod.rs	637	9	conditional public input signature logical_profile_test_acquire
-UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/mod.rs	644	9	conditional public input signature logical_profile_test_span
-UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/mod.rs	676	9	conditional public input signature logical_profile_test_source_scope
-UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/mod.rs	686	9	conditional public input signature logical_profile_test_rows
-UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/mod.rs	714	9	conditional public input signature logical_profile_test_leases
-UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/mod.rs	721	9	conditional public input signature logical_profile_test_assert_quiescent
-UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/mod.rs	728	9	conditional public input signature logical_profile_test_reset
-UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/mod.rs	733	9	conditional public input signature logical_profile_test_reasons
-UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/mod.rs	746	9	conditional public input signature logical_profile_test_pauses
-UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/mod.rs	758	9	conditional public input signature logical_profile_test_reasons_for
-UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/mod.rs	773	9	conditional public input signature logical_profile_test_pauses_for
-UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/mod.rs	791	9	conditional public input signature logical_profile_test_input_required_for
-UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/mod.rs	1464	1	module evaluator has 0 source candidates
-UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/mod.rs	1468	1	module retained_pause has 0 source candidates
-UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/mod.rs	1472	1	module definitions has 0 source candidates
-UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/mod.rs	1476	1	module assignments has 0 source candidates
-UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/mod.rs	1480	1	module lease_release has 0 source candidates
-UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/mod.rs	1484	1	module control_tests has 0 source candidates
-UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/mod.rs	1564	1	module brief712_probe has 0 source candidates
-UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/mod.rs	1568	1	module brief713_cleanup has 0 source candidates
-UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/mod.rs	1575	1	module budget_witness has 0 source candidates
-UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/mod.rs	1579	1	module default_fallback has 0 source candidates
+UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/mod.rs	51	6	ambiguous conditional definition rum_runtime::runtime::profiling::logical::BoundaryStorage
+UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/mod.rs	309	12	rum_runtime::runtime::profiling::logical::DefinitionRuleRecord.start/std::option::Option[Own]/arg0: foreign representation std::time::Instant: std :: time :: Instant
+UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/mod.rs	620	12	rum_runtime::runtime::profiling::logical::LogicalProfileTestLease.inner: unresolved conditional storage: super :: lease :: TestLease
+UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/mod.rs	630	9	conditional public input signature logical_profile_test_acquire
+UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/mod.rs	637	9	conditional public input signature logical_profile_test_span
+UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/mod.rs	669	9	conditional public input signature logical_profile_test_source_scope
+UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/mod.rs	679	9	conditional public input signature logical_profile_test_rows
+UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/mod.rs	707	9	conditional public input signature logical_profile_test_leases
+UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/mod.rs	714	9	conditional public input signature logical_profile_test_assert_quiescent
+UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/mod.rs	721	9	conditional public input signature logical_profile_test_reset
+UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/mod.rs	726	9	conditional public input signature logical_profile_test_reasons
+UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/mod.rs	739	9	conditional public input signature logical_profile_test_pauses
+UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/mod.rs	751	9	conditional public input signature logical_profile_test_reasons_for
+UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/mod.rs	766	9	conditional public input signature logical_profile_test_pauses_for
+UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/mod.rs	784	9	conditional public input signature logical_profile_test_input_required_for
+UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/mod.rs	1377	1	module evaluator has 0 source candidates
+UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/mod.rs	1381	1	module retained_pause has 0 source candidates
+UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/mod.rs	1385	1	module definitions has 0 source candidates
+UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/mod.rs	1389	1	module assignments has 0 source candidates
+UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/mod.rs	1393	1	module lease_release has 0 source candidates
+UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/mod.rs	1397	1	module control_tests has 0 source candidates
+UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/mod.rs	1477	1	module brief712_probe has 0 source candidates
+UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/mod.rs	1481	1	module brief713_cleanup has 0 source candidates
+UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/mod.rs	1488	1	module budget_witness has 0 source candidates
+UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/mod.rs	1492	1	module default_fallback has 0 source candidates
 UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/segments.rs	13	12	rum_runtime::runtime::profiling::logical::segments::Active.start/std::option::Option[Own]/arg0: foreign representation std::time::Instant: Instant
 UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/totals.rs	31	17	rum_runtime::runtime::profiling::logical::totals::ActiveId.thread: foreign representation std::thread::ThreadId: std :: thread :: ThreadId
 UnknownConstruct	crates/rum-runtime/src/runtime/profiling/mod.rs	484	12	rum_runtime::runtime::profiling::BuiltinTimingToken.start: foreign representation std::time::Instant: Instant
@@ -153,9 +153,9 @@ UnknownConstruct	crates/rum-runtime/src/runtime/session/session_helpers.rs	12	17
 UnknownConstruct	crates/rum-runtime/src/runtime/session/session_helpers.rs	21	28	rum_runtime::runtime::session::session_helpers::EvaluationRollbackSnapshot.current_time_deadline/std::option::Option[Own]/arg0: foreign representation std::time::Instant: Instant
 UnknownConstruct	crates/rum-runtime/src/runtime/session/session_state.rs	42	13	rum_runtime::runtime::session::session_state::CallDispatchPlan.stages/array[unresolved length]: unresolved array length: [CallDispatchStage ; MAX_CALL_DISPATCH_STAGES]
 UnknownConstruct	crates/rum-runtime/src/runtime/session/session_state.rs	162	13	rum_runtime::runtime::session::session_state::SuspendedCallDispatchPlan.stages/array[unresolved length]: unresolved array length: [CallDispatchStage ; MAX_CALL_DISPATCH_STAGES]
-UnknownConstruct	crates/rum-runtime/src/runtime/session/session_state.rs	298	50	rum_runtime::runtime::session::session_state::LoaderSnapshot.gc_candidate_gensyms/std::collections::HashSet[Own]/arg1: foreign default hasher representation std::collections::hash_map::RandomState
-UnknownConstruct	crates/rum-runtime/src/runtime/session/session_state.rs	302	50	rum_runtime::runtime::session::session_state::LoaderSnapshot.package_search_paths/std::vec::Vec[Own]/arg0: foreign representation std::path::PathBuf: PathBuf
-UnknownConstruct	crates/rum-runtime/src/runtime/session/session_state.rs	331	43	rum_runtime::runtime::session::session_state::ReapBucketGroup.tag_positions/std::option::Option[Own]/arg0/std::collections::HashMap[Own]/arg2: foreign default hasher representation std::collections::hash_map::RandomState
+UnknownConstruct	crates/rum-runtime/src/runtime/session/session_state.rs	269	50	rum_runtime::runtime::session::session_state::LoaderSnapshot.gc_candidate_gensyms/std::collections::HashSet[Own]/arg1: foreign default hasher representation std::collections::hash_map::RandomState
+UnknownConstruct	crates/rum-runtime/src/runtime/session/session_state.rs	273	50	rum_runtime::runtime::session::session_state::LoaderSnapshot.package_search_paths/std::vec::Vec[Own]/arg0: foreign representation std::path::PathBuf: PathBuf
+UnknownConstruct	crates/rum-runtime/src/runtime/session/session_state.rs	302	43	rum_runtime::runtime::session::session_state::ReapBucketGroup.tag_positions/std::option::Option[Own]/arg0/std::collections::HashMap[Own]/arg2: foreign default hasher representation std::collections::hash_map::RandomState
 UnknownConstruct	crates/rum-runtime/src/runtime/suspension/core.rs	52	18	rum_runtime::runtime::suspension::core::SuspensionSlot.fault_probe: unresolved conditional storage: fault :: FaultProbe
 UnknownConstruct	crates/rum-runtime/src/runtime/suspension/core/fault.rs	48	18	rum_runtime::runtime::suspension::core::fault::FaultProbe.occurrences: unresolved conditional storage: Arc < std :: sync :: atomic :: AtomicU64 >
 UnknownConstruct	crates/rum-runtime/src/runtime/suspension/core/fault.rs	53	9	conditional public input signature occurrences
@@ -169,7 +169,14 @@ UnknownConstruct	crates/rum-runtime/src/runtime/vm/oracle.rs	49	11	rum_runtime::
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/oracle.rs	50	15	rum_runtime::runtime::vm::oracle::Observer.bound_at: unresolved conditional storage: u64
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/oracle.rs	51	17	rum_runtime::runtime::vm::oracle::Observer.attributes: unresolved conditional storage: AttributeSet
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/oracle.rs	52	14	rum_runtime::runtime::vm::oracle::Observer.adapter: unresolved conditional storage: Adapter
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/oracle.rs	112	9	conditional public input signature test_vm_bind_oracle_witness
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/oracle.rs	107	9	conditional public input signature test_vm_bind_oracle_witness
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/oracle/local_reader.rs	10	8	rum_runtime::runtime::vm::oracle::local_reader::Reader.If.0: unresolved conditional storage: usize
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/oracle/local_reader.rs	10	15	rum_runtime::runtime::vm::oracle::local_reader::Reader.If.1: unresolved conditional storage: usize
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/oracle/local_reader.rs	12	12	rum_runtime::runtime::vm::oracle::local_reader::Reader.Switch.0: unresolved conditional storage: usize
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/oracle/local_reader.rs	12	19	rum_runtime::runtime::vm::oracle::local_reader::Reader.Switch.1: unresolved conditional storage: usize
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/oracle/local_reader.rs	13	15	rum_runtime::runtime::vm::oracle::local_reader::Reader.ArrayRank.0: unresolved conditional storage: usize
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/oracle/local_reader.rs	13	22	rum_runtime::runtime::vm::oracle::local_reader::Reader.ArrayRank.1: unresolved conditional storage: usize
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/oracle/local_reader.rs	20	43	rum_runtime::runtime::vm::oracle::local_reader::Restore.0: unresolved conditional storage: Option < Reader >
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/pause.rs	11	26	rum_runtime::runtime::vm::pause::VmPauseHandle.0/std::sync::Arc[LastStrongHolder]/arg0: foreign representation std::sync::atomic::AtomicBool: AtomicBool
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/pause.rs	57	27	rum_runtime::runtime::vm::pause::DebugControl.observers: unresolved conditional storage: Vec < super :: oracle :: Observer >
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	149	18	rum_runtime::runtime::vm::scope::Phase.ObserveInput.0: unresolved conditional storage: super :: oracle :: Waiting

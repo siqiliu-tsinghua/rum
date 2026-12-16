@@ -1,6 +1,18 @@
 use super::*;
 
-pub(super) fn start(s: &mut Session, name: Symbol, args: &SharedArgs) -> Result<Start, EvalError> {
+fn fallback(name: Symbol, args: &SharedArgs, head: Option<&Expr>) -> Expr {
+    match head {
+        Some(head) => Expr::call_with_shared_args(head.clone(), args.clone()),
+        None => super::residual(name, args),
+    }
+}
+
+pub(super) fn start(
+    s: &mut Session,
+    name: Symbol,
+    args: &SharedArgs,
+    head: Option<&Expr>,
+) -> Result<Start, EvalError> {
     let n = name.name();
     let a = args.as_ref();
     let mut secondary = None;
@@ -63,12 +75,12 @@ pub(super) fn start(s: &mut Session, name: Symbol, args: &SharedArgs) -> Result<
         items(source)
     };
     let Some(items) = elements else {
-        return Ok(Start::Done(residual(name, args)));
+        return Ok(Start::Done(fallback(name, args, head)));
     };
     let mut index = 0;
     let history = if n.starts_with("SequenceFold") {
         let Some(seeds) = super::items(&a[1]) else {
-            return Ok(Start::Done(residual(name, args)));
+            return Ok(Start::Done(fallback(name, args, head)));
         };
         width = seeds.len();
         if let Some(expr) = a.get(3) {
@@ -94,7 +106,7 @@ pub(super) fn start(s: &mut Session, name: Symbol, args: &SharedArgs) -> Result<
     } else if n == "Accumulate" {
         return Ok(Start::Done(source.clone()));
     } else {
-        return Ok(Start::Done(residual(name, args)));
+        return Ok(Start::Done(fallback(name, args, head)));
     };
     Ok(Start::Run(Cursor::Fold(Fold {
         function,
@@ -118,6 +130,7 @@ pub(super) fn advance(
     args: &SharedArgs,
     f: &mut Fold,
     answer: Option<Expr>,
+    head: Option<&Expr>,
 ) -> Transition {
     let n = name.name();
     if let Some(value) = answer {
@@ -141,7 +154,7 @@ pub(super) fn advance(
             }
             _ if n == "FoldPair" => {
                 let Some([out, next]) = list_items(&value) else {
-                    return Ok(Step::Return(residual(name, args)));
+                    return Ok(Step::Return(fallback(name, args, head)));
                 };
                 f.current = Some(next.clone());
                 if let Some(project) = &f.secondary {
@@ -169,7 +182,10 @@ pub(super) fn advance(
     }
     if f.end - f.index < f.stride {
         let result = match n {
-            "FoldPair" => f.output.take().unwrap_or_else(|| residual(name, args)),
+            "FoldPair" => f
+                .output
+                .take()
+                .unwrap_or_else(|| fallback(name, args, head)),
             "FoldList" | "SequenceFoldList" => list(std::mem::take(&mut f.history)),
             "Accumulate" => {
                 let Expr::Call { head, .. } = &args[0] else {
@@ -182,7 +198,10 @@ pub(super) fn advance(
                     Expr::call(head.as_ref().clone(), values)
                 }
             }
-            _ => f.current.take().unwrap_or_else(|| residual(name, args)),
+            _ => f
+                .current
+                .take()
+                .unwrap_or_else(|| fallback(name, args, head)),
         };
         return Ok(Step::Return(result));
     }

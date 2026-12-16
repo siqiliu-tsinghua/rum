@@ -173,10 +173,11 @@ impl SuspendedCallDispatchPlan {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, FrameRootTrace)]
+/// Both public definition preparation and matcher reconstruction supply
+/// an already normalized argument vector.
+#[derive(Clone, Debug, PartialEq, Eq, FrameRootTrace)]
 pub(in crate::runtime) struct CallDispatchState {
-    raw_args: SharedArgs,
-    prepared_identity: Option<SharedArgs>,
+    prepared_identity: SharedArgs,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, FrameRootTrace)]
@@ -187,38 +188,10 @@ pub(in crate::runtime) struct PreparedDefinitionLookup<'a> {
 }
 
 impl CallDispatchState {
-    pub(in crate::runtime) fn new(raw_args: SharedArgs) -> Self {
-        Self {
-            raw_args,
-            prepared_identity: None,
-        }
-    }
-
     pub(in crate::runtime) fn from_prepared(prepared_args: SharedArgs) -> Self {
         Self {
-            raw_args: SharedArgs::default(),
-            prepared_identity: Some(prepared_args),
+            prepared_identity: prepared_args,
         }
-    }
-
-    pub(in crate::runtime) fn is_prepared(&self) -> bool {
-        self.prepared_identity.is_some()
-    }
-
-    pub(in crate::runtime) fn raw_args(&self) -> &SharedArgs {
-        &self.raw_args
-    }
-
-    #[inline]
-    pub(in crate::runtime) fn take_raw_args(&mut self) -> SharedArgs {
-        debug_assert!(self.prepared_identity.is_none());
-        std::mem::take(&mut self.raw_args)
-    }
-
-    #[inline]
-    pub(in crate::runtime) fn set_prepared_args(&mut self, prepared_args: SharedArgs) {
-        debug_assert!(self.prepared_identity.is_none());
-        self.prepared_identity = Some(prepared_args);
     }
 
     #[inline]
@@ -228,9 +201,7 @@ impl CallDispatchState {
 
     #[inline]
     pub(in crate::runtime) fn prepared_shared_args(&self) -> &SharedArgs {
-        self.prepared_identity
-            .as_ref()
-            .expect("call arguments should be prepared before this stage")
+        &self.prepared_identity
     }
 
     pub(in crate::runtime) fn prepared_definition_lookup<'a>(
@@ -246,7 +217,7 @@ impl CallDispatchState {
     }
 
     pub(in crate::runtime) fn into_final_shared_args(self) -> SharedArgs {
-        self.prepared_identity.unwrap_or(self.raw_args)
+        self.prepared_identity
     }
 }
 
@@ -609,12 +580,7 @@ impl EvalError {
 }
 
 impl Session {
-    #[cfg(test)]
     pub(in crate::runtime) fn empty() -> Self {
-        Self::empty_with_engine(vm::Engine::selected())
-    }
-
-    fn empty_with_engine(engine: vm::Engine) -> Self {
         Self {
             accounting_route: None,
             builtins: BuiltinSpecMap::default(),
@@ -715,18 +681,14 @@ impl Session {
             interrupt_poll_counter: 0,
             capability_policy: CapabilityPolicy::unrestricted(),
             value_q_effect_suppression_active: false,
-            engine,
+            engine: vm::Engine::default(),
         }
     }
+}
 
-    pub(in crate::runtime) fn configured_on(config: SessionConfig, engine: vm::Engine) -> Self {
-        let mut session = Self::empty_with_engine(engine);
-        session.apply_config(config);
-        session
-    }
-
-    pub(in crate::runtime) fn new_on(engine: vm::Engine) -> Self {
-        let mut session = Self::empty_with_engine(engine);
+impl Default for Session {
+    fn default() -> Self {
+        let mut session = Self::empty();
         // Attest only the trusted kernel registrations. Later installers and
         // downstream replacements each retain their own binding generation.
         session.bind_core_vm_builtins(|session| {
@@ -740,12 +702,6 @@ impl Session {
         crate::runtime::tests::install_test_file_io(&mut session);
 
         session
-    }
-}
-
-impl Default for Session {
-    fn default() -> Self {
-        Self::new_on(vm::Engine::selected())
     }
 }
 

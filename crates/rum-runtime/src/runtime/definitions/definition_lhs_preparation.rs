@@ -222,10 +222,10 @@ impl Session {
             return self.evaluate(prepared.lhs.clone());
         };
         let unevaluated_restore = outer_call.unevaluated_restore.as_ref().map(|restore| {
-            SuspendedUnevaluatedRestorePlan {
-                prepared_args: restore.prepared_args.clone(),
-                wrappers: restore.wrappers.clone(),
-            }
+            SuspendedUnevaluatedRestorePlan::freeze(
+                restore.prepared_args.clone(),
+                restore.wrappers.clone(),
+            )
         });
         self.resume_suspended_call_with_dispatch_plan(
             outer_call.head.clone(),
@@ -823,3 +823,21 @@ mod tests {
 
 mod vm;
 pub(in crate::runtime) use vm::{vm_contains_pattern, vm_definition_children};
+
+#[cfg(test)]
+impl PreparedDefinitionLhs {
+    /// Historical wire tests inspect the actual retained outer argument
+    /// state, including the pre-normalization wrapper positions.
+    pub(in crate::runtime) fn slot_fixture(self) -> PreparedCallArguments {
+        let call = self.outer_call.expect("fixture must capture an outer call");
+        PreparedCallArguments {
+            evaluated_args: call.prepared_args,
+            unevaluated_restore: call.unevaluated_restore.map(|restore| {
+                Box::new(UnevaluatedRestorePlan {
+                    prepared_args: restore.prepared_args,
+                    wrappers: restore.wrappers.to_vec(),
+                })
+            }),
+        }
+    }
+}

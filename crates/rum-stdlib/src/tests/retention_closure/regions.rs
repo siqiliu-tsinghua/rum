@@ -127,6 +127,60 @@ pub(super) fn definition_edges(source: &Source, f: &Function) -> Frontier {
     report
 }
 
+// Keep both original public option roots. The former fixed-point entry had
+// direct edges to cache, tracing, accounting and timing. The VM reaches these
+// through its instruction and receiver dispatch instead. Treat every surviving
+// side of the cut and every new return boundary as a root, even when a trait
+// call or method is rejected by the diagnostic traversal.
+pub(super) fn option_routes(source: &Source, roots: &[Id]) -> Frontier {
+    let mut origins = roots.to_vec();
+    for method in [
+        "cached_expr_is_evaluation_stable",
+        "push_evaluation_pass_trace",
+        "refresh_monitor_scope_display",
+        "emit_monitor_display",
+        "abandon_pending_suspension",
+        "ensure_accounting_shadow",
+        "resume_vm_with_input",
+        "resume_vm_slots",
+        "wake_vm_slots",
+        "wake_receivers",
+        "deliver_slot",
+        "evaluate_for_receiver",
+        "park_vm_caller_suffix",
+        "disarm_panicked_vm",
+        "insert_vm_boundary",
+        "vm_begin_package",
+        "resume_call_with_dispatch_plan",
+    ] {
+        origins.push(format!("{SESSION}::{method}"));
+    }
+    for path in [
+        "profiling::timing::record_profile_runtime_path_timing_adopted",
+        "profiling::timing::runtime_path_timing_start",
+        "profiling::timing::runtime_path_timing_start_adopted",
+        "profiling::timing::record_profile_runtime_path_timing_adopted_defer_pause",
+        "resolution::should_track_evaluation_cycle",
+        "suspension::typed::witness::slot_witness",
+        "vm::machine::Machine::queue_segment",
+        "vm::machine::Machine::retire_child",
+        "vm::boundary::Parked::wake",
+        "vm::boundary::Parked::abandon",
+        "vm::boundary::Parked::output_boundary",
+        "vm::cycles::Active::enter",
+        "vm::cycles::Active::insert",
+        "vm::cycles::Active::leave",
+    ] {
+        origins.push(format!("rum_runtime::runtime::{path}"));
+    }
+    for method in ["invoke", "Prepared::drive", "Prepared::next"] {
+        origins.push(format!(
+            "rum_stdlib::functional_ops::feedback::prepared::{method}"
+        ));
+    }
+    frontier(source, &origins)
+}
+
 // Diagnostic enumeration only. It cannot return a coverage certificate and
 // never treats visiting children of a rejected parent as admitting that parent.
 pub(super) fn frontier(source: &Source, roots: &[Id]) -> Frontier {
@@ -136,7 +190,7 @@ pub(super) fn frontier(source: &Source, roots: &[Id]) -> Frontier {
         .map(|id| {
             (
                 resolve::function(source, id)
-                    .expect("exact frontier root")
+                    .unwrap_or_else(|error| panic!("exact frontier root {id}: {error}"))
                     .clone(),
                 vec![id.clone()],
             )

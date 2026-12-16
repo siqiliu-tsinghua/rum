@@ -108,7 +108,8 @@ pub(super) fn emit(root: &Path, facts: &Facts, report: &Report) {
             .iter()
             .filter(|s| {
                 s.population == Population::Production
-                    && (s.caller.contains("::definitions::")
+                    && (s.caller.contains("::functional_ops::feedback::prepared::")
+                        || s.caller.contains("::definitions::")
                         || s.caller.contains("::kernel_data::association_data::")
                         || s.caller.contains("::kernel_data::control_data::")
                         || s.caller.contains("::kernel_data::rewrite_data::replace::")

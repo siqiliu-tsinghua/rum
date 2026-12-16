@@ -1,5 +1,5 @@
-//! In the forced lane require an independent walker. Check prefixes at each
-//! actual read as well as the complete response and the attempted store.
+//! D1 pins each per-read prefix, complete response and attempted store.
+//! Compare direct, waiting and stepped delivery as a separate live check.
 use super::{Expr, Session, SessionRequestError};
 use crate::oracle::support::session;
 use rum_runtime::{
@@ -98,6 +98,7 @@ fn run(
         assert_eq!(done.prints, case.prints);
         assert!(done.messages.is_empty());
     }
+    crate::oracle::frozen::installed(case.source, cancel, &done, &waits, &out);
     (done, waits, out)
 }
 
@@ -179,12 +180,6 @@ pub(super) fn check(lease: &LogicalProfileTestLease) {
                 let vm = session::new();
                 assert!(vm.vm_pause_handle().is_some());
                 let got = run(&case, vm, route, cancel, lease);
-                if route != Route::Stepped {
-                    let base = session::walker();
-                    assert!(base.vm_pause_handle().is_none());
-                    let walk = run(&case, base, route, cancel, lease);
-                    assert_eq!(walk, got, "{} {route:?} cancel={cancel:?}", case.source);
-                }
                 if let Some((done, waits, post)) = &paused {
                     assert_eq!(done, &got.0, "{} {route:?}", case.source);
                     assert_eq!(post, &got.2);
@@ -197,5 +192,5 @@ pub(super) fn check(lease: &LogicalProfileTestLease) {
             }
         }
     }
-    println!("installed VM and walker matched at each read, cancellation and terminal");
+    println!("installed VM matched D1 at each read, cancellation and terminal");
 }

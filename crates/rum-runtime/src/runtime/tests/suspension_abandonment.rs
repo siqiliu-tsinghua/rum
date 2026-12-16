@@ -528,6 +528,7 @@ fn abandonment_evaluates_only_withcleanup_cleanup_and_abandons_nested_input_lifo
          cleanupRan = 1; WithCleanup[InputString[\"nested cleanup: \"], \
          nestedCleanupRan = 1]; nestedLater = 1]",
     );
+    assert_eq!(session.pending_vm_cleanups(), (1, 1));
     let reason = AbandonReason::CancelledRequest;
     assert_eq!(session.abandon_pending_suspension(reason), reason);
     assert!(session.pending_input_request.is_none());
@@ -549,11 +550,33 @@ fn abandonment_evaluates_only_withcleanup_cleanup_and_abandons_nested_input_lifo
         &mut session,
         "WithCleanup[InputString[\"init: \"], initPrimary = 1, initCleanup = 1]",
     );
+    assert_eq!(session.pending_vm_cleanups(), (0, 1));
     abandon(&mut session, AbandonReason::CancelledRequest);
     assert_eq!(
         value(&mut session, "{initPrimary, initCleanup}"),
         "List[0, 1]"
     );
+
+    // The inner cleanup waits again. Its new owner must be abandoned
+    // before the old outer guard. Each guard runs exactly once, even when
+    // the ordinary suffix of either input would have overwritten the log.
+    session.eval_text("order = 0").unwrap();
+    suspend(
+        &mut session,
+        r#"
+        WithCleanup[
+            WithCleanup[InputString["primary"];order=91,
+                order={order,1};
+                WithCleanup[InputString["nested"];order=92,order={order,2}];
+                order=93],
+            order={order,3}]
+    "#,
+    );
+    assert_eq!(session.pending_vm_cleanups(), (2, 2));
+    abandon(&mut session, AbandonReason::CancelledRequest);
+    assert_eq!(value(&mut session, "order"), "List[List[List[0, 1], 2], 3]");
+    assert!(session.pending_suspension.is_none());
+    assert!(session.abandonment_worklist.is_empty());
 }
 
 #[test]

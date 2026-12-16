@@ -125,7 +125,7 @@ pub(super) fn transitions(facts: &Facts, report: &Report) -> Result<(), String> 
         return Err("S8: stage receipt missing".into());
     }
     println!(
-        "S8 TOTAL typed=70 typed_macros=40 witnessed_sites=37; four transport maps removed; modes unchanged; preflip remains refused"
+        "S8 TOTAL typed=62 typed_macros=38 witnessed_sites=29; four transport maps removed; modes unchanged; preflip remains refused"
     );
     Ok(())
 }

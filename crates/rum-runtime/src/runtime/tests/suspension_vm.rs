@@ -227,13 +227,8 @@ fn unsupported_patterns_heads_and_operands_are_rejected() {
 #[test]
 fn active_vm_bytes_transfer_to_pending_and_release_on_completion_and_cancel() {
     use crate::runtime::debug_tools::resources::{MemoryOwner, occurrence::session_breakdown};
-    let make = |vm: bool| {
-        let mut s = if vm {
-            Session::new_suspension_vm()
-        } else {
-            Session::new_legacy_walker()
-        };
-        assert_eq!(s.engine.enabled(), vm);
+    let make = || {
+        let mut s = Session::new();
         test_builtins::register_test_vm_template_builtins(&mut s);
         s.resource_limits.eval_memory_limit = Some(usize::MAX);
         s
@@ -241,10 +236,10 @@ fn active_vm_bytes_transfer_to_pending_and_release_on_completion_and_cancel() {
     let program =
         |n| format!(r#"f[0] := InputString["bottom"]; f[n_] := (f[Plus[n,-1]]; n); f[{n}]"#);
     let mut shallow_vm_peak = 0;
-    for vm in [false, true] {
+    for depth in [3, 5] {
         for cancel in [false, true] {
-            let mut s = make(vm);
-            let wait = s.eval_request(&program(5)).unwrap_err();
+            let mut s = make();
+            let wait = s.eval_request(&program(depth)).unwrap_err();
             assert!(matches!(
                 wait.error,
                 SessionRequestError::InputRequired { .. }
@@ -257,8 +252,8 @@ fn active_vm_bytes_transfer_to_pending_and_release_on_completion_and_cancel() {
             let total = s.accounting_route.as_ref().unwrap().total_bytes.unwrap();
             assert_eq!(snapshot.total().ceiling_bytes(), total);
             let peak = s.peak_memory_proxy_bytes.get();
-            if vm {
-                shallow_vm_peak = peak;
+            if depth == 5 {
+                shallow_vm_peak = shallow_vm_peak.max(peak);
             }
             if cancel {
                 s.request_cancel_handle().cancel();
@@ -268,7 +263,7 @@ fn active_vm_bytes_transfer_to_pending_and_release_on_completion_and_cancel() {
             } else {
                 assert_eq!(
                     s.resume_eval_request_with_input("done").unwrap().value,
-                    Expr::small_integer(5)
+                    Expr::small_integer(depth)
                 );
             }
             s.assert_maintained_memory_accounting();
@@ -278,14 +273,14 @@ fn active_vm_bytes_transfer_to_pending_and_release_on_completion_and_cancel() {
             );
             assert_eq!(s.engine.active_bytes(), 0);
             println!(
-                "vm={vm} cancel={cancel} waiting_total={total} pending={pending} peak={peak} released_total={}",
+                "depth={depth} cancel={cancel} waiting_total={total} pending={pending} peak={peak} released_total={}",
                 s.current_memory_proxy_bytes_for_test()
             );
         }
     }
     // The same source fits through depth five. More live calls must exhaust a
     // ceiling above that measured peak before reaching the new bottom prompt.
-    let mut s = make(true);
+    let mut s = make();
     s.resource_limits.eval_memory_limit = Some(shallow_vm_peak + 4096);
     let done = s.eval_request(&program(24)).unwrap();
     assert_eq!(done.termination, Some(EvalTerminationReason::MemoryLimit));

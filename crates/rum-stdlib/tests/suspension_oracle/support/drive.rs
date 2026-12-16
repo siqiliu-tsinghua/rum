@@ -29,13 +29,48 @@ pub fn execute_planned(
     queued: bool,
     expected: Option<&[(rum_runtime::RuntimeInputKind, String)]>,
 ) -> Result<Run, Rejection> {
+    execute_with_breakpoint(s, source, answers, queued, expected, false)
+}
+
+pub fn start(s: &mut Session, source: &str, breakpoint: bool) -> Output {
+    if breakpoint {
+        s.vm_pause_handle().unwrap().request_pause();
+    }
+    let result = s.eval_request(source);
+    after_entry(s, result, breakpoint)
+}
+
+pub fn after_entry(s: &mut Session, result: Output, breakpoint: bool) -> Output {
+    if !breakpoint {
+        return result;
+    }
+    let wait = result.expect_err("subject did not reach the entry breakpoint");
+    assert_eq!(wait.error, SessionRequestError::Paused);
+    assert!(s.vm_paused() && s.pending_input_request().is_none());
+    let result = s.resume_paused_vm_request(false);
+    observe::prefix(
+        &Observation::from_output(&Err(wait)),
+        &Observation::from_output(&result),
+    )
+    .unwrap();
+    result
+}
+
+pub fn execute_with_breakpoint(
+    s: &mut Session,
+    source: &str,
+    answers: &[&str],
+    queued: bool,
+    expected: Option<&[(rum_runtime::RuntimeInputKind, String)]>,
+    breakpoint: bool,
+) -> Result<Run, Rejection> {
     let _fault_check = super::faults::Check::new(s);
     if queued {
         for answer in answers {
             s.queue_input_response(*answer);
         }
     }
-    let mut output = s.eval_request(source);
+    let mut output = start(s, source, breakpoint);
     let mut requests = Vec::new();
     let mut previous = None;
     let mut pauses = Vec::new();

@@ -62,7 +62,7 @@ fn restore(caller: &mut Session, _: &Expr, args: &SharedArgs) -> Result<Expr, Ev
     let twice = args[0].to_string() == "2";
     let builder = HostSession::builder();
     let builder = {
-        let vm = caller.vm_pause_handle().is_some();
+        assert!(caller.vm_pause_handle().is_some());
         // restore_from_bytes rebuilds its session and reruns the installer.
         // Pin the fresh inner session before installing its typed observer.
         let providers = crate::HostConfig::default();
@@ -72,12 +72,8 @@ fn restore(caller: &mut Session, _: &Expr, args: &SharedArgs) -> Result<Expr, Ev
                 use super::super::support::session;
 
                 let config = s.configuration();
-                *s = if vm {
-                    session::forced()
-                } else {
-                    session::walker()
-                };
-                // Both factories install core and seed the outer oracle. The
+                *s = session::new();
+                // The caller's seeded log must be cleared. The
                 // snapshot must supply its own log in the new host session.
                 let cleared = s
                     .eval_request("ClearAll[Global`log,Global`probe];ValueQ[Global`log]")
@@ -87,7 +83,7 @@ fn restore(caller: &mut Session, _: &Expr, args: &SharedArgs) -> Result<Expr, Ev
                 s.apply_config(config);
                 s.set_file_io(providers.file_io.clone());
                 s.set_entropy_source(providers.entropy_source.clone());
-                assert_eq!(s.vm_pause_handle().is_some(), vm);
+                assert!(s.vm_pause_handle().is_some());
             })
     };
     let mut s = builder.with_builtin_installer(install_observer).build();

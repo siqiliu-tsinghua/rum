@@ -21,7 +21,7 @@ fn original_comparison_descriptors_agree_across_engines() {
 #[test]
 fn decorated_orders_can_pause_again_in_the_comparator() {
     use super::descriptors::{Checks, Fixture, Pause, accept};
-    use super::vm_family::{cancel_at, forced};
+    use super::vm_family::cancel_at;
     for (name, data, expected) in [
         ("SortBy", "{2,1,3}", "List[1, 2, 3]"),
         (
@@ -51,14 +51,17 @@ fn decorated_orders_can_pause_again_in_the_comparator() {
                 answer: "ok".into(),
             });
         }
-        f.new_session = Some(super::support::session::walker);
+        f.breakpoint = false;
         let mut vm = f.clone();
-        vm.new_session = Some(forced);
+        vm.breakpoint = true;
         for (i, _) in f.pauses.iter().enumerate() {
             assert_eq!(cancel_at(&f, i), cancel_at(&vm, i), "{name} cancel {i}");
         }
         let w = accept(&f, Checks::ALL).unwrap();
         let v = accept(&vm, Checks::ALL).unwrap();
+        if name == "SortBy" {
+            super::frozen::negative_controls(&f, &w);
+        }
         assert_eq!(
             (w.observation, w.log, w.projections, w.pauses),
             (v.observation, v.log, v.projections, v.pauses),
@@ -78,20 +81,21 @@ fn enabled_trace_prefixes_match_at_each_family_descriptor() {
             continue;
         }
         let mut fixture = (d.factory)(d.entry, Variant::Middle);
-        fixture.configure = |s| s.enable_tracing(true);
+        fixture.trace_replay = true;
+        fixture.configure = |_| {};
         // The original run pins an empty trace with tracing off. In this
-        // additional run the walker supplies the exact, nonempty prefixes.
+        // additional run D1 pins the exact, nonempty prefixes.
         fixture.pause_trace = None;
-        fixture.new_session = Some(super::support::session::walker);
-        let walker =
-            accept(&fixture, Checks::ALL).unwrap_or_else(|e| panic!("walker {}: {e:?}", d.id));
-        fixture.pause_trace = Some(walker.pauses.iter().map(|p| p.trace.clone()).collect());
-        fixture.new_session = Some(super::vm_family::forced);
+        fixture.breakpoint = false;
+        let direct =
+            accept(&fixture, Checks::ALL).unwrap_or_else(|e| panic!("direct {}: {e:?}", d.id));
+        fixture.pause_trace = Some(direct.pauses.iter().map(|p| p.trace.clone()).collect());
+        fixture.breakpoint = true;
         let vm = accept(&fixture, Checks::ALL).unwrap_or_else(|e| panic!("VM {}: {e:?}", d.id));
-        assert_eq!(walker.observation, vm.observation, "{}", d.id);
-        assert_eq!(walker.pauses, vm.pauses, "{}", d.id);
-        assert_eq!(walker.log, vm.log, "{}", d.id);
-        assert_eq!(walker.projections, vm.projections, "{}", d.id);
+        assert_eq!(direct.observation, vm.observation, "{}", d.id);
+        assert_eq!(direct.pauses, vm.pauses, "{}", d.id);
+        assert_eq!(direct.log, vm.log, "{}", d.id);
+        assert_eq!(direct.projections, vm.projections, "{}", d.id);
         descriptors += 1;
     }
     assert_eq!(descriptors, 202);
@@ -159,25 +163,26 @@ fn two_wakes_and_stepped_inlets_preserve_trace_and_post_state() {
             continue;
         }
         let mut f = (d.factory)(d.entry, Variant::Twice);
-        f.configure = |s| s.enable_tracing(true);
+        f.trace_replay = true;
+        f.configure = |_| {};
         f.pause_trace = None;
-        f.new_session = Some(session::walker);
-        let walker = accept(&f, Checks::ALL).unwrap_or_else(|e| panic!("walker {}: {e:?}", d.id));
-        assert_eq!(walker.pauses.len(), f.pauses.len(), "{}", d.id);
-        assert!(walker.pauses.len() >= 2, "{}", d.id);
-        assert!(!walker.observation.trace.is_empty(), "{}", d.id);
-        f.pause_trace = Some(walker.pauses.iter().map(|p| p.trace.clone()).collect());
-        f.new_session = Some(session::forced);
+        f.breakpoint = false;
+        let direct = accept(&f, Checks::ALL).unwrap_or_else(|e| panic!("direct {}: {e:?}", d.id));
+        assert_eq!(direct.pauses.len(), f.pauses.len(), "{}", d.id);
+        assert!(direct.pauses.len() >= 2, "{}", d.id);
+        assert!(!direct.observation.trace.is_empty(), "{}", d.id);
+        f.pause_trace = Some(direct.pauses.iter().map(|p| p.trace.clone()).collect());
+        f.breakpoint = true;
         let vm = accept(&f, Checks::ALL).unwrap_or_else(|e| panic!("VM {}: {e:?}", d.id));
-        assert_eq!(walker.observation, vm.observation, "{}", d.id);
-        assert_eq!(walker.pauses, vm.pauses, "{}", d.id);
-        assert_eq!(walker.log, vm.log, "{}", d.id);
-        assert_eq!(walker.projections, vm.projections, "{}", d.id);
+        assert_eq!(direct.observation, vm.observation, "{}", d.id);
+        assert_eq!(direct.pauses, vm.pauses, "{}", d.id);
+        assert_eq!(direct.log, vm.log, "{}", d.id);
+        assert_eq!(direct.projections, vm.projections, "{}", d.id);
 
         for stop in 0..f.pauses.len() {
-            f.new_session = Some(session::walker);
+            f.breakpoint = false;
             let reference = super::vm_family::cancel_at(&f, stop);
-            f.new_session = Some(session::forced);
+            f.breakpoint = true;
             assert_eq!(
                 super::vm_family::cancel_at(&f, stop),
                 reference,
@@ -201,18 +206,18 @@ fn two_wakes_and_stepped_inlets_preserve_trace_and_post_state() {
         assert!(steps > 1, "{}", d.id);
         assert_eq!(
             Observation::from_output(&result),
-            walker.observation,
+            direct.observation,
             "{}",
             d.id
         );
         session::empty_queue(&mut s).unwrap();
         assert_eq!(
             s.eval_request("Global`log").unwrap().value,
-            walker.log,
+            direct.log,
             "{}",
             d.id
         );
-        for (src, expected) in f.projections.iter().zip(walker.projections) {
+        for (src, expected) in f.projections.iter().zip(direct.projections) {
             assert_eq!(s.eval_request(src).unwrap().value, expected, "{}", d.id);
         }
         session::fresh(&mut s).unwrap();

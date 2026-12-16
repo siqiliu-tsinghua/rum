@@ -64,13 +64,17 @@ pub(super) fn transitions(facts: &Facts, report: &Report) -> Result<(), String> 
             site.population == Population::Production && site.name == "resume_typed_or_suspend"
         })
         .count();
-    if typed != 100 || macros != 48 || by_id["G15-C1"][3] != "implemented" {
+    let witnessed = receipts
+        .iter()
+        .filter(|r| r[0] == "M" && r[3] == "typed" && r[6] == "witnessed")
+        .count();
+    if typed != 92 || witnessed != 50 || macros != 46 || by_id["G15-C1"][3] != "implemented" {
         return Err(format!(
-            "G15-C1: expected typed=100 and typed_macros=48, got {typed}/{macros}"
+            "G15-C1: expected typed=92 and typed_macros=46 and witnessed=50, got {typed}/{macros}/{witnessed}"
         ));
     }
     println!(
-        "G15-C1 TOTAL implementations=611 typed=100 typed_macros=48 witnessed_sites=57; two new Expr -> Expr frames; global modes unchanged"
+        "G15-C1 TOTAL implementations=578 typed=92 typed_macros=46 witnessed_sites=50; two new Expr -> Expr frames; global modes unchanged"
     );
     Ok(())
 }

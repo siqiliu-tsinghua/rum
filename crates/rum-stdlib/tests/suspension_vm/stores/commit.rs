@@ -4,7 +4,7 @@ use super::*;
 
 #[test]
 fn table_prefix_cannot_hide_an_unsupported_tag_behind_temporary_protection() {
-    let mut s = session(true);
+    let mut s = session();
     s.eval_request("t /: keep[t] := 5").unwrap();
     let before = s.eval_request("UpValues[t]").unwrap().value;
     let source = r#"UpValues[t]={
@@ -48,7 +48,7 @@ fn late_protection_and_bad_selector_do_not_publish_the_rhs() {
         ),
     ] {
         let source = format!("{lhs}=(hits=hits+1;8)");
-        let mut s = session(true);
+        let mut s = session();
         s.eval_request("hits=0").unwrap();
         let before = s.eval_request(init).unwrap();
         let wait = s.eval_request(&source).unwrap_err();
@@ -77,7 +77,7 @@ fn association_owner_is_checked_on_both_sides_of_the_read() {
         ("AssociateTo[f[1],b->2]", "AssociateTo", "wrsym"),
         ("KeyDropFrom[f[1],a]", "Set", "write"),
     ] {
-        let mut s = session(true);
+        let mut s = session();
         s.eval_request(r#"f[1]:=(InputString["read"];Protect[f];<|a->1|>)"#)
             .unwrap();
         let before = s.eval_request("DownValues[f]").unwrap().value;
@@ -104,7 +104,7 @@ fn association_owner_is_checked_on_both_sides_of_the_read() {
 
 #[test]
 fn a_changed_outer_hold_plan_stops_before_the_read_or_store() {
-    let mut s = session(true);
+    let mut s = session();
     s.eval_request(r#"f[1]:=(InputString["forbidden"];<|a->1|>)"#)
         .unwrap();
     let before = s.eval_request("DownValues[f]").unwrap().value;
@@ -130,8 +130,8 @@ fn a_changed_outer_hold_plan_stops_before_the_read_or_store() {
 
 #[test]
 fn removed_positional_owner_is_rechecked_after_the_last_selector() {
-    for vm in [false, true] {
-        let mut s = session(vm);
+    for breakpoint in [false, true] {
+        let mut s = delivery(breakpoint);
         s.enable_tracing(false);
         s.eval_request("data={{1,2}};alias=data;seen=0").unwrap();
         let mut output = s.eval_request(

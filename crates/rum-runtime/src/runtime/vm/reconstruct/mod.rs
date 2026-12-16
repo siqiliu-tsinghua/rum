@@ -410,6 +410,14 @@ impl Reconstruction {
             }
             Work::SwitchSubject(args) => {
                 let value = pop(values, self.base)?;
+                #[cfg(feature = "test-continuation-slots")]
+                {
+                    use super::oracle::local_reader;
+                    local_reader::consumed(local_reader::Reader::Switch(
+                        self.base,
+                        self.work.len(),
+                    ));
+                }
                 self.switch(s, args, value, 1, values);
             }
             Work::SwitchChoice(args, subject, index) => {
@@ -420,6 +428,14 @@ impl Reconstruction {
                 }
             }
             Work::ArrayLeaves(test, leaves, i) => {
+                #[cfg(feature = "test-continuation-slots")]
+                if i == 0 && values.len() > self.base {
+                    use super::oracle::local_reader;
+                    local_reader::consumed(local_reader::Reader::ArrayRank(
+                        self.base,
+                        self.work.len(),
+                    ));
+                }
                 if !is_system_symbol_name(&pop(values, self.base)?, "True") {
                     values.push(boolean(false));
                 } else if let (Some(f), Some(leaf)) = (&test, leaves.get(i)) {
@@ -657,5 +673,21 @@ mod layout_tests {
         // 2026-12-15 D1: large Work payloads are boxed; Walking keeps 368.
         assert_eq!(size_of::<Work>(), 96);
         assert_eq!(size_of::<collect::Walking>(), 368);
+    }
+}
+
+#[cfg(feature = "test-continuation-slots")]
+impl Reconstruction {
+    pub(super) fn pending_local_reader(&self) -> Option<super::oracle::local_reader::Reader> {
+        use super::oracle::local_reader::Reader;
+        self.work
+            .iter()
+            .enumerate()
+            .rev()
+            .find_map(|(index, work)| match work {
+                Work::SwitchSubject(_) => Some(Reader::Switch(self.base, index)),
+                Work::ArrayLeaves(_, _, 0) => Some(Reader::ArrayRank(self.base, index)),
+                _ => None,
+            })
     }
 }

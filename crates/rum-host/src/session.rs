@@ -1,5 +1,5 @@
 use rum_core::{Atom, Expr};
-use rum_runtime::{CapabilityPolicy, RequestCancelHandle, Session, SessionConfig};
+use rum_runtime::{CapabilityPolicy, RequestCancelHandle, Session};
 use std::any::Any;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
@@ -19,6 +19,8 @@ use crate::model::{
 
 #[path = "session/vm.rs"]
 mod vm;
+#[cfg(test)]
+pub(crate) use vm::assert_missing_debugger_handle_fails_before_the_request;
 pub use vm::{HostVmOutcome, HostVmSession};
 
 /// Builder for [`HostSession`].
@@ -87,20 +89,7 @@ impl HostSessionBuilder {
 
     /// Builds a new host session from the builder configuration.
     pub fn build(self) -> HostSession {
-        self.build_with(Session::with_config)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn build_legacy_for_test(self) -> HostSession {
-        self.build_with(|config| {
-            let mut session = Session::new_legacy_walker();
-            session.apply_config(config);
-            session
-        })
-    }
-
-    fn build_with(self, construct: fn(SessionConfig) -> Session) -> HostSession {
-        let session = HostSession::build_inner_session(&self.config, construct);
+        let session = HostSession::build_inner_session(&self.config);
         let install_core_builtins = self.config.install_core_builtins;
 
         HostSession {
@@ -179,13 +168,9 @@ impl HostSession {
         HostSessionBuilder::new()
     }
 
-    fn build_inner_session(
-        config: &HostConfig,
-        construct: fn(SessionConfig) -> Session,
-    ) -> Session {
-        // Both constructors start empty. Only the optional installer below
-        // supplies a catalog, before any downstream overrides.
-        let mut session = construct(config.runtime_config());
+    fn build_inner_session(config: &HostConfig) -> Session {
+        // Only the optional installer supplies a catalog, before any overrides.
+        let mut session = Session::with_config(config.runtime_config());
         session.set_file_io(config.file_io.clone());
         session.set_entropy_source(config.entropy_source.clone());
 
@@ -211,7 +196,7 @@ impl HostSession {
     /// poisoned by a caught panic, reset clears the poisoned flag.
     /// Dropping a suspended request during reset runs no guest cleanup.
     pub fn reset(&mut self) {
-        self.session = Self::build_inner_session(&self.config, Session::with_config);
+        self.session = Self::build_inner_session(&self.config);
         self.poisoned = false;
         self.owns_eval_timeout = false;
     }

@@ -28,11 +28,18 @@ pub(in crate::runtime) struct BeginPackageRollback {
 }
 
 #[derive(Clone, rum_derive::FrameRootTrace)]
-pub(in crate::runtime) struct BeginPackageDependencyFrame {
+pub(in crate::runtime) struct Dependencies {
     pub(super) config: Arc<BeginPackageConfig>,
     pub(super) dependency: usize,
     pub(super) begin_result: Expr,
     pub(super) rollback: BeginPackageRollback,
+}
+
+/// The native inlet retains only its cursor. A canonical VM load stores the
+/// cursor in Loader and arms its rollback separately on the VM scope stack.
+#[derive(rum_derive::FrameRootTrace)]
+struct BeginPackageDependencyFrame {
+    state: Dependencies,
 }
 impl SuspensionFrame for BeginPackageDependencyFrame {
     fn resume(
@@ -40,7 +47,7 @@ impl SuspensionFrame for BeginPackageDependencyFrame {
         session: &mut Session,
         outcome: Result<Expr, EvalError>,
     ) -> FrameAction {
-        let mut state = self.as_ref().clone();
+        let mut state = self.state.clone();
         let result = match session.finish_begin_package_dependency(&mut state, outcome) {
             Ok(true) => session.drive_begin_package_dependencies(state),
             Ok(false) => Ok(system_expr("$Failed")),
@@ -51,27 +58,10 @@ impl SuspensionFrame for BeginPackageDependencyFrame {
 }
 impl FrameAbandon for BeginPackageDependencyFrame {
     fn abandon(self: Arc<Self>, context: &mut AbandonmentContext<'_>) -> FrameAbandonAction {
-        context.rollback_begin_package_dependency(&self.rollback);
+        context.rollback_begin_package_dependency(&self.state.rollback);
         FrameAbandonAction::Discard
     }
 }
-
-#[derive(rum_derive::FrameRootTrace, rum_derive::PureFrameAbandon)]
-pub(in crate::runtime) struct DeclaredStubLoadFrame {
-    pub(in crate::runtime) symbol: Symbol,
-}
-impl SuspensionFrame for DeclaredStubLoadFrame {
-    fn resume(
-        self: Arc<Self>,
-        session: &mut Session,
-        outcome: Result<Expr, EvalError>,
-    ) -> FrameAction {
-        FrameAction::complete(
-            outcome.and_then(|value| session.finish_declared_stub_load(self.symbol, value)),
-        )
-    }
-}
-
 impl Session {
     pub(super) fn finish_guest_needs(
         &mut self,
@@ -95,12 +85,12 @@ impl Session {
 
     pub(super) fn drive_begin_package_dependencies(
         &mut self,
-        mut state: BeginPackageDependencyFrame,
+        mut state: Dependencies,
     ) -> Result<Expr, EvalError> {
         while let Some(context) = state.config.dependencies.get(state.dependency) {
             let outcome = self.eval_needs(&[Expr::string(context.clone())]);
             if matches!(outcome, Err(EvalError::InputRequired { .. })) {
-                crate::resume_or_suspend!(insert self, state);
+                crate::resume_or_suspend!(insert self, BeginPackageDependencyFrame { state });
                 return outcome;
             }
             if !self.finish_begin_package_dependency(&mut state, outcome)? {
@@ -115,7 +105,7 @@ impl Session {
 
     pub(super) fn finish_begin_package_dependency(
         &mut self,
-        state: &mut BeginPackageDependencyFrame,
+        state: &mut Dependencies,
         outcome: Result<Expr, EvalError>,
     ) -> Result<bool, EvalError> {
         match outcome {

@@ -1,7 +1,7 @@
 //! A retired input has a real child owner. Only frames above the nearest
 //! discard boundary belong to that owner. Caller scopes stay on the machine.
 use super::{
-    boundary::{Boundary, BoundaryFrame},
+    boundary::Boundary,
     frames::Frame,
     machine::Machine,
     scope::{Next, Phase},
@@ -28,7 +28,7 @@ struct Checkpoint {
 }
 
 // The host print sink is opaque, just as it is on Session. All kernel roots
-// displaced by the trial are in the same snapshot restored by the walker.
+// displaced by the trial live in the snapshot until rollback.
 impl FrameRootTrace for Checkpoint {
     fn trace_roots(&self, visitor: &mut dyn FrameRootVisitor) {
         self.snapshot.trace_roots(visitor);
@@ -152,7 +152,7 @@ impl Machine {
         }
         #[cfg(test)]
         if let Some(key) = self.direct_input_listener(s) {
-            crate::resume_or_suspend!(insert s, BoundaryFrame {payload: Boundary::Scope(super::scope::Retirement::Observed(key), None)});
+            Boundary::Scope(super::scope::Retirement::Observed(key), None).park(s);
         }
         self.detach_above(s, index + 1);
         let Some(Frame::Scope(scope)) = self.pop_frame() else {
@@ -202,7 +202,7 @@ impl Machine {
                             s.evaluation_depth
                                 .restore(self.projected_depth(index).unwrap_or(caller.get()));
                             let stack = self.projected_prefix(index);
-                            crate::resume_or_suspend!(insert s, BoundaryFrame { payload: Boundary::Scope(guard,stack) });
+                            Boundary::Scope(guard, stack).park(s);
                             s.evaluation_depth = caller;
                         }
                     }

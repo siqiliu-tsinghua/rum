@@ -10,7 +10,6 @@ categories.workspace = true
 description = "Standard library builtin implementations and catalog specs for rum sessions."
 
 [features]
-suspension-vm = ["rum-runtime/suspension-vm"]
 default = ["hash"]
 hash = ["dep:sha2", "dep:sha1", "dep:md-5", "dep:crc32fast"]
 
@@ -26,6 +25,6 @@ sha2 = { workspace = true, optional = true }
 [dev-dependencies]
 proc-macro2 = { version = "1", features = ["span-locations"] }
 quote = "1"
-rum-runtime = { path = "../rum-runtime", features = ["suspension-vm", "test-builtin-memory-growth", "test-continuation-slots"] }
+rum-runtime = { path = "../rum-runtime", features = ["test-builtin-memory-growth", "test-continuation-slots"] }
 sha2.workspace = true
 syn = { version = "2", features = ["full", "visit"] }

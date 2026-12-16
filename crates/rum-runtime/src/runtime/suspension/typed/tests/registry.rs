@@ -34,27 +34,53 @@ fn registry_modes_are_fixed_per_slot_type() {
 #[test]
 fn prepared_arguments_roundtrip_and_match_the_existing_finalizer_wire() {
     let mut session = crate::runtime::test_builtins::session_with_test_control_builtins();
-    for (source, count, restored) in [
-        ("f[]", 0, false),
-        ("f[one, two]", 2, false),
-        ("f[Unevaluated[kept], two]", 2, true),
-        ("f[Sequence[one, two], three]", 3, false),
+    use crate::runtime::kernel_api::PreparedDefinitionLhsContinuation;
+    // Feed the real prepared-definition receiver through the historical
+    // finalizer and pin every field to the captured pre-cut wire.
+    for (source, count, restored, expected) in [
+        (
+            "f[]",
+            0,
+            false,
+            "InternalContinuationPreparedCallArguments[List[], List[]]",
+        ),
+        (
+            "f[one, two]",
+            2,
+            false,
+            "InternalContinuationPreparedCallArguments[List[one, two], List[]]",
+        ),
+        (
+            "f[Unevaluated[kept], two]",
+            2,
+            true,
+            "InternalContinuationPreparedCallArguments[List[kept, two], List[InternalContinuationUnevaluatedRestore[0, Unevaluated[kept]]]]",
+        ),
+        (
+            "f[Sequence[one, two], three]",
+            3,
+            false,
+            "InternalContinuationPreparedCallArguments[List[one, two, three], List[]]",
+        ),
         (
             "f[Sequence[], Unevaluated[kept], Sequence[one, two]]",
             3,
             true,
+            "InternalContinuationPreparedCallArguments[List[kept, one, two], List[InternalContinuationUnevaluatedRestore[0, Unevaluated[kept]]]]",
         ),
     ] {
-        let Expr::Call { head, args } = session.lower_text(source).unwrap() else {
-            panic!("fixture call")
-        };
-        let prepared = session
-            .prepare_arguments_for_call_with_unevaluated_restore(
-                head.as_ref().clone(),
-                Default::default(),
-                args,
+        let lhs = session.lower_text(source).unwrap();
+        let captured = session
+            .prepare_definition_lhs_for_consumer(
+                lhs,
+                PreparedDefinitionLhsContinuation::new(
+                    |_, lhs, _| Ok(prepared_slot_finalizer_fixture(&lhs.slot_fixture())),
+                    Default::default(),
+                ),
             )
             .unwrap();
+        assert_eq!(captured.to_string(), expected, "{source}");
+        let prepared = PreparedCallArguments::old_decode(captured, CodecKey::new()).unwrap();
         assert_eq!(prepared.evaluated_args.len(), count, "{source}");
         assert_eq!(prepared.unevaluated_restore.is_some(), restored, "{source}");
         let expected_args = prepared.evaluated_args.clone();

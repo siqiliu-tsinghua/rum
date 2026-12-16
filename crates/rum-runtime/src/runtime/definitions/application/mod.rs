@@ -98,10 +98,7 @@ impl Session {
             self.push_accounted_trace_events(event.clone(), depth);
         }
 
-        if self.schedule_vm_monitor_event(&event) {
-            return;
-        }
-        self.handle_monitor_trace_event(&event);
+        self.vm_monitor_event(&event);
     }
 }
 

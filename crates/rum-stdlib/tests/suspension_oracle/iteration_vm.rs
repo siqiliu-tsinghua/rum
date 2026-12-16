@@ -29,17 +29,18 @@ fn traced_loop_and_lazy_prefixes_match_at_each_descriptor() {
             continue;
         }
         let mut fixture = (d.factory)(d.entry, Variant::Middle);
-        fixture.configure = |s| s.enable_tracing(true);
+        fixture.trace_replay = true;
+        fixture.configure = |_| {};
         fixture.pause_trace = None;
-        fixture.new_session = Some(super::support::session::walker);
-        let walker =
-            accept(&fixture, Checks::ALL).unwrap_or_else(|e| panic!("walker {}: {e:?}", d.id));
-        fixture.new_session = Some(super::vm_family::forced);
+        fixture.breakpoint = false;
+        let direct =
+            accept(&fixture, Checks::ALL).unwrap_or_else(|e| panic!("direct {}: {e:?}", d.id));
+        fixture.breakpoint = true;
         let vm = accept(&fixture, Checks::ALL).unwrap_or_else(|e| panic!("VM {}: {e:?}", d.id));
-        for (w, v) in walker
+        for (w, v) in direct
             .pauses
             .iter()
-            .chain([&walker.observation])
+            .chain([&direct.observation])
             .zip(vm.pauses.iter().chain([&vm.observation]))
         {
             // Report the first differing trace event, including an early end.
@@ -48,8 +49,8 @@ fn traced_loop_and_lazy_prefixes_match_at_each_descriptor() {
             }
             assert_eq!(w, v, "{}", d.id);
         }
-        assert_eq!(walker.log, vm.log, "{}", d.id);
-        assert_eq!(walker.projections, vm.projections, "{}", d.id);
+        assert_eq!(direct.log, vm.log, "{}", d.id);
+        assert_eq!(direct.projections, vm.projections, "{}", d.id);
         count += 1;
     }
     assert_eq!(count, 32);

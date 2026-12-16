@@ -53,44 +53,6 @@ impl Session {
         outcome
     }
 
-    pub(in crate::runtime) fn handle_monitor_trace_event(&mut self, event: &TraceEvent) {
-        if self.monitor_scopes.is_empty() || !self.monitor_callbacks_enabled {
-            return;
-        }
-
-        let scopes = self.monitor_scopes.clone();
-        self.monitor_callbacks_enabled = false;
-
-        for (index, scope) in scopes.into_iter().enumerate() {
-            self.refresh_monitor_scope_display(index);
-
-            if let Some(callback) = scope.step_monitor {
-                self.run_monitor_callback_best_effort(callback);
-            }
-
-            if matches!(event, TraceEvent::EvaluationPass { .. }) {
-                if let Some(callback) = scope.evaluation_monitor {
-                    self.run_monitor_callback_best_effort(callback);
-                }
-            }
-        }
-
-        self.monitor_callbacks_enabled = true;
-    }
-
-    fn run_monitor_callback_best_effort(&mut self, callback: Expr) {
-        if self.abandonment_active {
-            return;
-        }
-        match self.evaluate(callback) {
-            Ok(_) => {}
-            Err(EvalError::InputRequired { .. }) => {
-                self.abandon_pending_suspension(AbandonReason::HelperBestEffortDiscard);
-            }
-            Err(_) => {}
-        }
-    }
-
     fn refresh_monitor_scope_display(&mut self, index: usize) {
         if self.abandonment_active {
             return;

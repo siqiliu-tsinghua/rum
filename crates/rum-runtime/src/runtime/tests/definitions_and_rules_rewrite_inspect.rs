@@ -133,3 +133,37 @@ fn inspect_rewrite_rules_can_suspend_and_resume_with_host_input() {
             .collect::<Vec<_>>()
     );
 }
+
+#[test]
+fn suspended_rule_inspection_retires_the_cursor_at_each_reply() {
+    use crate::runtime::suspension::AbandonReason;
+    for stop in 0..=2 {
+        let mut s = session_with_test_control_builtins();
+        s.eval_text("seen=0").unwrap();
+        let source = r#"(seen=1; InputString["a"]; seen=2; InputString["b"]; seen=3; {x_Integer -> 9, y_ :> y})"#;
+        let expr = s.lower_text(source).unwrap();
+        let mut result = s.inspect_rewrite_rules(expr);
+        for (index, prompt) in ["a", "b"].iter().enumerate() {
+            assert!(
+                matches!(&result, Err(EvalError::InputRequired { request }) if request.prompt == *prompt),
+                "{result:?}"
+            );
+            if index == stop {
+                s.abandon_pending_suspension(AbandonReason::CancelledRequest);
+                break;
+            }
+            result = s.resume_inspect_rewrite_rules_with_input("answer");
+        }
+        if stop == 2 {
+            let rules = result.unwrap().unwrap();
+            assert_eq!(rules.len(), 2);
+            assert_eq!(rules[0].rhs.to_string(), "9");
+            assert_eq!(rules[1].rhs.to_string(), "y");
+        }
+        assert!(s.pending_input_request().is_none());
+        assert_eq!(
+            s.eval_text("seen").unwrap().value.to_string(),
+            (stop + 1).to_string()
+        );
+    }
+}

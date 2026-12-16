@@ -7,7 +7,6 @@ use crate::runtime::profiling::logical::{
 use std::sync::Mutex;
 
 mod arena;
-mod prepared;
 #[cfg(test)]
 mod tests;
 use arena::Arena;
@@ -38,8 +37,7 @@ struct Cell {
 }
 enum Kind {
     Guest,
-    PreparedGuest(Arc<ProfileBoundary>),
-    EvaluationReturn,
+    CheckedValue,
     Boundary(Arc<ProfileBoundary>),
     DownValuesBoundary(Box<DownValuesView>),
 }
@@ -91,7 +89,7 @@ impl DownValuesView {
                 && data.belongs(root, self.consumer)
                 && data
                     .cell(self.consumer)
-                    .is_some_and(|cell| matches!(cell.kind, Kind::Guest | Kind::PreparedGuest(_)))
+                    .is_some_and(|cell| matches!(cell.kind, Kind::Guest))
         });
         if !ordered {
             boundary.epoch.fault();
@@ -204,8 +202,8 @@ impl ProfileQueue {
                     return;
                 }
                 let cell = Cell {
-                    kind: if matches!(entry, EntryRef::EvaluationReturn) {
-                        Kind::EvaluationReturn
+                    kind: if entry.is_check() {
+                        Kind::CheckedValue
                     } else {
                         Kind::Guest
                     },
@@ -282,9 +280,9 @@ impl ProfileQueue {
         if after.is_some_and(|id| !data.belongs(*root, id))
             || before.is_some_and(|id| {
                 !data.belongs(*root, id)
-                    || !data.cell(id).is_some_and(|cell| {
-                        matches!(cell.kind, Kind::Guest | Kind::PreparedGuest(_))
-                    })
+                    || !data
+                        .cell(id)
+                        .is_some_and(|cell| matches!(cell.kind, Kind::Guest))
             })
         {
             drop(data);
@@ -292,7 +290,7 @@ impl ProfileQueue {
             self.epoch.as_ref().unwrap().fault();
             return false;
         }
-        let consumer = matches!(cell.kind, Kind::Guest | Kind::PreparedGuest(_));
+        let consumer = matches!(cell.kind, Kind::Guest);
         let id = match data.allocate(cell) {
             Ok(id) => id,
             Err(cell) => {
@@ -325,13 +323,14 @@ impl ProfileQueue {
     #[cold]
     #[inline(never)]
     pub(super) fn push(&mut self, context: ResumeContext, entry: Entry, front: bool) -> bool {
-        let consumer = !matches!(entry, Entry::EvaluationReturn);
+        let consumer = !entry.as_ref().is_check();
         match entry {
-            Entry::Legacy(frame) if front => self.guest.entries.push_front(context, frame),
-            Entry::Legacy(frame) => self.guest.entries.push_back(context, frame),
+            Entry::Value(frame) if front => self.guest.entries.push_front(context, frame),
+            Entry::Value(frame) => self.guest.entries.push_back(context, frame),
             Entry::Typed(frame) if front => self.guest.entries.push_front_typed(context, frame),
             Entry::Typed(frame) => self.guest.entries.push_back_typed(context, frame),
-            Entry::EvaluationReturn => self.guest.entries.push_evaluation_return(context),
+            #[cfg(any(test, feature = "test-continuation-slots"))]
+            Entry::CheckedValue => self.guest.entries.push_checked_value(context),
         }
         if self.arena.is_none() {
             return true;
@@ -345,7 +344,7 @@ impl ProfileQueue {
                 kind: if consumer {
                     Kind::Guest
                 } else {
-                    Kind::EvaluationReturn
+                    Kind::CheckedValue
                 },
                 context: Some(context),
                 deferred: false,
@@ -355,51 +354,7 @@ impl ProfileQueue {
         ) {
             return false;
         }
-        if consumer {
-            true
-        } else if !self.return_inserted() {
-            false
-        } else {
-            self.publish_evaluation_pass_after_return()
-        }
-    }
-    /// Enabled-only frontier: the resource-check event is already appended,
-    /// and the witnessed fixed-point consumer has not been pushed yet.
-    #[cold]
-    #[inline(never)]
-    fn publish_evaluation_pass_after_return(&mut self) -> bool {
-        let Some(epoch) = self.epoch.as_ref().filter(|e| e.is_valid()).cloned() else {
-            return true;
-        };
-        let control = {
-            let owners = owners().lock().unwrap();
-            owners
-                .iter()
-                .find(|owner| {
-                    Arc::ptr_eq(&owner.root, &self.root) && Arc::ptr_eq(&owner.epoch, &epoch)
-                })
-                .map(|owner| Arc::clone(&owner.control))
-        };
-        let Some(control) = control else {
-            return true;
-        };
-        let Some(boundary) =
-            crate::runtime::profiling::logical::take_evaluation_pass_boundary(&epoch, &control)
-        else {
-            return true;
-        };
-        let Some(context) = Context::capture(&epoch) else {
-            return false;
-        };
-        self.add(
-            Cell {
-                kind: Kind::Boundary(boundary),
-                context: Some(context),
-                deferred: false,
-            },
-            self.frontier(),
-            None,
-        )
+        consumer || self.move_deferred_after_check()
     }
     // Only the existing Profiled typed-push arm calls this after success.
     // The registry identifies this queue; foreign controls stay stashed.
@@ -475,7 +430,7 @@ impl ProfileQueue {
             Some(consumer),
         )
     }
-    fn return_inserted(&mut self) -> bool {
+    fn move_deferred_after_check(&mut self) -> bool {
         let mut root = self.root.lock().unwrap();
         let mut data = self.arena.as_ref().unwrap().data.lock().unwrap();
         while let Some(id) = data.first_deferred(*root) {
@@ -551,7 +506,7 @@ impl ProfileQueue {
         }
         if !matches!(
             self.take_cell().map(|c| c.kind),
-            Some(Kind::Guest | Kind::PreparedGuest(_) | Kind::EvaluationReturn)
+            Some(Kind::Guest | Kind::CheckedValue)
         ) {
             self.epoch.as_ref().unwrap().fault();
         }
@@ -562,12 +517,6 @@ impl ProfileQueue {
         let guest = self.guest.entries.pop_front()?;
         self.pop_metadata();
         Some(guest)
-    }
-    #[cold]
-    #[inline(never)]
-    pub(super) fn pop_legacy(&mut self) -> Arc<DynSuspensionFrame> {
-        self.pop_metadata();
-        self.guest.entries.pop_front_legacy()
     }
     fn boundary_at_front(&self) -> bool {
         if self.arena.is_none() {

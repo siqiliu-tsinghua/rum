@@ -160,14 +160,14 @@ fn baseline(source: &Source) {
         format!("{}::merged_option_exprs_for_symbol", regions::SESSION),
         format!("{}::evaluate_runtime_option_expr", regions::SESSION),
     ];
-    let options = regions::frontier(source, &roots);
+    let options = regions::option_routes(source, &roots);
     // The director's gate pairs this frontier with the base's through the
     // source diff. The rows are written before any assertion, so a moved
     // count still leaves them to pair.
     if let Some(path) = std::env::var_os("RUM_CENSUS_DUMP") {
         dump_frontier(&options.rejected, path.as_ref());
     }
-    let vm = regions::frontier(source::vm_production(), &roots);
+    let vm = regions::option_routes(source::vm_production(), &roots);
     if let Some(path) = std::env::var_os("RUM_VM_CENSUS_DUMP") {
         dump_frontier(&vm.rejected, path.as_ref());
     }
@@ -338,10 +338,26 @@ fn baseline(source: &Source) {
     // 7707/7707. The callee's body was previously wholly behind the boundary,
     // so the analysed surface grew while the row count rose by one. Ruled by
     // the director 2026-11-01 (R-638-2): no mark and no coverage claim moved.
-    assert!(options.rejected.iter().any(|row| row.kind == Kind::RET002
-        && row.site.file.ends_with("resolution.rs")
-        && row.site.start == (36, 19)
-        && row.reason == "path AccumulatorChain::default has 0 exact bindings"));
+    // The cycle index, its history write and the receiver's transfer cell
+    // are opaque boundaries just as the former accumulator allocation was.
+    for (file, start, reason) in [
+        (
+            "vm/cycles.rs",
+            (157, 33),
+            "path CycleIndex::default has 0 exact bindings",
+        ),
+        ("vm/cycles.rs", (166, 9), "method syntax:"),
+        (
+            "vm/machine/handoff.rs",
+            (51, 24),
+            "path Transfer::default has 0 exact bindings",
+        ),
+    ] {
+        assert!(options.rejected.iter().any(|row| row.kind == Kind::RET002
+            && row.site.file.ends_with(file)
+            && row.site.start == start
+            && row.reason.starts_with(reason)));
+    }
     // Brief 668 ruling: replay equals brief 666 row for row: 1067 paired, 0 removed, 63 added.
     // Brief 705 (LP08 install): the entry split's new sources move the
     // frontier to 1162 (11/1114/37). Paired by kind, file, callee and reason
@@ -398,24 +414,34 @@ fn baseline(source: &Source) {
     // diagnostics, including witness chains, across the two module scans.
     assert!(
         options.rejected == vm.rejected,
-        "feature alias changed rejection sites"
+        "VM scan changed rejection sites"
     );
-    // The now-resolved root and monitor calls must reach their actual bodies.
+    // Require the call itself and the new monitor delivery edge. Listing
+    // either callee as a supplemental origin cannot prove a call.
     for (caller, target) in [
-        ("evaluate_at_root", "evaluate_profiled_fixed_point"),
-        ("schedule_vm_monitor_event", "vm_monitor_event"),
+        (
+            "evaluate",
+            "rum_runtime::runtime::vm::machine::evaluate".into(),
+        ),
+        (
+            "push_trace_with_depth",
+            format!("{}::vm_monitor_event", regions::SESSION),
+        ),
     ] {
         assert!(options.resolved.iter().any(|edge| edge.definition
             == format!("{}::{caller}", regions::SESSION)
-            && edge.target == format!("{}::{target}", regions::SESSION)));
+            && edge.target == target));
     }
+    // Resume restores the exact caller context before handing off a result.
     assert!(
         options
             .rejected
             .iter()
-            .any(|r| r.site.file.ends_with("/runtime/resolution.rs")
-                && r.site.start == (320, 48)
-                && r.kind == Kind::RET002)
+            .any(|r| r.site.file.ends_with("suspension/core/vm_resume.rs")
+                && r.site.start == (52, 13)
+                && r.kind == Kind::RET002
+                && r.target.as_deref()
+                    == Some(&format!("{}::restore_resume_context", regions::SESSION)))
     );
     // 2026-12-11: the Program delivery witnesses shift the compile body by
     // three lines; the anchor and every later line move with it.
@@ -437,10 +463,20 @@ fn baseline(source: &Source) {
     // and stack checks, literal stability fast paths) shift the option
     // frontier by +48 rows (1 RET001, 44 RET002, 3 RET003), including +4
     // under /runtime/vm/. The scanner dump carries the exact counts.
-    assert_eq!(options.rejected.len(), 1324);
+    // D2 keeps all live D1 dependencies and adds native and VM return
+    // origins. option-receivers.tsv pins the resolved side independently.
+    // list_items now exposes the slice conversion to the type oracle.
+    // The method lookup stays outside the admitted resolution surface.
+    assert!(options.rejected.iter().any(
+        |r| r.site.file.ends_with("kernel_data/association_data.rs")
+            && r.site.start == (191, 18)
+            && r.site.end == (191, 31)
+            && r.kind == Kind::RET002
+    ));
+    assert_eq!(options.rejected.len(), 2091);
     assert_eq!(
         kinds,
-        BTreeMap::from([(Kind::RET001, 18), (Kind::RET002, 1262), (Kind::RET003, 44)])
+        BTreeMap::from([(Kind::RET001, 20), (Kind::RET002, 1981), (Kind::RET003, 90)])
     );
     // 2026-12-12: the resident Replace domain and its checked turns add four
     // rejection rows under /runtime/vm/ (and two net in the VM frontier);
@@ -453,7 +489,7 @@ fn baseline(source: &Source) {
             .iter()
             .filter(|row| row.site.file.contains("/runtime/vm/"))
             .count(),
-        44
+        238
     );
     // C3b puts lexical restoration on the frame stack. Machine.scopes is gone.
     assert_eq!(
@@ -468,17 +504,18 @@ fn baseline(source: &Source) {
     // D1 follows vm_monitor_event through its former cfg boundary.
     // Its ten sites replace one rejected call. The root fixed-point call
     // also resolves. Three further method sites change rejection reason.
-    assert_eq!(vm.rejected.len(), 1324);
+    assert_eq!(vm.rejected.len(), 2091);
     assert_eq!(vm.resolved, options.resolved);
 
-    // Root dispatch now reaches the walker's scope, depth and profile sites
-    // directly from the ordinary frontier.
-    for line in [334, 337, 338, 339] {
-        assert!(options.rejected.iter().any(
-            |row| row.site.file.ends_with("/runtime/resolution.rs")
-                && row.site.start.0 == line
+    // D2 retains the same four sites at the VM handoff.
+    // The input kind, parked machine ownership, depth restoration closure
+    // and dispatch into that closure remain unresolved at the handoff.
+    for start in [(55, 18), (60, 31), (66, 22), (71, 9)] {
+        assert!(options.rejected.iter().any(|row| {
+            row.site.file.ends_with("/runtime/vm/machine/handoff.rs")
+                && row.site.start == start
                 && row.kind == Kind::RET002
-        ));
+        }));
     }
     let wrapper = regions::frontier(
         source,
@@ -503,9 +540,9 @@ fn baseline(source: &Source) {
     for (file, start, end, reason) in [
         (CORE, (143, 39), (143, 60), "method syntax:"),
         (CORE, (144, 20), (144, 75), "method syntax:"),
-        (PLAN, (28, 34), (28, 68), "method syntax:"),
-        (PLAN, (34, 9), (35, 90), "method syntax:"),
-        (PLAN, (35, 26), (35, 89), "closure capture"),
+        (PLAN, (25, 9), (25, 53), "method syntax:"),
+        (PLAN, (29, 9), (30, 90), "method syntax:"),
+        (PLAN, (30, 26), (30, 89), "closure capture"),
     ] {
         assert!(wrapper.rejected.iter().any(|r| r.site.file.ends_with(file)
             && r.site.start == start
@@ -604,6 +641,11 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
         let path = &f.site.file;
         path.contains("/runtime/vm/scope/")
             || path.ends_with("/suspension/core/vm_wake.rs")
+            || path.ends_with("/suspension/core/vm_resume.rs")
+            || path.ends_with("/suspension/core/storage.rs")
+            || path.ends_with("/suspension/core/queue.rs")
+            || path.ends_with("/suspension/typed/entry.rs")
+            || path.ends_with("/functional_ops/feedback/prepared.rs")
             || path.ends_with("/vm/boundary.rs")
             || path.ends_with("/vm/resources.rs")
             || path.contains("/runtime/vm/resources/")
@@ -670,19 +712,20 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
                 "::vm_finish_update_attributes",
                 "::trace_active_vm_roots",
                 "::wait_for_pause",
-                "::resume_suspended_slot_host_input",
+                "::resume_vm_slots",
                 "::unwind_vm_worklist",
                 "::insert_suspension_frame",
                 "::insert_typed_erased_frame",
                 "::begin_vm_pause",
                 "::checkpoint_memory_proxy_bytes",
-                "::frame_insertion_context",
-                "::typed_insertion_context",
-                "::evaluate_request_expression",
+                "::append_value_slot",
+                "::insert_vm_boundary",
+                "::resume_context",
+                "::evaluate_vm_request",
                 "::assert_terminal_request_owners",
                 "::resume_lone_vm",
                 "::park_vm_caller_suffix",
-                "::pop_legacy_with_markers",
+                "::consume_receiver",
                 "::vm_park",
                 "::vm_resume_segment",
                 "::vm_definition_timing_enabled",
@@ -751,13 +794,16 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
     // check_stack_at, check_stack_with_outer, check_stack_run,
     // check_stack_slow and publish_output_caller (7). Their rejected sites
     // net +154 RET002 and +3 RET003.
-    assert_eq!(bodies, 476);
+    // D2 counts the VM wake, mixed delivery, value-slot and typed entry
+    // paths above. The two prepared-argument profile storage helpers and
+    // their three unresolved calls retired with the argument producer.
+    assert_eq!(bodies, 553);
     assert_eq!(
         rejected,
         BTreeMap::from([
             (Kind::RET001, 27),
-            (Kind::RET002, 5162),
-            (Kind::RET003, 172)
+            (Kind::RET002, 5511),
+            (Kind::RET003, 179)
         ])
     );
 }
@@ -872,10 +918,10 @@ fn vm_reconstruction_and_comparison_retention_edges_are_inventoried() {
     // P10 includes the keyed sort diagnostic and both count formatters.
     // 2026-12-15: D1 performance repairs change reconstruction edges:
     // boxed work/delete payloads net +10 RET002 and +1 RET003.
-    assert_eq!(bodies, 224);
+    assert_eq!(bodies, 225);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 44), (Kind::RET002, 2997), (Kind::RET003, 82)])
+        BTreeMap::from([(Kind::RET001, 44), (Kind::RET002, 3012), (Kind::RET003, 82)])
     );
     // The inherent-method census stops at trait dispatch. Discover the
     // implementations that a saved cursor and its ordered batch plan can call.
@@ -1048,6 +1094,7 @@ fn vm_package_and_retirement_edges_are_inventoried() {
     for f in source.functions.values().flatten().filter(|f| {
         let path = &f.site.file;
         path.ends_with("/builtins_context_loader/vm.rs")
+            || path.ends_with("/builtins_context_loader/resume.rs")
             || path.ends_with("/session/guest_loading/vm.rs")
             || path.ends_with("/session/session_helpers/vm_capacity.rs")
             || f.id.ends_with("::visit_vm_capacity")
@@ -1066,7 +1113,7 @@ fn vm_package_and_retirement_edges_are_inventoried() {
                 "::emit_list",
                 "::start_load",
                 "::vm_monitor_event",
-                "::schedule_vm_monitor_event",
+                "::push_trace_with_depth",
                 "::vm_trace_passes",
                 "::vm_context_symbol",
                 "::release_block",
@@ -1095,9 +1142,9 @@ fn vm_package_and_retirement_edges_are_inventoried() {
     // D1 exposes EvaluationRollbackSnapshot::visit_vm_capacity.
     // 2026-12-15: D1 performance repairs change retirement edges:
     // the frame-bound and literal stability fast paths net -2 RET002.
-    assert_eq!(bodies, 59);
+    assert_eq!(bodies, 63);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET002, 454), (Kind::RET003, 8)])
+        BTreeMap::from([(Kind::RET002, 487), (Kind::RET003, 9)])
     );
 }

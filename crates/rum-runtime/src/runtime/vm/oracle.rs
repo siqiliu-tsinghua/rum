@@ -1,7 +1,7 @@
 //! Explicit per-installation test adapters. Observing an instruction does not
 //! authorize it; a native fixture can only be invoked by its own prepared ABI.
 use super::{
-    Mode, error,
+    error,
     scope::{Next, Phase},
 };
 use crate::runtime::{
@@ -73,15 +73,10 @@ impl Adapter {
 
 impl Session {
     fn vm_watch(&mut self, symbol: Symbol, adapter: Adapter) -> Option<Key> {
-        if !self.engine.enabled() {
-            return None;
-        }
         let spec = self.builtin_dispatch_spec_for_symbol(&symbol)?;
         spec.handler?;
         let attributes = self.attribute_set_for_symbol(&symbol);
-        let Mode::Vm(debug) = &mut self.engine.mode else {
-            return None;
-        };
+        let debug = &mut self.engine.debug;
         // A parked token cannot alias a newer subscription, even on the same
         // function address or in another session. Mint only on explicit opt-in.
         static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -110,9 +105,6 @@ impl Session {
     /// existing integration-test API cannot reinstate a withdrawn instruction.
     #[doc(hidden)]
     pub fn test_vm_bind_oracle_witness(&mut self, name: &str, on_input: Option<OnInput>) {
-        if !self.engine.enabled() {
-            return;
-        }
         let symbol = Symbol::system(name);
         if super::routes::descriptor(&symbol).is_none() {
             self.vm_watch(symbol, on_input.map_or(Adapter::Native, Adapter::Input));
@@ -133,9 +125,7 @@ impl Session {
         self.vm_watch(Symbol::system(spec.name), Adapter::Tail(tail));
     }
     fn vm_observer(&self, key: Key) -> Option<&Observer> {
-        let Mode::Vm(debug) = &self.engine.mode else {
-            return None;
-        };
+        let debug = &self.engine.debug;
         debug
             .observers
             .iter()
@@ -143,9 +133,7 @@ impl Session {
             .find(|o| o.key == key && o.live(self))
     }
     fn vm_witness(&self, name: Symbol) -> Option<&Observer> {
-        let Mode::Vm(debug) = &self.engine.mode else {
-            return None;
-        };
+        let debug = &self.engine.debug;
         debug
             .observers
             .iter()
@@ -210,7 +198,7 @@ impl Session {
                 let key = witness.key;
                 let outcome = self.invoke_vm_handler(handler, name, args);
                 if matches!(outcome, Err(EvalError::InputRequired { .. })) {
-                    self.insert_evaluation_return();
+                    self.insert_checked_value();
                 } else if let Ok(value) = &outcome {
                     if self.vm_observer(key).is_none() {
                         return Err(error("fixture binding changed during native callback"));
@@ -225,3 +213,6 @@ impl Session {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(feature = "test-continuation-slots")]
+pub(in crate::runtime::vm) mod local_reader;

@@ -13,7 +13,7 @@ const MIXED: &str = r#"
 "#;
 
 fn armed() -> Session {
-    let mut s = session(true);
+    let mut s = session();
     s.enable_tracing(false);
     let mut limits = s.resource_limits();
     limits.eval_memory_limit = Some(1_000_000_000);

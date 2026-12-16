@@ -54,21 +54,29 @@ fn lp03_leaf_phases_close_on_completed_evaluation() {
 
 #[test]
 fn lp03_inner_symbol_and_atom_close() {
+    use crate::runtime::profiling::logical::{AggregateKey, Call, Outcome, PhaseKey, Policy};
+    let mut session = defined_session("x = 2");
     let _enabled = test_support::enabled();
-    let mut session = Session::new();
-    assert!(
-        session
-            .evaluate_inner_unstable(crate::runtime::Expr::small_integer(1))
-            .is_ok()
+    assert_eq!(
+        session.eval_text("f[x,1]").unwrap().value.to_string(),
+        "f[2, 1]"
     );
-    assert!(
-        session
-            .evaluate_inner_unstable(crate::runtime::Expr::contextual_symbol("Global`", "x"))
-            .is_ok()
-    );
+    // Stable operands complete through the VM fast path. Also exercise
+    // successful close of the retired inner-atom key independently.
+    let atom = Call::start(
+        &session,
+        AggregateKey::Runtime {
+            phase: PhaseKey::EvaluateInnerUnstableAtom.name(),
+            source: None,
+        },
+        Policy::Expr,
+    )
+    .unwrap();
+    atom.finish(Outcome::Ok);
     let rows = Session::logical_profile_test_rows();
     assert!(row(&rows, "evaluate_inner_unstable.symbol")[1] > 0);
-    assert!(row(&rows, "evaluate_inner_unstable.atom")[1] > 0);
+    assert_eq!(row(&rows, "evaluate_inner_unstable.atom")[1], 1);
+    assert!(row(&rows, "evaluate_atom_fast_path.atom")[1] > 0);
     Session::logical_profile_test_assert_quiescent();
 }
 

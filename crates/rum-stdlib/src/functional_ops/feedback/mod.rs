@@ -8,6 +8,11 @@ mod arithmetic;
 mod folds;
 mod iteration;
 mod predicates;
+pub(crate) mod prepared;
+
+fn is_iteration(name: Symbol) -> bool {
+    name.name().starts_with("Nest") || name.name().starts_with("FixedPoint")
+}
 
 type Transition = Result<Step, EvalError>;
 
@@ -67,7 +72,7 @@ pub(crate) fn advance(
     if matches!(cursor, Cursor::Start) {
         let start = match n {
             "Accumulate" | "Fold" | "FoldList" | "FoldPair" | "FoldWhile" | "SequenceFold"
-            | "SequenceFoldList" => folds::start(s, name, args)?,
+            | "SequenceFoldList" => folds::start(s, name, args, None)?,
             "Nest" | "NestList" | "FixedPoint" | "FixedPointList" | "NestWhile"
             | "NestWhileList" => iteration::start(s, name, args)?,
             "Dot" | "Inner" | "Differences" => arithmetic::start(s, name, args)?,
@@ -80,10 +85,8 @@ pub(crate) fn advance(
         }
     }
     match cursor {
-        Cursor::Fold(f) if n.starts_with("Nest") || n.starts_with("FixedPoint") => {
-            iteration::advance(s, n, f, answer)
-        }
-        Cursor::Fold(f) => folds::advance(name, args, f, answer),
+        Cursor::Fold(f) if is_iteration(name) => iteration::advance(s, n, f, answer),
+        Cursor::Fold(f) => folds::advance(name, args, f, answer, None),
         Cursor::Predicate(p) => predicates::advance(s, name, args, p, answer),
         Cursor::Differences(d) => arithmetic::difference(s, d, answer),
         Cursor::Dot(d) => arithmetic::dot(s, name, args, d, answer),

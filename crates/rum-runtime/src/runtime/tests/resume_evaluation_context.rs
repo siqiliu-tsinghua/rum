@@ -195,7 +195,7 @@ fn native_resume_restores_displaced_poll_state() {
 fn evaluation_return_source_boundary_is_closed() {
     let resolution = include_str!("../resolution.rs");
     let caller = "self.evaluate_once_unstable_after_input_check_with_cycle_tracking(";
-    assert_eq!(resolution.matches(caller).count(), 2);
+    assert_eq!(resolution.matches(caller).count(), 0);
     fn callers(path: &Path, needle: &str) -> usize {
         fs::read_dir(path)
             .unwrap()
@@ -218,21 +218,26 @@ fn evaluation_return_source_boundary_is_closed() {
             .sum()
     }
     let runtime = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/runtime");
-    assert_eq!(
-        callers(&runtime, caller),
-        2,
-        "every native evaluator caller needs the approved return boundary"
-    );
-    assert_eq!(resolution.matches("suspend_evaluation_return(").count(), 2);
-    let witness = include_str!("../suspension/typed/witness.rs");
-    let start = witness
-        .find("fn suspend_evaluation_return")
-        .expect("private return helper");
-    let helper = &witness[start..];
-    assert!(
-        helper.find("insert_evaluation_return").unwrap() < helper.find("self.suspend(").unwrap(),
-        "marker precedes its fixed-point consumer"
-    );
+    assert_eq!(callers(&runtime, caller), 0);
+    assert_eq!(callers(&runtime, "suspend_evaluation_return("), 0);
+    let run = include_str!("../vm/machine/run.rs");
+    let finish = "self.finish_levels(session)?;";
+    assert_eq!(callers(&runtime, finish), 2, "turn and terminal result");
+    assert!(run.find(finish).unwrap() < run.find("self.check_stack_run(").unwrap());
+    assert!(run.rfind(finish).unwrap() < run.rfind("pop(&mut self.values, 0)").unwrap());
+    let levels = include_str!("../vm/machine/levels.rs");
+    let mut body = levels.split_once("fn finish_levels(").unwrap().1;
+    for operation in [
+        "s.truncate_accounted_evaluation_stack(mark.stack)",
+        "s.evaluation_depth.restore(mark.depth)",
+        "st.returns.pop()",
+        "s.enforce_active_resource_limits_for_expr(value)?",
+    ] {
+        body = body
+            .split_once(operation)
+            .unwrap_or_else(|| panic!("missing or reordered {operation}"))
+            .1;
+    }
 }
 
 #[test]

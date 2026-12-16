@@ -196,7 +196,7 @@ pub(crate) const FUNCTIONAL_BUILTINS: &[BuiltinSpec] = &[
     BuiltinSpec::ordinary(
         "Fold",
         "Accumulates over elements in the current first-pass subset.",
-        functional_ops::eval_fold,
+        functional_ops::feedback::prepared::fold,
         MemoryGrowthContract::Incremental,
     )
     .with_messages(&[
@@ -205,7 +205,7 @@ pub(crate) const FUNCTIONAL_BUILTINS: &[BuiltinSpec] = &[
     BuiltinSpec::ordinary(
         "FoldList",
         "Returns successive accumulator states in the current first-pass subset.",
-        functional_ops::eval_fold_list,
+        functional_ops::feedback::prepared::fold_list,
         MemoryGrowthContract::Incremental,
     )
     .with_messages(&[
@@ -214,7 +214,7 @@ pub(crate) const FUNCTIONAL_BUILTINS: &[BuiltinSpec] = &[
     BuiltinSpec::ordinary(
         "FoldPair",
         "Accumulates pair-valued state transitions in the current first-pass subset.",
-        functional_ops::eval_fold_pair,
+        functional_ops::feedback::prepared::fold_pair,
         MemoryGrowthContract::Incremental,
     )
     .with_messages(&[
@@ -223,7 +223,7 @@ pub(crate) const FUNCTIONAL_BUILTINS: &[BuiltinSpec] = &[
     BuiltinSpec::ordinary(
         "FoldWhile",
         "Accumulates while a test stays True in the current first-pass subset.",
-        functional_ops::eval_fold_while,
+        functional_ops::feedback::prepared::fold_while,
         MemoryGrowthContract::Incremental,
     )
     .with_messages(&[
@@ -236,7 +236,7 @@ pub(crate) const FUNCTIONAL_BUILTINS: &[BuiltinSpec] = &[
     BuiltinSpec::ordinary(
         "SequenceFold",
         "Folds a sequence with a sliding history in the current first-pass subset.",
-        functional_ops::eval_sequence_fold,
+        functional_ops::feedback::prepared::sequence_fold,
         MemoryGrowthContract::Incremental,
     )
     .with_messages(&[
@@ -249,7 +249,7 @@ pub(crate) const FUNCTIONAL_BUILTINS: &[BuiltinSpec] = &[
     BuiltinSpec::ordinary(
         "SequenceFoldList",
         "Returns the running history of a sequence fold in the current first-pass subset.",
-        functional_ops::eval_sequence_fold_list,
+        functional_ops::feedback::prepared::sequence_fold_list,
         MemoryGrowthContract::Incremental,
     )
     .with_messages(&[
@@ -262,7 +262,7 @@ pub(crate) const FUNCTIONAL_BUILTINS: &[BuiltinSpec] = &[
     BuiltinSpec::ordinary(
         "Nest",
         "Applies a function repeatedly a fixed number of times.",
-        functional_ops::eval_nest,
+        functional_ops::feedback::prepared::nest,
         MemoryGrowthContract::Incremental,
     )
     .with_messages(&[
@@ -275,7 +275,7 @@ pub(crate) const FUNCTIONAL_BUILTINS: &[BuiltinSpec] = &[
     BuiltinSpec::ordinary(
         "NestWhile",
         "Repeatedly applies a function while a test stays True in the current first-pass subset.",
-        functional_ops::eval_nest_while,
+        functional_ops::feedback::prepared::nest_while,
         MemoryGrowthContract::Incremental,
     )
     .with_messages(&[
@@ -288,7 +288,7 @@ pub(crate) const FUNCTIONAL_BUILTINS: &[BuiltinSpec] = &[
     BuiltinSpec::ordinary(
         "NestList",
         "Returns repeated applications of a function in the current first-pass subset.",
-        functional_ops::eval_nest_list,
+        functional_ops::feedback::prepared::nest_list,
         MemoryGrowthContract::Incremental,
     )
     .with_messages(&[
@@ -301,7 +301,7 @@ pub(crate) const FUNCTIONAL_BUILTINS: &[BuiltinSpec] = &[
     BuiltinSpec::ordinary(
         "NestWhileList",
         "Returns repeated applications while a test stays True in the current first-pass subset.",
-        functional_ops::eval_nest_while_list,
+        functional_ops::feedback::prepared::nest_while_list,
         MemoryGrowthContract::Incremental,
     )
     .with_messages(&[
@@ -314,7 +314,7 @@ pub(crate) const FUNCTIONAL_BUILTINS: &[BuiltinSpec] = &[
     BuiltinSpec::ordinary(
         "FixedPoint",
         "Repeatedly applies a function until the result stops changing in the current first-pass subset.",
-        functional_ops::eval_fixed_point,
+        functional_ops::feedback::prepared::fixed_point,
         MemoryGrowthContract::Incremental,
     )
     .with_messages(&[
@@ -327,7 +327,7 @@ pub(crate) const FUNCTIONAL_BUILTINS: &[BuiltinSpec] = &[
     BuiltinSpec::ordinary(
         "FixedPointList",
         "Returns successive repeated applications until a fixed point in the current first-pass subset.",
-        functional_ops::eval_fixed_point_list,
+        functional_ops::feedback::prepared::fixed_point_list,
         MemoryGrowthContract::Incremental,
     )
     .with_messages(&[

@@ -14,8 +14,9 @@ macro_rules! define_oracle {
                     FrameStorage::Profiled(profile) => profile.guest(),
                 };
                 let queue = match &guest.entries {
-                    queue::FrameQueue::Legacy(frames) => Bytes::Exact(frames.capacity())
-                        .multiply(size_of::<Queued<Arc<DynSuspensionFrame>>>()),
+                    queue::FrameQueue::Value(frames) => {
+                        Bytes::Exact(frames.capacity()).multiply(size_of::<Queued<ValueSlot>>())
+                    }
                     queue::FrameQueue::Mixed(frames) => {
                         Bytes::Exact(frames.capacity()).multiply(size_of::<Queued<Entry>>())
                     }
@@ -31,8 +32,14 @@ macro_rules! define_oracle {
                 let mut roots = OccurrenceRoots { bytes };
                 self.frames.visit(|frame| {
                     match &frame {
-                        EntryRef::EvaluationReturn => {}
-                        EntryRef::Legacy(owner) => {
+                        EntryRef::CheckedValue => {}
+                        EntryRef::Value(ValueSlot::Vm(owner)) => {
+                            roots.bytes = roots
+                                .bytes
+                                .add(Bytes::Exact(size_of::<usize>()).multiply(2))
+                                .add(Bytes::Exact(size_of_val(owner.as_ref())));
+                        }
+                        EntryRef::Value(ValueSlot::Native(owner)) => {
                             roots.bytes = roots
                                 .bytes
                                 .add(Bytes::Exact(size_of::<usize>()).multiply(2))

@@ -123,12 +123,11 @@ fn reaches_insertion(
         return false;
     };
     if let Expr::MethodCall(call) = expr {
-        if matches!(name.as_str(), "suspend" | "suspend_evaluation_return") {
+        if name == "suspend" {
             return if ident(&call.receiver).as_deref() == Some(witness) {
                 args.len() == 3 && ident(args[1]).as_deref() == Some(request)
             } else {
-                name == "suspend"
-                    && ident(&call.receiver).as_deref() == Some("route")
+                ident(&call.receiver).as_deref() == Some("route")
                     && args.len() == 4
                     && ident(args[1]).as_deref() == Some(witness)
                     && ident(args[2]).as_deref() == Some(request)

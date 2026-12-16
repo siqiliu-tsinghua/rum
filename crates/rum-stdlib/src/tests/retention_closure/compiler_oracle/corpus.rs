@@ -380,9 +380,9 @@ fn typed_macro_definition_drift_fails_every_view() {
             false,
         ),
         (
-            "evaluation return helper",
-            "witness.suspend_evaluation_return($session, request, $frame)",
+            "retired evaluation return helper",
             "witness.suspend($session, request, $frame)",
+            "witness.suspend_evaluation_return($session, request, $frame)",
             false,
         ),
         ("identifier matcher", "$result:ident", "$result:path", false),
@@ -433,45 +433,13 @@ fn typed_macro_definition_drift_fails_every_view() {
         changed.replace_range(offset..offset + before.len(), after);
         assert_ne!(old, changed);
         source.files.insert(file.into(), changed);
-        for view in ["regions", "locator", "methods", "types"] {
-            let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match view {
-                "regions" => {
-                    regions::definition_edges(&source, &f);
-                }
-                "locator" => {
-                    let mut find = CallAt {
-                        source: &source,
-                        function: &f,
-                        site: &f.site,
-                        callee: None,
-                    };
-                    find.visit_block(&f.body());
-                }
-                "methods" => {
-                    super::super::methods::claims(&source, &f);
-                }
-                "types" => {
-                    super::super::types::constructor_claims(&source, &f);
-                }
-                _ => unreachable!(),
-            }))
-            .err();
-            let Some(failed) = failed else {
-                println!("TYPED_MACRO_DRIFT_NOT_REJECTED {label} {view}");
-                missed.push(format!("{label}: {view}"));
-                continue;
-            };
-            let text = failed
-                .downcast_ref::<String>()
-                .map(String::as_str)
-                .or_else(|| failed.downcast_ref::<&str>().copied())
-                .unwrap_or("");
-            assert!(
-                text.contains("typed resume macro definition changed"),
-                "{view}: {text}"
-            );
-            println!("TYPED_MACRO_DRIFT {label} {view} {text}");
-        }
+        rejected_in_all_views(
+            &source,
+            &f,
+            label,
+            "typed resume macro definition changed",
+            &mut missed,
+        );
     }
     assert!(
         missed.is_empty(),
@@ -514,26 +482,61 @@ fn typed_macro_unknown_pattern_does_not_leak_or_select() {
     assert_eq!((selected, unknown), (3, 1));
 }
 
+fn rejected_in_all_views(
+    source: &Source,
+    f: &Function,
+    label: &str,
+    reason: &str,
+    missed: &mut Vec<String>,
+) {
+    for view in ["regions", "locator", "methods", "types"] {
+        let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match view {
+            "regions" => {
+                regions::definition_edges(source, f);
+            }
+            "locator" => {
+                let mut find = CallAt {
+                    source,
+                    function: f,
+                    site: &f.site,
+                    callee: None,
+                };
+                find.visit_block(&f.body());
+            }
+            "methods" => {
+                super::super::methods::claims(source, f);
+            }
+            "types" => {
+                super::super::types::constructor_claims(source, f);
+            }
+            _ => unreachable!(),
+        }))
+        .err();
+        let Some(failed) = failed else {
+            println!("TYPED_MACRO_DRIFT_NOT_REJECTED {label} {view}");
+            missed.push(format!("{label}: {view}"));
+            continue;
+        };
+        let text = failed
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .or_else(|| failed.downcast_ref::<&str>().copied())
+            .unwrap_or("");
+        assert!(text.contains(reason), "{view}: {text}");
+        println!("TYPED_MACRO_DRIFT {label} {view} {text}");
+    }
+}
+
 #[test]
 fn typed_macro_evaluation_return_reads_all_four_views() {
     let (source, mut f) = typed_argument_source();
-    let mut body = f.body();
-    let mac = match body.stmts.last_mut().unwrap() {
-        syn::Stmt::Expr(syn::Expr::Macro(m), _) => &mut m.mac,
-        syn::Stmt::Macro(m) => &mut m.mac,
-        _ => panic!("fixture tail is a macro"),
-    };
-    let arguments = mac
-        .tokens
-        .to_string()
-        .replace("suspend =>", "evaluation_return =>");
-    mac.tokens = arguments.parse().unwrap();
-    f.body = tokens(&body);
     let edges = regions::definition_edges(&source, &f);
-    assert!(edges.rejected.iter().any(|row| {
-        row.reason
-            .contains("inline evaluation-return event insertion before witnessed consumer")
-    }));
+    assert!(
+        edges
+            .rejected
+            .iter()
+            .any(|row| { row.reason.contains("return through witness.suspend") })
+    );
     assert_eq!(edges.constructors.len(), 3);
     for claim in edges.constructors {
         let mut find = CallAt {
@@ -550,5 +553,27 @@ fn typed_macro_evaluation_return_reads_all_four_views() {
         super::super::types::constructor_claims(&source, &f).len(),
         3
     );
+    // Retain the historical selector as an independent drift control.
+    let mut body = f.body();
+    let mac = match body.stmts.last_mut().unwrap() {
+        syn::Stmt::Expr(syn::Expr::Macro(m), _) => &mut m.mac,
+        syn::Stmt::Macro(m) => &mut m.mac,
+        _ => panic!("fixture tail is a macro"),
+    };
+    let arguments = mac
+        .tokens
+        .to_string()
+        .replace("suspend =>", "evaluation_return =>");
+    mac.tokens = arguments.parse().unwrap();
+    f.body = tokens(&body);
+    let mut missed = Vec::new();
+    rejected_in_all_views(
+        &source,
+        &f,
+        "retired selector",
+        "expected suspend arm",
+        &mut missed,
+    );
+    assert!(missed.is_empty(), "unrejected selector: {missed:?}");
     println!("TYPED_MACRO_EVALUATION_RETURN regions/locator/methods/types");
 }

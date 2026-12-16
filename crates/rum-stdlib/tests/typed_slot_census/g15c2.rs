@@ -20,28 +20,28 @@ pub(super) fn transitions(report: &Report) -> Result<(), String> {
     if owned("F") != expected_frames || !owned("M").is_empty() {
         return Err("G15-C2: exactly one frame receipt and no insertion receipt required".into());
     }
-    for id in expected_frames {
-        let frame = report
-            .frames
-            .iter()
-            .find(|frame| frame.identity == by_id[id][4])
-            .ok_or_else(|| format!("{id}: new typed frame absent"))?;
-        if by_id[id][3] != "typed"
-            || by_id[id][7] != "production"
-            || by_id[id][8] != "F0275P"
-            || frame.population != Population::Production
-            || frame.kind != "TypedFrame"
-            || frame.input.replace(' ', "") != "PreparedCallArguments"
-            || frame.output.replace(' ', "") != "Expr"
-        {
-            return Err(format!(
-                "{id}: production PreparedCallArguments -> Expr completion anchored to F0275P not proved"
-            ));
+    let old = by_id["FG15C2Prepared"];
+    if old[3] != "retired-D2"
+        || old[7] != "production"
+        || old[8] != "F0275P"
+        || by_id["F0275P"][3] != "retired-D2"
+        || by_id["D2Profile"][6] != "application_arguments"
+        || report.frames.iter().any(|f| f.identity == old[4])
+    {
+        return Err("G15-C2: profiled dispatch transition absent".into());
+    }
+    // The VM has one argument operation and credits its profile at transfer.
+    // Check the two live typed endpoints of prepared definition dispatch.
+    for (id, input) in [("F0257", "Expr"), ("F0276", "Option<Expr>")] {
+        if !report.frames.iter().any(|f| {
+            f.identity == by_id[id][4]
+                && f.population == Population::Production
+                && f.kind == "TypedFrame"
+                && f.input.replace(' ', "") == input
+                && f.output == "Expr"
+        }) {
+            return Err(format!("G15-C2: missing {id} {input} -> Expr"));
         }
-        println!(
-            "G15-C2 FRAME {id} {} PreparedCallArguments -> Expr anchor=F0275P",
-            frame.name
-        );
     }
     if owned("Stage") != BTreeSet::from(["G15-C2"])
         || by_id["G15-C2"][3] != "implemented"
@@ -51,7 +51,7 @@ pub(super) fn transitions(report: &Report) -> Result<(), String> {
         return Err("G15-C2: exact prepared-consumer typing stage receipt required".into());
     }
     println!(
-        "G15-C2 TYPING frames=1 insertions=0; cold-helper construction; global modes unchanged; semantic C2/S10 closure not claimed"
+        "G15-C2 TYPING retired=1 insertions=0; VM argument transfer; global modes unchanged; semantic C2/S10 closure not claimed"
     );
     Ok(())
 }

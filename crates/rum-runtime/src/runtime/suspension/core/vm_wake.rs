@@ -15,7 +15,7 @@ impl Session {
         let mut input_kind = None;
         let mut native = false;
         wait.frames.visit(|entry| match entry {
-            EntryRef::Legacy(frame) => match frame.vm_role() {
+            EntryRef::Value(ValueSlot::Vm(frame)) => match frame.role() {
                 VmRole::Machine(kind) => {
                     if machines == 0 {
                         input_kind = kind;
@@ -51,7 +51,7 @@ impl Session {
         // generic typed resume keeps its own continuation slot validation
         // order, so an error identity survives an expired success check.
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            self.resume_suspended_slot_host_input(reply)
+            self.resume_vm_slots(|s| s.checked_vm_reply(reply))
         }));
         match result {
             Ok(value) => value,
@@ -77,11 +77,28 @@ impl Session {
     }
 
     #[cfg(test)]
+    pub(in crate::runtime) fn pending_vm_cleanups(&self) -> (usize, usize) {
+        let mut counts = (0, 0);
+        self.pending_suspension
+            .as_ref()
+            .unwrap()
+            .frames
+            .visit(|entry| {
+                if let EntryRef::Value(ValueSlot::Vm(parked)) = entry {
+                    let (primary, armed) = parked.cleanup_counts();
+                    counts.0 += primary;
+                    counts.1 += armed;
+                }
+            });
+        counts
+    }
+
+    #[cfg(test)]
     pub(in crate::runtime) fn pending_vm_return_slots(&self) -> usize {
         let mut count = 0;
         if let Some(owner) = self.pending_suspension.as_ref() {
             owner.frames.visit(|entry| {
-                if matches!(entry, EntryRef::Legacy(f) if matches!(f.vm_role(), VmRole::Machine(_)))
+                if matches!(entry, EntryRef::Value(ValueSlot::Vm(f)) if matches!(f.role(), VmRole::Machine(_)))
                 {
                     count += 1;
                 }
@@ -153,25 +170,42 @@ impl Session {
     /// Leave only the still-queued native and caller suffix to abandon.
     pub(in crate::runtime) fn disarm_panicked_vm(&mut self) {
         if let Some(owner) = &mut self.resuming_suspension {
-            if matches!(owner.front(), Some(Queued {payload: EntryRef::Legacy(f), ..}) if matches!(f.vm_role(), VmRole::Machine(_)))
+            if matches!(owner.front(), Some(Queued {payload: EntryRef::Value(ValueSlot::Vm(f)), ..}) if matches!(f.role(), VmRole::Machine(_)))
             {
-                owner.pop_front_legacy();
+                owner.consume_receiver();
             }
         }
     }
 }
 
 impl SuspendedEvaluation {
-    pub(super) fn take_lone_vm_frame(&mut self) -> Result<Arc<DynSuspensionFrame>, EvalError> {
+    /// On a normal return or a panic the machine has already retired its
+    /// scopes. On a new wait it armed a fresh set in that generation. Drop
+    /// exactly the contiguous old guards before touching a caller.
+    pub(super) fn consume_receiver(&mut self) -> Option<Queued<Entry>> {
+        let receiver = self.take_front()?;
+        if matches!(&receiver.payload, Entry::Value(ValueSlot::Vm(f))
+            if matches!(f.role(), VmRole::Machine(_)))
+        {
+            while matches!(self.front(), Some(Queued {payload: EntryRef::Value(ValueSlot::Vm(f)), ..})
+                if matches!(f.role(), VmRole::Scope(_)))
+            {
+                self.take_front();
+            }
+        }
+        Some(receiver)
+    }
+
+    pub(super) fn take_lone_vm_frame(&mut self) -> Result<Arc<Parked>, EvalError> {
         let Some(Queued {
-            payload: Entry::Legacy(frame),
+            payload: Entry::Value(ValueSlot::Vm(frame)),
             ..
         }) = self.take_front()
         else {
             return Err(EvalError::VmError("expected a VM continuation".into()));
         };
         while let Some(cell) = self.take_front() {
-            if !matches!(cell.payload, Entry::Legacy(ref f) if matches!(f.vm_role(), VmRole::Scope(_)))
+            if !matches!(cell.payload, Entry::Value(ValueSlot::Vm(ref f)) if matches!(f.role(), VmRole::Scope(_)))
             {
                 return Err(EvalError::VmError(
                     "unexpected caller on VM continuation".into(),

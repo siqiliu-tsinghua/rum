@@ -849,6 +849,14 @@ impl Machine {
                             .last()
                             .filter(|_| values.len() > base)
                             .ok_or_else(|| operand_fault(session, offset, "missing operand"))?;
+                        #[cfg(feature = "test-continuation-slots")]
+                        {
+                            use crate::runtime::vm::oracle::local_reader;
+                            local_reader::consumed(local_reader::Reader::If(
+                                code.block,
+                                code.last_pc,
+                            ));
+                        }
                         match truthiness_symbol(condition) {
                             Some(truth) => {
                                 values.pop();

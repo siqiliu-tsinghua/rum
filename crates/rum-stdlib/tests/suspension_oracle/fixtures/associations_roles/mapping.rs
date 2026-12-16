@@ -198,9 +198,9 @@ fn key_sort_by_rejects_extra_operands_only_after_their_inputs() {
         2
     ]);
 
-    f.new_session = Some(session::walker);
+    f.breakpoint = false;
     let mut vm = f.clone();
-    vm.new_session = Some(session::forced);
+    vm.breakpoint = true;
     for stop in 0..f.pauses.len() {
         assert_eq!(cancel_at(&f, stop), cancel_at(&vm, stop));
     }

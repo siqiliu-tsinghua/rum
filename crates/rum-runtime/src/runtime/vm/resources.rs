@@ -197,13 +197,12 @@ impl Session {
     }
 
     pub(super) fn set_vm_active_bytes(&mut self, bytes: usize) {
-        if let super::Mode::Vm(debug) = &mut self.engine.mode {
-            if debug.active_bytes != bytes {
-                debug.active_bytes = bytes;
-                self.refresh_memory_owner(
-                    crate::runtime::debug_tools::resources::MemoryOwner::VmExecution,
-                );
-            }
+        let debug = &mut self.engine.debug;
+        if debug.active_bytes != bytes {
+            debug.active_bytes = bytes;
+            self.refresh_memory_owner(
+                crate::runtime::debug_tools::resources::MemoryOwner::VmExecution,
+            );
         }
     }
 }

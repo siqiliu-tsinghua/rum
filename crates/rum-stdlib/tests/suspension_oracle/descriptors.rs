@@ -44,8 +44,10 @@ pub struct Fixture {
     pub files: Option<Vec<(String, String)>>,
     pub lifecycle_pauses: [usize; 2],
     pub configure: fn(&mut Session),
-    /// Explicit reference or subject constructor for fixtures that compare their own engines.
-    pub new_session: Option<fn() -> Session>,
+    /// Exercise the same subject with a debugger stop before issue.
+    pub breakpoint: bool,
+    /// Additional family trace runs have their own frozen transcripts.
+    pub trace_replay: bool,
     /// Isolate profiling of the subject from setup and guest probes.
     pub logical_profile: bool,
     pub profile_trace: bool,
@@ -71,7 +73,8 @@ impl Fixture {
             files: None,
             lifecycle_pauses: [0, 1],
             configure: |_| {},
-            new_session: None,
+            breakpoint: false,
+            trace_replay: false,
             logical_profile: false,
             profile_trace: false,
         }
@@ -101,10 +104,13 @@ impl Fixture {
         Ok(())
     }
     pub fn session(&self) -> Session {
-        self.session_with(self.new_session.unwrap_or(session::new))
+        self.session_with(session::new)
     }
     fn session_with(&self, make: fn() -> Session) -> Session {
         let mut s = make();
+        if self.trace_replay {
+            s.enable_tracing(true);
+        }
         (self.configure)(&mut s);
         if let Some(files) = &self.files {
             super::support::files::configure_memory(&mut s, files);
@@ -131,12 +137,13 @@ impl Fixture {
             .iter()
             .map(|p| (p.kind, p.prompt.clone()))
             .collect::<Vec<_>>();
-        drive::execute_planned(
+        drive::execute_with_breakpoint(
             s,
             &self.source,
             &answers,
             queued,
             transcript.then_some(&expected),
+            self.breakpoint,
         )
     }
 
@@ -153,7 +160,7 @@ impl Fixture {
         &self,
         queued: bool,
         make: fn() -> Session,
-    ) -> Result<(drive::Run, NativeRows), Rejection> {
+    ) -> Result<(drive::Run, NativeRows, rum_runtime::LogicalProfileSnapshot), Rejection> {
         let lease = Session::logical_profile_test_acquire();
         let mut s = self.session_with(make);
         self.start_profile(&mut s, &lease);
@@ -168,7 +175,7 @@ impl Fixture {
                 actual: run.requests.len(),
             });
         }
-        Ok((run, rows))
+        Ok((run, rows, rum_runtime::test_logical_profile_snapshot()))
     }
 }
 
@@ -200,46 +207,24 @@ impl Checks {
 }
 
 pub fn run(f: &Fixture, queued: bool, checks: Checks) -> Result<ResultView, Rejection> {
-    if f.new_session.is_none() && session::force_requested() {
-        let walker = run_on(f, queued, checks, session::walker);
-        let vm = run_on(f, queued, checks, session::forced);
-        match (&walker, &vm) {
-            (Ok(w), Ok(v)) => assert_eq!(
-                (&w.observation, &w.pauses, &w.log, &w.projections),
-                (&v.observation, &v.pauses, &v.log, &v.projections),
-                "{} queued={queued}",
-                f.id
-            ),
-            (w, v) => assert_eq!(
-                w.as_ref().err(),
-                v.as_ref().err(),
-                "{} queued={queued}",
-                f.id
-            ),
-        }
-        return vm;
-    }
-    run_on(f, queued, checks, f.new_session.unwrap_or(session::new))
+    let result = run_subject(f, queued, checks);
+    super::frozen::complete(f, queued, checks, &result);
+    result
 }
 
-fn run_on(
-    f: &Fixture,
-    queued: bool,
-    checks: Checks,
-    make: fn() -> Session,
-) -> Result<ResultView, Rejection> {
+fn run_subject(f: &Fixture, queued: bool, checks: Checks) -> Result<ResultView, Rejection> {
     let profile_lease = f
         .logical_profile
         .then(rum_runtime::Session::logical_profile_test_acquire);
-    let mut s = f.session_with(make);
+    let mut s = f.session();
     if let Some(lease) = profile_lease.as_ref() {
         f.start_profile(&mut s, lease);
     }
     let r = f.drive(&mut s, queued, checks.transcript)?;
     // Native read immediately after the subject, before sentinels or projections.
-    let collect_legacy = f.logical_profile;
-    let collect_legacy = collect_legacy && s.vm_pause_handle().is_none();
-    let profile = collect_legacy.then(rum_runtime::test_logical_profile_snapshot);
+    let profile = f
+        .logical_profile
+        .then(rum_runtime::test_logical_profile_snapshot);
     if !queued && checks.transcript {
         if r.requests.len() != f.pauses.len() {
             return Err(Rejection::PauseCount {
@@ -373,15 +358,15 @@ pub fn accept(f: &Fixture, checks: Checks) -> Result<ResultView, Rejection> {
 /// Exercise an individual local reader with its own direct and paused sessions.
 pub(super) fn check_local_phase(mut f: Fixture) {
     f.configure = |session| session.enable_tracing(true);
-    f.new_session = Some(session::walker);
-    let walker = accept(&f, Checks::ALL).unwrap_or_else(|e| panic!("walker {}: {e:?}", f.id));
+    f.breakpoint = false;
+    let direct = accept(&f, Checks::ALL).unwrap_or_else(|e| panic!("direct {}: {e:?}", f.id));
     let row = include_str!("inventory/vm-local-c4.tsv")
         .lines()
         .find(|line| line.split('\t').next() == Some(f.id.as_str()))
         .unwrap();
     assert_eq!(row.split('\t').nth(3), Some("PAIRED"));
     let cancelled = super::vm_family::cancel_at(&f, 0);
-    f.new_session = Some(super::vm_family::forced);
+    f.breakpoint = true;
     assert_eq!(
         cancelled,
         super::vm_family::cancel_at(&f, 0),
@@ -389,10 +374,10 @@ pub(super) fn check_local_phase(mut f: Fixture) {
         f.id
     );
     let vm = accept(&f, Checks::ALL).unwrap_or_else(|e| panic!("VM {}: {e:?}", f.id));
-    assert_eq!(walker.observation, vm.observation, "{}", f.id);
-    assert_eq!(walker.pauses, vm.pauses, "{}", f.id);
-    assert_eq!(walker.projections, vm.projections, "{}", f.id);
-    assert_eq!(walker.log, vm.log, "{}", f.id);
+    assert_eq!(direct.observation, vm.observation, "{}", f.id);
+    assert_eq!(direct.pauses, vm.pauses, "{}", f.id);
+    assert_eq!(direct.projections, vm.projections, "{}", f.id);
+    assert_eq!(direct.log, vm.log, "{}", f.id);
 }
 
 /// Buffered lifecycle coverage checks the same exact pause observations as

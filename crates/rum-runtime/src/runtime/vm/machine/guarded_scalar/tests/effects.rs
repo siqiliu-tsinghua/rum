@@ -4,8 +4,8 @@ use crate::runtime::{EvalTerminationReason, SessionRequestError};
 #[test]
 fn parked_guard_uses_its_snapshot_then_reads_the_new_ordered_guards() {
     let _entry = NativeStackEntry::enter();
-    for vm in [false, true] {
-        let mut s = session(vm);
+    for compact in [false, true] {
+        let mut s = session(compact);
         s.eval_request(r#"n=0; g:=123/;(n=n+1;InputString["old"]==="yes")"#)
             .unwrap();
         let mut prompts = Vec::new();
@@ -31,16 +31,16 @@ fn parked_guard_uses_its_snapshot_then_reads_the_new_ordered_guards() {
         );
         println!(
             "{} guard prompts={prompts:?} values=[123,123,77] count=112",
-            if vm { "VM" } else { "walker" }
+            if compact { "compact" } else { "traced" }
         );
     }
 }
 
 #[test]
 fn ordered_decline_reads_the_dynamic_binding_at_decline_inside_block_and_module() {
-    for vm in [false, true] {
+    for compact in [false, true] {
         for scope in ["Block", "Module"] {
-            let mut s = session(vm);
+            let mut s = session(compact);
             s.eval_request(r#"n=0; b=81; g:=Condition[123,Condition[(n=10*n+1;True),(n=10*n+2;InputString["decline"];False)]]"#).unwrap();
             let initial = s.push_dynamic_own_value_binding(g(), Some(Expr::small_integer(17)));
             let source = format!("{scope}[{{b=7}},{{g,b,n}}]");
@@ -49,21 +49,21 @@ fn ordered_decline_reads_the_dynamic_binding_at_decline_inside_block_and_module(
                 matches!(pending.error,SessionRequestError::InputRequired{request} if request.prompt=="decline")
             );
             let later = s.push_dynamic_own_value_binding(g(), Some(Expr::small_integer(41)));
-            let (compact, outcome) = watch(
+            let (compact_hits, outcome) = watch(
                 |hits: &mut usize, m, _| {
                     *hits += usize::from(matches!(m.frames.last(), Some(Frame::GuardedScalar(_))));
                     Ok(())
                 },
                 || s.resume_eval_request_with_input("reply"),
             );
-            assert_eq!(compact, 0);
+            assert_eq!(compact_hits, 0);
             assert_eq!(outcome.unwrap().value, s.lower_text("{41,7,12}").unwrap());
             s.truncate_dynamic_own_value_bindings(later);
             s.truncate_dynamic_own_value_bindings(initial);
             assert_eq!(s.eval_request("b").unwrap().value, Expr::small_integer(81));
             println!(
                 "{} {scope} guard order=12 dynamic=41 restored=81",
-                if vm { "VM" } else { "walker" }
+                if compact { "compact" } else { "traced" }
             );
         }
     }
@@ -126,8 +126,8 @@ fn stepping_or_cancelling_a_compact_push_preserves_cleanup_and_the_next_read() {
 
 #[test]
 fn delayed_return_cycle_and_input_keep_the_ordinary_rhs() {
-    for vm in [false, true] {
-        let mut s = session(vm);
+    for compact in [false, true] {
+        let mut s = session(compact);
         let (compact, ()) = watch(
             |hits: &mut usize, m, _| {
                 *hits += usize::from(matches!(m.frames.last(), Some(Frame::GuardedScalar(_))));

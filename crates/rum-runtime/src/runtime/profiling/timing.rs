@@ -791,38 +791,6 @@ fn record_profile_runtime_path_timing_adopted_ok_slow(
 }
 
 #[inline]
-pub(in crate::runtime) fn record_profile_runtime_path_timing_adopted_none(
-    session: &mut crate::runtime::Session,
-    token: Option<RuntimePathTimingToken>,
-) {
-    if !lexical_profile_enabled() {
-        return;
-    }
-
-    record_profile_runtime_path_timing_adopted_none_slow(session, token)
-}
-
-#[cold]
-#[inline(never)]
-fn record_profile_runtime_path_timing_adopted_none_slow(
-    session: &mut crate::runtime::Session,
-    token: Option<RuntimePathTimingToken>,
-) {
-    let outcome = RuntimeProfileOutcome::None;
-    if let Some(phase) = token.as_ref().map(|token| token.key.phase) {
-        if let Some(key) = crate::runtime::profiling::logical::PhaseKey::from_name(phase) {
-            crate::runtime::profiling::logical::complete_phase(
-                session,
-                key,
-                outcome,
-                crate::runtime::profiling::logical::finish_logical_optional_none,
-            );
-        }
-    }
-    record_profile_runtime_path_timing(token, outcome);
-}
-
-#[inline]
 pub(in crate::runtime) fn record_profile_runtime_path_timing(
     token: Option<RuntimePathTimingToken>,
     outcome: RuntimeProfileOutcome,

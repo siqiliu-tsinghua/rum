@@ -1,29 +1,33 @@
-//! Private queue entries. Legacy frames retain their original allocation.
+//! The VM consumes expression and state slots in one ordered worklist.
 use std::mem::{size_of, size_of_val};
 
 use super::adapter::ErasedFrame;
 use super::*;
-use crate::runtime::suspension::SuspensionFrame;
+use crate::runtime::vm::boundary::ValueSlot;
 
 #[derive(Clone)]
 pub(in crate::runtime::suspension) enum Entry {
-    Legacy(Arc<dyn SuspensionFrame>),
+    Value(ValueSlot),
     Typed(Arc<dyn ErasedFrame>),
-    EvaluationReturn,
+    #[cfg(any(test, feature = "test-continuation-slots"))]
+    CheckedValue,
 }
 
 pub(in crate::runtime::suspension) enum EntryRef<'a> {
-    Legacy(&'a Arc<dyn SuspensionFrame>),
+    Value(&'a ValueSlot),
     Typed(&'a Arc<dyn ErasedFrame>),
-    EvaluationReturn,
+    #[cfg(any(test, feature = "test-continuation-slots"))]
+    CheckedValue,
 }
 
 impl Entry {
     pub(in crate::runtime::suspension) fn output_boundary(&self) -> OutputBoundary {
         match self {
-            Self::Legacy(frame) => frame.output_boundary(),
+            Self::Value(ValueSlot::Native(frame)) => frame.output_boundary(),
+            Self::Value(ValueSlot::Vm(frame)) => frame.output_boundary(),
             Self::Typed(frame) => frame.output_boundary(),
-            Self::EvaluationReturn => OutputBoundary::default(),
+            #[cfg(any(test, feature = "test-continuation-slots"))]
+            Self::CheckedValue => OutputBoundary::default(),
         }
     }
 
@@ -32,48 +36,67 @@ impl Entry {
         context: &mut AbandonmentContext<'_>,
     ) -> FrameAbandonAction {
         match self {
-            Self::Legacy(frame) => frame.abandon(context),
+            Self::Value(ValueSlot::Native(frame)) => frame.abandon(context),
+            Self::Value(ValueSlot::Vm(frame)) => frame.abandon(context),
             Self::Typed(frame) => frame.abandon(context),
-            Self::EvaluationReturn => FrameAbandonAction::Discard,
+            #[cfg(any(test, feature = "test-continuation-slots"))]
+            Self::CheckedValue => FrameAbandonAction::Discard,
         }
     }
 
     #[inline]
     pub(in crate::runtime::suspension) fn as_ref(&self) -> EntryRef<'_> {
         match self {
-            Self::Legacy(frame) => EntryRef::Legacy(frame),
+            Self::Value(frame) => EntryRef::Value(frame),
             Self::Typed(frame) => EntryRef::Typed(frame),
-            Self::EvaluationReturn => EntryRef::EvaluationReturn,
+            #[cfg(any(test, feature = "test-continuation-slots"))]
+            Self::CheckedValue => EntryRef::CheckedValue,
         }
     }
 }
 
 impl EntryRef<'_> {
+    pub(in crate::runtime::suspension) fn is_check(&self) -> bool {
+        #[cfg(any(test, feature = "test-continuation-slots"))]
+        if matches!(self, Self::CheckedValue) {
+            return true;
+        }
+        false
+    }
+
     pub(in crate::runtime::suspension) fn output_boundary(&self) -> OutputBoundary {
         match self {
-            Self::Legacy(frame) => frame.output_boundary(),
+            Self::Value(ValueSlot::Native(frame)) => frame.output_boundary(),
+            Self::Value(ValueSlot::Vm(frame)) => frame.output_boundary(),
             Self::Typed(frame) => frame.output_boundary(),
-            Self::EvaluationReturn => OutputBoundary::default(),
+            #[cfg(any(test, feature = "test-continuation-slots"))]
+            Self::CheckedValue => OutputBoundary::default(),
         }
     }
 
     pub(in crate::runtime::suspension) fn trace_roots(&self, visitor: &mut dyn FrameRootVisitor) {
         match self {
-            Self::Legacy(frame) => frame.trace_roots(visitor),
+            Self::Value(ValueSlot::Native(frame)) => frame.trace_roots(visitor),
+            Self::Value(ValueSlot::Vm(frame)) => frame.trace_roots(visitor),
             Self::Typed(frame) => frame.trace_roots(visitor),
-            Self::EvaluationReturn => {}
+            #[cfg(any(test, feature = "test-continuation-slots"))]
+            Self::CheckedValue => {}
         }
     }
 
     pub(in crate::runtime::suspension) fn allocation_bytes(&self) -> usize {
         let header = 2 * size_of::<usize>();
         match self {
-            Self::Legacy(frame) => header.saturating_add(size_of_val(frame.as_ref())),
+            Self::Value(ValueSlot::Native(frame)) => {
+                header.saturating_add(size_of_val(frame.as_ref()))
+            }
+            Self::Value(ValueSlot::Vm(frame)) => header.saturating_add(size_of_val(frame.as_ref())),
             Self::Typed(frame) => header
                 .saturating_add(size_of_val(frame.as_ref()))
                 .saturating_add(header)
                 .saturating_add(size_of_val(frame.inner_frame())),
-            Self::EvaluationReturn => 0,
+            #[cfg(any(test, feature = "test-continuation-slots"))]
+            Self::CheckedValue => 0,
         }
     }
 }

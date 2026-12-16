@@ -459,6 +459,7 @@ pub(in crate::runtime) const MANUAL_FRAME_ROOT_TRACE_IMPLS: &[&str] = &[
     "Ordering",
     "Parked",
     "ParkedMachine",
+    "Prepared",
     "PreparedDefinitionLhsCallback",
     "RandomState",
     "Rational",

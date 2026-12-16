@@ -6,31 +6,6 @@ impl ProfileBoundary {
             |p| matches!(p.key, AggregateKey::Runtime {phase, ..} if phase == expected),
         )
     }
-
-    pub(super) fn has_runtime_key_admitted(
-        &self,
-        #[cfg(any(
-            test,
-            feature = "test-builtin-memory-growth",
-            feature = "test-continuation-slots"
-        ))]
-        access: &crate::runtime::profiling::lease::Admitted,
-        expected: &str,
-    ) -> bool {
-        self.epoch
-            .path_admitted(
-                #[cfg(any(
-                    test,
-                    feature = "test-builtin-memory-growth",
-                    feature = "test-continuation-slots"
-                ))]
-                Some(access),
-                self.record,
-            )
-            .is_some_and(
-                |p| matches!(p.key, AggregateKey::Runtime {phase, ..} if phase == expected),
-            )
-    }
 }
 
 impl Call {
@@ -141,64 +116,5 @@ impl ProfileBoundary {
         } else {
             outcome
         });
-    }
-}
-
-impl ProfileBoundary {
-    pub(in crate::runtime) fn begin_prepared_completion<T: 'static>(
-        &self,
-        outcome: &Result<T, EvalError>,
-    ) -> Option<segments::Segment> {
-        if !self.has_runtime_key("call.stage.prepare_arguments") {
-            return None;
-        }
-        let value = outcome.as_ref().ok()? as &dyn std::any::Any;
-        if !value.is::<crate::runtime::eval_call_prepare::PreparedCallArguments>() {
-            return None;
-        }
-        let path = self.epoch.path(self.record)?;
-        segments::restore(&self.epoch, &path)
-    }
-}
-#[inline]
-pub(in crate::runtime) fn finish_prepared_completion(session: &crate::runtime::Session) {
-    if super::super::lexical_profile_enabled() {
-        finish_prepared_completion_slow(session);
-    }
-}
-#[cold]
-#[inline(never)]
-fn finish_prepared_completion_slow(session: &crate::runtime::Session) {
-    let control = session.request_interrupt_control.borrow();
-    let Some((epoch, _, record)) = segments::owner(&control) else {
-        return;
-    };
-    let Some(path) = epoch.path(record) else {
-        return;
-    };
-    if !matches!(
-        path.key,
-        AggregateKey::Runtime {
-            phase: "call.stage.prepare_arguments",
-            ..
-        }
-    ) {
-        epoch.fault();
-        return;
-    }
-    segments::finish_active(&epoch, record);
-    epoch.close(record, Ok(Outcome::None));
-}
-
-impl ProfileBoundary {
-    pub(in crate::runtime) fn is_prepared_completion<T: 'static>(
-        &self,
-        outcome: &Result<T, EvalError>,
-    ) -> bool {
-        self.has_runtime_key("call.stage.prepare_arguments")
-            && outcome.as_ref().is_ok_and(|value| {
-                let any = value as &dyn std::any::Any;
-                any.is::<crate::runtime::eval_call_prepare::PreparedCallArguments>()
-            })
     }
 }

@@ -117,22 +117,22 @@ impl FrameStorage {
         }
     }
     #[inline(always)]
-    pub(super) fn push_back(&mut self, context: ResumeContext, frame: Arc<DynSuspensionFrame>) {
+    pub(super) fn push_back(&mut self, context: ResumeContext, frame: ValueSlot) {
         match self {
             Self::Guest(q) => q.entries.push_back(context, frame),
             Self::Profiled(p) => {
-                if !p.push(context, Entry::Legacy(frame), false) {
+                if !p.push(context, Entry::Value(frame), false) {
                     self.deprofile();
                 }
             }
         }
     }
     #[inline]
-    pub(super) fn push_front(&mut self, context: ResumeContext, frame: Arc<DynSuspensionFrame>) {
+    pub(super) fn push_front(&mut self, context: ResumeContext, frame: ValueSlot) {
         match self {
             Self::Guest(q) => q.entries.push_front(context, frame),
             Self::Profiled(p) => {
-                if !p.push(context, Entry::Legacy(frame), true) {
+                if !p.push(context, Entry::Value(frame), true) {
                     self.deprofile();
                 }
             }
@@ -163,11 +163,12 @@ impl FrameStorage {
         }
     }
     #[inline]
-    pub(in crate::runtime) fn push_evaluation_return(&mut self, context: ResumeContext) {
+    #[cfg(any(test, feature = "test-continuation-slots"))]
+    pub(in crate::runtime) fn push_checked_value(&mut self, context: ResumeContext) {
         match self {
-            Self::Guest(q) => q.entries.push_evaluation_return(context),
+            Self::Guest(q) => q.entries.push_checked_value(context),
             Self::Profiled(p) => {
-                if !p.push(context, Entry::EvaluationReturn, false) {
+                if !p.push(context, Entry::CheckedValue, false) {
                     self.deprofile();
                 }
             }
@@ -193,13 +194,6 @@ impl FrameStorage {
         match self {
             Self::Guest(q) => q.entries.pop_front(),
             Self::Profiled(p) => p.pop(),
-        }
-    }
-    #[inline]
-    pub(super) fn pop_front_legacy(&mut self) -> Arc<DynSuspensionFrame> {
-        match self {
-            Self::Guest(q) => q.entries.pop_front_legacy(),
-            Self::Profiled(p) => p.pop_legacy(),
         }
     }
     #[inline]
@@ -284,36 +278,15 @@ impl FrameStorage {
     pub(in crate::runtime) fn frame_strong_counts(&self) -> Vec<usize> {
         let mut counts = Vec::new();
         self.visit(|entry| match entry {
-            EntryRef::Legacy(frame) => counts.push(Arc::strong_count(frame)),
+            EntryRef::Value(ValueSlot::Native(frame)) => counts.push(Arc::strong_count(frame)),
+            EntryRef::Value(ValueSlot::Vm(frame)) => counts.push(Arc::strong_count(frame)),
             EntryRef::Typed(frame) => counts.push(Arc::strong_count(frame)),
-            EntryRef::EvaluationReturn => {}
+            EntryRef::CheckedValue => {}
         });
         counts
     }
     #[cfg(test)]
     pub(in crate::runtime) fn entry_sizes() -> (usize, usize) {
         (size_of::<Entry>(), size_of::<EntryRef<'_>>())
-    }
-}
-
-impl FrameStorage {
-    #[cold]
-    #[inline(never)]
-    pub(in crate::runtime) fn bind_prepared_boundary(&mut self, boundary: &Arc<ProfileBoundary>) {
-        if let Self::Profiled(profile) = self {
-            if !profile.bind_prepared_boundary(boundary) {
-                self.deprofile();
-            }
-        }
-    }
-    #[cold]
-    #[inline(never)]
-    pub(in crate::runtime) fn complete_prepared_boundary(
-        &self,
-        control: &Arc<crate::runtime::RequestInterruptState>,
-    ) {
-        if let Self::Profiled(profile) = self {
-            profile.complete_prepared_boundary(control);
-        }
     }
 }

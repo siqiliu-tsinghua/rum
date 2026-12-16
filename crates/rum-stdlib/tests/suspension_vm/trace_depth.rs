@@ -18,7 +18,7 @@ fn traced_compound_and_nested_replies_preserve_every_branch() {
                 replies = vec![("p", r#"Input["q"]"#), ("q", "1+1")];
             }
             for queued in [true, false] {
-                let mut s = session(true);
+                let mut s = session();
                 assert!(s.vm_pause_handle().is_some());
                 s.enable_tracing(false);
                 if queued {

@@ -30,23 +30,16 @@ fn traced_package_and_retirement_descriptors_agree_at_each_pause() {
         }
         let mut f = (d.factory)(d.entry, Variant::Middle);
         f.pause_trace = None;
-        f.new_session = Some(|| {
-            let mut s = super::support::session::walker();
-            s.enable_tracing(true);
-            s
-        });
-        let walker = accept(&f, Checks::ALL).unwrap_or_else(|e| panic!("walker {}: {e:?}", d.id));
-        f.new_session = Some(|| {
-            let mut s = super::vm_family::forced();
-            s.enable_tracing(true);
-            s
-        });
+        f.trace_replay = true;
+        f.breakpoint = false;
+        let direct = accept(&f, Checks::ALL).unwrap_or_else(|e| panic!("direct {}: {e:?}", d.id));
+        f.breakpoint = true;
         let vm = accept(&f, Checks::ALL).unwrap_or_else(|e| panic!("VM {}: {e:?}", d.id));
-        assert_eq!(walker.pauses.len(), vm.pauses.len(), "{}", d.id);
-        for (w, v) in walker
+        assert_eq!(direct.pauses.len(), vm.pauses.len(), "{}", d.id);
+        for (w, v) in direct
             .pauses
             .iter()
-            .chain([&walker.observation])
+            .chain([&direct.observation])
             .zip(vm.pauses.iter().chain([&vm.observation]))
         {
             for i in 0..w.trace.len().max(v.trace.len()) {
@@ -55,7 +48,7 @@ fn traced_package_and_retirement_descriptors_agree_at_each_pause() {
             assert_eq!(w, v, "{}", d.id);
         }
         assert_eq!(
-            (walker.projections, walker.log),
+            (direct.projections, direct.log),
             (vm.projections, vm.log),
             "{}",
             d.id
@@ -78,15 +71,15 @@ fn nested_file_cursor_survives_instruction_steps_and_cancellation() {
         ("/oracle/inner.rum".into(), "Print[$InputFileName]\nAppendTo[Global`log,$InputFileName]\nAppendTo[Global`log,$Context]".into()),
     ];
     let source = r#"Get["/oracle/outer.rum"]"#;
-    let mut walker = session::walker();
-    files::configure_memory(&mut walker, &files);
-    let expected = walker.eval_request(source).unwrap();
+    let mut direct = session::new();
+    files::configure_memory(&mut direct, &files);
+    let expected = direct.eval_request(source).unwrap();
     assert_eq!(
         expected.value.to_string(),
         r#"List["/oracle/inner.rum", "NestedLoad`"]"#
     );
     for cancel in [false, true] {
-        let mut vm = super::vm_family::forced();
+        let mut vm = session::new();
         files::configure_memory(&mut vm, &files);
         vm.vm_pause_handle().unwrap().request_pause();
         let mut result = vm.eval_request(source);
@@ -142,8 +135,8 @@ fn c6_capabilities_argument_order_and_late_declared_heads_match() {
     use super::support::{files, observe::Observation, session};
     use rum_runtime::{Capability, CapabilityPolicy};
     let mut views = Vec::new();
-    for new in [session::walker, super::vm_family::forced] {
-        let mut s = new();
+    for breakpoint in [false, true] {
+        let mut s = session::new();
         files::configure_memory(
             &mut s,
             &[(
@@ -151,7 +144,11 @@ fn c6_capabilities_argument_order_and_late_declared_heads_match() {
                 "BeginPackage[\"Late`\"]\nLate`f[x_]:=x+2\nEndPackage[]".into(),
             )],
         );
-        let result = s.eval_request(r#"DeclarePackage["Late`",{"f"}];Late`f[5]"#);
+        let result = super::support::drive::start(
+            &mut s,
+            r#"DeclarePackage["Late`",{"f"}];Late`f[5]"#,
+            breakpoint,
+        );
         assert_eq!(result.as_ref().unwrap().value.to_string(), "7");
         let mut view = vec![Observation::from_output(&result)];
         s.set_capability_policy(CapabilityPolicy::allow([
@@ -167,13 +164,71 @@ fn c6_capabilities_argument_order_and_late_declared_heads_match() {
             r#"ValueQ[(AppendTo[Global`log,5];Get["denied.rum"])]"#,
             "{Global`log,$Context,$Packages}",
         ] {
-            view.push(Observation::from_output(&s.eval_request(source)));
+            view.push(Observation::from_output(&super::support::drive::start(
+                &mut s, source, breakpoint,
+            )));
         }
         assert_eq!(
             s.eval_request("Global`log").unwrap().value.to_string(),
             "List[1, 2, 3]"
         );
         assert!(s.pending_input_request().is_none());
+        // Check the fixed D1 answers as well as delivery equality. A
+        // denial in the wrong phase could preserve the log but change
+        // which operation reported the error.
+        let needs = (
+            "General",
+            "sandbox",
+            "Needs is not permitted in this sandbox.",
+        );
+        let restore = (
+            "RestoreSealedReferences",
+            "mode",
+            "RestoreSealedReferences is only valid inside a snapshot restore.",
+        );
+        let expected = [
+            ("7", None, None),
+            (
+                "$Failed",
+                Some((
+                    "General",
+                    "sandbox",
+                    "Get is not permitted in this sandbox.",
+                )),
+                None,
+            ),
+            ("$Failed", Some(needs), None),
+            ("$Failed", Some(needs), None),
+            ("73", None, Some("0")),
+            ("$Failed", Some(restore), None),
+            ("True", None, None),
+            (
+                r#"List[List[1, 2, 3], "Global`", List["Late`"]]"#,
+                None,
+                None,
+            ),
+        ];
+        assert_eq!(view.len(), expected.len());
+        for (observation, (answer, diagnostic, printed)) in view.iter().zip(expected) {
+            assert_eq!(
+                observation
+                    .value
+                    .as_ref()
+                    .map(ToString::to_string)
+                    .as_deref(),
+                Some(answer)
+            );
+            assert!(observation.error.is_none() && observation.termination.is_none());
+            assert!(observation.trace.is_empty());
+            assert!(observation.prints.iter().map(String::as_str).eq(printed));
+            assert!(
+                observation
+                    .messages
+                    .iter()
+                    .map(|m| (m.symbol.as_str(), m.tag.as_str(), m.text.as_str()))
+                    .eq(diagnostic)
+            );
+        }
         views.push(view);
     }
     assert_eq!(views[0], views[1]);

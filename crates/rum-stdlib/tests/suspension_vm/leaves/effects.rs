@@ -16,7 +16,7 @@ fn failed(s: &mut Session, source: &str, symbol: &str, tag: &str) {
 
 #[test]
 fn codec_errors_do_not_parse_options_as_guest_work() {
-    let mut s = session(true);
+    let mut s = session();
     for head in ["StringLines", "ToHexString", "StringReverse"] {
         residual(&mut s, &format!("{head}[]"), head, "argx");
     }
@@ -41,7 +41,7 @@ fn codec_errors_do_not_parse_options_as_guest_work() {
 #[test]
 fn digest_routes_do_not_install_handlers() {
     let mut bare = Session::new_suspension_vm();
-    let mut installed = session(true);
+    let mut installed = session();
     for head in ["Hash", "Crc32", "Sha1", "Sha256", "Sha512", "Md5"] {
         let source = format!(r#"System`{head}["abc"]"#);
         let call = bare.lower_text(&source).unwrap();
@@ -71,7 +71,7 @@ fn digest_routes_do_not_install_handlers() {
 
 #[test]
 fn session_leaves_preserve_hold_and_invalid_forms() {
-    let mut s = session(true);
+    let mut s = session();
     for (call, name, tag) in [
         ("AbsoluteTime[0]", "AbsoluteTime", "argx"),
         ("DateList[]", "DateList", "argx"),
@@ -105,7 +105,7 @@ fn session_leaves_preserve_hold_and_invalid_forms() {
 
 #[test]
 fn denied_capabilities_precede_provider_access_and_handler_errors() {
-    let mut s = session(true);
+    let mut s = session();
     s.set_entropy_source(None);
     s.set_file_io(None);
     let allowed = s.capability_policy();
@@ -144,7 +144,7 @@ fn denied_capabilities_precede_provider_access_and_handler_errors() {
 
 #[test]
 fn trials_restore_policy_and_draws_and_limits_precede_entropy() {
-    let mut s = session(true);
+    let mut s = session();
     s.set_entropy_source(None);
     s.set_file_io(None);
     let before = s.capability_policy();

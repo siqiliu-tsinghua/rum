@@ -1,4 +1,4 @@
-//! Run the admitted VM programs through the same public requests as the walker.
+//! Run the admitted VM programs through direct requests and debugger suspension.
 use rum_core::{Atom, BigInt, Expr, Symbol};
 use rum_runtime::{
     Capability, CapabilityPolicy, RuleApplicationSource, RuntimeInputRequest, Session,
@@ -6,26 +6,67 @@ use rum_runtime::{
 };
 use std::collections::HashMap;
 
-fn session(vm: bool) -> Session {
-    let mut session = if vm {
-        Session::new_suspension_vm()
-    } else {
-        let walker = Session::new_legacy_walker();
-        assert!(walker.vm_pause_handle().is_none());
-        walker
-    };
+fn session() -> Session {
+    let mut session = Session::new();
     rum_stdlib::install_core(&mut session);
     session.enable_tracing(true);
     session
 }
 
+// Exercise both delivery paths even when the program has no guest reads.
+// A second request during a wait must still go through the normal busy check.
+struct Delivery {
+    inner: Session,
+    breakpoint: bool,
+}
+
+fn delivery(breakpoint: bool) -> Delivery {
+    Delivery {
+        inner: session(),
+        breakpoint,
+    }
+}
+
+impl std::ops::Deref for Delivery {
+    type Target = Session;
+    fn deref(&self) -> &Session {
+        &self.inner
+    }
+}
+
+impl std::ops::DerefMut for Delivery {
+    fn deref_mut(&mut self) -> &mut Session {
+        &mut self.inner
+    }
+}
+
+impl Delivery {
+    fn eval_request(&mut self, source: &str) -> Result<SessionEvalResponse, SessionRequestFailure> {
+        if !self.breakpoint || self.vm_paused() || self.pending_input_request().is_some() {
+            return self.inner.eval_request(source);
+        }
+        self.vm_pause_handle().unwrap().request_pause();
+        let wait = self.inner.eval_request(source).unwrap_err();
+        assert_eq!(wait.error, SessionRequestError::Paused, "{source}");
+        assert!(self.vm_paused() && self.pending_input_request().is_none());
+        let result = self.inner.resume_paused_vm_request(false);
+        let (messages, prints, trace) = match &result {
+            Ok(done) => (&done.messages, &done.prints, &done.trace),
+            Err(failed) => (&failed.messages, &failed.prints, &failed.trace),
+        };
+        assert!(messages.starts_with(&wait.messages) && prints.starts_with(&wait.prints));
+        assert!(trace.starts_with(&wait.trace));
+        result
+    }
+}
+
 fn run(
     source: &str,
     plan: &[(&str, &str)],
-    vm: bool,
+    breakpoint: bool,
     queued: bool,
 ) -> (SessionEvalResponse, Vec<SessionRequestFailure>) {
-    let mut s = session(vm);
+    let mut s = delivery(breakpoint);
     if queued {
         for &(_, answer) in plan {
             s.queue_input_response(answer);
@@ -70,6 +111,9 @@ fn run(
             .is_some()
     );
     assert!(s.pending_input_request().is_none());
+    // Export the debugger handle only after the direct arm has finished,
+    // so that it exercises the unobserved VM path as well.
+    assert!(s.vm_pause_handle().is_some());
     (done, pauses)
 }
 
@@ -80,8 +124,8 @@ fn compare(source: &str, plan: &[(&str, &str)], expected: Expr) -> SessionEvalRe
         direct.termination.is_none() && direct.messages.is_empty() && direct.prints.is_empty(),
         "{source}"
     );
-    let (walker, pauses) = run(source, plan, false, false);
-    assert_eq!(direct, walker, "{source}");
+    let (reference, pauses) = run(source, plan, false, false);
+    assert_eq!(direct, reference, "{source}");
     assert_eq!(run(source, plan, true, true).0, direct, "{source}");
     let (vm, vm_pauses) = run(source, plan, true, false);
     assert_eq!(vm, direct, "{source}");
@@ -89,7 +133,7 @@ fn compare(source: &str, plan: &[(&str, &str)], expected: Expr) -> SessionEvalRe
     vm
 }
 
-// The walker and VM mint hygienic binders from a process-wide counter.
+// Independent requests mint hygienic binders from a process-wide counter.
 // Canonicalize only fresh identities in first-seen order, preserving aliasing.
 fn align_trace(trace: &mut [TraceEvent]) {
     let mut binders = HashMap::new();
@@ -318,9 +362,9 @@ fn empty_traversals_skip_callback_and_integer_plus_is_exact() {
 
 #[test]
 fn definitions_and_engine_survive_request_boundaries_and_abandonment() {
-    let mut vm = session(true);
-    let mut walker = session(false);
-    for s in [&mut vm, &mut walker] {
+    let mut vm = delivery(false);
+    let mut reference = delivery(true);
+    for s in [&mut vm, &mut reference] {
         s.eval_request("f[x_] := InputString[x]; f[2] := 9")
             .unwrap();
         s.eval_request("f[1]").unwrap_err();
@@ -349,13 +393,16 @@ fn definitions_and_engine_survive_request_boundaries_and_abandonment() {
     }
     assert_eq!(
         vm.inspect_definition_catalog("f"),
-        walker.inspect_definition_catalog("f")
+        reference.inspect_definition_catalog("f")
     );
     assert_eq!(vm.eval_request("Times[2,3]").unwrap().value, int(6));
-    assert_eq!(walker.eval_request("Factorial[3]").unwrap().value, int(6));
+    assert_eq!(
+        reference.eval_request("Factorial[3]").unwrap().value,
+        int(6)
+    );
     assert_eq!(vm.eval_request("Factorial[3]").unwrap().value, int(6));
-    // Distinguish the pinned VM by actual instruction stops, not by a
-    // language feature that both engines support after a resume.
+    // After a resume, request a breakpoint and advance one instruction
+    // to prove that the stepping handle still controls this machine.
     vm.vm_pause_handle().unwrap().request_pause();
     let stop = vm.eval_request("f[2]").unwrap_err();
     assert_eq!(stop.error, SessionRequestError::Paused);
@@ -373,8 +420,8 @@ fn definitions_and_engine_survive_request_boundaries_and_abandonment() {
 #[test]
 fn input_uses_the_installed_capability_policy_before_consuming_a_reply() {
     let mut results = Vec::new();
-    for vm in [false, true] {
-        let mut s = session(vm);
+    for breakpoint in [false, true] {
+        let mut s = delivery(breakpoint);
         s.set_capability_policy(CapabilityPolicy::allow([Capability::Pure]));
         s.queue_input_response("saved");
         let denied = s.eval_request("InputString[]").unwrap();
@@ -404,7 +451,7 @@ fn input_uses_the_installed_capability_policy_before_consuming_a_reply() {
 
 #[test]
 fn unsupported_work_after_a_read_fails_on_the_pinned_engine() {
-    let mut s = session(true);
+    let mut s = session();
     let wait = s.eval_request("1 + InputString[]").unwrap_err();
     assert_eq!(
         wait.error,
@@ -443,7 +490,7 @@ fn unsupported_work_after_a_read_fails_on_the_pinned_engine() {
     assert!(s.pending_input_request().is_none());
     assert_eq!(s.eval_request("out").unwrap().value, Expr::symbol("out"));
     assert_eq!(s.eval_request("1 + 2").unwrap().value, int(41));
-    assert_eq!(session(true).eval_request("1 + 2").unwrap().value, int(3));
+    assert_eq!(session().eval_request("1 + 2").unwrap().value, int(3));
 }
 
 #[test]
@@ -457,7 +504,7 @@ fn replacement_handlers_cannot_run_with_standard_vm_semantics() {
         |_, _, _| Ok(int(41)),
         MemoryGrowthContract::NonAmplifying,
     );
-    let mut s = session(true);
+    let mut s = session();
     s.register_builtin(replacement);
     let done = s
         .eval_request("Scan[Function[x, InputString[]], {1}]")
@@ -467,7 +514,7 @@ fn replacement_handlers_cannot_run_with_standard_vm_semantics() {
 
     // Compiled work made stale by a later replacement is refused at issue:
     // neither handler runs, no input is consumed and nothing is stored.
-    let mut s = session(true);
+    let mut s = session();
     s.vm_pause_handle().unwrap().request_pause();
     let paused = s
         .eval_request("Scan[Function[x, InputString[]], {1}]")
@@ -492,7 +539,7 @@ fn replacement_handlers_cannot_run_with_standard_vm_semantics() {
 
     // An implicit instruction site stays closed: a replaced Plus must not
     // run inside the canonical Increment, and x keeps its value.
-    let mut s = session(true);
+    let mut s = session();
     s.enable_tracing(false);
     s.eval_request("x=7").unwrap();
     s.register_builtin(BuiltinSpec::ordinary(
@@ -544,7 +591,7 @@ fn prepared_targets_revisit_the_result_after_commit_and_preserve_rhs_order() {
 
 #[test]
 fn unsupported_upvalue_dispatch_is_rejected_before_the_tag_is_stored() {
-    let mut s = session(true);
+    let mut s = session();
     let done = s
         .eval_request("TagSetDelayed[t, Print[t], 7]; Print[t]")
         .unwrap();
@@ -554,7 +601,7 @@ fn unsupported_upvalue_dispatch_is_rejected_before_the_tag_is_stored() {
 
     // A read is an instruction with a pending reply, not a terminal
     // primitive. Its unsupported tag must be refused *before* commit.
-    let mut s = session(true);
+    let mut s = session();
     let error = s
         .eval_request("TagSetDelayed[t, InputString[t], 7]; InputString[t]")
         .unwrap_err();

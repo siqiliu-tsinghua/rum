@@ -138,10 +138,11 @@ pub(super) fn production() -> &'static Source {
     PRODUCTION.get_or_init(|| fresh_production(None))
 }
 
-/// Repeat discovery with the inert feature spelling to detect split module graphs.
+/// Repeat discovery with hash modules explicitly enabled. The first pass
+/// retains all conditional modules with unresolved configuration.
 pub(super) fn vm_production() -> &'static Source {
     static VM: std::sync::OnceLock<Source> = std::sync::OnceLock::new();
-    VM.get_or_init(|| fresh_production(Some("suspension-vm")))
+    VM.get_or_init(|| fresh_production(Some("hash")))
 }
 
 pub(super) fn fixture(files: &[(&str, &str, &str)]) -> Source {

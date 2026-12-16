@@ -67,6 +67,8 @@ mod typed_slot_census {
     pub mod scan;
 }
 use typed_slot_census::{classify, scan};
+#[path = "typed_slot_census/d2.rs"]
+mod d2;
 #[path = "typed_slot_census/discovery.rs"]
 mod discovery;
 #[path = "typed_slot_census/g15a.rs"]
@@ -115,6 +117,31 @@ fn source_baseline_matches_earned_receipt() {
     baseline(&facts, &report).unwrap_or_else(|error| panic!("{error}"));
     routes::compatible_driver(&facts).unwrap();
 }
+#[test]
+fn every_d2_successor_is_required_by_identity() {
+    let (_, facts, report) = production();
+    let mut uses: std::collections::BTreeMap<_, _> = facts
+        .uses
+        .iter()
+        .map(|s| (receipts::use_identity(s), s))
+        .collect();
+    d2::check(facts, report, &uses).unwrap();
+    let mut checked = 0;
+    for row in receipts::rows(receipts::RECEIPTS)
+        .iter()
+        .filter(|row| row[0] == "Successor")
+    {
+        let removed = uses.remove(row[4]).unwrap();
+        assert_eq!(
+            d2::check(facts, report, &uses).unwrap_err(),
+            format!("D2: missing live VM operation {}", row[1])
+        );
+        uses.insert(row[4].to_owned(), removed);
+        checked += 1;
+    }
+    assert_eq!(checked, 19);
+}
+
 #[test]
 fn preflip_no_legacy_transport_uses() {
     let (_, facts, report) = production();
@@ -216,9 +243,9 @@ fn forced_red(remove_guard: bool) {
     fs::create_dir_all(log_path.parent().unwrap()).unwrap();
     fs::write(&log_path, &log).unwrap();
     let marker = if remove_guard {
-        "production frames=473 finalizers=55 implementations=628"
+        "production frames=447 finalizers=55 implementations=594"
     } else {
-        "G15-C1 PARTITION implementations=627"
+        "G15-C1 PARTITION implementations=593"
     };
     assert!(
         !output.status.success()
@@ -277,13 +304,13 @@ fn forced_red_witness(kind: &str) {
         )
     } else if kind == "shadowed-witness" {
         (
-            "witness.suspend(self, request, EvaluateDefinitionRhsSuspensionFrame)",
-            "let unrelated = Ok(Expr::null()); let witness = slot_witness(&unrelated); witness.suspend(self, request, EvaluateDefinitionRhsSuspensionFrame)",
+            "witness.suspend(\n            self,\n            request,\n            EvaluateDefinitionApplicationRhsSuspensionFrame,\n        )",
+            "let unrelated = Ok(Expr::null()); let witness = slot_witness(&unrelated); witness.suspend(\n            self,\n            request,\n            EvaluateDefinitionApplicationRhsSuspensionFrame,\n        )",
         )
     } else {
         assert_eq!(kind, "no-insertion");
         (
-            "witness.suspend(self, request, EvaluateDefinitionRhsSuspensionFrame)",
+            "witness.suspend(\n            self,\n            request,\n            EvaluateDefinitionApplicationRhsSuspensionFrame,\n        )",
             "Err(EvalError::InputRequired { request })",
         )
     };
@@ -291,7 +318,7 @@ fn forced_red_witness(kind: &str) {
     fs::write(&path, source.replacen(before, after, 1)).unwrap();
     let changed = scan::scan(&scan::files(&scratch));
     let error = s5::transitions(&changed, &report).unwrap_err();
-    assert_eq!(error, "M0245: witnessed typed insertion absent");
+    assert_eq!(error, "M0245A: witnessed typed insertion absent");
     let log = format!("FORCED RED {kind}: {error}\n");
     fs::write(scratch.join(format!("{}.log", feature())), &log).unwrap();
     print!("{log}");
@@ -319,20 +346,22 @@ fn forced_red_evaluation_return(kind: &str) {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, source).unwrap();
     }
-    let path = scratch.join("crates/rum-runtime/src/runtime/resolution.rs");
+    // The same producer/request provenance is now checked at the saved
+    // catalog handler's real VM callback. M0607 remains a retirement receipt.
+    let path = scratch.join("crates/rum-stdlib/src/functional_ops/feedback/prepared.rs");
     let source = fs::read_to_string(&path).unwrap();
-    let before = "witness.suspend_evaluation_return(\n        session,\n        request,\n        ResumeFixedPointFromSuspensionFrame { state },\n    )";
+    let before = "witness.suspend(s, request, FeedbackAnswer::new(self))";
     let after = if kind == "wrong-receiver" {
-        "self.suspend_evaluation_return(\n        session,\n        request,\n        ResumeFixedPointFromSuspensionFrame { state },\n    )"
+        "self.suspend(s, request, FeedbackAnswer::new(self))"
     } else {
         assert_eq!(kind, "wrong-request");
-        "witness.suspend_evaluation_return(\n        session,\n        other_request,\n        ResumeFixedPointFromSuspensionFrame { state },\n    )"
+        "witness.suspend(s, other_request, FeedbackAnswer::new(self))"
     };
     assert!(source.contains(before));
     fs::write(&path, source.replacen(before, after, 1)).unwrap();
     let changed = scan::scan(&scan::files(&scratch));
     let error = baseline(&changed, &report).unwrap_err();
-    assert_eq!(error, "M0607: witnessed typed insertion absent");
+    assert_eq!(error, "MD2: witnessed typed insertion absent");
     let log = format!("FORCED RED evaluation-return-{kind}: {error}\n");
     fs::write(scratch.join(format!("{}.log", feature())), &log).unwrap();
     print!("{log}");

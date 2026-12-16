@@ -24,7 +24,7 @@ pub use chain::FrameChain;
 pub use resume_token::ContinueToken;
 pub use witness::{SlotWitness, slot_witness};
 
-pub(super) use action::Action;
+pub(super) use action::{Action, ErasedFinalizer};
 pub(super) use adapter::{
     DecodeFailure, ErasedFrame, allocation_bytes as typed_allocation_bytes, erase,
 };

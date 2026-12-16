@@ -188,7 +188,7 @@ pub(in crate::runtime) fn normalize_key_value_pattern_spec(spec: &Expr) -> Optio
 pub fn list_items(expr: &Expr) -> Option<&[Expr]> {
     match expr {
         Expr::Call { head, args } if is_system_symbol_name(head, heads::structure::LIST) => {
-            Some(args)
+            Some(args.as_ref())
         }
         _ => None,
     }

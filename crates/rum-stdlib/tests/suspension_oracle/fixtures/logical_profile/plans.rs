@@ -116,8 +116,7 @@ pub fn plans() -> Vec<Plan> {
     plans
 }
 
-/// Run the existing language observations in both delivery modes. The forced
-/// harness compares each delivery with the walker before returning its result.
+/// Compare both deliveries and pin each independently to D1.
 pub(super) fn run_semantics(p: &Plan, mode: &str) -> (ResultView, ResultView) {
     let q = descriptors::run(&p.fixture, true, Checks::ALL)
         .unwrap_or_else(|e| panic!("{} queued {e:?}", p.id));
@@ -168,7 +167,11 @@ fn dispatch_arm(p: &Plan) -> Option<(&'static str, &'static str, usize)> {
         "P0259" => Some(("down_value", "f", 2)),
         "P0266" => Some(("down_value", "f", 4)),
         "P0314" => Some(("up_value", "a", 4)),
-        "P0315" => Some(("up_value", "a", 2)),
+        // P0315 used the fast-pattern counter (column 2) on the walker.
+        // The VM collects prior up-values in reconstruct/definitions.rs
+        // and credits matcher_outcome in vm/profile/definitions.rs. All
+        // ten D1 VM subjects must hit column 4, never the fast arm.
+        "P0315" => Some(("up_value", "a", 4)),
         _ => None,
     }
 }
@@ -190,6 +193,15 @@ pub fn prove_new(p: &Plan, q: &ResultView) {
             .map(|(_, v)| v)
             .collect::<Vec<_>>();
         assert!(!counts.is_empty(), "{} designated producer absent", p.id);
+        if p.row == "P0315" {
+            assert_eq!(counts.len(), 1, "{} up-value decision", p.id);
+            assert_eq!(
+                counts[0].as_slice(),
+                &[1, 0, 0, 0, 1, 0],
+                "{} VM matcher outcome",
+                p.id
+            );
+        }
         assert!(
             counts.iter().any(|v| v[column] > 0),
             "{} wrong rule-selection arm",

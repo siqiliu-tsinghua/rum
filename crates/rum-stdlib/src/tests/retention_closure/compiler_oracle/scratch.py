@@ -75,12 +75,10 @@ class Scratch:
         return result
 
     def compile(self, label, arm="production"):
-        if arm in ("production", "suspension-vm"):
+        if arm in ("production", "other-hash"):
             command = ["cargo", "+1.85.0", "check", "--offline", "--locked", "--lib",
                        "-p", "rum-stdlib", "--message-format=json"]
-            if arm == "suspension-vm":
-                command.extend(["--features", "suspension-vm"])
-            if self.features == "no-default-features":
+            if (self.features == "no-default-features") != (arm == "other-hash"):
                 command.append("--no-default-features")
         elif arm == "test-support":
             command = ["cargo", "+1.85.0", "check", "--offline", "--locked", "--lib",

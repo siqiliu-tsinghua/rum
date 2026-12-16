@@ -48,7 +48,6 @@ pub(super) fn transitions(facts: &Facts, report: &Report) -> Result<(), String> 
         ("F0237", "CompiledMatchOutcome", "Option<Expr>"),
         ("F0238", "Option<Expr>", "Option<Expr>"),
         ("F0239", "CompiledMatchOutcome", "Option<Expr>"),
-        ("F0244", "Expr", "Expr"),
         ("F0244A", "Expr", "Option<Expr>"),
         ("F0245", "CompiledMatchOutcome", "Option<Expr>"),
         ("F0246", "CompiledMatchOutcome", "Option<Expr>"),
@@ -86,8 +85,8 @@ pub(super) fn transitions(facts: &Facts, report: &Report) -> Result<(), String> 
         println!("S5 FRAME {id} {} {input} -> {output}", frame.name);
     }
     let expected = [
-        "M0237", "M0238", "M0239", "M0245", "M0245A", "M0246", "M0247", "M0260", "M0261", "M0262",
-        "M0263", "M0264", "M0267", "M0268", "M0269", "M0270", "M0271", "M0278",
+        "M0237", "M0238", "M0239", "M0245A", "M0246", "M0247", "M0260", "M0261", "M0262", "M0263",
+        "M0264", "M0267", "M0268", "M0269", "M0270", "M0271", "M0278",
     ];
     let owned: BTreeSet<_> = receipts
         .iter()
@@ -125,10 +124,10 @@ pub(super) fn transitions(facts: &Facts, report: &Report) -> Result<(), String> 
         return Err("S5: fallback/stage receipt missing".into());
     }
     println!(
-        "S5 SPLIT F0244 Expr / F0244A Option<Expr>; one frame per pause; generic F0239 retains Scan"
+        "S5 SPLIT F0244 -> D2Own / F0244A Option<Expr>; one frame per pause; generic F0239 retains Scan"
     );
     println!(
-        "S5 TOTAL typed=37 typed_macros=23 witnessed_sites=19; modes unchanged; preflip remains refused"
+        "S5 TOTAL typed=29 typed_macros=21 witnessed_sites=11; modes unchanged; preflip remains refused"
     );
     Ok(())
 }

@@ -27,13 +27,9 @@ fn retirement_uses_the_request_deadline_and_each_new_interrupt() {
         (CancelAt::DuringCleanup, [1, 0, 0, 0], 1),
     ] {
         let mut observations = Vec::new();
-        for vm in [false, true] {
-            let mut session = if vm {
-                super::support::session::forced()
-            } else {
-                super::support::session::walker()
-            };
-            assert_eq!(session.vm_pause_handle().is_some(), vm);
+        for breakpoint in [false, true] {
+            let mut session = super::support::session::new();
+            assert!(session.vm_pause_handle().is_some());
             session
                 .eval_request("started=0; finished=0; outer=0; tail=0; spin=False")
                 .unwrap();
@@ -47,8 +43,8 @@ fn retirement_uses_the_request_deadline_and_each_new_interrupt() {
                     move |_: &str| cancel.cancel(),
                 )));
             }
-            let pending = session.eval_request(
-                "WithCleanup[WithCleanup[InputString[\"x\"], (started++; Print[1]; If[spin, While[True, Null]]; finished++)], outer++]; tail++"
+            let pending = super::support::drive::start(&mut session,
+                "WithCleanup[WithCleanup[InputString[\"x\"], (started++; Print[1]; If[spin, While[True, Null]]; finished++)], outer++]; tail++", breakpoint
             ).unwrap_err();
             assert!(
                 matches!(&pending.error, SessionRequestError::InputRequired {request} if request.prompt=="x")
@@ -97,7 +93,9 @@ fn retirement_uses_the_request_deadline_and_each_new_interrupt() {
             observations.push((pending, retired, state));
         }
         assert_eq!(observations[0], observations[1], "{case:?}");
-        println!("C3b retirement {case:?} effects={expected:?} skipped={skipped} walker/VM PASS");
+        println!(
+            "C3b retirement {case:?} effects={expected:?} skipped={skipped} direct/breakpoint PASS"
+        );
     }
 }
 
@@ -106,17 +104,13 @@ fn input_inside_retiring_cleanup_retires_the_nested_owner_first() {
     use rum_core::{Atom, Expr, Symbol};
     use rum_runtime::{EvalTerminationReason, Session};
     let mut observations = Vec::new();
-    for vm in [false, true] {
-        let mut session = if vm {
-            Session::new_suspension_vm()
-        } else {
-            Session::new_legacy_walker()
-        };
-        assert_eq!(session.vm_pause_handle().is_some(), vm);
+    for breakpoint in [false, true] {
+        let mut session = Session::new();
+        assert!(session.vm_pause_handle().is_some());
         rum_stdlib::install_core(&mut session);
         session.eval_request("order={};tail=0").unwrap();
         let source = r#"WithCleanup[WithCleanup[InputString["body"], WithCleanup[(AppendTo[order,1];InputString["cleanup"];tail++),AppendTo[order,2]]], AppendTo[order,3]]"#;
-        let initial = session.eval_request(source).unwrap_err();
+        let initial = super::support::drive::start(&mut session, source, breakpoint).unwrap_err();
         session.request_cancel_handle().cancel();
         let retired = session
             .finish_cancelled_pending_evaluation_request()
@@ -136,7 +130,7 @@ fn input_inside_retiring_cleanup_retires_the_nested_owner_first() {
         observations.push((initial, retired, projected));
     }
     assert_eq!(observations[0], observations[1]);
-    println!("C3b retirement cleanup-input order=[1, 2, 3] tail=0 walker/VM PASS");
+    println!("C3b retirement cleanup-input order=[1, 2, 3] tail=0 direct/breakpoint PASS");
 }
 
 #[test]
@@ -195,16 +189,12 @@ fn unsupported_scope_body_is_reported_after_restoring_the_caller() {
 fn catch_evaluates_computed_tag_forms_after_the_throw() {
     use rum_runtime::Session;
     let mut outcomes = Vec::new();
-    for vm in [false, true] {
-        let mut session = if vm {
-            Session::new_suspension_vm()
-        } else {
-            Session::new_legacy_walker()
-        };
-        assert_eq!(session.vm_pause_handle().is_some(), vm);
+    for breakpoint in [false, true] {
+        let mut session = Session::new();
+        assert!(session.vm_pause_handle().is_some());
         rum_stdlib::install_core(&mut session);
         let source = r#"Catch[Throw[73,"match"],(InputString["form"]; "match")]"#;
-        let pause = session.eval_request(source).unwrap_err();
+        let pause = super::support::drive::start(&mut session, source, breakpoint).unwrap_err();
         assert_eq!(session.pending_input_request().unwrap().prompt, "form");
         let reply = session.resume_eval_request_with_input("ignored").unwrap();
         assert_eq!(reply.value, rum_core::Expr::small_integer(73));
@@ -218,26 +208,32 @@ fn trace_collects_calls_compiled_before_capture() {
     use rum_runtime::Session;
     let source = "f[t_]:=t+1;f[7];Trace[f[2]]";
     let mut observations = Vec::new();
-    for vm in [false, true] {
-        let mut session = if vm {
-            Session::new_suspension_vm()
-        } else {
-            Session::new_legacy_walker()
-        };
-        assert_eq!(session.vm_pause_handle().is_some(), vm);
+    for breakpoint in [false, true] {
+        let mut session = Session::new();
+        assert!(session.vm_pause_handle().is_some());
         rum_stdlib::install_core(&mut session);
-        observations.push(session.eval_request(source).unwrap());
+        observations.push(super::support::drive::start(&mut session, source, breakpoint).unwrap());
+    }
+    // A call compiled before capture must still emit both the held call
+    // and its inner reduction. Two empty traces would also agree.
+    for out in &observations {
+        assert_eq!(
+            out.value.to_string(),
+            "List[Hold[f[2]], List[Hold[Plus[2, 1]], Hold[3]], Hold[3]]"
+        );
+        assert_eq!(out.termination, None);
+        assert!(out.messages.is_empty() && out.prints.is_empty() && out.trace.is_empty());
     }
     assert_eq!(
         observations[0], observations[1],
-        "walker {} / VM {}",
+        "direct {} / breakpoint {}",
         observations[0].value, observations[1].value
     );
 }
 
-// Use the same input stop, cancellation ticket and first resumed output on
-// both engines. LazyDrop must pull the source, even though it holds no list
-// of intermediate results. Each pull is native work without a guest callback.
+// Keep the input stop, cancellation ticket and first resumed output fixed
+// across breakpoint delivery modes. LazyDrop pulls the source without
+// collecting a list. Each pull is native work without a guest callback.
 #[test]
 fn long_native_pulls_observe_cancellation_after_the_same_input() {
     use rum_core::Expr;
@@ -245,13 +241,9 @@ fn long_native_pulls_observe_cancellation_after_the_same_input() {
     use std::sync::mpsc;
     use std::time::{Duration, Instant};
 
-    for vm in [false, true] {
-        let mut s = if vm {
-            super::support::session::forced()
-        } else {
-            super::support::session::walker()
-        };
-        assert_eq!(s.vm_pause_handle().is_some(), vm);
+    for breakpoint in [false, true] {
+        let mut s = super::support::session::new();
+        assert!(s.vm_pause_handle().is_some());
         let mut limits = s.resource_limits();
         limits.iteration_work_limit = 10_000_000;
         s.set_resource_limits(limits);
@@ -265,7 +257,12 @@ fn long_native_pulls_observe_cancellation_after_the_same_input() {
             s.set_print_sink(Box::new(ClosurePrintSink::assert_bounded_destruction(
                 move |line| sender.send(line.to_string()).unwrap(),
             )));
-            let pending = s.eval_accepted_request(ticket, &src).unwrap_err();
+            if breakpoint {
+                s.vm_pause_handle().unwrap().request_pause();
+            }
+            let entry = s.eval_accepted_request(ticket, &src);
+            let pending =
+                super::support::drive::after_entry(&mut s, entry, breakpoint).unwrap_err();
             assert_eq!(s.pending_input_request().unwrap().prompt, "gate");
             assert!(pending.prints.is_empty() && receiver.try_recv().is_err());
             let (out, elapsed) = std::thread::scope(|scope| {
@@ -303,7 +300,9 @@ fn long_native_pulls_observe_cancellation_after_the_same_input() {
                 assert_eq!(out.termination, Some(EvalTerminationReason::Cancelled));
                 assert_eq!(tail, Expr::small_integer(0));
                 let elapsed = elapsed.unwrap();
-                println!("native pulls vm={vm} gate=pull tail=0 cancel_latency={elapsed:?}");
+                println!(
+                    "native pulls breakpoint={breakpoint} gate=pull tail=0 cancel_latency={elapsed:?}"
+                );
                 assert!(
                     elapsed < Duration::from_secs(1),
                     "cancel observation took {elapsed:?}"

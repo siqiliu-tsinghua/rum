@@ -39,8 +39,8 @@ pub(super) fn compatible_driver(facts: &Facts) -> Result<(), String> {
         ),
         (
             "I0009",
-            "core/driver.rs",
-            "drive_frames",
+            "core/vm_resume.rs",
+            "wake_receivers",
             "completion_exact_decode_and_probe_survive_rollback_and_replacement",
         ),
     ] {

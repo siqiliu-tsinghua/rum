@@ -200,3 +200,13 @@ impl Active {
         }
     }
 }
+
+// Keep the compile-time root proof for both in-progress cycle history and
+// the suspended evaluation that owns it, including its parked representation.
+#[cfg(test)]
+const _: fn() = || {
+    fn assert_traces<T: FrameRootTrace>() {}
+    assert_traces::<Active>();
+    assert_traces::<super::machine::Machine>();
+    assert_traces::<super::boundary::Parked>();
+};

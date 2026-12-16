@@ -51,7 +51,7 @@ fn feedback_optional_counts_histories_and_residuals() {
 #[test]
 fn replacement_feedback_handler_and_unsupported_selected_callback_fail_on_vm() {
     use rum_runtime::{BuiltinSpec, kernel_api::MemoryGrowthContract};
-    let mut s = session(true);
+    let mut s = session();
     s.register_builtin(BuiltinSpec::ordinary(
         "FoldList",
         "replacement",
@@ -114,7 +114,7 @@ fn replacement_feedback_handler_and_unsupported_selected_callback_fail_on_vm() {
 
     // A fresh Fold replacement runs by its own contract; the canonical fold
     // loop never runs. A replaced Function head is refused before any body.
-    let mut s = session(true);
+    let mut s = session();
     s.enable_tracing(false);
     s.register_builtin(BuiltinSpec::ordinary(
         "Fold",
@@ -125,7 +125,7 @@ fn replacement_feedback_handler_and_unsupported_selected_callback_fail_on_vm() {
     let done = s.eval_request("Fold[Function[{a,b},a+b],0,{1,2}]").unwrap();
     assert_eq!(done.value, int(77));
 
-    let mut s = session(true);
+    let mut s = session();
     s.enable_tracing(false);
     s.register_builtin(BuiltinSpec::ordinary(
         "Function",
@@ -157,8 +157,8 @@ fn association_rule_operands_resume_in_order_before_selection() {
 
 #[test]
 fn fold_prepares_a_later_symbol_after_the_previous_callback_binds_it() {
-    for vm in [false, true] {
-        let mut s = session(vm);
+    for breakpoint in [false, true] {
+        let mut s = delivery(breakpoint);
         s.enable_tracing(false);
         let result = s
             .eval_request("Fold[Function[{a,b},(x=5; b+1)],0,{1,x}]")
@@ -170,12 +170,12 @@ fn fold_prepares_a_later_symbol_after_the_previous_callback_binds_it() {
 #[test]
 fn stepping_through_two_rules_on_one_arithmetic_tag_keeps_the_feedback_owner() {
     let source = "d/:Times[-1,d[x_]]:=-x; d/:Plus[d[y_],z_Integer]:=y+z; Differences[{d[1],d[3]}]";
-    let mut walker = session(false);
-    walker.enable_tracing(false);
-    let expected = walker.eval_request(source).unwrap();
+    let mut reference = session();
+    reference.enable_tracing(false);
+    let expected = reference.eval_request(source).unwrap();
     assert_eq!(expected.value, list(vec![int(2)]));
 
-    let mut vm = session(true);
+    let mut vm = session();
     vm.enable_tracing(false);
     vm.vm_pause_handle().unwrap().request_pause();
     let mut result = vm.eval_request(source);

@@ -232,7 +232,7 @@ fn g14_return_event_rejects_wrong_success_slot_and_preserves_error() {
         let witness = slot_witness(&produced);
         let request = request(produced);
         let consumer = frame(&s, &seen, "consumer", Route::Complete);
-        let _ = witness.suspend_evaluation_return(&mut s, request, consumer);
+        let _ = witness.suspend_checked_value(&mut s, request, consumer);
         unwind(&mut s, 0, 0);
         // An error must retain its identity even when a success check would expire.
         s.current_time_deadline =

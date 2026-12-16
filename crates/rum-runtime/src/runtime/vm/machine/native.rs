@@ -4,7 +4,7 @@
 use super::{Machine, error};
 use crate::runtime::kernel_api::{FrameRootTrace, FrameRootVisitor};
 use crate::runtime::suspension::{AbandonReason, SuspensionGeneration};
-use crate::runtime::vm::{Engine, Mode, bytecode::Stamp, frames::Frame, profile};
+use crate::runtime::vm::{Engine, bytecode::Stamp, frames::Frame, profile};
 use crate::runtime::{
     BuiltinFn, EvalError, Session, eval_dispatch::builtin_memory_growth_test_enabled,
 };
@@ -23,7 +23,7 @@ pub(in crate::runtime) struct NativeReturn {
     name: Symbol,
     binding: Binding,
     args: SharedArgs,
-    projected: bool,
+    pub(in crate::runtime::vm) projected: bool,
     /// Some while Rust can receive a synchronous answer. The parent and
     /// child share the same VM charge; don't charge the borrowed stack twice.
     enclosing: Option<usize>,
@@ -84,19 +84,14 @@ impl NativeReturn {
 
 impl Engine {
     pub(super) fn take_native(&mut self) -> Option<Box<Machine>> {
-        match &mut self.mode {
-            Mode::Vm(debug) => debug.native.take(),
-            Mode::Walker => None,
-        }
+        self.debug.native.take()
     }
     pub(super) fn lend_native(&mut self, machine: Box<Machine>) -> Result<(), EvalError> {
-        match &mut self.mode {
-            Mode::Vm(debug) if debug.native.is_none() => {
-                debug.native = Some(machine);
-                Ok(())
-            }
-            _ => Err(error("invalid native VM owner")),
+        if self.debug.native.is_some() {
+            return Err(error("invalid native VM owner"));
         }
+        self.debug.native = Some(machine);
+        Ok(())
     }
 }
 
@@ -148,13 +143,9 @@ impl Session {
     /// Raw top-level input is not a tail handoff. Transfer just the child
     /// guards to the existing ordered abandonment drain before it runs.
     pub(in crate::runtime::vm) fn detach_native_child(&mut self) {
-        if let Mode::Vm(debug) = &mut self.engine.mode {
-            if let Some(mut machine) = debug.native.take() {
-                machine.discard_child(self);
-                if let Mode::Vm(debug) = &mut self.engine.mode {
-                    debug.native = Some(machine);
-                }
-            }
+        if let Some(mut machine) = self.engine.take_native() {
+            machine.discard_child(self);
+            self.engine.debug.native = Some(machine);
         }
     }
 }

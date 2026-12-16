@@ -47,8 +47,12 @@ impl Interval<'_> {
         }
     }
 
-    fn run(&self, vm: bool, mode: Run) -> (SessionEvalResponse, Vec<SessionRequestFailure>) {
-        let mut s = session(vm);
+    fn run(
+        &self,
+        breakpoint: bool,
+        mode: Run,
+    ) -> (SessionEvalResponse, Vec<SessionRequestFailure>) {
+        let mut s = delivery(breakpoint);
         let init = s.eval_request(self.setup).unwrap();
         assert!(
             init.messages.is_empty() && init.prints.is_empty(),
@@ -61,6 +65,7 @@ impl Interval<'_> {
             s.queue_input_response("8");
         }
         if matches!(mode, Run::Stepped) {
+            s.breakpoint = false;
             s.vm_pause_handle().unwrap().request_pause();
         }
         let mut result = s.eval_request(self.source);
@@ -310,8 +315,8 @@ fn selector_key_and_compound_update_are_not_replayed() {
 
 #[test]
 fn stored_tag_does_not_intercept_a_literal_constructor() {
-    for vm in [false, true] {
-        let mut s = session(vm);
+    for breakpoint in [false, true] {
+        let mut s = delivery(breakpoint);
         let done = s
             .eval_request("TagSetDelayed[t,Function[t],7];{Length[UpValues[t]],Function[t]}")
             .unwrap();
@@ -322,7 +327,7 @@ fn stored_tag_does_not_intercept_a_literal_constructor() {
 
 #[test]
 fn late_invalid_upvalue_table_entry_cannot_replace_or_extend_the_owner() {
-    let mut s = session(true);
+    let mut s = session();
     s.eval_request("t /: keep[t] := 5").unwrap();
     let before = s.snapshot_definitions_source().unwrap();
     let source = r#"UpValues[t]={HoldPattern[replace[t,InputString["slot"]]]:>8,HoldPattern[InputString[t]]:>9}"#;

@@ -22,7 +22,7 @@ impl Request {
 
 #[derive(rum_derive::FrameRootTrace)]
 pub(in crate::runtime) enum Loader {
-    Dependencies(BeginPackageDependencyFrame),
+    Dependencies(Dependencies),
     Needs(NeedsLoadConfig),
     Stub(Symbol),
 }
@@ -80,7 +80,7 @@ impl Loader {
     }
 }
 
-fn dependencies(s: &mut Session, state: BeginPackageDependencyFrame) -> Next {
+fn dependencies(s: &mut Session, state: Dependencies) -> Next {
     if let Some(dep) = state.config.dependencies.get(state.dependency) {
         Next::Load(
             Request::Needs(dep.clone()),
@@ -102,23 +102,8 @@ impl Session {
         let Ok(config) = self.compile_begin_package_call_from_resolved_args(args) else {
             return self.eval_begin_package(args).map(Next::Return);
         };
-        let context_depth = self.context_stack.len();
-        let package_count = self.loaded_packages.len();
-        let begin_result = self.begin_package_context(config.target_context.clone());
-        let rollback = BeginPackageRollback {
-            frame: self.context_stack[context_depth].clone(),
-            context_depth,
-            package_count,
-        };
-        Ok(dependencies(
-            self,
-            BeginPackageDependencyFrame {
-                config: Arc::new(config),
-                dependency: 0,
-                begin_result,
-                rollback,
-            },
-        ))
+        let state = self.begin_dependencies(config);
+        Ok(dependencies(self, state))
     }
 
     pub(in crate::runtime) fn vm_needs(&mut self, args: &[Expr]) -> Result<Next, EvalError> {

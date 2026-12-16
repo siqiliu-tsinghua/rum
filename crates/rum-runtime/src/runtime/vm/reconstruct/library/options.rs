@@ -4,7 +4,6 @@
 //! operand paired with a cursor. The pair moves into Library before issue.
 use super::*;
 use crate::runtime::is_system_symbol_name;
-use crate::runtime::vm::Mode;
 
 pub(in crate::runtime::vm) struct Plan {
     name: Symbol,
@@ -16,18 +15,14 @@ struct Validation<'a>(&'a mut Session);
 
 impl Drop for Validation<'_> {
     fn drop(&mut self) {
-        if let Mode::Vm(control) = &mut self.0.engine.mode {
-            control.option_plan = None;
-        }
+        let control = &mut self.0.engine.debug;
+        control.option_plan = None;
     }
 }
 
 impl Session {
     fn option_plan(&mut self) -> Option<&mut Plan> {
-        match &mut self.engine.mode {
-            Mode::Vm(control) => control.option_plan.as_deref_mut(),
-            _ => None,
-        }
+        self.engine.debug.option_plan.as_deref_mut()
     }
 
     pub(in crate::runtime) fn vm_validating_options(&mut self, name: &str) -> bool {
@@ -61,9 +56,7 @@ impl Session {
         heads: Option<bool>,
         validate: impl FnOnce(&mut Session) -> std::result::Result<Expr, EvalError>,
     ) -> Result {
-        let Mode::Vm(control) = &mut self.engine.mode else {
-            return Err(error("option plan requires a VM"));
-        };
+        let control = &mut self.engine.debug;
         if control.option_plan.is_some() {
             return Err(error("nested option validation"));
         }

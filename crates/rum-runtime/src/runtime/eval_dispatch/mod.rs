@@ -105,18 +105,18 @@ impl Session {
         head: &Expr,
         attributes: AttributeSet,
         builtin_spec: Option<S>,
-        state: &mut CallDispatchState,
+        state: &CallDispatchState,
     ) -> Result<Option<Expr>, EvalError>
     where
         S: CallBuiltinSpec,
     {
         match stage {
             CallDispatchStage::SpecialForm => {
-                self.try_dispatch_builtin_call(builtin_spec, head, state.raw_args())
+                // Prepared calls carry no raw arguments. Match the VM
+                // application stage for special forms.
+                self.try_dispatch_builtin_call(builtin_spec, head, &SharedArgs::default())
             }
-            CallDispatchStage::PrepareArguments => {
-                unreachable!("argument preparation is handled before generic dispatch")
-            }
+            CallDispatchStage::PrepareArguments => Ok(None),
             CallDispatchStage::Listable => {
                 match self.dispatch_listable_stage(head, state.prepared_args(), attributes)? {
                     ThreadingDispatch::NotApplicable => Ok(None),
@@ -246,6 +246,7 @@ impl Session {
 
         self.builtin_memory_projection_count
             .set(self.builtin_memory_projection_count.get().saturating_add(1));
+        self.credit_resumed_projection();
     }
 
     #[cold]

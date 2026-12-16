@@ -43,7 +43,7 @@ pub(super) fn use_identity(site: &scan::Use) -> String {
 fn exact(kind: &str, actual: BTreeSet<String>) -> Result<(), String> {
     let expected: BTreeSet<_> = rows(RECEIPTS)
         .into_iter()
-        .filter(|r| r[0] == kind && r[3] != "removed")
+        .filter(|r| r[0] == kind && !matches!(r[3], "removed" | "retired-D2"))
         .map(|r| r[4].to_owned())
         .collect();
     if expected == actual {
@@ -113,12 +113,11 @@ pub(super) fn baseline(facts: &Facts, report: &Report) -> Result<(), String> {
         counts[0].2 + counts[1].2,
         counts[0].3 + counts[1].3
     );
-    // 2026-12-12: P1's test-gated direct-input insert in retire_child adds the
-    // one production macro/insert counted here; the scanner classifies by the
-    // enclosing function, not by the statement cfg.
-    if counts[0] != (462, 50, 612, 538, 336, 202) || counts[1] != (11, 5, 16, 11, 3, 8) {
+    // D2 owns the precise subtraction and replacement set below. The
+    // production partition includes the same test-gated enclosing functions.
+    if counts[0] != (436, 50, 578, 508, 309, 199) || counts[1] != (11, 5, 16, 11, 3, 8) {
         return Err(
-            "G15-C1 baseline requires production 612/538 and test-only 16/11; combined 628/549"
+            "G15-C1 baseline requires production 578/508 and test-only 16/11; combined 594/519"
                 .into(),
         );
     }
@@ -146,6 +145,7 @@ pub(super) fn baseline(facts: &Facts, report: &Report) -> Result<(), String> {
             .map(|f| f.identity.clone())
             .collect(),
     )?;
+    super::d2::transitions(facts, report)?;
     super::s3::transitions(facts, report)?;
     super::s5::transitions(facts, report)?;
     super::s6::transitions(facts, report)?;
@@ -161,7 +161,7 @@ pub(super) fn baseline(facts: &Facts, report: &Report) -> Result<(), String> {
             r[0] == "M"
                 && matches!(
                     r[2],
-                    "S3" | "S5" | "S6" | "S7" | "S8" | "S9" | "G15-A" | "G15-C1"
+                    "S3" | "S5" | "S6" | "S7" | "S8" | "S9" | "G15-A" | "G15-C1" | "D2"
                 )
                 && r[6] == "witnessed"
         })
@@ -186,11 +186,9 @@ pub(super) fn baseline(facts: &Facts, report: &Report) -> Result<(), String> {
     )?;
     let receipts = rows(RECEIPTS);
     for (kind, count) in [
-        ("F", 631), // F0273 merged; F0275P splits the prepared consumer; F0248 has a retained removal receipt; G15-C2 adds the profiled consumer; StageB adds the VM input frame.
-        ("M", 617), // Seven LP03 macro receipts move to witnessed cold-helper calls; old rows stay removed.
-        // M0282S/M0283S complete the two looping stage consumers; Stage B parks the VM and C6 inserts child abandonment markers.
-        // The #[cfg(test)] direct-input insert in retire_child shifts the scope insert to #2.
-        // Both macro sites count as production by the enclosing function.
+        ("F", 632), // Historical rows plus FeedbackAnswer.
+        ("M", 618), // Its witnessed cold insertion replaces the private loops.
+        ("Successor", 19),
         ("Chain", 62),
         ("Obligation", 14),
         ("Route", 10),
@@ -208,9 +206,8 @@ pub(super) fn baseline(facts: &Facts, report: &Report) -> Result<(), String> {
     let uses: BTreeMap<_, _> = facts.uses.iter().map(|s| (use_identity(s), s)).collect();
     super::s4::transitions(facts, report)?;
     for row in &receipts {
-        // The S4 gate checks the exact closed set of removals and proves each
-        // old identity absent. All other source anchors remain mandatory.
-        if row[3] == "removed" {
+        // S3, S4 and D2 prove closed removal sets and live successors.
+        if matches!(row[3], "removed" | "retired-D2") {
             continue;
         }
         let population = match row[0] {
@@ -219,7 +216,9 @@ pub(super) fn baseline(facts: &Facts, report: &Report) -> Result<(), String> {
                 .iter()
                 .find(|f| f.identity == row[4])
                 .map(|f| f.population),
-            "M" | "Transform" | "Whole" | "Nested" => uses.get(row[4]).map(|s| s.population),
+            "M" | "Transform" | "Whole" | "Nested" | "Successor" => {
+                uses.get(row[4]).map(|s| s.population)
+            }
             _ => continue,
         }
         .ok_or_else(|| format!("{}: source anchor vanished: {}", row[1], row[4]))?;

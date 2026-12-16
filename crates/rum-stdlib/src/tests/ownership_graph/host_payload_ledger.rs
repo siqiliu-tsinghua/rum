@@ -143,6 +143,26 @@ fn check_entry(discovered: &Discovery, row: &Unknown, entry: &Entry) -> Result<(
 #[test]
 fn production_host_payload_ledger_is_complete_and_attributed() {
     let discovered = graph::discover(source::production());
+    // Emit independently attributed rows before comparing the old ledger.
+    // A stale or unprovable site must still fail the check below.
+    if std::env::var_os("RUM_DUMP_HOST_LEDGER").is_some() {
+        println!("HOST_LEDGER\t{HEADER}");
+        for row in discovered
+            .unknowns
+            .iter()
+            .filter(|r| r.kind == UnknownKind::UnknownHostPayload)
+        {
+            let site = row.row();
+            if row.construct.starts_with("public input ") {
+                println!("HOST_LEDGER\t{site}\tPublicInput\t{PUBLIC_INPUT}\t-\t-");
+            } else if let Ok(w) = ownership::declared_witness(&discovered, row) {
+                println!("HOST_LEDGER\t{site}\tDeclared\t{w}\t-\t-");
+            } else {
+                let w = ownership::expression_witness(&discovered, row).unwrap();
+                println!("HOST_LEDGER\t{site}\tUnbounded\t{w}\t{OWED_BY}\tunresolved");
+            }
+        }
+    }
     let entries = entries(LEDGER).unwrap();
     check(&discovered, &entries).unwrap_or_else(|error| panic!("{error}"));
 

@@ -1,4 +1,4 @@
-//! Walker-visible evaluation passes for compiled expressions and traversal
+//! Observable evaluation passes for compiled expressions and traversal
 //! callbacks. The concrete source carries the same fresh binder identities
 //! through every pass of a call, including across input waits.
 use crate::runtime::kernel_api::{FrameRootTrace, FrameRootVisitor};
@@ -144,10 +144,7 @@ impl TraversalTrace {
 
 impl Session {
     fn vm_trace_depth(&self) -> Option<usize> {
-        match &self.engine.mode {
-            super::Mode::Vm(debug) => debug.trace_depth,
-            super::Mode::Walker => None,
-        }
+        self.engine.debug.trace_depth
     }
 
     pub(in crate::runtime) fn vm_rule_trace_depth(&self, physical: usize) -> usize {

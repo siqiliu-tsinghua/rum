@@ -11,12 +11,11 @@ pub type Preflight = fn(&Session, &[Expr], bool, bool) -> Result<(), EvalError>;
 impl Session {
     #[doc(hidden)]
     pub fn install_vm_iterator_preflight(&mut self, check: Preflight) {
-        if let super::Mode::Vm(debug) = &mut self.engine.mode {
-            debug
-                .bindings
-                .installed_driver(super::routes::DriverKind::Iterator);
-            self.engine.iterator_preflight = Some(check);
-        }
+        let debug = &mut self.engine.debug;
+        debug
+            .bindings
+            .installed_driver(super::routes::DriverKind::Iterator);
+        self.engine.iterator_preflight = Some(check);
     }
 }
 

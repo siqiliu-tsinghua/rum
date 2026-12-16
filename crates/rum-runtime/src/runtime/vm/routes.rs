@@ -1,7 +1,7 @@
 //! Static ownership is a property of a qualified symbol, not of the order in
 //! which installers or opcode families are visited. Installation is a separate,
 //! session-local question; owning a form does not make a handler available.
-use super::{BUILTINS, BuiltinSpec, Engine, Mode, Session, Symbol};
+use super::{BUILTINS, BuiltinSpec, Engine, Session, Symbol};
 use crate::runtime::BuiltinDispatch;
 use std::{collections::HashMap, hash::BuildHasherDefault, sync::OnceLock};
 
@@ -468,15 +468,10 @@ pub(super) enum State {
 
 impl Engine {
     pub(super) fn generation(&self) -> u64 {
-        match &self.mode {
-            Mode::Vm(debug) => debug.bindings.generation,
-            Mode::Walker => 0,
-        }
+        self.debug.bindings.generation
     }
     pub(super) fn head_generation(&self, d: Descriptor) -> u64 {
-        let Mode::Vm(debug) = &self.mode else {
-            return 0;
-        };
+        let debug = &self.debug;
         let bindings = &debug.bindings;
         let slot = bindings.slots[d.slot];
         if slot.grant != Grant::Catalog {
@@ -497,9 +492,7 @@ impl Engine {
         self.registration_epoch(name, Grant::Metadata)
     }
     fn registration_epoch(&self, name: Symbol, grant: Grant) -> Option<u64> {
-        let Mode::Vm(debug) = &self.mode else {
-            return None;
-        };
+        let debug = &self.debug;
         if !name.is_system() || name.identity().is_some() {
             return None;
         }
@@ -519,11 +512,10 @@ impl Engine {
                 State::Absent
             };
         };
-        if let Mode::Vm(debug) = &self.mode {
-            let grant = &debug.bindings.slots[d.slot];
-            if grant.grant != Grant::Catalog {
-                return State::Replaced;
-            }
+        let debug = &self.debug;
+        let grant = &debug.bindings.slots[d.slot];
+        if grant.grant != Grant::Catalog {
+            return State::Replaced;
         }
         match spec {
             Some(s) if s.handler.is_some() && s.dispatch != BuiltinDispatch::None => {
@@ -540,12 +532,9 @@ impl Engine {
 
 impl Session {
     pub(super) fn bind_vm_catalog(&mut self, since: u64) {
-        if let Mode::Vm(debug) = &mut self.engine.mode {
-            debug.bindings.attest(since);
-            self.refresh_memory_owner(
-                crate::runtime::debug_tools::resources::MemoryOwner::VmExecution,
-            );
-        }
+        let debug = &mut self.engine.debug;
+        debug.bindings.attest(since);
+        self.refresh_memory_owner(crate::runtime::debug_tools::resources::MemoryOwner::VmExecution);
     }
     /// Attest exactly the effective spec just installed by the test fixture.
     /// Not an API for host overrides and never resets another symbol's grant.

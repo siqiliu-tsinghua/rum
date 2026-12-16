@@ -325,7 +325,7 @@ impl Session {
             .replace(checkpoint.mark);
         let previous_message_list_dirty =
             std::mem::replace(&mut self.current_message_list_dirty, false);
-        let outcome = self.evaluate_request_expression(expr);
+        let outcome = self.evaluate_vm_request(expr);
         let finalized = if self.has_continuation_fault() {
             Err(self.continuation_fault_outcome(outcome))
         } else {
@@ -425,11 +425,7 @@ impl Session {
         );
         let (outcome, converted) = match wake {
             ResumeRequest::Paused => (self.resume_vm_boundary(None::<String>), None),
-            ResumeRequest::Input(line) if self.engine.enabled() => self.resume_vm_with_input(line),
-            ResumeRequest::Input(line) => {
-                let text = line.into();
-                (self.resume_suspended_evaluation(text.clone()), Some(text))
-            }
+            ResumeRequest::Input(line) => self.resume_vm_with_input(line),
         };
         let input = converted.as_deref();
         let outcome = match outcome {
@@ -947,13 +943,5 @@ impl Session {
                 && self.pending_request.is_none(),
             "terminal request outcome retained a suspension owner"
         );
-    }
-
-    #[inline]
-    fn evaluate_request_expression(&mut self, expr: Expr) -> Result<Expr, EvalError> {
-        if self.engine.enabled() {
-            return self.evaluate_vm_request(expr);
-        }
-        self.evaluate(expr)
     }
 }

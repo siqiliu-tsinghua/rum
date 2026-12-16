@@ -10,19 +10,15 @@ mod effects;
 mod observation;
 mod ownership;
 
-fn session(vm: bool) -> Session {
-    let mut s = if vm {
-        Session::new_suspension_vm()
-    } else {
-        Session::new_legacy_walker()
-    };
-    assert_eq!(s.engine.enabled(), vm);
+fn session(compact: bool) -> Session {
+    let mut s = Session::new();
+    // A trace forces ordinary, individually observable turns. Check the
+    // same guard effects both there and on the compact execution path.
+    s.enable_tracing(!compact);
     test_builtins::register_test_control_builtins(&mut s);
     test_builtins::register_test_vm_template_builtins(&mut s);
     test_builtins::register_test_arithmetic_builtins(&mut s);
-    if vm {
-        s.install_vm_iterator_preflight(|_, _, _, _| Ok(()));
-    }
+    s.install_vm_iterator_preflight(|_, _, _, _| Ok(()));
     s
 }
 

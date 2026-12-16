@@ -119,8 +119,8 @@ pub(super) use timing::{
     record_profile_rule_rhs_timing, record_profile_runtime_path_timing,
     record_profile_runtime_path_timing_adopted,
     record_profile_runtime_path_timing_adopted_defer_pause,
-    record_profile_runtime_path_timing_adopted_none, record_profile_runtime_path_timing_adopted_ok,
-    rule_rhs_timing_start, runtime_path_timing_start, runtime_path_timing_start_adopted,
+    record_profile_runtime_path_timing_adopted_ok, rule_rhs_timing_start,
+    runtime_path_timing_start, runtime_path_timing_start_adopted,
     runtime_path_timing_start_module_resume,
 };
 

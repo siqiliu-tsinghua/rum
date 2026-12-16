@@ -163,9 +163,7 @@ enum Route {
 fn run(mode: &str) {
     let lease = Session::logical_profile_test_acquire();
     inventory::check(mode, &lease);
-    if crate::oracle::support::session::force_requested() {
-        comparison::check(&lease);
-    }
+    comparison::check(&lease);
     for (name, setup, subject, answers, expected) in [
         (
             "definition",

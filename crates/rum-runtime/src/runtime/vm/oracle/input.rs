@@ -7,9 +7,7 @@ impl Machine {
     #[cfg(test)]
     pub(in crate::runtime::vm) fn direct_input_listener(&self, s: &Session) -> Option<Key> {
         use crate::runtime::vm::{bytecode::Instruction as I, guest::Op};
-        let Mode::Vm(debug) = &s.engine.mode else {
-            return None;
-        };
+        let debug = &s.engine.debug;
         if debug.observers.is_empty() {
             return None;
         }

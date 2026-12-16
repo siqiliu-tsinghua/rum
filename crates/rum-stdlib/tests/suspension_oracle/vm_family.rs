@@ -4,15 +4,13 @@ use super::support::{observe::Observation, session};
 use rum_runtime::{EvalTerminationReason, SessionRequestError};
 use std::collections::BTreeSet;
 
-pub(super) use session::forced;
-
 pub(super) fn cancel_at(
     f: &Fixture,
     index: usize,
 ) -> (Vec<Observation>, Observation, Vec<rum_core::Expr>) {
     assert!(index < f.pauses.len(), "missing pause {index} for {}", f.id);
     let mut s = f.session();
-    let mut output = s.eval_request(&f.source);
+    let mut output = super::support::drive::start(&mut s, &f.source, f.breakpoint);
     let mut pauses = Vec::new();
     for (i, p) in f.pauses.iter().enumerate().take(index + 1) {
         let request = s.pending_input_request().unwrap();
@@ -37,11 +35,13 @@ pub(super) fn cancel_at(
     assert!(s.pending_input_request().is_none());
     assert!(s.resume_eval_request_with_input("unowned").is_err());
     session::empty_queue(&mut s).unwrap();
-    let state = std::iter::once("Global`log")
+    let state: Vec<_> = std::iter::once("Global`log")
         .chain(f.projections.iter().map(String::as_str))
         .map(|src| s.eval_request(src).unwrap().value)
         .collect();
-    (pauses, Observation::from_output(&Ok(cancelled)), state)
+    let done = Observation::from_output(&Ok(cancelled));
+    super::frozen::cancel(f, index, &pauses, &done, &state);
+    (pauses, done, state)
 }
 
 pub(super) fn compare_family(
@@ -73,18 +73,18 @@ pub(super) fn compare_family(
             phase_count.insert(d.entry);
             for &variant in d.variants {
                 let mut f = (d.factory)(d.entry, variant);
-                f.new_session = Some(session::walker);
-                let walker = accept(&f, Checks::ALL)
-                    .unwrap_or_else(|e| panic!("walker {} {variant:?}: {e:?}", d.id));
-                f.new_session = Some(forced);
+                f.breakpoint = false;
+                let direct = accept(&f, Checks::ALL)
+                    .unwrap_or_else(|e| panic!("direct {} {variant:?}: {e:?}", d.id));
+                f.breakpoint = true;
                 let vm = accept(&f, Checks::ALL)
                     .unwrap_or_else(|e| panic!("VM {} {variant:?}: {e:?}", d.id));
                 assert_eq!(
                     (
-                        &walker.observation,
-                        &walker.log,
-                        &walker.projections,
-                        &walker.pauses
+                        &direct.observation,
+                        &direct.log,
+                        &direct.projections,
+                        &direct.pauses
                     ),
                     (&vm.observation, &vm.log, &vm.projections, &vm.pauses),
                     "{} {variant:?}",
@@ -99,16 +99,16 @@ pub(super) fn compare_family(
             }
             for index in [0, 1] {
                 let mut f = twice.clone();
-                f.new_session = Some(session::walker);
+                f.breakpoint = false;
                 abandonments += 2;
-                let walker = cancel_at(&f, index);
-                f.new_session = Some(forced);
-                assert_eq!(walker, cancel_at(&f, index), "abandon {} at {index}", d.id);
+                let direct = cancel_at(&f, index);
+                f.breakpoint = true;
+                assert_eq!(direct, cancel_at(&f, index), "abandon {} at {index}", d.id);
             }
         }
         assert!(row_variants > 0, "missing {name} descriptor");
         variants += row_variants;
-        println!("{stage} {name} variants={row_variants} walker/VM queued/paused PASS");
+        println!("{stage} {name} variants={row_variants} direct/breakpoint queued/paused PASS");
     }
     assert_eq!(phase_count, expected_phases);
     assert_eq!(

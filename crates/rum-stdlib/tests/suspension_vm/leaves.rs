@@ -21,7 +21,7 @@ fn residual(s: &mut Session, source: &str, symbol: &str, tag: &str) {
 
 #[test]
 fn math_arity_threading_and_preparation_are_not_scalar_shortcuts() {
-    let mut s = session(true);
+    let mut s = session();
     for head in ["Factorial", "Expand", "Fibonacci", "PrimeNu", "ListQ"] {
         residual(&mut s, &format!("{head}[]"), head, "argx");
     }
@@ -58,7 +58,7 @@ fn two_reads_with_cancel(
 ) {
     let replies = [("first", "12"), ("second", "8")];
     let direct = compare(source, &replies, expected);
-    let mut s = session(true);
+    let mut s = session();
     for (_, answer) in replies {
         s.queue_input_response(answer);
     }
@@ -76,8 +76,8 @@ fn two_reads_with_cancel(
     assert_eq!(stepped, direct, "{source}");
 
     let mut cancelled = Vec::new();
-    for vm in [false, true] {
-        let mut s = session(vm);
+    for breakpoint in [false, true] {
+        let mut s = delivery(breakpoint);
         let first = s.eval_request(&format!("{source}; suffix=1")).unwrap_err();
         assert_eq!(
             first.error,
@@ -133,7 +133,7 @@ fn selected_thread_operands_resume_inside_the_produced_list() {
 
 #[test]
 fn structural_diagnostics_and_key_projection_do_not_force_delayed_values() {
-    let mut s = session(true);
+    let mut s = session();
     for (call, symbol, tag) in [
         ("ConstantArray[]", "ConstantArray", "argx"),
         ("MapApply[]", "MapApply", "argtu"),
@@ -173,7 +173,7 @@ fn reheaded_and_threaded_syntax_revisits_the_guest_fixed_point() {
 #[test]
 fn delayed_missing_predicates_return_to_the_association_then_the_caller() {
     let entries = r#"Association[a:>InputString["first"],b:>InputString["second"]]"#;
-    let expected = session(true).lower_text(entries).unwrap();
+    let expected = session().lower_text(entries).unwrap();
     two_reads(
         &format!("{{0,DeleteMissing[{entries},1,0],9}}"),
         list(vec![int(0), expected, int(9)]),

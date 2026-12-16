@@ -40,17 +40,14 @@ impl Session {
             .vm_watch(symbol, Adapter::Events(hooks))
             .expect("observer requires an installed VM binding");
         let outcome = catch_unwind(AssertUnwindSafe(|| run(self)));
-        if let Mode::Vm(debug) = &mut self.engine.mode {
-            // A nested subscription shadows this one; a registration removes
-            // *all* old keys. Never resurrect an invalidated generation.
-            debug.observers.retain(|o| o.key != key);
-        }
+        let debug = &mut self.engine.debug;
+        // A nested subscription shadows this one; a registration removes
+        // *all* old keys. Never resurrect an invalidated generation.
+        debug.observers.retain(|o| o.key != key);
         outcome.unwrap_or_else(|panic| resume_unwind(panic))
     }
     pub(in crate::runtime::vm) fn vm_event_key(&self, symbol: Symbol) -> Option<Key> {
-        let Mode::Vm(debug) = &self.engine.mode else {
-            return None;
-        };
+        let debug = &self.engine.debug;
         debug
             .observers
             .iter()

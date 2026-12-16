@@ -77,7 +77,7 @@ fn completed_segments_preserve_whole_native_rows() {
             })
             .collect();
         let [(direct, direct_rows), (paused, paused_rows)] = [true, false].map(|queued| {
-            let (run, rows) = fixture.native_profile(queued, session::new).unwrap();
+            let (run, rows, _) = fixture.native_profile(queued, session::new).unwrap();
             assert!(run.output.is_ok(), "{name} queued={queued}");
             for family in ["Runtime {", "Builtin {", "Definition {"] {
                 assert!(
@@ -108,7 +108,7 @@ fn completed_segments_preserve_whole_native_rows() {
             "{name}: complete native ten-field rows"
         );
         observe::compare(&paused, &direct).unwrap();
-        if session::force_requested() {
+        {
             for ((key, expected), (_, actual)) in direct_rows.iter().zip(&paused_rows) {
                 eprintln!("COMPLETED VM ROW {name} {key} direct={expected:?} paused={actual:?}");
             }

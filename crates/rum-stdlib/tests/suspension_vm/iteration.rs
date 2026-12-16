@@ -51,13 +51,17 @@ fn iteration_exits_and_demand_boundaries_keep_guest_order() {
         ),
     ] {
         let mut outcomes = Vec::new();
-        for vm in [false, true] {
-            let mut s = session(vm);
+        for breakpoint in [false, true] {
+            let mut s = delivery(breakpoint);
             s.enable_tracing(false);
             let done = s
                 .eval_request(source)
-                .unwrap_or_else(|e| panic!("{source} VM={vm}: {e:?}"));
-            assert_eq!(done.value.to_string(), wanted, "{source} VM={vm}");
+                .unwrap_or_else(|e| panic!("{source} breakpoint={breakpoint}: {e:?}"));
+            assert_eq!(
+                done.value.to_string(),
+                wanted,
+                "{source} breakpoint={breakpoint}"
+            );
             outcomes.push(done);
         }
         assert_eq!(outcomes[0], outcomes[1], "{source}");
@@ -101,14 +105,18 @@ fn iterator_products_and_lazy_pulls_charge_the_same_resource_limits() {
         ),
     ] {
         let mut outcomes = Vec::new();
-        for vm in [false, true] {
-            let mut s = session(vm);
+        for breakpoint in [false, true] {
+            let mut s = delivery(breakpoint);
             s.enable_tracing(false);
             s.set_iteration_work_limit(4);
             s.set_generated_element_limit(5);
             s.eval_request("hits=0").unwrap();
             let done = s.eval_request(source).unwrap();
-            assert_eq!(done.termination, Some(expected), "{source} VM={vm}");
+            assert_eq!(
+                done.termination,
+                Some(expected),
+                "{source} breakpoint={breakpoint}"
+            );
             assert!(
                 done.messages
                     .iter()
@@ -124,8 +132,8 @@ fn iterator_products_and_lazy_pulls_charge_the_same_resource_limits() {
 
 #[test]
 fn pull_budget_survives_input_and_iterator_budget_unwinds_on_cancel() {
-    for vm in [false, true] {
-        let mut s = session(vm);
+    for breakpoint in [false, true] {
+        let mut s = delivery(breakpoint);
         s.enable_tracing(false);
         s.set_iteration_work_limit(4);
         s.eval_request("i=99;n=0").unwrap();
@@ -197,8 +205,8 @@ fn held_overrides_and_named_producers_resume_in_argument_order() {
 fn capability_denial_preserves_held_work_and_the_input_queue() {
     for source in [r#"Table[InputString["body"],{2}]"#, "Normal[t]"] {
         let mut outcomes = Vec::new();
-        for vm in [false, true] {
-            let mut s = session(vm);
+        for breakpoint in [false, true] {
+            let mut s = delivery(breakpoint);
             s.enable_tracing(false);
             s.eval_request(
                 r#"t=LazyTake[LazyNestList[Function[x,(InputString["producer"];x+1)],1],2]"#,
@@ -227,8 +235,8 @@ fn projected_table_and_growing_lazy_output_hit_memory_limits() {
         "Normal[LazyTake[LazyRange[],10000]]",
         "Take[LazyMap[Function[x,Table[i,{i,10000}]],LazyRange[]],1]",
     ] {
-        for vm in [false, true] {
-            let mut s = session(vm);
+        for breakpoint in [false, true] {
+            let mut s = delivery(breakpoint);
             s.enable_tracing(false);
             let mut limits = s.resource_limits();
             limits.eval_memory_limit = Some(100_000);
@@ -238,7 +246,7 @@ fn projected_table_and_growing_lazy_output_hit_memory_limits() {
             assert_eq!(
                 done.termination,
                 Some(EvalTerminationReason::MemoryLimit),
-                "{source} VM={vm}"
+                "{source} breakpoint={breakpoint}"
             );
             assert!(
                 done.messages

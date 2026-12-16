@@ -50,17 +50,10 @@ pub(super) fn transitions(facts: &Facts, report: &Report) -> Result<(), String> 
 
     let expected = [
         ("F0204", "Expr", "Expr"),
-        ("F0272", "Expr", "PreparedCallArguments"),
-        ("F0274", "Expr", "Expr"),
         ("F0275", "Option<Expr>", "Expr"),
         ("F0276", "Option<Expr>", "Expr"),
-        ("F0275P", "PreparedCallArguments", "Expr"),
-        ("F0277", "CompiledMatchOutcome", "Expr"),
         ("F0278", "Expr", "Option<Expr>"),
         ("F0279", "Expr", "Expr"),
-        ("F0526", "Expr", "Expr"),
-        ("F0527", "Expr", "Expr"),
-        ("F0570", "", "PreparedCallArguments"),
     ];
     let identities: BTreeSet<_> = expected.iter().map(|(id, _, _)| by_id[id][4]).collect();
     let actual: BTreeSet<_> = report
@@ -83,18 +76,13 @@ pub(super) fn transitions(facts: &Facts, report: &Report) -> Result<(), String> 
             || row[3] != "typed"
             || f.input.replace(' ', "") != input
             || f.output.replace(' ', "") != output
-            || f.kind
-                != if id == "F0570" {
-                    "SlotFinalizer"
-                } else {
-                    "TypedFrame"
-                }
+            || f.kind != "TypedFrame"
         {
             return Err(format!("{id}: typed input/output receipt mismatch"));
         }
         println!("S3 FRAME {id} {} {input} -> {output}", f.name);
     }
-    let expected = ["M0205", "M0279", "M0285", "M0286", "M0287", "M0289"];
+    let expected = ["M0205", "M0286", "M0287", "M0289"];
     let identities: BTreeSet<_> = expected.iter().map(|id| by_id[id][4].to_owned()).collect();
     let actual: BTreeSet<_> = facts
         .uses
@@ -113,26 +101,20 @@ pub(super) fn transitions(facts: &Facts, report: &Report) -> Result<(), String> 
     {
         return Err("S3: witnessed macro identities differ from owned set".into());
     }
-    let expected = [
-        "M0601", "M0602", "M0603", "M0604", "M0605", "M0606", "M0607",
-    ];
-    let owned: BTreeSet<_> = receipts
+    let cold: BTreeSet<_> = receipts
         .iter()
-        .filter(|row| row[0] == "M" && row[2] == "S3" && row[3] == "typed" && row[6] == "witnessed")
-        .map(|row| row[1])
+        .filter(|row| row[0] == "M" && row[2] == "S3" && row[6] == "witnessed")
+        .map(|row| (row[1], row[3]))
         .collect();
-    if owned != expected.into_iter().collect() {
-        return Err("S3: witnessed cold-helper identities differ from owned set".into());
-    }
-    for id in expected {
-        if !facts.uses.iter().any(|site| {
-            site.population == Population::Production
-                && use_identity(site) == by_id[id][4]
-                && super::witnessed::insertion(facts, site)
-        }) {
-            return Err(format!("{id}: witnessed typed insertion absent"));
-        }
-        println!("S3 INSERTION {id} {}", by_id[id][4]);
+    if cold
+        != BTreeSet::from(
+            [
+                "M0601", "M0602", "M0603", "M0604", "M0605", "M0606", "M0607",
+            ]
+            .map(|id| (id, "retired-D2")),
+        )
+    {
+        return Err("S3: retired cold-helper identities differ from owned set".into());
     }
     // T0023 removes a wrapper, including its unreachable generic dispatch use.
     // Check names in the parsed definition and use inventories, not text counts.
@@ -147,29 +129,43 @@ pub(super) fn transitions(facts: &Facts, report: &Report) -> Result<(), String> 
     {
         return Err("T0023: removed wrapper still has a definition or caller".into());
     }
-    for id in ["T0024", "T0025", "T0026"] {
-        let row = by_id[id];
-        if row[3] != "applied" || !facts.uses.iter().any(|s| use_identity(s) == row[4]) {
-            for site in facts.uses.iter().filter(|site| site.name == row[6]) {
-                println!("S3 MAP_CANDIDATE {id} {}", use_identity(site));
-            }
-            return Err(format!("{id}: relocated semantic map missing"));
+    // D2 pins the two prepared ingress sites and checks the absence of
+    // the former raw maps, including the profile path, by parsed identity.
+    for (id, next) in [("T0025", "D2Matcher"), ("T0026", "D2Definition")] {
+        if by_id[id][3] != "retired-D2"
+            || !facts
+                .uses
+                .iter()
+                .any(|s| s.name == "from_prepared" && use_identity(s) == by_id[next][4])
+        {
+            return Err(format!("{id}: prepared ingress missing"));
         }
-        println!("S3 TRANSITION {id} applied at {}", row[4]);
+    }
+    // The live same-type repeat is F0257. Trace the return through the
+    // helper into the generic DefinitionResumeRoute for ContinueToken.
+    for (id, receiver) in [("D2LhsContinue", "session"), ("D2LhsRepeat", "route")] {
+        if !facts.uses.iter().any(|s| {
+            s.population == Population::Production
+                && s.receiver == receiver
+                && use_identity(s) == by_id[id][4]
+        }) {
+            return Err(format!("D0001: missing typed preparation repeat {id}"));
+        }
     }
     if !facts.uses.iter().any(|s| {
         s.population == Population::Production
             && s.caller
-                .ends_with("::resume_suspended_call_argument_preparation")
+                .contains("ContinueToken < '_ , F > as DefinitionResumeRoute")
+            && s.caller.ends_with("::suspend")
             && s.name == "suspend"
-            && s.receiver == "token"
+            && s.receiver == "self"
     }) || by_id["D0001"][3] != "implemented"
         || by_id["S3"][3] != "implemented"
     {
         return Err("D0001: same-type token repeat or S3 receipt missing".into());
     }
     println!(
-        "S3 T0023 wrapper/callers absent; D0001 witnessed token live; typed=12 macros=6 witnessed=7"
+        "S3 T0023 wrapper/callers absent; D0001 witnessed token live; typed=5 macros=4 witnessed=0 after D2"
     );
     Ok(())
 }

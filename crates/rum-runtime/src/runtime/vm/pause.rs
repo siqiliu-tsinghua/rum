@@ -1,5 +1,5 @@
 //! A host debugger can interrupt a VM without granting guest I/O.
-use super::{Engine, Mode, Session};
+use super::{Engine, Session};
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
@@ -72,42 +72,33 @@ impl DebugControl {
 
 impl Engine {
     pub(in crate::runtime) fn active_bytes(&self) -> usize {
-        if let Mode::Vm(debug) = &self.mode {
-            return debug.active_bytes;
-        }
-        0
+        self.debug.active_bytes
     }
 
     pub(in crate::runtime) fn memory_bytes(&self) -> usize {
         // One Arc<AtomicBool> and the monitor's retained event queue.
-        match &self.mode {
-            Mode::Vm(debug) => debug
-                .active_bytes
-                .saturating_add(std::mem::size_of::<[usize; 3]>())
-                .saturating_add(debug.monitor_events.capacity())
-                .saturating_add(debug.bindings.bytes())
-                .saturating_add(debug.test_observer_bytes()),
-            Mode::Walker => 0,
-        }
+        let debug = &self.debug;
+        debug
+            .active_bytes
+            .saturating_add(std::mem::size_of::<[usize; 3]>())
+            .saturating_add(debug.monitor_events.capacity())
+            .saturating_add(debug.bindings.bytes())
+            .saturating_add(debug.test_observer_bytes())
     }
 
     // Layout inputs to the independent occurrence walk, not the maintained sum.
     #[cfg(test)]
     pub(in crate::runtime) fn storage_layout(&self) -> [(usize, usize); 3] {
-        match &self.mode {
-            Mode::Vm(d) => [
-                d.bindings.layout(),
-                (d.monitor_events.capacity(), 1),
-                (d.observers.capacity(), size_of::<super::oracle::Observer>()),
-            ],
-            Mode::Walker => [(0, 0); 3],
-        }
+        let d = &self.debug;
+        [
+            d.bindings.layout(),
+            (d.monitor_events.capacity(), 1),
+            (d.observers.capacity(), size_of::<super::oracle::Observer>()),
+        ]
     }
 
     pub(super) fn enter_segment(&mut self, native_resume: bool) -> (Segment, Option<usize>) {
-        let Mode::Vm(debug) = &mut self.mode else {
-            return (Segment::Idle, None);
-        };
+        let debug = &mut self.debug;
         let parent = debug.segment;
         debug.segment = if native_resume || parent != Segment::Idle {
             Segment::Native
@@ -118,27 +109,23 @@ impl Engine {
     }
 
     pub(super) fn leave_segment(&mut self, (parent, depth): (Segment, Option<usize>)) {
-        if let Mode::Vm(debug) = &mut self.mode {
-            debug.segment = parent;
-            debug.trace_depth = depth;
-            debug.output_polls.set(0);
-        }
+        let debug = &mut self.debug;
+        debug.segment = parent;
+        debug.trace_depth = depth;
+        debug.output_polls.set(0);
     }
 
     pub(super) fn output_cancelled(&mut self) {
-        if let Mode::Vm(debug) = &mut self.mode {
-            if debug.segment == Segment::Guest {
-                debug
-                    .output_polls
-                    .set(super::machine::Machine::MAX_SIMPLE_RUN as u16);
-            }
+        let debug = &mut self.debug;
+        if debug.segment == Segment::Guest {
+            debug
+                .output_polls
+                .set(super::machine::Machine::MAX_SIMPLE_RUN as u16);
         }
     }
 
     pub(super) fn within_output_interval(&self) -> bool {
-        let Mode::Vm(debug) = &self.mode else {
-            return false;
-        };
+        let debug = &self.debug;
         let left = debug.output_polls.get();
         if left == 0 || debug.segment != Segment::Guest || self.debugger_needs_turn() {
             return false;
@@ -148,72 +135,62 @@ impl Engine {
     }
 
     pub(super) fn pause_before_instruction(&mut self) -> bool {
-        if let Mode::Vm(debug) = &mut self.mode {
-            if debug.handle.0.load(Ordering::Acquire)
-                && debug.segment != Segment::Native
-                && debug.handle.0.swap(false, Ordering::AcqRel)
-            {
+        let debug = &mut self.debug;
+        if debug.handle.0.load(Ordering::Acquire)
+            && debug.segment != Segment::Native
+            && debug.handle.0.swap(false, Ordering::AcqRel)
+        {
+            return true;
+        }
+        if let Some(remaining) = &mut debug.step {
+            if debug.segment == Segment::Native {
+                return false;
+            }
+            if *remaining == 0 {
                 return true;
             }
-            if let Some(remaining) = &mut debug.step {
-                if debug.segment == Segment::Native {
-                    return false;
-                }
-                if *remaining == 0 {
-                    return true;
-                }
-                *remaining -= 1;
-            }
+            *remaining -= 1;
         }
         false
     }
 
     pub(super) fn debugger_unobserved(&self) -> bool {
-        matches!(&self.mode, Mode::Vm(d) if !d.exported.get() && !d.paused
-            && d.step.is_none() && !d.handle.0.load(Ordering::Acquire))
+        let d = &self.debug;
+        !d.exported.get() && !d.paused && d.step.is_none() && !d.handle.0.load(Ordering::Acquire)
     }
 
     /// Return to the checked turn at this unissued PC. Host interruption
     /// precedes consuming a debugger request or spending a single step.
     pub(super) fn debugger_needs_turn(&self) -> bool {
-        matches!(&self.mode, Mode::Vm(debug) if debug.segment != Segment::Native
-            && (debug.handle.0.load(Ordering::Acquire) || debug.step.is_some()))
+        let debug = &self.debug;
+        debug.segment != Segment::Native
+            && (debug.handle.0.load(Ordering::Acquire) || debug.step.is_some())
     }
 
     pub(in crate::runtime) fn resume_step(&mut self, single: bool) {
-        if let Mode::Vm(debug) = &mut self.mode {
-            debug.paused = false;
-            debug.step = single.then_some(1);
-        }
+        let debug = &mut self.debug;
+        debug.paused = false;
+        debug.step = single.then_some(1);
     }
 
     pub(super) fn parked(&mut self, input: bool) {
-        if let Mode::Vm(debug) = &mut self.mode {
-            debug.paused = !input;
-            debug.step = None;
-        }
+        let debug = &mut self.debug;
+        debug.paused = !input;
+        debug.step = None;
     }
 }
 
 impl Session {
-    /// Returns the debugger trigger for this VM, or `None` on a legacy walker.
+    /// Returns this session's one-shot debugger trigger.
     pub fn vm_pause_handle(&self) -> Option<VmPauseHandle> {
-        match &self.engine.mode {
-            Mode::Vm(debug) => {
-                debug.exported.set(true);
-                Some(debug.handle.clone())
-            }
-            Mode::Walker => None,
-        }
+        self.engine.debug.exported.set(true);
+        Some(self.engine.debug.handle.clone())
     }
 
     /// Whether this session owns a host instruction pause.
     #[inline]
     pub fn vm_paused(&self) -> bool {
-        if let Mode::Vm(debug) = &self.engine.mode {
-            return debug.paused && self.pending_suspension_generation().is_some();
-        }
-        false
+        self.engine.debug.paused && self.pending_suspension_generation().is_some()
     }
 }
 
@@ -226,16 +203,13 @@ impl super::machine::Machine {
         self.materialize_guarded_scalar();
         if session.tracing_enabled {
             let depth = self.trace_depth(session);
-            if let Mode::Vm(debug) = &mut session.engine.mode {
-                debug.trace_depth = Some(depth);
-            }
+            let debug = &mut session.engine.debug;
+            debug.trace_depth = Some(depth);
         }
         if !session.monitor_callbacks_enabled || session.monitor_scopes.is_empty() {
             return Ok(false);
         }
-        let Mode::Vm(debug) = &mut session.engine.mode else {
-            return Ok(false);
-        };
+        let debug = &mut session.engine.debug;
         let Some(event) = debug.monitor_events.pop_front() else {
             return Ok(false);
         };
@@ -249,37 +223,36 @@ impl super::machine::Machine {
 
 impl Session {
     pub(in crate::runtime) fn clear_vm_monitor_events(&mut self) {
-        if let Mode::Vm(debug) = &mut self.engine.mode {
-            debug.monitor_events.clear();
-        }
+        let debug = &mut self.engine.debug;
+        debug.monitor_events.clear();
     }
 
     pub(in crate::runtime) fn vm_trace_passes(&self) -> bool {
         self.tracing_enabled || (!self.monitor_scopes.is_empty() && self.monitor_callbacks_enabled)
     }
 
-    pub(in crate::runtime) fn vm_monitor_event(
-        &mut self,
-        event: &crate::runtime::TraceEvent,
-    ) -> bool {
-        if let Mode::Vm(debug) = &mut self.engine.mode {
-            if !self.monitor_scopes.is_empty()
-                && self.monitor_callbacks_enabled
-                && !self.abandonment_active
-            {
-                let capacity = debug.monitor_events.capacity();
-                debug.monitor_events.push_back(matches!(
-                    event,
-                    crate::runtime::TraceEvent::EvaluationPass { .. }
-                ));
-                if debug.monitor_events.capacity() != capacity {
-                    self.refresh_memory_owner(
-                        crate::runtime::debug_tools::resources::MemoryOwner::VmExecution,
-                    );
-                }
+    pub(in crate::runtime) fn vm_monitor_event(&mut self, event: &crate::runtime::TraceEvent) {
+        let debug = &mut self.engine.debug;
+        if !self.monitor_scopes.is_empty()
+            && self.monitor_callbacks_enabled
+            && !self.abandonment_active
+        {
+            let capacity = debug.monitor_events.capacity();
+            debug.monitor_events.push_back(matches!(
+                event,
+                crate::runtime::TraceEvent::EvaluationPass { .. }
+            ));
+            if debug.monitor_events.capacity() != capacity {
+                self.refresh_memory_owner(
+                    crate::runtime::debug_tools::resources::MemoryOwner::VmExecution,
+                );
             }
-            return true;
         }
-        false
+    }
+}
+
+impl Engine {
+    pub(in crate::runtime) fn between_segments(&self) -> bool {
+        self.debug.segment == Segment::Idle
     }
 }

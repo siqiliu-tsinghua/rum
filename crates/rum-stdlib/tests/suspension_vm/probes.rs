@@ -35,8 +35,8 @@ fn set_delayed_target_pauses_before_store_and_rhs_waits_for_application() {
             .count(),
         1
     );
-    for vm in [false, true] {
-        let mut s = session(vm);
+    for breakpoint in [false, true] {
+        let mut s = delivery(breakpoint);
         s.eval_request(source).unwrap_err();
         assert!(
             s.inspect_definition_catalog("f")
@@ -60,8 +60,8 @@ fn cancelled_with_cleanup_runs_its_store_once_after_resume() {
     let source = r#"WithCleanup[(InputString["first"]; InputString["last"]), mark[0] := 7]"#;
     let direct = compare(source, &[("first", "a"), ("last", "b")], text("b"));
     let mut runs = Vec::new();
-    for vm in [false, true] {
-        let mut s = session(vm);
+    for breakpoint in [false, true] {
+        let mut s = delivery(breakpoint);
         let first = s.eval_request(source).unwrap_err();
         let last = s.resume_eval_request_with_input("a").unwrap_err();
         assert!(direct.trace.starts_with(&last.trace));

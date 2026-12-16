@@ -54,7 +54,7 @@ fn trial(
 ) -> (Path, Snapshot) {
     let lease = engine_support::enabled();
     let mut s = Session::new_suspension_vm();
-    assert!(s.engine.enabled());
+    assert!(s.vm_pause_handle().is_some());
     if !setup.is_empty() {
         let _off = Flags::mode("disabled");
         s.eval_request(setup).unwrap();

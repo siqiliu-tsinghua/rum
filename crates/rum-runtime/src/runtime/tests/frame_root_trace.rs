@@ -5,6 +5,13 @@ use crate::runtime::suspension::trace::MANUAL_FRAME_ROOT_TRACE_IMPLS;
 
 mod derived_inventory;
 mod root_visitation;
+mod vm_protocol;
+
+fn dump(name: &str, rows: &[String]) {
+    if std::env::var_os("RUM_DUMP_FRAME_INVENTORY").is_some() {
+        println!("FRAME_INVENTORY {name} {rows:?}");
+    }
+}
 use derived_inventory::{DERIVED_FRAME_ROOT_TRACE_TYPES, PURE_FRAME_ABANDON_TYPES};
 
 const STATEFUL_FRAME_ABANDON_TYPES: &[&str] = &[
@@ -41,7 +48,6 @@ const STATEFUL_FRAME_ABANDON_TYPES: &[&str] = &[
     "crates/rum-runtime/src/runtime/session/guest_loading/file.rs:GuestFileCloseFrame",
     "crates/rum-runtime/src/runtime/session/guest_loading/script.rs:GuestScriptFormFrame",
     "crates/rum-runtime/src/runtime/session/session_api/resume_frames.rs:EvaluateWithRandomStateRestoredSuspensionFrame",
-    "crates/rum-runtime/src/runtime/vm/boundary.rs:BoundaryFrame",
 ];
 
 #[test]
@@ -71,6 +77,7 @@ fn derived_frame_root_trace_inventory_matches_the_closed_capture_graph() {
         .map(|entry| (*entry).to_string())
         .collect::<Vec<_>>();
 
+    dump("DERIVED_FRAME_ROOT_TRACE_TYPES", &derived);
     assert_eq!(derived, expected);
 }
 
@@ -100,6 +107,7 @@ fn manual_frame_root_trace_implementations_match_sorted_allowlist() {
     let mut expected = MANUAL_FRAME_ROOT_TRACE_IMPLS.to_vec();
     expected.push("AccumulatorChain<N>");
     expected.sort_unstable();
+    dump("MANUAL_FRAME_ROOT_TRACE_IMPLS", &implementations);
     assert_eq!(implementations, expected);
 }
 
@@ -138,7 +146,7 @@ fn suspension_protocol_repository_invariants_hold() {
     );
 
     let core_path = workspace.join("crates/rum-runtime/src/runtime/suspension/core.rs");
-    let driver_path = workspace.join("crates/rum-runtime/src/runtime/suspension/core/driver.rs");
+    let driver_path = workspace.join("crates/rum-runtime/src/runtime/suspension/core/vm_resume.rs");
     let abandon_path = workspace.join("crates/rum-runtime/src/runtime/suspension/core/abandon.rs");
     let cleanup_path =
         workspace.join("crates/rum-runtime/src/runtime/kernel_data/control_data/cleanup.rs");
@@ -186,7 +194,7 @@ fn suspension_protocol_repository_invariants_hold() {
         let compact = remove_ascii_whitespace(&source);
 
         raw_live_owner_clear_hits += source.matches(raw_clear_name.as_str()).count();
-        if path != &core_path && path != &driver_path {
+        if path != &core_path {
             raw_live_owner_replacement_hits += compact.matches(raw_owner_option.as_str()).count();
             for replacement in &raw_owner_replacements {
                 raw_live_owner_replacement_hits += compact.matches(replacement.as_str()).count();
@@ -226,17 +234,7 @@ fn suspension_protocol_repository_invariants_hold() {
             .count();
         if path.ends_with("runtime/vm/boundary.rs") {
             assert_eq!(cleanup_constructor_hits, 1);
-            let abandon = trait_impl_blocks(&source, "FrameAbandon");
-            assert_eq!(abandon.len(), 1);
-            assert_eq!(
-                implemented_type_name(abandon[0].header, "FrameAbandon"),
-                "BoundaryFrame"
-            );
-            assert!(
-                abandon[0]
-                    .body
-                    .contains("FrameAbandonAction::evaluate_cleanup(")
-            );
+            vm_protocol::check_parked(&compact);
         } else if path == &cleanup_path {
             assert_eq!(
                 cleanup_constructor_hits, 2,
@@ -444,45 +442,7 @@ fn suspension_protocol_repository_invariants_hold() {
         &compact_core[abandon_action_open + 1..abandon_action_close],
         "Discard,EvaluateCleanup(AbandonCleanup),"
     );
-    for (resume, pop, finalizer) in [
-        (
-            "letaction=frame.resume(self,input);",
-            ".pop_front_legacy();",
-            "FrameAction::Finalize(finalizer)=>finalizer.finish().map(Slot::Value)",
-        ),
-        (
-            "letaction=frame.resume(self,&mutoutcome);drop(frame);ifletAction::DecodeFailure(failure)=action{returnErr(self.record_slot_fault(failure));}",
-            ".pop_front();",
-            "Action::Finalize(finalizer)=>outcome=finalizer.finish()",
-        ),
-    ] {
-        let resume_index = compact_driver
-            .find(resume)
-            .expect("driver should invoke the still-rooted front frame directly");
-        let pop_index = compact_driver[resume_index..]
-            .find(pop)
-            .map(|offset| offset + resume_index)
-            .expect("driver should pop the consumer only after successful exact decoding");
-        let drop_index = compact_driver[resume_index..]
-            .find("drop(completed_frame);")
-            .map(|offset| offset + resume_index)
-            .expect("driver should explicitly drop the rooted completed frame");
-        assert!(resume_index < pop_index && pop_index < drop_index);
-        let finalize_index = compact_driver[resume_index..]
-            .find(finalizer)
-            .map(|offset| offset + resume_index)
-            .expect("driver should invoke each pure finalizer after releasing the frame");
-        assert!(drop_index < finalize_index);
-    }
-    let legacy_decode = compact_driver
-        .find("Ok(Slot::Value(value))=>Ok(value)")
-        .expect("legacy frames accept only a Value slot");
-    assert!(
-        legacy_decode
-            < compact_driver
-                .find("letaction=frame.resume(self,input);")
-                .unwrap()
-    );
+    vm_protocol::check_delivery(&compact_driver);
 
     let compact_abandon = remove_ascii_whitespace(
         &fs::read_to_string(abandon_path).expect("source gate should read abandonment core"),
@@ -536,6 +496,9 @@ fn suspension_protocol_repository_invariants_hold() {
 
     pure_abandon_frames.sort();
     stateful_abandon_frames.sort();
+    dump("PURE_FRAME_ABANDON_TYPES", &pure_abandon_frames);
+    dump("STATEFUL_FRAME_ABANDON_TYPES", &stateful_abandon_frames);
+    println!("scanned_named_frames={frame_count} finalizers={finalizer_count}");
     assert!(
         PURE_FRAME_ABANDON_TYPES
             .windows(2)
@@ -576,14 +539,14 @@ fn suspension_protocol_repository_invariants_hold() {
     for entry in STATEFUL_FRAME_ABANDON_TYPES {
         println!("stateful_frame_abandon={entry}");
     }
-    println!("evaluate_cleanup_allowlist=WithCleanup owner frames (2 walker, 1 VM)");
+    println!("evaluate_cleanup_allowlist=WithCleanup owner frames (2 native, 1 VM)");
     assert_eq!(
         raw_live_owner_clear_hits, 0,
         "the deleted raw live-owner clear API returned"
     );
     assert_eq!(
         raw_live_owner_replacement_hits, 0,
-        "raw live-owner replacement escaped suspension/core.rs or core/driver.rs"
+        "raw live-owner replacement escaped suspension/core.rs"
     );
     println!("raw_live_owner_clears={raw_live_owner_clear_hits}");
     println!("raw_live_owner_replacements={raw_live_owner_replacement_hits}");
@@ -599,7 +562,7 @@ fn suspension_protocol_repository_invariants_hold() {
     println!("legacy_api_hits=0 direct_queue_mutation_hits=0 ownership_hits=0");
     // The option loop is now continuation data inside the existing retained
     // frame; its roots remain in the derived inventory above.
-    assert_eq!(frame_count, 569); // brief-622: two new ReplaceAll frames; stage B: the VM input frame.
+    assert_eq!(frame_count, 536); // Native and typed receivers. VM guards have a separate exhaustive inventory.
     assert_eq!(
         frame_count,
         PURE_FRAME_ABANDON_TYPES.len() + STATEFUL_FRAME_ABANDON_TYPES.len()

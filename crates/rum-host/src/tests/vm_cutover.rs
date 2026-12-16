@@ -76,15 +76,17 @@ fn check_kernel_binding(session: &mut Session) {
 
 #[test]
 fn default_vm_construction_and_reset_keep_engine_and_wake_channels() {
-    let mut walker = Session::new_legacy_walker();
-    rum_stdlib::install_core(&mut walker);
-    assert!(walker.vm_pause_handle().is_none());
-    assert!(matches!(
-        walker.eval_request(INPUT).unwrap_err().error,
-        SessionRequestError::InputRequired { .. }
-    ));
-    let expected = answer(&mut walker);
-
+    // The independent unpaused request must surface the input directly.
+    let mut direct = Session::new();
+    rum_stdlib::install_core(&mut direct);
+    assert_eq!(
+        direct.eval_request(INPUT).unwrap_err().error,
+        SessionRequestError::InputRequired {
+            request: RuntimeInputRequest::new("line")
+        }
+    );
+    let expected = answer(&mut direct);
+    assert!(expected.prints.is_empty() && expected.trace.is_empty());
     let mut pinned = Session::new_suspension_vm();
     check_kernel_binding(&mut pinned);
     rum_stdlib::install_core(&mut pinned);
@@ -96,17 +98,27 @@ fn default_vm_construction_and_reset_keep_engine_and_wake_channels() {
         matches!(stepping.resume(), HostVmOutcome::Evaluation(HostEvalOutcome::Success(done)) if done.value.text == "42")
     );
 
-    // An installer can replace the entire Session. The stepping adapter
-    // must never run the request on such a substituted legacy engine.
+    crate::session::assert_missing_debugger_handle_fails_before_the_request();
+    // Capture a trigger *before* an installer substitutes an entire Session.
+    // The host must use the final session, even after such a substitution.
+    let (tx, rx) = std::sync::mpsc::channel();
     let mut replaced = HostSession::builder()
-        .with_builtin_installer(|s| *s = Session::new_legacy_walker())
+        .with_builtin_installer(move |s| {
+            tx.send(s.vm_pause_handle().unwrap()).unwrap();
+            *s = Session::new();
+            rum_stdlib::install_core(s);
+        })
         .build_suspension_vm();
+    rx.recv().unwrap().request_pause();
+    assert!(matches!(replaced.eval("6*7"),
+        HostVmOutcome::Evaluation(HostEvalOutcome::Success(done)) if done.value.text == "42"));
     replaced.pause_handle().request_pause();
     assert!(matches!(
-        replaced.eval("42"),
-        HostVmOutcome::Evaluation(HostEvalOutcome::Failure(f))
-            if f.code == crate::HostFailureCode::Other && f.message.contains("pinned VM")
+        replaced.eval("41+1"),
+        HostVmOutcome::Paused { .. }
     ));
+    assert!(matches!(replaced.resume(),
+        HostVmOutcome::Evaluation(HostEvalOutcome::Success(done)) if done.value.text == "42"));
 
     for (name, mut session, empty) in [
         ("Session::new", Session::new(), false),
