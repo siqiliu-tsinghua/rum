@@ -2,7 +2,8 @@
 
 Active work only; history is in git. The 2026-11-30 overhaul replaced the
 brief/gate process with a direct workflow (`docs/dev/overhaul-plan-2026-11-30.md`).
-v0.3.0 was tagged 2026-12-01 at `72b3e5d3`; release notes are in `CHANGELOG.md`.
+v0.3.0 was tagged 2026-12-01 at `72b3e5d3` and v0.4.0 on 2026-12-16 at `907c67e6`;
+release notes are in `CHANGELOG.md`.
 
 ## Active line — suspension VM, route B (ruled 2026-12-01)
 
@@ -874,6 +875,18 @@ v0.3.0 was tagged 2026-12-01 at `72b3e5d3`; release notes are in `CHANGELOG.md`.
   table-count-null (~-42%), table-iterator-null (~-36%),
   with-deep-body-small (~-35%) and rule-rhs-deep-small (~-20%).
   Records: `.temp/vm-perf/opt-gate3/`, `.temp/vm-perf/report.md`.
+
+  v0.4.0 was tagged (annotated, pushed) at `907c67e6` on 2026-12-16.
+  Release prep: workspace version 0.4.0 (`Cargo.toml`, `Cargo.lock`),
+  `CHANGELOG.md` v0.4.0 entry, and refreshed
+  `retention_closure/inventory/leaves.tsv` (`fnv1a64:6310f2a19c15de82`).
+  Release gate (23 min): format and all-targets check green; workspace
+  4,692/0/67 with opt-gate3 name review clean (oracle 532/0/0, 9 native
+  ZeroMQ, leaves obligation test green). The name-review helper initially
+  pointed at the failed opt-gate2 log and exited after the suite passed;
+  its rerun against opt-gate3 was clean. Stage E, snapshot format and
+  incremental compilation remain next-tag work; the LP/typed-slot
+  meta-layer trim follows v0.4.0 per the 2026-12-01 ruling.
 
 ## Standing engineering debt
 
