@@ -524,6 +524,12 @@ impl Machine {
                 return Ok(());
             }
             Some(Issue::Reconstruct) => {
+                if name.is_system_name("MatchQ") && unobserved(&self.program, s) {
+                    if let Some(matched) = s.fast_match_q_blank_value(args.as_ref()) {
+                        self.values.push(super::reconstruct::boolean(matched));
+                        return Ok(());
+                    }
+                }
                 self.push_frame(Frame::Reconstruct(Box::new(
                     super::reconstruct::Reconstruction::new(name, args, self.values.len()),
                 )));

@@ -808,12 +808,14 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
     // 2026-12-17: canonical Hold hosting adds hostable_call_is_stable in
     // vm/guest/mod.rs and hold_literal_fixed_point at the stability boundary:
     // +2 counted bodies and +8 rejected RET002 edges.
+    // 2026-12-17: the simple-blank MatchQ fast path in dispatch_prepared adds
+    // five rejected RET002 edges in vm/guest/mod.rs.
     assert_eq!(bodies, 557);
     assert_eq!(
         rejected,
         BTreeMap::from([
             (Kind::RET001, 27),
-            (Kind::RET002, 5524),
+            (Kind::RET002, 5529),
             (Kind::RET003, 179)
         ])
     );

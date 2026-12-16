@@ -312,6 +312,31 @@ fn matchq_reports_false_for_non_matching_pattern() {
 }
 
 #[test]
+fn fast_matchq_blank_path_accepts_atoms_and_declines_other_shapes() {
+    let session = session_with_test_rewrite_builtins();
+    for (value_src, pattern_src, expected) in [
+        ("1", "_Integer", Some(true)),
+        ("\"x\"", "_Integer", Some(false)),
+        ("1", "_", Some(true)),
+        ("\"x\"", "_String", Some(true)),
+        ("1", "_String", Some(false)),
+        ("1", "HoldPattern[_Integer]", Some(true)),
+        ("1", "x_Integer", None),
+        ("1 + 1", "_Integer", None),
+        ("f[1]", "_", None),
+        ("1", "Repeated[_, {2, 1}]", None),
+    ] {
+        let value = session.lower_text(value_src).unwrap();
+        let pattern = session.lower_text(pattern_src).unwrap();
+        assert_eq!(
+            session.fast_match_q_blank_value(&[value, pattern]),
+            expected,
+            "MatchQ[{value_src}, {pattern_src}]"
+        );
+    }
+}
+
+#[test]
 fn matchq_supports_plain_blank_arguments_under_fixed_heads() {
     let mut session = session_with_test_rewrite_builtins();
 

@@ -649,7 +649,7 @@ impl Reconstruction {
     }
 }
 
-fn boolean(value: bool) -> Expr {
+pub(in crate::runtime::vm) fn boolean(value: bool) -> Expr {
     // Every reconstruction scan delivers True or False through this site.
     // The interned symbol handles are process-stable, so resolve each
     // polarity once instead of taking the canonical-symbol map on every

@@ -51,6 +51,35 @@ impl Session {
         self.resolve_held_matcher_pattern(expr)
     }
 
+    /// Synchronous unobserved MatchQ result for a self-evaluating atom value
+    /// and a plain Blank pattern. Returns `None` for every shape that needs
+    /// evaluation, normalization of a non-atom value, bounds diagnostics or
+    /// the general matcher, so the ordinary Reconstruction turn handles it.
+    pub(in crate::runtime) fn fast_match_q_blank_value(&self, args: &[Expr]) -> Option<bool> {
+        let [value, pattern] = args else {
+            return None;
+        };
+        if !crate::runtime::expr_is_self_evaluating_atom(value) {
+            return None;
+        }
+        let root = strip_hold_pattern(pattern);
+        let Expr::Call {
+            head,
+            args: blank_args,
+        } = root
+        else {
+            return None;
+        };
+        if matcher_pattern_head(head) != Some(MatcherPatternHead::Blank)
+            || blank_args.len() > 1
+            || !blank_args.iter().all(|arg| matches!(arg, Expr::Atom(_)))
+        {
+            return None;
+        }
+        let pattern = self.normalize_match_expr(root);
+        self.fast_match_q_resolved_pattern(&pattern, value)
+    }
+
     fn resume_match_q_after_value(
         &mut self,
         pattern_expr: Expr,
