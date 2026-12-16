@@ -5,6 +5,33 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Pre-1.0,
 minor versions may include breaking changes; the project aims to follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html) once it reaches 1.0.
 
+## [0.4.0] — 2026-12-16
+
+### Highlights
+
+v0.4.0 replaces the recursive tree-walking evaluator with the explicit-stack bytecode VM. The change is internal architecture rather than a new surface syntax, but it reaches every evaluation path:
+
+- The default session now compiles lowered expressions into a flat bytecode program and runs them on managed value and frame stacks. Definitions, rules, patterns, held/structural forms, iteration, lazy sequences, package loading, input retirement, resources, tracing and logical profiling all run on the VM.
+- The evaluator now supports in-process suspension, on-demand pause/step and cancellation/timeout/abandonment on the same explicit-state machine. Host, CLI and Jupyter resume and cleanup paths use the same checked boundaries.
+- The recursive evaluator, its named suspension-frame layer and the old feature-selection plumbing are removed; the VM is the only engine.
+- Semantics are guarded by the full 532-test suspension oracle (VM direct-vs-paused checks, typed profiles and resources in both hash configurations), the workspace suite and the 120-label performance panel; the VM is faster than the pinned walker on the panel median with no label above 2x.
+
+### Changed
+
+- `Session::new()` and `Default` select the suspension VM. The legacy walker constructor and the `suspension-vm` feature wiring are removed; `Session::new_suspension_vm()` remains as a doc-hidden equivalent alias for downstream code that named the selector during the transition.
+- Suspension, pause/step, timeout, cancellation, abandonment, resource accounting and trace/report handling run on the VM's explicit frames, with checked polls at instruction turns, builtin work and parked boundaries.
+- Logical profiling and depth-correct traces record VM evaluation ranges, definitions, arguments and assignments; `RumProfileSnapshot`/`Reset` remain the host-facing controls.
+- The stage-A prototype under `spikes/vm-stage-a` is retired; every behavior case is mapped to production VM regression tests, and the staged plan's census link points at the last runnable revision.
+
+### Performance
+
+- The v0.4.0 VM crossed the cutover performance bar: three fresh 120-label panel rounds against the pinned walker measured medians -1.75% / -3.42% / -0.59% with zero labels above 2x, and three VM-vs-D1 rounds measured -2.45% / +2.76% / -2.21% (combined median -1.49%, max +3.01%).
+- The Stage D optimization pass rejects non-digit-ending names before the reverse `$` scan in stability blooms and returns stable plain nested `List` own values without recompilation when the engine is unobserved, while skipping the redundant `stable_data` probe for `Set` completions. Callgrind instruction counts (D2 image vs final image) fell 42.3% on `table-count-null`, 41.3% on `table-iterator-null`, 35.3% on `with-deep-body-small` and 21.2% on `rule-rhs-deep-small`; three fresh 120-label panel rounds against the D2 image measured medians -1.15% / -0.43% / -0.09% with zero labels above 2x.
+
+### Fixed
+
+- Ported behavior keeps evaluation results, error/message text, option/attribute handling, definition/upvalue ordering and abandonment cleanup aligned with the prior engine; the oracle and workspace suites are green.
+
 ## [0.3.0] — 2026-12-01
 
 ### Highlights
