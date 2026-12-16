@@ -842,6 +842,39 @@ v0.3.0 was tagged 2026-12-01 at `72b3e5d3`; release notes are in `CHANGELOG.md`.
   `.temp/vm-d/port/director/run_gate_d3.sh`, `.temp/vm-d/d3/mapping.md`,
   `.temp/vm-d/d3/retirement-evidence.txt`.
 
+  Stage D optimization pass landed 2026-12-16 at `05725d7d` (10 files:
+  4 runtime source/test, 1 stdlib test, 1 census test and 4 inventory
+  files). User ruling 2026-12-16: probe Stage D optimization, land the
+  easy wins, then tag v0.4.0; Stage E, snapshot format and incremental
+  compilation stay for the next tag. Changes:
+  `symbol_has_generated_dollar_name` rejects non-digit endings before
+  `rsplit_once('$')`; `push_own_value` returns stable plain nested
+  `List` own values only while `unobserved` (Rule/Key/held-rule own
+  values keep selected-read/owner-accounting and profiling paths);
+  `finish_call` skips `stable_data` for `Set` completions. Tests added:
+  `runtime::evaluation_cache::tests::generated_dollar_name_requires_a_trailing_digit_suffix`
+  and `suspension_vm::stable_inert_own_value_observes_later_symbol_bindings`;
+  ownership/retention inventories and the LP01 producer stamp refreshed.
+  Gate OPT3 (1 h 17 min): format, workspace 4,692/0/67 (74 targets, 9
+  native ZeroMQ, D3 name review clean), shape green in both configs
+  (slots 11/0/1 each, std 67/0 each, runtime 98/0), post_oracle 532/532
+  in both hash configs with LP01 858/858 in all five modes and five
+  producer lines each, images green. Default CLI sha256
+  `02e165b55fcb1457baa00c8a3eccc8fa3c74e8fe24b33651d856614cae8d2e26`;
+  `.text` `ed33fc208f178d1a0943ef75ce783384129a128203ccaf20d33f024de25f0fee`
+  9,584,944 B; `.rodata`
+  `bd398033069dbc177054c23319bc15a751ece9609e303f537bd054a3a6ae3663`
+  392,532 B. Callgrind (D2 vs final, 16 labels): table-count-null
+  35,544,970 -> 20,505,688 (-42.3%), table-iterator-null 7,465,860 ->
+  4,383,512 (-41.3%), with-deep-body-small 591,590,321 -> 382,997,605
+  (-35.3%), rule-rhs-deep-small 1,018,410,713 -> 802,512,046 (-21.2%);
+  other measured labels within -5.4%..+0.9%. Panel: three fresh
+  120-label rounds against D2 medians -1.15/-0.43/-0.09%, zero labels
+  >2x; persistent wins on sort-symbol widths (~-42/-39%),
+  table-count-null (~-42%), table-iterator-null (~-36%),
+  with-deep-body-small (~-35%) and rule-rhs-deep-small (~-20%).
+  Records: `.temp/vm-perf/opt-gate3/`, `.temp/vm-perf/report.md`.
+
 ## Standing engineering debt
 
 - Deep `Expr` trees constructed directly through the Rust API can overflow the
