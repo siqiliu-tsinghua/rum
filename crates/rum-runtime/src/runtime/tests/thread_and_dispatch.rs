@@ -55,6 +55,60 @@ fn block_localizes_definitions_attributes_and_messages() {
 }
 
 #[test]
+fn atom_block_bodies_skip_scope_state_and_preserve_outer_bindings() {
+    let mut session = session_with_test_control_builtins();
+    session.eval_text("b = 5; c = 0").unwrap();
+
+    for (expr, expected) in [
+        ("Block[{b}, Null]", "Null"),
+        ("Block[{b = 1}, Null]", "Null"),
+        ("Block[{b = 1}, b]", "1"),
+        ("Block[{b}, b]", "5"),
+        ("Block[{b = 1}, 2]", "2"),
+    ] {
+        assert_eq!(
+            session.eval_text(expr).unwrap().value.to_string(),
+            expected,
+            "{expr}"
+        );
+        assert_eq!(
+            session.eval_text("b").unwrap().value.to_string(),
+            "5",
+            "{expr}"
+        );
+    }
+
+    assert_eq!(
+        session
+            .eval_text("Block[{b = (c = c + 1)}, Null]")
+            .unwrap()
+            .value
+            .to_string(),
+        "Null"
+    );
+    assert_eq!(session.eval_text("c").unwrap().value.to_string(), "1");
+    assert_eq!(
+        session
+            .eval_text("Block[{b = 1}, b + 1]")
+            .unwrap()
+            .value
+            .to_string(),
+        "2"
+    );
+    assert_eq!(session.eval_text("b").unwrap().value.to_string(), "5");
+    assert_eq!(
+        session
+            .eval_text("Block[{b = 1, d = 2}, d]")
+            .unwrap()
+            .value
+            .to_string(),
+        "2"
+    );
+    assert_eq!(session.eval_text("b").unwrap().value.to_string(), "5");
+    assert_eq!(session.eval_text("d").unwrap().value.to_string(), "d");
+}
+
+#[test]
 fn module_skips_existing_generated_symbol_names() {
     let mut session = session_with_test_control_builtins();
 

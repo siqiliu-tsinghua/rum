@@ -44,6 +44,45 @@ pub(in crate::runtime) struct Bindings {
     body: Expr,
 }
 
+/// Atom-only `Block[{local}, body]` shapes have no observable scope state:
+/// a user local, self-evaluating initializer and null/atom/local body deliver
+/// the same value without clearing or restoring the symbol.
+pub(super) fn atom_block(s: &Session, args: &[Expr]) -> Option<Expr> {
+    let [spec, body] = args else {
+        return None;
+    };
+    let Expr::Call { head, args: items } = spec else {
+        return None;
+    };
+    if !is_system_symbol_name(head, "List") {
+        return None;
+    }
+    let [item] = items.as_ref() else {
+        return None;
+    };
+    let (local, init) = parse_module_binding_item(item)?;
+    if local.is_system() {
+        return None;
+    }
+    let init = match init {
+        Some(expr) if expr_is_self_evaluating_atom(&expr) => Some(expr),
+        Some(_) => return None,
+        None => None,
+    };
+    if matches!(body, Expr::Atom(Atom::Symbol(symbol)) if *symbol == local) {
+        return Some(init.unwrap_or_else(|| body.clone()));
+    }
+    if expr_is_self_evaluating_atom(body) {
+        return Some(body.clone());
+    }
+    if let Expr::Atom(Atom::Symbol(symbol)) = body {
+        if symbol.is_system_name("Null") && s.symbol_is_atom_evaluation_stable_uncached(symbol) {
+            return Some(body.clone());
+        }
+    }
+    None
+}
+
 pub(super) fn start(s: &mut Session, name: Symbol, args: &[Expr]) -> Result<Next, EvalError> {
     let with = name.is_system_name("With");
     if with && args.len() > 2 {

@@ -532,6 +532,7 @@ pub(super) fn start(
     name: Symbol,
     args: SharedArgs,
     handler: BuiltinFn,
+    program: &super::bytecode::Program,
 ) -> Result<Next, EvalError> {
     match name.name() {
         n if super::loops::FAMILY.contains(&n) => super::loops::start(s, name, args),
@@ -577,7 +578,15 @@ pub(super) fn start(
         "BeginPackage" => s.vm_begin_package(&args),
         "DefinePackage" => s.vm_define_package(&args),
         "CheckAbort" => s.vm_check_abort(&args),
-        "Block" | "Module" | "With" => bindings::start(s, name, &args),
+        "Block" => {
+            if super::guest::unobserved(program, s) {
+                if let Some(value) = bindings::atom_block(s, &args) {
+                    return Ok(Next::Return(value));
+                }
+            }
+            bindings::start(s, name, &args)
+        }
+        "Module" | "With" => bindings::start(s, name, &args),
         "Timing" | "AbsoluteTiming" | "RepeatedTiming" | "MemoryConstrained"
         | "TimeConstrained" | "Check" | "Quiet" => observe::start(s, name, args),
         _ => control::start(s, name, args, handler),

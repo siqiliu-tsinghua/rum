@@ -812,13 +812,15 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
     // five rejected RET002 edges in vm/guest/mod.rs.
     // 2026-12-17: the unary downvalue fast path for immediate literals and
     // typed blanks in vm/dispatch.rs nets +19 RET002 and +4 RET003 edges.
-    assert_eq!(bodies, 557);
+    // 2026-12-17: atom_block in vm/scope/bindings.rs adds one counted body,
+    // +11 rejected RET002 edges and +1 RET003 edge.
+    assert_eq!(bodies, 558);
     assert_eq!(
         rejected,
         BTreeMap::from([
             (Kind::RET001, 27),
-            (Kind::RET002, 5548),
-            (Kind::RET003, 183)
+            (Kind::RET002, 5559),
+            (Kind::RET003, 184)
         ])
     );
 }

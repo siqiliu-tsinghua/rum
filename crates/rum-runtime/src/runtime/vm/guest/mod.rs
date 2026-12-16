@@ -551,7 +551,7 @@ impl Machine {
             }
             None => return Err(error("instruction has no prepared route")),
             Some(Issue::Scope) => {
-                let step = super::scope::start(s, name, args, handler)?;
+                let step = super::scope::start(s, name, args, handler, &self.program)?;
                 if self.program.profile.is_some()
                     && name.is_system_name("Module")
                     && matches!(&step, super::scope::Next::Eval(..))
