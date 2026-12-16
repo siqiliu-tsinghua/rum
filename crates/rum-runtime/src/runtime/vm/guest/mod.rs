@@ -220,6 +220,9 @@ pub(in crate::runtime::vm) fn closed_data(s: &Session, expr: &Expr) -> bool {
 /// Association is excluded: evaluating it canonicalizes entry forms, and a
 /// wide literal would insert one call-cache entry per entry and thrash the
 /// cap (the completion path's `stable_data` exists for the same reason).
+/// Hold joins this shape list only when the stability proof has admitted a
+/// canonical Hold whose direct arguments have no Evaluate/Unevaluated escape
+/// and no Sequence splice.
 fn inert_data_head(expr: &Expr) -> bool {
     matches!(
         expr,
@@ -228,9 +231,23 @@ fn inert_data_head(expr: &Expr) -> bool {
                 expr_as_symbol(head),
                 Some(name)
                     if name.is_system()
-                        && matches!(name.name(), "List" | "Rule" | "Key" | "RuleDelayed")
+                        && matches!(
+                            name.name(),
+                            "Hold" | "List" | "Rule" | "Key" | "RuleDelayed"
+                        )
             )
     )
+}
+
+pub(in crate::runtime::vm) fn hostable_call_is_stable(session: &mut Session, expr: &Expr) -> bool {
+    match expr {
+        Expr::Call { head, .. }
+            if expr_as_symbol(head).is_some_and(|name| name.is_system_name("Hold")) =>
+        {
+            session.hold_literal_fixed_point(expr)
+        }
+        _ => session.cached_expr_is_evaluation_stable(expr),
+    }
 }
 
 /// Plain nested list data whose calls are all `List`. Rule, key and held-rule
@@ -343,7 +360,7 @@ impl Machine {
                     Expr::Atom(Atom::Symbol(name))
                         if session.symbol_is_atom_evaluation_stable(name)
                 )
-                || (inert_data_head(&expr) && session.cached_expr_is_evaluation_stable(&expr)))
+                || (inert_data_head(&expr) && hostable_call_is_stable(session, &expr)))
         {
             self.push_frame(Frame::Literal(Some(expr)));
             return Ok(());

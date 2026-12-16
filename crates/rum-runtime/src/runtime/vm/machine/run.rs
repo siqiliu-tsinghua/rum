@@ -22,7 +22,7 @@ impl Machine {
         match value {
             Expr::Atom(Atom::Symbol(name)) => s.symbol_is_atom_evaluation_stable(name),
             Expr::Atom(_) => true,
-            Expr::Call { .. } => s.cached_expr_is_evaluation_stable(value),
+            Expr::Call { .. } => guest::hostable_call_is_stable(s, value),
         }
     }
     pub(super) fn run(

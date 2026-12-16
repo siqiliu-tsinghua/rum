@@ -666,6 +666,36 @@ fn a_parked_literal_inert_data_rechecks_its_stability_verdict() {
     );
 }
 
+#[test]
+fn a_parked_hold_literal_rechecks_its_stability_verdict() {
+    let _entry = NativeStackEntry::enter();
+    let mut session = vm_session();
+    let held = Expr::call(
+        system_expr("Hold"),
+        vec![Expr::contextual_symbol("Global`", "gMicroParkedHeld")],
+    );
+    assert!(session.cached_expr_is_evaluation_stable(&held));
+    let mut machine = Machine::new(&session, held.clone()).unwrap();
+    // Clearing HoldAll makes the held symbol evaluate, so a stale hosted
+    // delivery would return Hold[gMicroParkedHeld] instead of Hold[7].
+    session.eval_request("gMicroParkedHeld = 7").unwrap();
+    assert!(session.cached_expr_is_evaluation_stable(&held));
+    machine.replace_frames(vec![Frame::Literal(Some(held))]);
+    let hold = Symbol::system("Hold");
+    let default_attrs = session.attribute_set_for_symbol(&hold);
+    session.set_attribute_set_for_symbol(hold, AttributeSet::empty());
+    assert!(!session.cached_expr_is_evaluation_stable(&Expr::call(
+        system_expr("Hold"),
+        vec![Expr::contextual_symbol("Global`", "gMicroParkedHeld")]
+    )));
+    let result = machine.run_until_input(&mut session).unwrap();
+    assert_eq!(
+        result,
+        Expr::call(system_expr("Hold"), vec![Expr::small_integer(7)])
+    );
+    session.set_attribute_set_for_symbol(hold, default_attrs);
+}
+
 mod dispatch_loop;
 mod iterator_body;
 mod reconstruct;

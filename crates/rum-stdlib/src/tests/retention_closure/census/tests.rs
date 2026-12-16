@@ -680,6 +680,7 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
             || path.ends_with("/vm/guest/build.rs")
             || path.ends_with("/vm/guest/mod.rs")
             || f.id.ends_with("::literal_data_eligible")
+            || f.id.ends_with("::hold_literal_fixed_point")
             || path.ends_with("/test_report/vm.rs")
             || path.ends_with("/trace/vm.rs")
             || path.ends_with("/trace/filter/vm.rs")
@@ -804,12 +805,15 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
     // 2026-12-16: the guarded plain-list own-value fast path adds two
     // counted bodies (plain_list_data/plain_list_argument) and three rejected
     // RET002 calls in callable; the helper and finish_call additions are +2.
-    assert_eq!(bodies, 555);
+    // 2026-12-17: canonical Hold hosting adds hostable_call_is_stable in
+    // vm/guest/mod.rs and hold_literal_fixed_point at the stability boundary:
+    // +2 counted bodies and +8 rejected RET002 edges.
+    assert_eq!(bodies, 557);
     assert_eq!(
         rejected,
         BTreeMap::from([
             (Kind::RET001, 27),
-            (Kind::RET002, 5516),
+            (Kind::RET002, 5524),
             (Kind::RET003, 179)
         ])
     );

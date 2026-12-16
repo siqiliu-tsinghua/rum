@@ -179,6 +179,40 @@ fn checked_stack_and_observed_entries_compile() {
 }
 
 #[test]
+fn canonical_hold_is_hosted_and_escapes_decline() {
+    let _entry = NativeStackEntry::enter();
+    let mut s = session();
+    calibrate(&mut s);
+    let held = Expr::call(system_expr("Hold"), vec![Expr::symbol("gMicroHeldValue")]);
+    assert!(s.cached_expr_is_evaluation_stable(&held));
+    let mut m = empty_machine(&s);
+    m.push_expression(&mut s, held.clone(), false).unwrap();
+    assert!(
+        matches!(m.frames.last(), Some(Frame::Literal(Some(value))) if value == &held),
+        "canonical Hold missed the hosted literal path"
+    );
+    assert_eq!(m.run_until_input(&mut s).unwrap(), held);
+
+    for text in [
+        "Hold[Sequence[1, 2], 3]",
+        "Hold[Evaluate[1 + 1]]",
+        "Hold[Unevaluated[1]]",
+    ] {
+        let expr = s.lower_text(text).unwrap();
+        assert!(!s.cached_expr_is_evaluation_stable(&expr), "{text}");
+        declined(&mut s, expr);
+    }
+
+    let hold = Symbol::system("Hold");
+    let default_attrs = s.attribute_set_for_symbol(&hold);
+    s.set_attribute_set_for_symbol(hold, AttributeSet::empty());
+    assert!(!s.cached_expr_is_evaluation_stable(&held));
+    declined(&mut s, held.clone());
+    s.set_attribute_set_for_symbol(hold, default_attrs);
+    assert!(s.cached_expr_is_evaluation_stable(&held));
+}
+
+#[test]
 fn delivery_rechecks_a_new_rule_that_asks_for_input() {
     let _entry = NativeStackEntry::enter();
     let mut s = session();

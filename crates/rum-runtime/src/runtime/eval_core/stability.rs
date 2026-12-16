@@ -76,6 +76,25 @@ impl Session {
         (true, bloom)
     }
 
+    /// Boolean-only fixed-point check for a canonical `Hold` call. Used by
+    /// VM literal hosting on short-lived generated-symbol expressions, where
+    /// call-cache insertion would only populate one-shot entries and the
+    /// bloom is not needed because no verdict is cached.
+    pub(in crate::runtime) fn hold_literal_fixed_point(&mut self, expr: &Expr) -> bool {
+        let Expr::Call { head, args } = expr else {
+            return false;
+        };
+        let Some(name) = expr_as_symbol(head) else {
+            return false;
+        };
+        if !name.is_system_name("Hold") {
+            return false;
+        }
+        self.symbol_is_atom_evaluation_stable(name)
+            && !self.vm_hold_requires_dispatch(*name, args)
+            && hold_all_literal_args_are_stable(args)
+    }
+
     fn data_constructor_stability_with_bloom(
         &mut self,
         head: &Expr,
