@@ -31,6 +31,26 @@ release notes are in `CHANGELOG.md`.
   >2x; module labels are faster than the walker (small persistent median
   -10.73%, large -6.82%). Records: `.temp/vm-perf/pvm-gate1/`,
   `.temp/vm-perf/panel/pvm1-r*`, `.temp/vm-perf/cg/pvm1-*`.
+- 2026-12-17: scalar `MatchQ` landed at `a94c6af0` (9 files): unobserved
+  self-evaluating atoms with a plain `Blank` answer synchronously in
+  `dispatch_prepared` through `fast_match_q_blank_value`, leaving named
+  patterns, non-atoms, bounds diagnostics and the general matcher on the
+  ordinary Reconstruction turn; test, ownership inventories, retention
+  census (+5 rejected RET002) and LP01 stamp refreshed. Gate PVM2 (1 h
+  10 min): format, workspace 4,695/0/67 (74 targets, D3 name review
+  clean), shape runtime 98/0, slots 11/0/1 and std 67/0 in both configs,
+  post_oracle 532/532 with LP01 858/858 in all five modes, images green.
+  Default CLI sha256
+  `06c05472608054e93f91bc6267bf3896eaa553947a4b5f10929df41cac1a2f0a`;
+  `.text` `838aacf2f8763e6b91a1e80c2fac348e724c5b177e56a6b36f325260c5808fdf`
+  9,586,192 B; `.rodata`
+  `58cf6dba4842898023df6c6099b0052ffd481057f30c70371f309a161c007771`
+  392,532 B. Callgrind `matchq-integer-success` 119,392,094 ->
+  67,715,066 Ir (-43.3%), `fail` 124,103,934 -> 69,127,707 (-44.3%).
+  Panel: three fresh 120-label rounds against the pinned walker medians
+  -1.08/-2.27/-3.05%, zero labels >2x; persistent MatchQ medians +0.50%
+  and +1.58% (was +75.44/+77.46%). Records: `.temp/vm-perf/pvm-gate2/`,
+  `.temp/vm-perf/panel/pvm2-gate-r*`, `.temp/vm-perf/cg/pvm2-*`.
 
 ## Active line — suspension VM, route B (ruled 2026-12-01)
 
