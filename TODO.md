@@ -5,6 +5,13 @@ brief/gate process with a direct workflow (`docs/dev/overhaul-plan-2026-11-30.md
 v0.3.0 was tagged 2026-12-01 at `72b3e5d3` and v0.4.0 on 2026-12-16 at `907c67e6`;
 release notes are in `CHANGELOG.md`.
 
+## Active line — post-VM performance line (ruled 2026-12-17, target v0.4.1)
+
+- Attack the remaining walker-referenced regressions one at a time; start
+  with `module-chain-escape` (canonical `Hold` fixed-point hosting), then the
+  wide collection no-match, scalar MatchQ, downvalue, Block and rewrite/
+  association/derivative clusters after their own profiles and designs.
+
 ## Active line — suspension VM, route B (ruled 2026-12-01)
 
 - Staged plan `docs/dev/suspension-vm-staged-plan-2026-12-02.md`; Layer C and
