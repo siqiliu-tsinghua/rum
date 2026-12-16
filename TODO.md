@@ -11,6 +11,26 @@ release notes are in `CHANGELOG.md`.
   with `module-chain-escape` (canonical `Hold` fixed-point hosting), then the
   wide collection no-match, scalar MatchQ, downvalue, Block and rewrite/
   association/derivative clusters after their own profiles and designs.
+- 2026-12-17: `module-chain-escape` landed at `e30198db` (10 files): canonical
+  `Hold` calls are hosted as literal fixed points through the uncached
+  `hold_literal_fixed_point` check, declining `Evaluate`/`Unevaluated`
+  escapes, `Sequence` splices and changed attributes; tests, ownership
+  inventories, retention census (+2 bodies, +8 rejected RET002) and LP01
+  stamp refreshed. Gate PVM1 (1 h 16 min): format, workspace 4,694/0/67
+  (74 targets, 9 native ZeroMQ, D3 name review clean), shape runtime 98/0,
+  slots 11/0/1 and std 67/0 in both configs, post_oracle 532/532 in both
+  hash configs with LP01 858/858 in all five modes, images green. Default
+  CLI sha256
+  `9f6c0302741309048a286907aad24ae4f44ab976eb182a0c7202c9f22d4ffab2`;
+  `.text` `f7f5e6b42d19d21958326beaaf4119af3b89f6d1658afa6fc9cb6ab298d46a8b`
+  9,585,232 B; `.rodata`
+  `beb330e39ea7fa10da28e3e987ffd5f095141f2b132c739aea3c9ea6b27576b1`
+  392,532 B. Callgrind `module-chain-escape-large` 22,218,658 -> 11,140,997
+  Ir (-49.9% vs D2), small 5,508,582 Ir. Panel: three fresh 120-label
+  rounds against the pinned walker medians -3.96/-4.34/-4.29%, zero labels
+  >2x; module labels are faster than the walker (small persistent median
+  -10.73%, large -6.82%). Records: `.temp/vm-perf/pvm-gate1/`,
+  `.temp/vm-perf/panel/pvm1-r*`, `.temp/vm-perf/cg/pvm1-*`.
 
 ## Active line — suspension VM, route B (ruled 2026-12-01)
 
