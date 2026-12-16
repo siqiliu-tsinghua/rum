@@ -775,6 +775,46 @@ v0.3.0 was tagged 2026-12-01 at `72b3e5d3`; release notes are in `CHANGELOG.md`.
   `.temp/vm-d/D1-gate3/`, `.temp/vm-d/port/director/D1-performance-repair.md`,
   `.temp/director/stage-d-checklist.md`.
 
+  D2 landed 2026-12-16 at `e924ea18` (194 paths: 166 modified, 16 added,
+  12 deleted; nominal 540/8, stop 1,620/24; worker patch
+  `12e0c2a82df6e9fb80c2064e77c07a30570db09a4142cb0be30f5f11894a1a96`
+  applied cleanly, repo and worker final sources compared path by path).
+  The walker, its evaluation-return/feedback dispatch, the legacy
+  constructor and `suspension-vm` feature wiring are removed; the 12
+  Fold/Nest catalog bindings use the prepared ABI, mixed VM owners share
+  one parked boundary, rooting and nested-cleanup assertions transferred
+  with calibrated omissions, and the post-deletion oracle pins frozen D1
+  semantic transcripts and direct-vs-paused checks while keeping all 532
+  names, LP01 profile children and producer/binding checks. Gate1 failed
+  in post_oracle when a host wall-clock stall (3.35 s inside `Catch`
+  against the harness's 2 s eval timeout) aborted fixture
+  `E1.1205.consumer_routes.route-original`; the same binary/child env
+  passed twice directly (858/858). Gate2 passed every semantic stage and
+  panel but the director's verdict printer raised `KeyError: 'base'`
+  after its assertions had passed. Gate D2-gate3 (1 h 41 min): format,
+  workspace 4,690/0/67 (74 targets, 9 native ZeroMQ on host, D1 name
+  review clean), shape green in both feature configurations (slots
+  11/0/1 each; std 67/0 each; runtime 98/0), post_oracle 532/532 in both
+  hash configurations with LP01 858/858 in all five modes and five
+  producer lines each, adapters, stack debug/release, spike and
+  images/sections green; three fresh 120-label panel rounds against
+  pinned walker `dab750bb...` had medians -1.75/-3.42/-0.59% and zero
+  labels >2x; three D2-vs-green-D1 rounds (control `0a813939...`) had
+  medians -2.45/+2.76/-2.21%, combined 12-pair median -1.49%, max
+  +3.01% (`count-wide-no-match`) and min -7.92%. Default CLI sha256
+  `7dc4b20252ea7e300e755ca19f83659d2d4de9e042c2fe1ed296501a947187a5`;
+  `.text` `adbb3504feb46b203aff9b36155052748c9ece32a3e5a14244095df657bf19b9`
+  9,580,512 B; `.rodata`
+  `a15f131b6cd99ffa1684d241430f06de226f98fe09c10efae096ff31555d8c22`
+  392,468 B. The P6 boundary confirmation remains pending with the
+  user. D3 archive is outside the confirmed D2 budget. Failed
+  `D2-gate1`/`D2-gate2` directories and the worker build tree were
+  cleaned (home free 457G -> 563G; green `D1-gate3`/`D2-gate3`, worker
+  patch/report/log and director notes remain under `.temp/vm-d/`).
+  Records: `.temp/vm-d/D2-gate3/`,
+  `.temp/vm-d/port/director/D2-gate-notes.md`,
+  `.temp/vm-d/port/impl-d2/report.md`.
+
 ## Standing engineering debt
 
 - Deep `Expr` trees constructed directly through the Rust API can overflow the
