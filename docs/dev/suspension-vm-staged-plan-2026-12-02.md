@@ -14,7 +14,7 @@ base, locals) and `Each` (cursor, captures). Inline sizes on x86-64 were 64 B pe
 slot, 48 B per `Code`, 64 B per `Each` and 32 B per `Expr`. [Spike and tests at `01d97ae0`](https://github.com/siqiliu-tsinghua/rum/tree/01d97ae0147f6cf0e1645ba67cfbfd4e7f10d9ff/spikes/vm-stage-a)
 
 The census classified 235 guest-callback rows covering 436 phases. It assigned 8 rows to instructions,
-40 to generic frames, 37 to synchronous Rust and 150 to proposed new frame kinds. [Executable census](../../spikes/vm-stage-a/census.rs)
+40 to generic frames, 37 to synchronous Rust and 150 to proposed new frame kinds. [Executable census at the last runnable revision](https://github.com/siqiliu-tsinghua/rum/blob/ea192f7aee4b9204852343f17a55bb7448801004/spikes/vm-stage-a/census.rs)
 
 ## Gates and stop rules
 
