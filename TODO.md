@@ -80,6 +80,29 @@ release notes are in `CHANGELOG.md`.
   -31.98%, guarded-hit -2.02%, guarded-decline +19.32%. Records:
   `.temp/vm-perf/pvm-gate3b/`, `.temp/vm-perf/panel/pvm3-r*`,
   `.temp/vm-perf/cg/pvm3-*`.
+- 2026-12-17: atom-only `Block` shapes landed at `60d69714` (8 files):
+  `scope::start` receives the bytecode program and, on an unobserved
+  machine, `bindings::atom_block` answers `Block[{local}, body]` when the
+  binding list is one user symbol with no initializer or a self-evaluating
+  atom initializer and the body is the local symbol, a self-evaluating atom
+  or stable system `Null`; general shapes keep the Binding frame. Test,
+  ownership inventories, dynamic VM retention census (RET002 5548->5559,
+  RET003 183->184, bodies 558) and both LP01 producer stamps refreshed.
+  Gate PVM4 (1 h 17 min): format, workspace 4,697/0/67 (74 targets, D3
+  name review clean), shape runtime 98/0, slots 11/0/1 and std 67/0 in
+  both configs, post_oracle 532/532 in both hash configs with LP01 858/858
+  in all five modes, images green. Default CLI sha256
+  `c321b3ad76827bd3f398388bcfd339ba766bf0e1f5e84cb101737043d919e49c`;
+  `.text` `5afbd46cd3f3a6629c8e788276f14667420074f1be8fee4ebf2d656606f2d70e`
+  9,589,088 B; `.rodata`
+  `d2898a305c7136b1ae9656c1d704cada27e47bbd6d80254392fc6d9191a12d21`
+  392,524 B. Callgrind vs PVM3: block-symbol-only-repeat -46.46%,
+  block-init-null-repeat -56.53%, block-init-read-repeat -66.15%.
+  Panel: three fresh 120-label rounds against the pinned walker medians
+  -6.48/-6.52/-4.77%, zero labels >2x; persistent block medians
+  -24.52%, -32.99%, -46.68% (block-local general path +9.58%). Records:
+  `.temp/vm-perf/pvm-gate4/`, `.temp/vm-perf/panel/pvm4-r*`,
+  `.temp/vm-perf/cg/pvm4-*`.
 
 ## Active line — suspension VM, route B (ruled 2026-12-01)
 
