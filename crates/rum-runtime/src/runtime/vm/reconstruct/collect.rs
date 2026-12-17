@@ -1,5 +1,6 @@
 use super::*;
 use crate::runtime::tree_walkers::PostOrderPathTraversal;
+use crate::runtime::vm::guest::unobserved;
 
 #[derive(rum_derive::FrameRootTrace)]
 pub(super) enum Collect {
@@ -30,10 +31,20 @@ enum WalkingPhase {
 }
 
 #[derive(rum_derive::FrameRootTrace)]
+enum ScanSpec {
+    Pattern(Expr),
+    Blank {
+        pattern: Expr,
+        prepared: matching::PreparedBlank,
+    },
+    Rule(RewriteRule),
+}
+
+#[derive(rum_derive::FrameRootTrace)]
 pub(super) struct Scan {
     name: Symbol,
     walker: PostOrderPathTraversal,
-    spec: CasesSpec,
+    spec: ScanSpec,
     traversal: CasesTraversalConfig,
     results: Vec<Expr>,
     count: usize,
@@ -46,7 +57,7 @@ impl Collect {
                 let scan = &walk.scan;
                 scan.walker.vm_visit_capacity(v);
                 v.visit_vm_capacity(scan.results.capacity(), size_of::<Expr>());
-                if let CasesSpec::Rule(rule) = &scan.spec {
+                if let ScanSpec::Rule(rule) = &scan.spec {
                     matching::visit_capacity(&rule.matcher, v);
                     v.visit_vm_capacity(rule.guards.len(), size_of::<Expr>());
                 }
@@ -152,6 +163,15 @@ impl Reconstruction {
                 } else {
                     CasesSpec::Pattern(spec)
                 };
+                let spec = match spec {
+                    CasesSpec::Rule(rule) => ScanSpec::Rule(rule),
+                    CasesSpec::Pattern(pattern) => {
+                        match matching::PreparedBlank::new(s, &pattern) {
+                            Some(prepared) => ScanSpec::Blank { pattern, prepared },
+                            None => ScanSpec::Pattern(pattern),
+                        }
+                    }
+                };
                 self.work
                     .push(Work::Collect(Box::new(Collect::Walking(Walking {
                         scan: Scan {
@@ -183,6 +203,7 @@ impl Reconstruction {
         &mut self,
         s: &mut Session,
         values: &mut Vec<Expr>,
+        program: &crate::runtime::vm::bytecode::Program,
     ) -> Result<(), EvalError> {
         enum Action {
             Continue,
@@ -204,13 +225,31 @@ impl Reconstruction {
                     } else if let Some(node) = walk.scan.walker.next() {
                         if !walk.scan.traversal.levels.matches(node.level, node.depth) {
                             Action::Continue
+                        } else if let Some(matched) = match &walk.scan.spec {
+                            ScanSpec::Blank { prepared, .. } => prepared
+                                .matches(&node.expr)
+                                .and_then(|matched| unobserved(program, s).then_some(matched)),
+                            ScanSpec::Pattern(_) | ScanSpec::Rule(_) => None,
+                        } {
+                            if matched {
+                                walk.scan.count += 1;
+                                match walk.scan.name.name() {
+                                    "Position" => {
+                                        let position = walk.scan.walker.position_expr(node.path);
+                                        walk.scan.results.push(position);
+                                    }
+                                    "Cases" => walk.scan.results.push(node.expr),
+                                    _ => (),
+                                }
+                            }
+                            Action::Continue
                         } else {
                             let (plan, value) = match &walk.scan.spec {
-                                CasesSpec::Pattern(p) => (
+                                ScanSpec::Pattern(p) | ScanSpec::Blank { pattern: p, .. } => (
                                     matching::compile_prepared_pattern(s, p),
                                     s.normalize_match_expr(&node.expr),
                                 ),
-                                CasesSpec::Rule(r) => {
+                                ScanSpec::Rule(r) => {
                                     (r.matcher.clone(), s.normalize_match_expr(&node.expr))
                                 }
                             };
@@ -232,7 +271,7 @@ impl Reconstruction {
                         Action::Continue
                     } else {
                         walk.scan.count += 1;
-                        if let CasesSpec::Rule(rule) = &walk.scan.spec {
+                        if let ScanSpec::Rule(rule) = &walk.scan.spec {
                             let rhs = substitute_rule_bindings_for_rhs(
                                 &rule.rhs,
                                 &self.bindings,

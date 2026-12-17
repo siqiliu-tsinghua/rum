@@ -69,8 +69,38 @@ fn independent(a: &Expr, b: &Expr) {
     }
 }
 
+const RULES15_ACCOUNTING_CHILD_ENV: &str = "RUM_RULES15_ACCOUNTING_CHILD";
+
 #[test]
 fn stored_and_discarded_reads_have_fresh_rule_and_list_owners() {
+    // The pinned stability-cache entries depend on the bloom bits of freshly
+    // interned symbols; sibling tests interning symbols concurrently shift
+    // those ids. Run the exact test alone in a child process so its interned
+    // order is fixed.
+    if std::env::var_os(RULES15_ACCOUNTING_CHILD_ENV).is_none() {
+        let current_exe = std::env::current_exe().unwrap();
+        let test_name = format!(
+            "{}::stored_and_discarded_reads_have_fresh_rule_and_list_owners",
+            module_path!()
+                .strip_prefix("rum_runtime::")
+                .unwrap_or(module_path!())
+        );
+        let output = std::process::Command::new(current_exe)
+            .arg("--exact")
+            .arg(test_name)
+            .arg("--nocapture")
+            .arg("--test-threads=1")
+            .env(RULES15_ACCOUNTING_CHILD_ENV, "1")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "accounting child failed\nstdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
     for width in [3, 16] {
         for park in [false, true] {
             let mut reference = None;

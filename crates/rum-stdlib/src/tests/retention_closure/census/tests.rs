@@ -937,10 +937,13 @@ fn vm_reconstruction_and_comparison_retention_edges_are_inventoried() {
     // P10 includes the keyed sort diagnostic and both count formatters.
     // 2026-12-15: D1 performance repairs change reconstruction edges:
     // boxed work/delete payloads net +10 RET002 and +1 RET003.
-    assert_eq!(bodies, 225);
+    // 2026-12-17: PVM6's prepared atom-Blank scan adds PreparedBlank::new and
+    // PreparedBlank::matches, and splits prepared_blank_constraint out of
+    // prepared_blank_matcher: body +3, RET002 +17, RET003 +1.
+    assert_eq!(bodies, 228);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 44), (Kind::RET002, 3012), (Kind::RET003, 82)])
+        BTreeMap::from([(Kind::RET001, 44), (Kind::RET002, 3029), (Kind::RET003, 83)])
     );
     // The inherent-method census stops at trait dispatch. Discover the
     // implementations that a saved cursor and its ordered batch plan can call.

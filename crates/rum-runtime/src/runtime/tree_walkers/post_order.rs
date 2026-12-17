@@ -165,6 +165,13 @@ pub(in crate::runtime) struct PostOrderPathTraversal {
     include_heads: bool,
 }
 
+fn path_component(index: usize) -> Expr {
+    match i64::try_from(index) {
+        Ok(small) => Expr::small_integer(small),
+        Err(_) => Expr::integer(BigInt::from(index)),
+    }
+}
+
 pub(in crate::runtime) struct PostOrderPathNode {
     pub(in crate::runtime) expr: Expr,
     pub(in crate::runtime) level: usize,
@@ -287,6 +294,11 @@ impl PostOrderPathTraversal {
             unreachable!("only calls reach the path standard-call scheduler");
         };
         let child_count = args.len() + usize::from(self.include_heads);
+        if child_count >= 8 {
+            self.work.reserve(child_count + 1);
+            self.paths.reserve(child_count);
+            self.depths.reserve(child_count + 1);
+        }
         self.work.push(PostOrderPathWork::Finish {
             expr: expr.clone(),
             level,
@@ -295,8 +307,7 @@ impl PostOrderPathTraversal {
             skip_first_child_depth: self.include_heads,
         });
         for (index, arg) in args.iter().enumerate().rev() {
-            let child_path =
-                self.append_path(path, Expr::integer(BigInt::from(index.saturating_add(1))));
+            let child_path = self.append_path(path, path_component(index.saturating_add(1)));
             self.work.push(PostOrderPathWork::Visit {
                 expr: arg.clone(),
                 level: level + 1,
@@ -304,7 +315,7 @@ impl PostOrderPathTraversal {
             });
         }
         if self.include_heads {
-            let child_path = self.append_path(path, Expr::integer(BigInt::from(0usize)));
+            let child_path = self.append_path(path, path_component(0));
             self.work.push(PostOrderPathWork::Visit {
                 expr: head.as_ref().clone(),
                 level: level + 1,

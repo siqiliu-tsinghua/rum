@@ -785,3 +785,39 @@ fn replace_all_atom_rule_symbol_fast_path_preserves_rewrite_fallbacks() {
         "List[7, List[1, 2]]"
     );
 }
+
+#[test]
+fn wide_collection_atom_blank_fast_paths_preserve_results_and_fallbacks() {
+    let mut session = session_with_test_rewrite_builtins();
+
+    for (source, expected) in [
+        ("Cases[{1, a, 2}, _Integer, {1}]", "List[1, 2]"),
+        ("Count[{1, a, 2}, _Integer, {1}]", "2"),
+        ("Count[{1, a, 2}, _String, {1}]", "0"),
+        (
+            "Position[{1, a, 2}, _Integer, {1}, Heads -> False]",
+            "List[List[1], List[3]]",
+        ),
+        ("Count[{\"x\", a, \"y\"}, _String, {1}]", "2"),
+        ("DeleteCases[{1, a, 2}, _Integer, {1}]", "List[a]"),
+        ("DeleteCases[{1, 2, 3}, _Integer, {1}, 2]", "List[3]"),
+        ("MemberQ[{1, a, 2}, _Integer]", "True"),
+        ("FreeQ[{1, a, 2}, _Integer]", "False"),
+        ("FreeQ[{a, b}, _Integer]", "True"),
+        (
+            "DeleteCases[<|a -> 1, b -> x, c -> 2|>, _Integer]",
+            "Association[Rule[b, x]]",
+        ),
+        ("Cases[{1, a, 2}, x_Integer, {1}]", "List[1, 2]"),
+        ("Cases[{1, a, 2}, x_Integer :> x + 1, {1}]", "List[2, 3]"),
+        ("Cases[{1, a, 2}, _Integer /; True, {1}]", "List[1, 2]"),
+        ("Cases[{1, a, 2}, _, {1}]", "List[1, a, 2]"),
+        ("DeleteCases[{1, a, 2}, _Integer /; True, {1}]", "List[a]"),
+    ] {
+        assert_eq!(
+            session.eval_text(source).unwrap().value.to_string(),
+            expected,
+            "{source}"
+        );
+    }
+}

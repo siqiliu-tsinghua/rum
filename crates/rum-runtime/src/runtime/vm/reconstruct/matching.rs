@@ -282,6 +282,13 @@ pub(super) fn compile_prepared_pattern(s: &Session, pattern: &Expr) -> MatcherNo
 }
 
 fn prepared_blank_matcher(s: &Session, pattern: &Expr) -> Option<MatcherNode> {
+    let constraint = prepared_blank_constraint(s, pattern)?;
+    Some(MatcherNode::Blank {
+        head_constraint: Some(constraint.clone()),
+    })
+}
+
+fn prepared_blank_constraint<'a>(s: &Session, pattern: &'a Expr) -> Option<&'a Expr> {
     let Expr::Call { head, args } = pattern else {
         return None;
     };
@@ -299,9 +306,32 @@ fn prepared_blank_matcher(s: &Session, pattern: &Expr) -> Option<MatcherNode> {
     if attributes.contains(Attribute::Flat) || attributes.contains(Attribute::Orderless) {
         return None;
     }
-    Some(MatcherNode::Blank {
-        head_constraint: Some(constraint.clone()),
-    })
+    Some(constraint)
+}
+
+/// A `Blank[atom]` pattern whose head attributes admit the direct node, with
+/// the attribute verdict taken once when the scan is configured. Atom
+/// normalization is the identity, so `matches` equals the general
+/// compiled-match path for an atom candidate without cloning it; any other
+/// candidate returns `None`.
+#[derive(Clone, rum_derive::FrameRootTrace)]
+pub(super) struct PreparedBlank {
+    head_constraint: Expr,
+}
+
+impl PreparedBlank {
+    pub(super) fn new(s: &Session, pattern: &Expr) -> Option<Self> {
+        prepared_blank_constraint(s, pattern).map(|constraint| Self {
+            head_constraint: constraint.clone(),
+        })
+    }
+
+    pub(super) fn matches(&self, value: &Expr) -> Option<bool> {
+        if !matches!(value, Expr::Atom(_)) {
+            return None;
+        }
+        Some(match_blank(Some(&self.head_constraint), value))
+    }
 }
 
 #[cfg(test)]

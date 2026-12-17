@@ -299,7 +299,7 @@ impl Reconstruction {
             Some(InPlace::Walking) => {
                 #[cfg(test)]
                 probe::note_resident_collect();
-                self.walk_collect(s, values)?;
+                self.walk_collect(s, values, program)?;
                 return Ok(Step::Continue);
             }
             None => {}
@@ -333,13 +333,31 @@ impl Reconstruction {
                 self.part_step(s, step, values);
             }
             Work::Delete(mut d) => {
-                let matched =
+                let mut matched =
                     d.waiting() && is_system_symbol_name(&pop(values, self.base)?, "True");
-                match d.step(s, matched)? {
-                    DeleteStep::Complete(expr) => values.push(expr),
-                    DeleteStep::Match(p, expr) => {
-                        self.work.push(Work::Delete(d));
-                        self.begin_match(s, &p, expr);
+                let fast_blank = crate::runtime::vm::guest::unobserved(program, s);
+                let mut prepared: Option<Option<matching::PreparedBlank>> = None;
+                loop {
+                    match d.step(s, matched)? {
+                        DeleteStep::Complete(expr) => {
+                            values.push(expr);
+                            break;
+                        }
+                        DeleteStep::Match(p, expr) => {
+                            if fast_blank {
+                                let cached = prepared
+                                    .get_or_insert_with(|| matching::PreparedBlank::new(s, &p));
+                                if let Some(blank) = cached {
+                                    if let Some(verdict) = blank.matches(&expr) {
+                                        matched = verdict;
+                                        continue;
+                                    }
+                                }
+                            }
+                            self.work.push(Work::Delete(d));
+                            self.begin_match(s, &p, expr);
+                            break;
+                        }
                     }
                 }
             }
