@@ -152,6 +152,36 @@ release notes are in `CHANGELOG.md`.
   deletecases-association +4.91% (was +24.93%), replaceall-simple
   -54.08%. Records: `.temp/vm-perf/pvm-gate6c/`,
   `.temp/vm-perf/panel/pvm6-r*`, `.temp/vm-perf/cg/pvm6-*`.
+- 2026-12-17: canonical small association literals landed at `accf19f4`
+  (7 files): up to sixteen flat immediate-rule entries with distinct keys
+  and cache-stable parts host as `Frame::Literal` in `push_expression`
+  through `stable_association_literal` (kept inside
+  `cached_expr_is_evaluation_stable`: no `Key`, two-argument `Rule`/
+  `RuleDelayed`, held-rule left side only, stable default-attribute heads);
+  `Machine::association` returns shared evaluated args directly for flat
+  canonical entries with stable keys. Tests, C3b census pin (bodies 558->560,
+  RET002 5563->5636, RET003 184->186), ownership inventories (captures
+  3804->3805, attributes/macros line shifts) and LP01 stamp
+  `vm/guest/mod.rs:707@fnv1a64:0e49a4baa283d8e2` refreshed. First gate run
+  caught the initial `Key` admission on the association mutation test and
+  was fixed before PVM7B. Gate PVM7 (1 h 22 min; second run): format,
+  workspace 4,702/0/67 (74 targets, D3 name review clean), shape runtime
+  98/0, slots 11/0/1 and std 67/0 in both configs, post_oracle 532/532 in
+  both hash configs with LP01 858/858 in all five modes, images green.
+  Default CLI sha256
+  `b8d03dad4add588ad01cfdddffb97ba35b6733280ae1f6ace8a7b80872b6f151`;
+  `.text` `5bde617dea19be11949c6d8bc77115a36cf7b42ce7d5a7e544707b7f8e59629b`
+  9,597,536 B; `.rodata`
+  `11d1b4e558a08d27856aea7cae38e8ddfbac7d574cd9f4734016ee2bf05a891c`
+  392,532 B. Callgrind vs PVM6: merge-nested-small 401,004,566 ->
+  300,862,985 Ir (-24.97%; walker 237,458,837, +26.70%),
+  association-small-literal-repeat 122,431,427 -> 104,967,336 Ir (-14.26%;
+  walker 229,807,520, -54.32%). Panel: three fresh 120-label rounds against
+  the pinned walker medians -6.83/-7.03/-7.19%, zero label medians >2x (r1
+  has seven isolated pair spikes); persistent medians merge-nested-small
+  +30.47% (PVM6 +75.76%), association-small-literal-repeat -34.83% (PVM6
+  -20.62%). Records: `.temp/vm-perf/pvm-gate7b/`,
+  `.temp/vm-perf/panel/pvm7-r*`, `.temp/vm-perf/cg/pvm7-*`.
 
 ## Active line — suspension VM, route B (ruled 2026-12-01)
 
