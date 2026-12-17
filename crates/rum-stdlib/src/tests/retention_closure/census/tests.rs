@@ -471,16 +471,19 @@ fn baseline(source: &Source) {
     // adds two rejected RET002 edges in the per-phase loop/lazy inventory; the
     // dollar-name guard chain in evaluation_cache/mod.rs adds one RET002 row
     // here (method/closure chains remain unresolved; options resolves equal).
+    // PVM8's plain atom-list stability shortcut in eval_core/stability.rs adds
+    // five rejected RET002 rows on the `is_system_name`/`iter().all` guard;
+    // options and VM frontiers both move 2092 -> 2097.
     assert!(options.rejected.iter().any(
         |r| r.site.file.ends_with("kernel_data/association_data.rs")
             && r.site.start == (191, 18)
             && r.site.end == (191, 31)
             && r.kind == Kind::RET002
     ));
-    assert_eq!(options.rejected.len(), 2092);
+    assert_eq!(options.rejected.len(), 2097);
     assert_eq!(
         kinds,
-        BTreeMap::from([(Kind::RET001, 20), (Kind::RET002, 1982), (Kind::RET003, 90)])
+        BTreeMap::from([(Kind::RET001, 20), (Kind::RET002, 1987), (Kind::RET003, 90)])
     );
     // 2026-12-12: the resident Replace domain and its checked turns add four
     // rejection rows under /runtime/vm/ (and two net in the VM frontier);
@@ -508,7 +511,7 @@ fn baseline(source: &Source) {
     // D1 follows vm_monitor_event through its former cfg boundary.
     // Its ten sites replace one rejected call. The root fixed-point call
     // also resolves. Three further method sites change rejection reason.
-    assert_eq!(vm.rejected.len(), 2092);
+    assert_eq!(vm.rejected.len(), 2097);
     assert_eq!(vm.resolved, options.resolved);
 
     // D2 retains the same four sites at the VM handoff.
@@ -944,10 +947,12 @@ fn vm_reconstruction_and_comparison_retention_edges_are_inventoried() {
     // 2026-12-17: PVM6's prepared atom-Blank scan adds PreparedBlank::new and
     // PreparedBlank::matches, and splits prepared_blank_constraint out of
     // prepared_blank_matcher: body +3, RET002 +17, RET003 +1.
+    // 2026-12-17: PVM8's plain atom-list stability shortcut and direct
+    // Nothing scan in eval_core/stability.rs add RET002 +12.
     assert_eq!(bodies, 228);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 44), (Kind::RET002, 3029), (Kind::RET003, 83)])
+        BTreeMap::from([(Kind::RET001, 44), (Kind::RET002, 3041), (Kind::RET003, 83)])
     );
     // The inherent-method census stops at trait dispatch. Discover the
     // implementations that a saved cursor and its ordered batch plan can call.

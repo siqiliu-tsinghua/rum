@@ -117,6 +117,14 @@ pub(crate) fn start(s: &mut Session, name: Symbol, args: SharedArgs) -> library:
         let Expr::Call { head, args: items } = &args[0] else {
             return Ok(Next::Done(invalid_ordering_normal_call(s, n, &args, 1)));
         };
+        if function.is_none() && ordering.is_none() {
+            let mut values: Vec<Expr> = items.iter().cloned().collect();
+            values.sort_by(compare_structural_order);
+            if n == "ReverseSort" {
+                values.reverse();
+            }
+            return Ok(Next::Done(Expr::call(head.as_ref().clone(), values)));
+        }
         let items = items
             .iter()
             .map(|e| Item {

@@ -26,6 +26,19 @@ impl Session {
             return (false, bloom);
         }
 
+        if let Some(name) = expr_as_symbol(head) {
+            if name.is_system_name(heads::structure::LIST)
+                && args.iter().all(|arg| {
+                    matches!(
+                        arg,
+                        Expr::Atom(Atom::Integer(_) | Atom::Rational(_) | Atom::String(_))
+                    )
+                })
+            {
+                return (true, bloom);
+            }
+        }
+
         for arg in args.iter() {
             let (arg_stable, arg_bloom) = self.cached_expr_stability_with_bloom(arg);
             bloom.union_assign(arg_bloom);
@@ -442,7 +455,12 @@ impl Session {
     fn call_head_has_evaluation_effect(&mut self, head: &Expr, args: &[Expr]) -> bool {
         if let Some(symbol) = expr_as_symbol(head) {
             if symbol.is_system_name(heads::structure::LIST)
-                && args.iter().any(|arg| is_system_symbol_name(arg, "Nothing"))
+                && args.iter().any(|arg| {
+                    matches!(
+                        arg,
+                        Expr::Atom(Atom::Symbol(name)) if name.is_system_name("Nothing")
+                    )
+                })
             {
                 return true;
             }

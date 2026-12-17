@@ -1076,7 +1076,13 @@ fn sorted_unique_exprs(mut items: Vec<Expr>) -> Vec<Expr> {
 
 pub(super) fn compare_structural_order(lhs: &Expr, rhs: &Expr) -> Ordering {
     match (lhs, rhs) {
-        (Expr::Atom(lhs), Expr::Atom(rhs)) => compare_atom_order(lhs, rhs),
+        (Expr::Atom(lhs), Expr::Atom(rhs)) => match (lhs, rhs) {
+            (Atom::Integer(lhs), Atom::Integer(rhs)) => lhs.cmp(rhs),
+            (Atom::String(lhs), Atom::String(rhs)) => lhs.cmp(rhs),
+            (Atom::Symbol(lhs), Atom::Symbol(rhs)) => lhs.cmp_qualified_name(rhs),
+            (Atom::Rational(lhs), Atom::Rational(rhs)) => lhs.cmp(rhs),
+            _ => compare_atom_order(lhs, rhs),
+        },
         (Expr::Atom(_), Expr::Call { .. }) => Ordering::Less,
         (Expr::Call { .. }, Expr::Atom(_)) => Ordering::Greater,
         (

@@ -133,6 +133,39 @@ fn association_stability_index_preserves_distinct_and_duplicate_verdicts() {
 }
 
 #[test]
+fn plain_atom_list_stability_caches_its_proof_and_rejects_effectful_entries() {
+    let _entry = crate::runtime::native_stack_guard::NativeStackEntry::enter();
+    let mut session = Session::default();
+    let list = Expr::call(
+        system_expr("List"),
+        (0..600).map(Expr::small_integer).collect(),
+    );
+    cache_stable_call(&mut session, &list);
+
+    let with_nothing = Expr::call(
+        system_expr("List"),
+        vec![
+            Expr::small_integer(1),
+            system_expr("Nothing"),
+            Expr::small_integer(2),
+        ],
+    );
+    assert!(!session.cached_expr_is_evaluation_stable(&with_nothing));
+
+    let with_call = Expr::call(
+        system_expr("List"),
+        vec![
+            Expr::small_integer(1),
+            Expr::call(
+                system_expr("Plus"),
+                vec![Expr::small_integer(1), Expr::small_integer(2)],
+            ),
+        ],
+    );
+    assert!(!session.cached_expr_is_evaluation_stable(&with_call));
+}
+
+#[test]
 fn append_to_args_become_exclusive_after_definition_take_and_cache_entry_removal() {
     let mut semantic_session = Session::default();
     semantic_session.eval_text("lst = {}").unwrap();
