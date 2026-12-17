@@ -309,6 +309,37 @@ release notes are in `CHANGELOG.md`.
   module-retained-gensym-gc-batch +16.35% (PVM10 +44.48%), all-label
   median -7.54% (PVM10 -9.67%). Records: `.temp/vm-perf/pvm-gate11b/`,
   `.temp/vm-perf/panel/pvm11-r*`, `.temp/vm-perf/cg/pvm11-*`.
+- 2026-12-18: `rule-rhs-deep-small` landed at `499e71b5` (9 files):
+  canonical `Pattern[binding, body]` and `Blank[]` data calls prove stable
+  on system identity, empty definitions and default `Protected` attributes
+  in both the shallow VM path and the evaluation-call proof; `Pattern`
+  requires a symbol binding and stable body, `Blank` requires no arguments.
+  Test covers ownvalue, upvalue, redefined/re-protected Pattern/Blank and
+  changed attributes. Derived pins refreshed: production options/VM frontier
+  2291->2322 (RET001 20 unchanged, RET002 2180->2209, RET003 91->93;
+  runtime/vm count 238 and public wrapper 21 unchanged); dynamic-scope
+  bodies 564, RET001 30 and RET003 190 unchanged, RET002 5750->5769;
+  compiler oracle constructor contexts 294->298 (296->300 with clone
+  returns); option receivers 428->431; ownership captures 3819->3823,
+  macros 3629->3631, attributes 2368 unchanged, storage 206 and
+  host_payloads 91 unchanged; LP01 producer stamp refreshed for
+  `vm/guest/mod.rs`. First gate run failed workspace on the compiler oracle
+  constructor pin and was fixed before PVM12B. Gate PVM12 (1 h 17 min,
+  second run): format, workspace 4,711/0/67 (74 targets, D3 name review
+  clean), shape runtime 98/0, slots 11/0/1 and std 67/0 in both configs,
+  post_oracle 532/532 in both hash configs with LP01 858/858 in all five
+  modes, images green. Default CLI sha256
+  `88be6d698622750e87827c3d50d4cbacb471e99527d7e9948bd8dfd1bae7da3b`;
+  `.text` `76113056e6f9b4e3036df03b1c93ef3708271fa95011174bf41b012eefbe2aab`
+  9,619,216 B; `.rodata`
+  `3fcd4b020f2468ec9ebcaf22b58217fad58761241155cc1182fe76ddb2f3ffe5`
+  393,100 B. Callgrind rule-rhs-deep-small: PVM11 807,042,290 -> PVM12
+  477,644,696 Ir (-40.82%; pinned walker 608,472,568, -21.50%). Panel:
+  three fresh 120-label rounds against the pinned walker medians
+  -12.10/-9.05/-14.64%, zero label medians >2x; persistent
+  rule-rhs-deep-small -20.97% (PVM11 +31.57%), all-label median -12.01%
+  (PVM11 -7.54%). Records: `.temp/vm-perf/pvm-gate12b/`,
+  `.temp/vm-perf/panel/pvm12-r*`, `.temp/vm-perf/cg/pvm12-*`.
 
 ## Active line — suspension VM, route B (ruled 2026-12-01)
 
