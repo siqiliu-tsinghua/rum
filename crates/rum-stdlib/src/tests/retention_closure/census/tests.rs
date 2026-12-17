@@ -814,12 +814,14 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
     // typed blanks in vm/dispatch.rs nets +19 RET002 and +4 RET003 edges.
     // 2026-12-17: atom_block in vm/scope/bindings.rs adds one counted body,
     // +11 rejected RET002 edges and +1 RET003 edge.
+    // 2026-12-17: the atom rule-symbol ReplaceAll fast path adds +4 rejected
+    // RET002 edges; bodies stays 558.
     assert_eq!(bodies, 558);
     assert_eq!(
         rejected,
         BTreeMap::from([
             (Kind::RET001, 27),
-            (Kind::RET002, 5559),
+            (Kind::RET002, 5563),
             (Kind::RET003, 184)
         ])
     );
@@ -1101,10 +1103,13 @@ fn vm_loop_and_lazy_retention_edges_are_inventoried() {
     // count is unchanged.
     // 2026-12-17: the unary downvalue fast path in vm/dispatch.rs adds 18
     // rejected RET002 edges and 4 RET003 edges; bodies stays 170.
-    assert_eq!(bodies, 170);
+    // 2026-12-17: the atom rule-symbol ReplaceAll fast path adds three counted
+    // bodies (rules15_list_args, rules15_pair, fast_replace_all_atom), 26
+    // rejected RET002 edges and one RET003 edge.
+    assert_eq!(bodies, 173);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 22), (Kind::RET002, 1524), (Kind::RET003, 62)])
+        BTreeMap::from([(Kind::RET001, 22), (Kind::RET002, 1550), (Kind::RET003, 63)])
     );
 }
 

@@ -722,3 +722,66 @@ fn outer_conditioned_downvalue_is_stored_and_applied() {
     assert_eq!(session.eval_text("f[7]").unwrap().value.to_string(), "7");
     assert_eq!(session.eval_text("f[8]").unwrap().value.to_string(), "f[8]");
 }
+
+#[test]
+fn replace_all_atom_rule_symbol_fast_path_preserves_rewrite_fallbacks() {
+    let mut session = session_with_test_control_builtins();
+
+    assert_eq!(
+        session
+            .eval_text("rules = {a -> 1, b -> 2, c -> 3}; {a /. rules, d /. rules, b /. rules}")
+            .unwrap()
+            .value
+            .to_string(),
+        "List[1, d, 2]"
+    );
+    assert_eq!(session.eval_text("a").unwrap().value.to_string(), "a");
+    assert_eq!(
+        session
+            .eval_text("dups = {a -> 1, a -> 2}; a /. dups")
+            .unwrap()
+            .value
+            .to_string(),
+        "1"
+    );
+    assert_eq!(
+        session
+            .eval_text("symRules = {a -> b}; a /. symRules")
+            .unwrap()
+            .value
+            .to_string(),
+        "b"
+    );
+    assert_eq!(
+        session
+            .eval_text("a /. {a -> 5}")
+            .unwrap()
+            .value
+            .to_string(),
+        "5"
+    );
+    assert_eq!(
+        session
+            .eval_text("delayedRules := {a -> 4}; a /. delayedRules")
+            .unwrap()
+            .value
+            .to_string(),
+        "4"
+    );
+    assert_eq!(
+        session
+            .eval_text("Block[{rules = {a -> 9}}, a /. rules]")
+            .unwrap()
+            .value
+            .to_string(),
+        "9"
+    );
+    assert_eq!(
+        session
+            .eval_text("x = 5; {x /. {5 -> 7}, {a, b} /. rules}")
+            .unwrap()
+            .value
+            .to_string(),
+        "List[7, List[1, 2]]"
+    );
+}

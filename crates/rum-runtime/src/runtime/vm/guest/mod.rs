@@ -529,6 +529,11 @@ impl Machine {
                         self.values.push(super::reconstruct::boolean(matched));
                         return Ok(());
                     }
+                } else if name.is_system_name("ReplaceAll") {
+                    if let Some(value) = self.fast_replace_all_atom(s, args.as_ref()) {
+                        self.values.push(value);
+                        return Ok(());
+                    }
                 }
                 self.push_frame(Frame::Reconstruct(Box::new(
                     super::reconstruct::Reconstruction::new(name, args, self.values.len()),
