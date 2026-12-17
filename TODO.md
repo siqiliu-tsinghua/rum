@@ -211,6 +211,42 @@ release notes are in `CHANGELOG.md`.
   (was +52.81%), all-label median -8.03% (PVM7 -7.37%). Records:
   `.temp/vm-perf/pvm-gate8b/`, `.temp/vm-perf/panel/pvm8-r*`,
   `.temp/vm-perf/cg/pvm8-*`.
+- 2026-12-17: `d-nested-sin-small` landed at `4cd94d52` (9 files): canonical
+  comparison gains interned-id symbol, shared context pointer, equal
+  call-head and ASCII-name byte fast paths, with the negative-power check
+  gated behind a two-argument system `Power` call and a reference-order
+  equivalence test. `call_stability_uncached_with_bloom` gains sound
+  fixed-point proofs for strictly canonically ordered quotient-free
+  symbolic `Times` products (catalog-attested builtin via new
+  `vm_catalog_builtin_is_canonical`, default attributes ignoring Protected,
+  no definitions or live upvalue tags, bloom over every checked argument)
+  and compound `Derivative` applications, so `finish_call` stops
+  recompiling and re-evaluating the canonical derivative product. Tests
+  cover the D-shape product, evaluation equality, symbol-write and
+  SubValue cache invalidation, and unordered/duplicate/numeric/Power/
+  attribute/definition falsifiers. Derived pins refreshed: production
+  options/VM frontier 2097->2291 (RET002 1987->2180, RET003 90->91),
+  dynamic-scope bodies 560->561 and RET002 5636->5646, compiler oracle
+  constructor contexts 275->294 (296 with clone returns), option receivers
+  396->428, captures 3806->3811 and macros 3620->3621; C4 and LP01 stamps
+  unchanged. First gate run failed those three derived pins and was fixed
+  before PVM9B. Gate PVM9 (1 h 26 min; second run): format, workspace
+  4,706/0/67 (74 targets, D3 name review clean), shape runtime 98/0, slots
+  11/0/1 and std 67/0 in both configs, post_oracle 532/532 in both hash
+  configs with LP01 858/858 in all five modes, images green. Default CLI
+  sha256
+  `ffeb8816c8c388e623e26efbae171d8637f726a7cebb1a5425b73e4fad615d6c`;
+  `.text` `3b66179f0a35197737262129ae83af74afa6b520b915fbfb89f4160c9422d1b1`
+  9,600,992 B; `.rodata`
+  `1cd4c698c85d62d74b053e6ed4c459dbdc89d80b0b9ed4c96b89ae7002cc5db0`
+  392,532 B. Callgrind d-nested-sin-small: PVM8 1,927,524,884 -> first
+  candidate 1,617,623,234 (-16.1%) -> PVM9 596,650,871 Ir (-69.05%;
+  pinned walker 1,266,556,106, -52.89%). Panel: three fresh 120-label
+  rounds against the pinned walker medians -5.36/-9.01/-9.21%, zero label
+  medians >2x; persistent d-nested-sin-small -44.58% (PVM8 +59.02%),
+  all-label median -8.47% (PVM8 -8.03%). Records:
+  `.temp/vm-perf/pvm-gate9b/`, `.temp/vm-perf/panel/pvm9-r*`,
+  `.temp/vm-perf/cg/pvm9-*`.
 
 ## Active line — suspension VM, route B (ruled 2026-12-01)
 
