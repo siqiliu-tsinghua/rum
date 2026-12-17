@@ -272,5 +272,7 @@ fn charged_layout_matches_c12() {
     );
     // 2026-12-15 D1: boxed VM payloads shrink Frame 160->120 and Scope
     // 216->120; maintained frame weights add 32 bytes to Machine 328->360.
-    assert_eq!(sizes, (120, 360, 168, 120));
+    // 2026-12-17 PVM11: Program's reusable Module template list adds one Vec
+    // (24 bytes) to Program 168->192 and Machine 360->384.
+    assert_eq!(sizes, (120, 384, 192, 120));
 }

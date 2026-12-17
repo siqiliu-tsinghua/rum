@@ -22,6 +22,9 @@ pub(in crate::runtime) fn pattern(
         }
         _ => (p, None),
     };
+    if test.is_none() && trivial_blank(structural) {
+        return Ok((system_expr("True"), SymbolExprMap::default()));
+    }
     let mut pending = vec![structural];
     while let Some(expr) = pending.pop() {
         if let Expr::Call { head, args } = expr {
@@ -56,7 +59,21 @@ pub(in crate::runtime) fn pattern(
     Ok((predicate, matched.bindings))
 }
 
-pub(super) fn start(s: &mut Session, name: Symbol, args: SharedArgs) -> Result<Next, EvalError> {
+fn trivial_blank(pattern: &Expr) -> bool {
+    let Expr::Call { head, args } = pattern else {
+        return false;
+    };
+    args.is_empty()
+        && expr_as_symbol(head)
+            .is_some_and(|name| name.is_system_name("Blank") && name.identity().is_none())
+}
+
+pub(super) fn start(
+    s: &mut Session,
+    name: Symbol,
+    args: SharedArgs,
+    program: &crate::runtime::vm::bytecode::Program,
+) -> Result<Next, EvalError> {
     match (name.name(), args.as_ref()) {
         ("Catch", [body, ..]) if args.len() <= 3 => Ok(Next::Eval(
             body.clone(),
@@ -79,14 +96,27 @@ pub(super) fn start(s: &mut Session, name: Symbol, args: SharedArgs) -> Result<N
         ("Reap", _) => Ok(Next::Return(
             s.invalid_call_with_arg_range("Reap", &args, 1, 3),
         )),
-        ("Sow", [value] | [value, _]) => Sow {
-            value: value.clone(),
-            tag: args.get(1).cloned().unwrap_or_else(|| system_expr("None")),
-            scope: 0,
-            pattern: 0,
-            matched: Vec::new(),
+        ("Sow", [value] | [value, _]) => {
+            let trivial = crate::runtime::vm::guest::unobserved(program, s) && {
+                #[cfg(test)]
+                {
+                    !crate::runtime::vm::machine::probe::observing_turns()
+                }
+                #[cfg(not(test))]
+                {
+                    true
+                }
+            };
+            Sow {
+                value: value.clone(),
+                tag: args.get(1).cloned().unwrap_or_else(|| system_expr("None")),
+                scope: 0,
+                pattern: 0,
+                matched: Vec::new(),
+                trivial_blank: trivial,
+            }
+            .advance(s, None)
         }
-        .advance(s, None),
         ("Sow", _) => Ok(Next::Return(Expr::call_with_shared_args(
             system_expr("Sow"),
             args,
@@ -213,6 +243,7 @@ pub(in crate::runtime) struct Sow {
     scope: usize,
     pattern: usize,
     matched: Vec<(usize, usize)>,
+    trivial_blank: bool,
 }
 impl Sow {
     fn advance(mut self, s: &mut Session, answer: Option<Expr>) -> Result<Next, EvalError> {
@@ -224,6 +255,11 @@ impl Sow {
         }
         while let Some(scope) = s.reap_scopes.get(self.scope) {
             if let Some(p) = scope.patterns.get(self.pattern).cloned() {
+                if self.trivial_blank && trivial_blank(&p) {
+                    self.matched.push((self.scope, self.pattern));
+                    self.pattern += 1;
+                    continue;
+                }
                 let (test, _) = pattern(s, &p, &self.tag)?;
                 return Ok(Next::Eval(test, Phase::Sow(Box::new(self))));
             }

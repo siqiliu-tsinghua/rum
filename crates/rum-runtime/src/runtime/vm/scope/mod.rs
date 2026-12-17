@@ -116,6 +116,12 @@ pub(in crate::runtime) enum Next {
     MonitorEventDone,
     Return(Expr),
     GuardedScalar(Symbol, Expr),
+    ModuleBody {
+        body: Expr,
+        symbols: Vec<Symbol>,
+        locals: crate::runtime::SymbolExprMap,
+        restore: bindings::Restore,
+    },
 }
 
 #[derive(rum_derive::FrameRootTrace)]
@@ -536,7 +542,7 @@ pub(super) fn start(
 ) -> Result<Next, EvalError> {
     match name.name() {
         n if super::loops::FAMILY.contains(&n) => super::loops::start(s, name, args),
-        "Catch" | "CatchExceptions" | "Reap" | "Sow" => matches::start(s, name, args),
+        "Catch" | "CatchExceptions" | "Reap" | "Sow" => matches::start(s, name, args, program),
         "Confirm" | "ConfirmAssert" | "ConfirmBy" | "ConfirmQuiet" | "Enclose" => {
             s.vm_confirm_start(name, &args)
         }
@@ -609,7 +615,29 @@ impl Machine {
                 self.values.push(value);
                 Ok(())
             }
-            Next::Eval(expr, phase) => self.enter_scope(s, expr, phase, false),
+            Next::Eval(mut expr, mut phase) => loop {
+                // An evaluated self-evaluating initializer has no observable
+                // turn in an unobserved machine. Advance the binding cursor in
+                // place so long binding lists stay iterative.
+                match phase {
+                    Phase::Bindings(bindings)
+                        if crate::runtime::expr_is_self_evaluating_atom(&expr)
+                            && super::guest::unobserved(&self.program, s) =>
+                    {
+                        match bindings.advance(s, Some(Ok(expr)))? {
+                            Next::Eval(next_expr, next_phase) => {
+                                expr = next_expr;
+                                phase = next_phase;
+                            }
+                            other => return self.scope_step(s, other),
+                        }
+                    }
+                    Phase::Bindings(bindings) => {
+                        return self.enter_scope(s, expr, Phase::Bindings(bindings), false);
+                    }
+                    phase => return self.enter_scope(s, expr, phase, false),
+                }
+            },
             Next::IteratorBody(expr, iter) => {
                 self.enter_scope(s, expr, Phase::Iterator(iter), true)
             }
@@ -629,7 +657,53 @@ impl Machine {
             }
             Next::MonitorEventDone => Ok(()),
             Next::Load(request, loader) => self.start_load(s, request, loader),
+            Next::ModuleBody {
+                body,
+                symbols,
+                locals,
+                restore,
+            } => self.enter_module_body(s, body, symbols, locals, restore),
         }
+    }
+
+    fn enter_module_body(
+        &mut self,
+        s: &mut Session,
+        body: Expr,
+        symbols: Vec<Symbol>,
+        locals: crate::runtime::SymbolExprMap,
+        restore: bindings::Restore,
+    ) -> Result<(), EvalError> {
+        let mut values = Vec::with_capacity(symbols.len());
+        let mut complete = true;
+        for symbol in &symbols {
+            let Some(value) = locals.get(symbol) else {
+                complete = false;
+                break;
+            };
+            values.push(value.clone());
+        }
+        let base = self.values.len();
+        if complete {
+            if let Some(code) = self
+                .program
+                .module_template_code(s, &body, &symbols, &values, base)?
+            {
+                self.push_frame(Frame::Scope(Box::new(Scope {
+                    base,
+                    phase: Phase::Bound(restore),
+                    pending: None,
+                })));
+                self.push_frame(Frame::Code(code));
+                return Ok(());
+            }
+        }
+        let substituted = crate::runtime::substitute_lexical_bindings(
+            &body,
+            &locals,
+            &std::collections::BTreeSet::new(),
+        );
+        self.enter_scope(s, substituted, Phase::Bound(restore), false)
     }
 
     fn enter_scope(

@@ -713,6 +713,7 @@ pub(super) const DERIVED_FRAME_ROOT_TRACE_TYPES: &[&str] = &[
     "crates/rum-runtime/src/runtime/vm/bytecode/guards.rs:Guards",
     "crates/rum-runtime/src/runtime/vm/bytecode/guards.rs:Stamp",
     "crates/rum-runtime/src/runtime/vm/bytecode/iterator.rs:BodyBlock",
+    "crates/rum-runtime/src/runtime/vm/bytecode/module_template.rs:ModuleTemplate",
     "crates/rum-runtime/src/runtime/vm/bytecode/reads.rs:Decisions",
     "crates/rum-runtime/src/runtime/vm/bytecode/reads.rs:Queries",
     "crates/rum-runtime/src/runtime/vm/control.rs:Branch",

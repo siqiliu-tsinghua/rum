@@ -77,7 +77,12 @@ impl Code {
         };
         if expr_as_symbol(&head) == Some(name)
             && s.attribute_set_for_symbol(name) == *attrs
-            && self.locals.is_empty()
+            && (self.locals.is_empty()
+                || (block.template_tag.is_some()
+                    && self
+                        .locals
+                        .iter()
+                        .all(|local| matches!(local, Expr::Atom(Atom::Symbol(_))))))
         {
             return Ok(None);
         }

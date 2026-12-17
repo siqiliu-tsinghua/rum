@@ -41,6 +41,7 @@ pub(in crate::runtime) struct Bindings {
     items: Vec<(Symbol, Option<Expr>)>,
     cursor: usize,
     locals: SymbolExprMap,
+    symbols: Vec<Symbol>,
     body: Expr,
 }
 
@@ -129,6 +130,7 @@ pub(super) fn start(s: &mut Session, name: Symbol, args: &[Expr]) -> Result<Next
         bindings
     };
     let mut locals = SymbolExprMap::default();
+    let mut symbols = Vec::new();
     let restore = if with {
         Restore::Lexical
     } else if name.is_system_name("Block") {
@@ -142,10 +144,14 @@ pub(super) fn start(s: &mut Session, name: Symbol, args: &[Expr]) -> Result<Next
         Restore::Block(Arc::new(saved))
     } else {
         for (symbol, _) in &items {
+            let fresh = !locals.contains_key(symbol);
             locals.insert(
                 *symbol,
                 Expr::Atom(Atom::Symbol(s.allocate_fresh_symbol(symbol))),
             );
+            if fresh {
+                symbols.push(*symbol);
+            }
         }
         let depth = s.module_activations.len();
         s.module_activations.push(ModuleActivation {
@@ -165,6 +171,7 @@ pub(super) fn start(s: &mut Session, name: Symbol, args: &[Expr]) -> Result<Next
         items,
         cursor: 0,
         locals,
+        symbols,
         body: body.clone(),
     })
     .advance(s, None)
@@ -174,6 +181,7 @@ impl Bindings {
     pub(super) fn visit_capacity(&self, v: &mut dyn FrameRootVisitor) {
         v.visit_vm_capacity(self.items.capacity(), size_of::<(Symbol, Option<Expr>)>());
         v.visit_vm_capacity(self.locals.capacity(), size_of::<(Symbol, Expr)>());
+        v.visit_vm_capacity(self.symbols.capacity(), size_of::<Symbol>());
         self.restore.visit_capacity(v);
     }
 }
@@ -223,8 +231,25 @@ impl Bindings {
                 return Ok(Next::Eval(expr, Phase::Bindings(self)));
             }
         }
-        let body = substitute_lexical_bindings(&self.body, &self.locals, &BTreeSet::new());
-        let Bindings { restore, .. } = *self;
+        let Bindings {
+            restore,
+            locals,
+            symbols,
+            body: raw_body,
+            ..
+        } = *self;
+        if matches!(restore, Restore::Module(_))
+            && !symbols.is_empty()
+            && matches!(raw_body, Expr::Call { .. })
+        {
+            return Ok(Next::ModuleBody {
+                body: raw_body,
+                symbols,
+                locals,
+                restore,
+            });
+        }
+        let body = substitute_lexical_bindings(&raw_body, &locals, &BTreeSet::new());
         Ok(Next::Eval(body, Phase::Bound(restore)))
     }
 }

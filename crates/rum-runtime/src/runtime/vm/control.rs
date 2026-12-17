@@ -5,7 +5,7 @@ use crate::runtime::{
     SymbolExprMap, is_system_symbol_name, substitute_lexical_bindings, substitute_slots,
     system_expr, truthiness_symbol,
 };
-use rum_core::{Expr, Symbol};
+use rum_core::{Atom, Expr, Symbol};
 use std::collections::BTreeSet;
 
 #[derive(Debug, rum_derive::FrameRootTrace)]
@@ -40,6 +40,16 @@ impl Held {
         if locals.is_empty() {
             return source.clone();
         }
+        if parameters.len() == locals.len()
+            && parameters
+                .iter()
+                .all(|parameter| matches!(parameter, Parameter::Named(_)))
+            && locals.iter().all(|local| matches!(local, Expr::Atom(_)))
+        {
+            if let Some((expr, _)) = instantiate_symbol_atoms_changed(source, parameters, locals) {
+                return expr;
+            }
+        }
         let mut names = SymbolExprMap::default();
         for (parameter, value) in parameters.iter().zip(locals) {
             if let Parameter::Named(symbol) = parameter {
@@ -51,6 +61,63 @@ impl Held {
             substitute_slots(&expr, &locals[locals.len() - arity..])
         } else {
             expr
+        }
+    }
+}
+
+/// Substitution of an atom-valued Named parameter over heads whose lexical
+/// substitution is purely structural. Binding or wrapper-sensitive heads
+/// return None so the general lexical walk handles shadowing and escaping.
+fn instantiate_symbol_atoms_changed(
+    expr: &Expr,
+    parameters: &[Parameter],
+    locals: &[Expr],
+) -> Option<(Expr, bool)> {
+    match expr {
+        Expr::Atom(Atom::Symbol(symbol)) => {
+            for (parameter, value) in parameters.iter().zip(locals) {
+                if let Parameter::Named(bound) = parameter {
+                    if bound == symbol {
+                        return Some((value.clone(), true));
+                    }
+                }
+            }
+            Some((expr.clone(), false))
+        }
+        Expr::Atom(_) => Some((expr.clone(), false)),
+        Expr::Call { head, args } => {
+            let Expr::Atom(Atom::Symbol(name)) = head.as_ref() else {
+                return None;
+            };
+            if !name.is_system()
+                || name.identity().is_some()
+                || !matches!(
+                    name.name(),
+                    "Hold"
+                        | "HoldComplete"
+                        | "HoldPattern"
+                        | "HoldAll"
+                        | "HoldAllComplete"
+                        | "List"
+                        | "Sow"
+                        | "Reap"
+                )
+            {
+                return None;
+            }
+            let mut values = Vec::with_capacity(args.len());
+            let mut changed = false;
+            for arg in args.iter() {
+                let (value, arg_changed) =
+                    instantiate_symbol_atoms_changed(arg, parameters, locals)?;
+                changed |= arg_changed;
+                values.push(value);
+            }
+            if changed {
+                Some((Expr::call(head.as_ref().clone(), values), true))
+            } else {
+                Some((expr.clone(), false))
+            }
         }
     }
 }

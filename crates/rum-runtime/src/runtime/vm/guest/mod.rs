@@ -788,7 +788,7 @@ impl Machine {
                 self.values.push(result);
                 return Ok(());
             }
-            if !s.cached_expr_is_evaluation_stable(&result) && !Self::flat_scalar_data(s, &result) {
+            if !hostable_call_is_stable(s, &result) && !Self::flat_scalar_data(s, &result) {
                 // The next pass is an evaluation root. In particular, a
                 // re-headed scalar user call must keep its own completion.
                 self.push_expression(s, result, true)?;

@@ -454,7 +454,9 @@ fn baseline(source: &Source) {
     // P8 adds two machine modules and the Program source depth.
     // 2026-12-15: the depth_width field in vm/bytecode.rs shifts the
     // profile-plan anchor by two lines (143 -> 145).
-    for (file, line) in [("/vm/machine.rs", 24), ("/vm/bytecode.rs", 145)] {
+    // 2026-12-17: PVM11's module_template import and Block/Program template
+    // fields shift the profile-plan anchor by four lines (145 -> 149).
+    for (file, line) in [("/vm/machine.rs", 24), ("/vm/bytecode.rs", 149)] {
         assert!(vm.rejected.iter().any(|r| r.site.file.ends_with(file)
             && r.site.start.0 == line
             && r.kind == Kind::RET002));
@@ -834,13 +836,16 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
     // 2026-12-17: PVM10's literal-True own-guard fast path in
     // vm/guest/definitions.rs adds +16 rejected RET002 edges and +1 RET003
     // edge; bodies stays 561.
-    assert_eq!(bodies, 561);
+    // 2026-12-17: PVM11's Module body templates, trivial-blank Sow path and
+    // atomic initializer scope skip add three counted bodies and net +88
+    // rejected RET002, +3 RET001 and +3 RET003 edges.
+    assert_eq!(bodies, 564);
     assert_eq!(
         rejected,
         BTreeMap::from([
-            (Kind::RET001, 27),
-            (Kind::RET002, 5662),
-            (Kind::RET003, 187)
+            (Kind::RET001, 30),
+            (Kind::RET002, 5750),
+            (Kind::RET003, 190)
         ])
     );
 }
@@ -1129,10 +1134,12 @@ fn vm_loop_and_lazy_retention_edges_are_inventoried() {
     // 2026-12-17: the atom rule-symbol ReplaceAll fast path adds three counted
     // bodies (rules15_list_args, rules15_pair, fast_replace_all_atom), 26
     // rejected RET002 edges and one RET003 edge.
+    // 2026-12-17: PVM11's Module template compilation and fast instantiation
+    // add +5 rejected RET002 edges; bodies stays 173.
     assert_eq!(bodies, 173);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 22), (Kind::RET002, 1550), (Kind::RET003, 63)])
+        BTreeMap::from([(Kind::RET001, 22), (Kind::RET002, 1555), (Kind::RET003, 63)])
     );
 }
 
@@ -1192,9 +1199,11 @@ fn vm_package_and_retirement_edges_are_inventoried() {
     // D1 exposes EvaluationRollbackSnapshot::visit_vm_capacity.
     // 2026-12-15: D1 performance repairs change retirement edges:
     // the frame-bound and literal stability fast paths net -2 RET002.
+    // 2026-12-17: PVM11's release_block template return and template capacity
+    // walk add +5 rejected RET002 edges; bodies stays 63.
     assert_eq!(bodies, 63);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET002, 487), (Kind::RET003, 9)])
+        BTreeMap::from([(Kind::RET002, 492), (Kind::RET003, 9)])
     );
 }

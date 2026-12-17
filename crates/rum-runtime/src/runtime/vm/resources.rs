@@ -156,6 +156,7 @@ impl Machine {
                 }
             }
         }
+        self.program.visit_template_capacity(visitor);
     }
 
     pub(super) fn charge_active(

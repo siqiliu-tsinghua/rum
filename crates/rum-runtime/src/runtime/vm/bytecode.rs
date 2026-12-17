@@ -11,6 +11,7 @@ mod branches;
 mod callbacks;
 mod feedback;
 mod guards;
+mod module_template;
 pub(super) use guards::{Redirect, Stamp};
 mod iterator;
 mod reads;
@@ -95,6 +96,8 @@ pub(in crate::runtime) struct Block {
     /// Upper bound on this block's root plus inline live levels at any pc.
     pub(super) depth_width: usize,
     pub(super) guards: guards::Guards,
+    /// Cache slot marker for a reusable Module body block.
+    pub(super) template_tag: Option<usize>,
 }
 
 impl std::ops::Deref for Block {
@@ -129,6 +132,7 @@ pub(in crate::runtime) struct Program {
     pub blocks: Vec<Block>,
     pub(super) definitions: Vec<Definition>,
     pub(super) temporaries: Vec<(usize, usize, usize)>,
+    module_templates: Vec<module_template::ModuleTemplate>,
     pub entry: usize,
     pub(super) max_inline_depth: usize,
     pub(super) source_depth: u16,
@@ -155,6 +159,13 @@ impl Program {
         if let Some(&(entry, blocks, definitions)) = self.temporaries.last() {
             if entry == block {
                 self.temporaries.pop();
+                if let Some(slot) = self.blocks.get(block).and_then(|block| block.template_tag) {
+                    let released = self.blocks.remove(block);
+                    if let Some(template) = self.module_templates.get_mut(slot) {
+                        template.block = released;
+                        template.active = false;
+                    }
+                }
                 self.truncate_to((blocks, definitions));
             }
         }
