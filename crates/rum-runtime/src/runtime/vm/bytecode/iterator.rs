@@ -39,7 +39,13 @@ impl Program {
         let mut checkpoint = before;
         let block = if let Some((owner, headroom)) = retain {
             let mut decisions = Decisions::default();
-            let block = self.block(&mut Reads::recording(s, &mut decisions), &expr, &[], top)?;
+            let block = self.block(
+                &mut Reads::recording(s, &mut decisions),
+                &expr,
+                &[],
+                top,
+                false,
+            )?;
             if decisions.reusable() {
                 checkpoint = self.watermark();
                 *owner = Some(Box::new(BodyBlock {
@@ -52,7 +58,7 @@ impl Program {
             }
             block
         } else {
-            self.block(&mut Reads::plain(s), &expr, &[], top)?
+            self.block(&mut Reads::plain(s), &expr, &[], top, false)?
         };
         self.temporaries.push((block, checkpoint.0, checkpoint.1));
         Ok(Code::new(

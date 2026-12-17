@@ -44,7 +44,7 @@ impl Machine {
     pub(in crate::runtime::vm) const MAX_SIMPLE_RUN: usize = 1024;
 
     /// The caller already checked atom stability for the selected symbol.
-    pub(super) fn push_unstable_symbol(
+    pub(in crate::runtime::vm) fn push_unstable_symbol(
         &mut self,
         session: &mut Session,
         name: Symbol,

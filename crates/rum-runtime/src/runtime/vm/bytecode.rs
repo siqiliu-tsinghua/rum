@@ -47,6 +47,8 @@ pub(in crate::runtime) enum Instruction {
     Push(Expr),
     Guest(super::guest::Op),
     Local(usize),
+    /// Evaluate the symbol bound to a parameter slot (Module templates).
+    LocalEval(usize),
     Discard,
     List(Symbol, usize, bool),
     Plus(Symbol, usize),
@@ -150,7 +152,7 @@ impl Program {
                 .then(Box::default),
             ..Self::default()
         };
-        program.entry = program.block(&mut Reads::plain(session), expr, &[], true)?;
+        program.entry = program.block(&mut Reads::plain(session), expr, &[], true, false)?;
         Ok(program)
     }
 
@@ -189,6 +191,7 @@ impl Program {
         expr: &Expr,
         locals: &[Parameter],
         top: bool,
+        evaluated_locals: bool,
     ) -> Result<usize, EvalError> {
         let checkpoint = self.watermark();
         let guards = guards::Guards::new(reads.session);
@@ -204,6 +207,7 @@ impl Program {
             profile_ranges: Vec::new(),
             nesting: 0,
             has_inline_arguments: false,
+            evaluated_locals,
         };
         if let Err(error) = block.emit_inner(expr, top) {
             self.truncate_to(checkpoint);
@@ -262,7 +266,7 @@ impl Program {
             reads.fresh_only();
             return Ok(id);
         }
-        let body = self.block(reads, rhs, parameter.as_slice(), false)?;
+        let body = self.block(reads, rhs, parameter.as_slice(), false, false)?;
         let id = self.definitions.len();
         let instantiate = parameter.is_some() && self.blocks[body].needs_rule_binders();
         self.definitions.push(Definition {
@@ -398,6 +402,7 @@ struct Compiler<'a, 's> {
     profile_ranges: Vec<super::profile::Range>,
     nesting: u16,
     has_inline_arguments: bool,
+    evaluated_locals: bool,
 }
 
 impl Compiler<'_, '_> {
@@ -545,6 +550,7 @@ impl Compiler<'_, '_> {
                     .iter()
                     .rposition(|p| *p == Parameter::Named(*name));
                 self.code.push(match slot {
+                    Some(slot) if self.evaluated_locals => Instruction::LocalEval(slot),
                     Some(slot) => Instruction::Local(slot),
                     None => Instruction::Push(expr.clone()),
                 });

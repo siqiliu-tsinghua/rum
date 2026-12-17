@@ -526,6 +526,22 @@ impl Machine {
             self.push_frame(Frame::Literal(Some(expr)));
             return Ok(());
         }
+        if let Expr::Atom(Atom::Symbol(name)) = &expr {
+            if !self.program.tracing
+                && self.program.profile.is_none()
+                && session.current_memory_limit.is_none()
+                && unobserved(&self.program, session)
+            {
+                #[cfg(test)]
+                let observed = crate::runtime::vm::machine::probe::observing_turns();
+                #[cfg(not(test))]
+                let observed = false;
+                if !observed {
+                    let name = *name;
+                    return self.push_unstable_symbol(session, name);
+                }
+            }
+        }
         self.push_operand(session, expr, top)
     }
 

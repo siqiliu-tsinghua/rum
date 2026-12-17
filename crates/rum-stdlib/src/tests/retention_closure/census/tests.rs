@@ -456,7 +456,9 @@ fn baseline(source: &Source) {
     // profile-plan anchor by two lines (143 -> 145).
     // 2026-12-17: PVM11's module_template import and Block/Program template
     // fields shift the profile-plan anchor by four lines (145 -> 149).
-    for (file, line) in [("/vm/machine.rs", 24), ("/vm/bytecode.rs", 149)] {
+    // 2026-12-18: PVM13's LocalEval instruction variant and comment shift
+    // the anchor by two lines (149 -> 151).
+    for (file, line) in [("/vm/machine.rs", 24), ("/vm/bytecode.rs", 151)] {
         assert!(vm.rejected.iter().any(|r| r.site.file.ends_with(file)
             && r.site.start.0 == line
             && r.kind == Kind::RET002));
@@ -485,16 +487,19 @@ fn baseline(source: &Source) {
     // 2026-12-17: PVM12's canonical Pattern/Blank stability proofs in
     // eval_core/stability.rs and vm/guest/mod.rs move options and VM frontiers
     // 2291 -> 2322 (RET002 2180 -> 2209, RET003 91 -> 93, RET001 20 unchanged).
+    // 2026-12-18: PVM13's LocalEval instruction, held-instantiation fast path,
+    // direct dynamic Set RHS, module reclaim fast path and dollar-name scan
+    // move options and VM frontiers 2322 -> 2327 (RET002 +5, others unchanged).
     assert!(options.rejected.iter().any(
         |r| r.site.file.ends_with("kernel_data/association_data.rs")
             && r.site.start == (191, 18)
             && r.site.end == (191, 31)
             && r.kind == Kind::RET002
     ));
-    assert_eq!(options.rejected.len(), 2322);
+    assert_eq!(options.rejected.len(), 2327);
     assert_eq!(
         kinds,
-        BTreeMap::from([(Kind::RET001, 20), (Kind::RET002, 2209), (Kind::RET003, 93)])
+        BTreeMap::from([(Kind::RET001, 20), (Kind::RET002, 2214), (Kind::RET003, 93)])
     );
     // 2026-12-12: the resident Replace domain and its checked turns add four
     // rejection rows under /runtime/vm/ (and two net in the VM frontier);
@@ -522,7 +527,7 @@ fn baseline(source: &Source) {
     // D1 follows vm_monitor_event through its former cfg boundary.
     // Its ten sites replace one rejected call. The root fixed-point call
     // also resolves. Three further method sites change rejection reason.
-    assert_eq!(vm.rejected.len(), 2322);
+    assert_eq!(vm.rejected.len(), 2327);
     assert_eq!(vm.resolved, options.resolved);
 
     // D2 retains the same four sites at the VM handoff.
@@ -642,11 +647,13 @@ fn vm_prepared_target_retention_edges_are_inventoried() {
     // 2026-12-15: D1 performance repairs change prepared assignment
     // rejection edges: boxed update/literal payloads and the literal commit
     // fast path net +11 RET002.
-    assert_eq!(bodies, 73);
+    // 2026-12-18: PVM13's direct dynamic Set RHS helper in prepared/literal.rs
+    // adds one counted body and nets +31 RET002 and +1 RET003.
+    assert_eq!(bodies, 74);
     assert_eq!(
         rejected,
         // Literal updates retain the resolved operation head through dispatch.
-        BTreeMap::from([(Kind::RET001, 9), (Kind::RET002, 1022), (Kind::RET003, 58)])
+        BTreeMap::from([(Kind::RET001, 9), (Kind::RET002, 1053), (Kind::RET003, 59)])
     );
 }
 
@@ -844,12 +851,14 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
     // rejected RET002, +3 RET001 and +3 RET003 edges.
     // 2026-12-17: PVM12's canonical Pattern/Blank stability proofs add +19
     // rejected RET002 edges; bodies stays 564.
+    // 2026-12-18: PVM13's unstable-symbol push, module reclaim fast paths and
+    // dollar-name byte scan net +30 RET002 and -1 RET001; bodies stays 564.
     assert_eq!(bodies, 564);
     assert_eq!(
         rejected,
         BTreeMap::from([
-            (Kind::RET001, 30),
-            (Kind::RET002, 5769),
+            (Kind::RET001, 29),
+            (Kind::RET002, 5799),
             (Kind::RET003, 190)
         ])
     );
@@ -1141,10 +1150,12 @@ fn vm_loop_and_lazy_retention_edges_are_inventoried() {
     // rejected RET002 edges and one RET003 edge.
     // 2026-12-17: PVM11's Module template compilation and fast instantiation
     // add +5 rejected RET002 edges; bodies stays 173.
+    // 2026-12-18: PVM13's LocalEval opcode and held-instantiation fast head
+    // set add +1 rejected RET002 edge; bodies stays 173.
     assert_eq!(bodies, 173);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 22), (Kind::RET002, 1555), (Kind::RET003, 63)])
+        BTreeMap::from([(Kind::RET001, 22), (Kind::RET002, 1556), (Kind::RET003, 63)])
     );
 }
 

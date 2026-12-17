@@ -46,8 +46,9 @@ impl Held {
                 .all(|parameter| matches!(parameter, Parameter::Named(_)))
             && locals.iter().all(|local| matches!(local, Expr::Atom(_)))
         {
-            if let Some((expr, _)) = instantiate_symbol_atoms_changed(source, parameters, locals) {
-                return expr;
+            if let Some(replacement) = instantiate_symbol_atoms_changed(source, parameters, locals)
+            {
+                return replacement.unwrap_or_else(|| source.clone());
             }
         }
         let mut names = SymbolExprMap::default();
@@ -68,23 +69,24 @@ impl Held {
 /// Substitution of an atom-valued Named parameter over heads whose lexical
 /// substitution is purely structural. Binding or wrapper-sensitive heads
 /// return None so the general lexical walk handles shadowing and escaping.
+/// `Some(None)` means unchanged; `Some(Some(expr))` is the substituted call.
 fn instantiate_symbol_atoms_changed(
     expr: &Expr,
     parameters: &[Parameter],
     locals: &[Expr],
-) -> Option<(Expr, bool)> {
+) -> Option<Option<Expr>> {
     match expr {
         Expr::Atom(Atom::Symbol(symbol)) => {
             for (parameter, value) in parameters.iter().zip(locals) {
                 if let Parameter::Named(bound) = parameter {
                     if bound == symbol {
-                        return Some((value.clone(), true));
+                        return Some(Some(value.clone()));
                     }
                 }
             }
-            Some((expr.clone(), false))
+            Some(None)
         }
-        Expr::Atom(_) => Some((expr.clone(), false)),
+        Expr::Atom(_) => Some(None),
         Expr::Call { head, args } => {
             let Expr::Atom(Atom::Symbol(name)) = head.as_ref() else {
                 return None;
@@ -101,23 +103,29 @@ fn instantiate_symbol_atoms_changed(
                         | "List"
                         | "Sow"
                         | "Reap"
+                        | "Set"
+                        | "Do"
+                        | "CompoundExpression"
                 )
             {
                 return None;
             }
-            let mut values = Vec::with_capacity(args.len());
-            let mut changed = false;
-            for arg in args.iter() {
-                let (value, arg_changed) =
-                    instantiate_symbol_atoms_changed(arg, parameters, locals)?;
-                changed |= arg_changed;
-                values.push(value);
+            let mut changed: Option<Vec<Expr>> = None;
+            for (index, arg) in args.iter().enumerate() {
+                match instantiate_symbol_atoms_changed(arg, parameters, locals)? {
+                    None => {
+                        if let Some(values) = &mut changed {
+                            values.push(arg.clone());
+                        }
+                    }
+                    Some(value) => {
+                        changed
+                            .get_or_insert_with(|| args[..index].to_vec())
+                            .push(value);
+                    }
+                }
             }
-            if changed {
-                Some((Expr::call(head.as_ref().clone(), values), true))
-            } else {
-                Some((expr.clone(), false))
-            }
+            Some(changed.map(|values| Expr::call(head.as_ref().clone(), values)))
         }
     }
 }

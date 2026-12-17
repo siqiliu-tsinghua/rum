@@ -215,6 +215,7 @@ impl Program {
             profile_ranges: Vec::new(),
             nesting: 0,
             has_inline_arguments: false,
+            evaluated_locals: false,
         };
         match (name.name(), args.as_ref()) {
             ("If", [condition, _, ..]) => {

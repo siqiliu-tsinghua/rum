@@ -40,7 +40,9 @@ impl Compiler<'_, '_> {
                 }
             }
         }
-        let block = self.program.block(self.reads, body, &locals, false)?;
+        let block = self
+            .program
+            .block(self.reads, body, &locals, false, false)?;
         #[cfg(test)]
         {
             self.program.blocks[block].callback_body = true;

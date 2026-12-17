@@ -94,6 +94,9 @@ impl Session {
     }
 
     pub(in crate::runtime) fn remove_gc_candidate_gensyms(&mut self, gensyms: &[Symbol]) {
+        if self.gc_candidate_gensyms.is_empty() {
+            return;
+        }
         let previous_len = self.gc_candidate_gensyms.len();
         for gensym in gensyms {
             self.gc_candidate_gensyms.remove(gensym);

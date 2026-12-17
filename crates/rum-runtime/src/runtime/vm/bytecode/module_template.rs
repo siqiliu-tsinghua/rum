@@ -76,7 +76,7 @@ impl Program {
         let mut decisions = Decisions::default();
         let compiled = {
             let mut reads = Reads::recording(s, &mut decisions);
-            self.block(&mut reads, body, &parameters, false)
+            self.block(&mut reads, body, &parameters, false, true)
         };
         let index = match compiled {
             Ok(index) => index,
@@ -164,10 +164,10 @@ fn visit_block_capacity(block: &Block, visitor: &mut dyn FrameRootVisitor) {
     }
 }
 
-/// Direct evaluated occurrences of a Module local cannot ride the Named
-/// parameter slot: `Instruction::Local` would push the fresh symbol without
-/// evaluating it, and a local head's dynamic plan has not been selected.
-/// Held-only bodies are the supported template shapes.
+/// Direct evaluated occurrences of a Module local compile to `LocalEval`,
+/// which evaluates the fresh symbol bound to the slot; held occurrences ride
+/// the Named parameter substitution. A local head's dynamic plan has not
+/// been selected, so `EvaluateHeld` and raw `Local` slots still decline.
 fn block_references_local_directly(block: &Block, symbols: &[Symbol]) -> bool {
     fn expr_uses(expr: &Expr, symbols: &[Symbol]) -> bool {
         match expr {
@@ -300,7 +300,7 @@ mod tests {
     }
 
     #[test]
-    fn module_direct_local_body_falls_back_to_substituted_compile() {
+    fn module_direct_local_body_reuses_template() {
         let _entry = NativeStackEntry::enter();
         let mut s = Session::new_suspension_vm();
         test_builtins::register_test_control_builtins(&mut s);
@@ -310,11 +310,53 @@ mod tests {
             .unwrap();
         let mut m = Machine::new(&s, expr).unwrap();
         let value = m.run_until_input(&mut s).unwrap();
-        assert!(m.program.module_templates.is_empty());
+        assert_eq!(m.program.module_templates.len(), 1);
         let values = list_items(&value);
         assert_eq!(values.len(), 3);
         for (value, expected) in values.iter().zip(["2", "3", "4"]) {
             assert_eq!(value, &s.lower_text(expected).unwrap());
         }
+    }
+
+    #[test]
+    fn module_direct_local_body_assigns_and_captures_distinct_gensyms() {
+        let _entry = NativeStackEntry::enter();
+        let mut s = Session::new_suspension_vm();
+        test_builtins::register_test_control_builtins(&mut s);
+        test_builtins::register_test_arithmetic_builtins(&mut s);
+        let expr = s
+            .lower_text("Reap[Table[Module[{x = 0}, Do[x = j, {j, 1, 3}]; Sow[x]; Hold[x]], {4}]]")
+            .unwrap();
+        let mut m = Machine::new(&s, expr).unwrap();
+        let value = m.run_until_input(&mut s).unwrap();
+        assert_eq!(m.program.module_templates.len(), 1);
+        let outer = list_items(&value);
+        assert_eq!(outer.len(), 2);
+        let holds = list_items(&outer[0]);
+        assert_eq!(holds.len(), 4);
+        let Expr::Atom(Atom::Symbol(x_symbol)) = s.lower_text("x").unwrap() else {
+            panic!("expected the literal local symbol");
+        };
+        let mut names = Vec::new();
+        for value in holds {
+            let Expr::Call { args, .. } = value else {
+                panic!("expected Hold, got {value:?}");
+            };
+            let [Expr::Atom(Atom::Symbol(symbol))] = args.as_ref() else {
+                panic!("expected held gensym, got {value:?}");
+            };
+            assert_ne!(*symbol, x_symbol);
+            names.push(symbol.name().to_string());
+        }
+        names.sort();
+        names.dedup();
+        assert_eq!(names.len(), 4, "each Module call needs a fresh symbol");
+        let groups = list_items(&outer[1]);
+        let [planted] = groups else {
+            panic!("expected one Reap pattern group");
+        };
+        let sown = list_items(planted);
+        let three = s.lower_text("3").unwrap();
+        assert_eq!(sown, &[three.clone(), three.clone(), three.clone(), three]);
     }
 }

@@ -328,17 +328,24 @@ impl Session {
             }
         }
 
-        let reclaim_set: BTreeSet<Symbol> = reclaim.iter().copied().collect();
+        let all_reclaimed = reclaim.len() == activation.gensyms.len();
+        let reclaim_set: BTreeSet<Symbol> = if all_reclaimed {
+            BTreeSet::new()
+        } else {
+            reclaim.iter().copied().collect()
+        };
         self.remove_gc_candidate_gensyms(&reclaim);
         // Advisory only: a stale entry is rechecked by mark/sweep; a missing
         // entry only skips reclamation. Rollback restores the advisory set and
         // rearms its watermark from the restored size.
-        for gensym in &activation.gensyms {
-            if !reclaim_set.contains(gensym) {
-                self.gc_candidate_gensyms.insert(*gensym);
-                self.refresh_memory_owner(
-                    crate::runtime::debug_tools::resources::MemoryOwner::GcCandidateGensyms,
-                );
+        if !all_reclaimed {
+            for gensym in &activation.gensyms {
+                if !reclaim_set.contains(gensym) {
+                    self.gc_candidate_gensyms.insert(*gensym);
+                    self.refresh_memory_owner(
+                        crate::runtime::debug_tools::resources::MemoryOwner::GcCandidateGensyms,
+                    );
+                }
             }
         }
 
@@ -367,6 +374,15 @@ impl Session {
         activation: &ModuleActivation,
         roots: &[Expr],
     ) -> Vec<Symbol> {
+        // Scalar results name no symbol, so every gensym is unretained.
+        if roots.iter().all(|root| {
+            matches!(
+                root,
+                Expr::Atom(Atom::Integer(_) | Atom::Rational(_) | Atom::String(_))
+            )
+        }) {
+            return activation.gensyms.clone();
+        }
         let candidates = activation
             .gensyms
             .iter()

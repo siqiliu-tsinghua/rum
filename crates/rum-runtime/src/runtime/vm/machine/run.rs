@@ -832,6 +832,22 @@ impl Machine {
                         })?;
                         values.push(value.clone());
                     }
+                    Instruction::LocalEval(slot) => {
+                        code.issue_cold(session, offset)?;
+                        let local = code.locals.get(*slot).cloned().ok_or_else(|| {
+                            operand_fault(session, offset, "unbound lexical slot")
+                        })?;
+                        if let Expr::Atom(Atom::Symbol(name)) = local {
+                            if session.symbol_is_atom_evaluation_stable(&name) {
+                                values.push(Expr::Atom(Atom::Symbol(name)));
+                            } else {
+                                self.push_unstable_symbol(session, name)?;
+                            }
+                        } else {
+                            self.push_expression(session, local, false)?;
+                        }
+                        continue 'turn;
+                    }
                     Instruction::Discard => {
                         code.issue();
                         if values.len() <= base {

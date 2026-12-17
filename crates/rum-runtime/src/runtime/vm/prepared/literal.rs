@@ -15,6 +15,29 @@ impl Machine {
             return Err(error("invalid prepared target instruction"));
         };
         let name = *expr_as_symbol(head).ok_or_else(|| error("invalid prepared target head"))?;
+        if let ("Set", [lhs, rhs]) = (name.name(), args.as_ref()) {
+            if expr_as_symbol(lhs).is_some_and(|sym| !sym.is_system())
+                && !self.program.tracing
+                && self.program.profile.is_none()
+                && s.current_memory_limit.is_none()
+                && s.resource_limits.evaluation_pass_limit > 1
+                && crate::runtime::vm::guest::unobserved(&self.program, s)
+            {
+                #[cfg(test)]
+                let observed = crate::runtime::vm::machine::probe::observing_turns();
+                #[cfg(not(test))]
+                let observed = false;
+                if !observed {
+                    if let Some(value) = direct_dynamic_symbol_atom(s, rhs) {
+                        let result = match admitted_symbol(s, name)? {
+                            Ok(_) => s.resume_set_with_rhs(lhs.clone(), value)?,
+                            Err(denied) => denied,
+                        };
+                        return self.finish_prepared_call(s, &call, result);
+                    }
+                }
+            }
+        }
         let result = match (name.name(), args.as_ref()) {
             ("Rule" | "RuleDelayed", [lhs, rhs])
                 if expr_is_self_evaluating_atom(lhs)
@@ -151,12 +174,27 @@ impl Machine {
     }
 }
 
+/// A dynamic own-value binding whose stored value is a self-evaluating atom
+/// resolves to that atom without guest code or a prepared frame.
+fn direct_dynamic_symbol_atom(s: &Session, rhs: &Expr) -> Option<Expr> {
+    let name = expr_as_symbol(rhs)?;
+    if name.is_system() || s.vm_loads_stub(name) || s.definitions.get(name).is_some() {
+        return None;
+    }
+    let value = s.dynamic_own_value_binding(name)??;
+    expr_is_self_evaluating_atom(&value).then_some(value)
+}
+
 pub(in crate::runtime::vm) fn literal_value(s: &mut Session, value: &Expr) -> bool {
     if expr_is_self_evaluating_atom(value) {
         return true;
     }
+    if matches!(value, Expr::Atom(_)) {
+        return false;
+    }
     let list = Symbol::system("List");
-    matches!(call_items_with_head(value, &system_expr("List")), Some(items) if items.iter().all(expr_is_self_evaluating_atom))
+    let head = Expr::Atom(Atom::Symbol(list));
+    matches!(call_items_with_head(value, &head), Some(items) if items.iter().all(expr_is_self_evaluating_atom))
         && s.attribute_set_for_symbol(&list) == crate::runtime::default_system_attribute_set(&list)
         && s.symbol_is_atom_evaluation_stable(&list)
         && !s.definitions.contains_key(&list)
