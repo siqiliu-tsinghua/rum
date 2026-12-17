@@ -126,6 +126,23 @@ impl Session {
         if !self.literal_data_eligible(symbol, args) {
             return None;
         }
+        if matches!(symbol.name(), "Pattern" | "Blank") {
+            if symbol.identity().is_some()
+                || !self
+                    .definitions
+                    .get(symbol)
+                    .is_none_or(|definition| definition.is_empty())
+                || self.cached_attribute_set_for_symbol(symbol)
+                    != crate::runtime::default_system_attribute_set(symbol)
+            {
+                return None;
+            }
+            return Some(if symbol.name() == "Pattern" {
+                self.pattern_data_stability_with_bloom(args, bloom)
+            } else {
+                self.blank_data_stability_with_bloom(args, bloom)
+            });
+        }
 
         match symbol.name() {
             "Association" => Some(self.association_data_stability_with_bloom(args, bloom)),
@@ -153,6 +170,27 @@ impl Session {
         let symbol = expr_as_symbol(head)?;
         if !self.literal_data_eligible(symbol, args) {
             return None;
+        }
+        if matches!(symbol.name(), "Pattern" | "Blank") {
+            if symbol.identity().is_some()
+                || !self
+                    .definitions
+                    .get(symbol)
+                    .is_none_or(|definition| definition.is_empty())
+                || self.cached_attribute_set_for_symbol(symbol)
+                    != crate::runtime::default_system_attribute_set(symbol)
+            {
+                return None;
+            }
+            return Some(if symbol.name() == "Pattern" {
+                self.pattern_data_stability_with_bloom_association_rooted(
+                    args,
+                    bloom,
+                    remaining_depth,
+                )
+            } else {
+                self.blank_data_stability_with_bloom(args, bloom)
+            });
         }
 
         match symbol.name() {
@@ -390,6 +428,61 @@ impl Session {
             self.association_rooted_cached_expr_stability_with_bloom(lhs, remaining_depth);
         bloom.union_assign(lhs_bloom);
         (lhs_stable, bloom)
+    }
+
+    #[inline(never)]
+    fn pattern_data_stability_with_bloom(
+        &mut self,
+        args: &[Expr],
+        mut bloom: StabilityBloom,
+    ) -> (bool, StabilityBloom) {
+        let [binding, body] = args else {
+            return (false, bloom);
+        };
+        let Expr::Atom(Atom::Symbol(_)) = binding else {
+            return (false, bloom);
+        };
+        let (binding_stable, binding_bloom) = self.cached_expr_stability_with_bloom(binding);
+        bloom.union_assign(binding_bloom);
+        if !binding_stable {
+            return (false, bloom);
+        }
+        let (body_stable, body_bloom) = self.cached_expr_stability_with_bloom(body);
+        bloom.union_assign(body_bloom);
+        (body_stable, bloom)
+    }
+
+    #[inline(never)]
+    fn pattern_data_stability_with_bloom_association_rooted(
+        &mut self,
+        args: &[Expr],
+        mut bloom: StabilityBloom,
+        remaining_depth: usize,
+    ) -> (bool, StabilityBloom) {
+        let [binding, body] = args else {
+            return (false, bloom);
+        };
+        let Expr::Atom(Atom::Symbol(_)) = binding else {
+            return (false, bloom);
+        };
+        let (binding_stable, binding_bloom) =
+            self.association_rooted_cached_expr_stability_with_bloom(binding, remaining_depth);
+        bloom.union_assign(binding_bloom);
+        if !binding_stable {
+            return (false, bloom);
+        }
+        let (body_stable, body_bloom) =
+            self.association_rooted_cached_expr_stability_with_bloom(body, remaining_depth);
+        bloom.union_assign(body_bloom);
+        (body_stable, bloom)
+    }
+
+    fn blank_data_stability_with_bloom(
+        &mut self,
+        args: &[Expr],
+        bloom: StabilityBloom,
+    ) -> (bool, StabilityBloom) {
+        (args.is_empty(), bloom)
     }
 
     pub(in crate::runtime) fn symbol_is_atom_evaluation_stable(&mut self, symbol: &Symbol) -> bool {

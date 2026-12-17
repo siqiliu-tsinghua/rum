@@ -86,6 +86,29 @@ fn stable_data_shallow(s: &mut Session, expr: &Expr, depth: u8, budget: &mut u16
                     Some(true)
                 }
                 "RuleDelayed" => Some(true),
+                "Pattern" if name.identity().is_none() => {
+                    if !s.symbol_is_atom_evaluation_stable(&name)
+                        || !s
+                            .definitions
+                            .get(&name)
+                            .is_none_or(|definition| definition.is_empty())
+                    {
+                        return Some(false);
+                    }
+                    let [Expr::Atom(Atom::Symbol(binding)), body] = &args[..] else {
+                        return Some(false);
+                    };
+                    if !s.symbol_is_atom_evaluation_stable(binding) {
+                        return Some(false);
+                    }
+                    stable_data_shallow(s, body, depth + 1, budget)
+                }
+                "Blank" if name.identity().is_none() && args.is_empty() => Some(
+                    s.symbol_is_atom_evaluation_stable(&name)
+                        && s.definitions
+                            .get(&name)
+                            .is_none_or(|definition| definition.is_empty()),
+                ),
                 _ => Some(false),
             }
         }
@@ -96,7 +119,7 @@ fn stable_data_shallow(s: &mut Session, expr: &Expr, depth: u8, budget: &mut u16
 fn stable_data_attributes_ok(s: &Session, name: &Symbol) -> bool {
     let default_attributes = match name.name() {
         "List" => crate::runtime::AttributeSet::empty(),
-        "Association" | "Rule" | "Key" | "RuleDelayed" => {
+        "Association" | "Rule" | "Key" | "RuleDelayed" | "Pattern" | "Blank" => {
             crate::runtime::AttributeSet::empty().with(crate::runtime::Attribute::Protected)
         }
         _ => return false,
@@ -1173,5 +1196,98 @@ mod tests {
         );
         let wide = session.lower_text(&wide).unwrap();
         assert!(!stable_association_literal(&mut session, &wide));
+    }
+
+    #[test]
+    fn pattern_blank_constructor_stability_rejects_dynamic_heads_and_bodies() {
+        let _entry = crate::runtime::native_stack_guard::NativeStackEntry::enter();
+        let mut session = Session::new();
+        let stable = session
+            .lower_text("List[Pattern[b, Blank[]], {1, {2, b}}]")
+            .unwrap();
+        assert!(stable_data(&mut session, &stable));
+        assert!(session.cached_expr_is_evaluation_stable(&stable));
+
+        let mut own_value = Session::new();
+        own_value.eval_text("b = 5").unwrap();
+        let shadowed = own_value.lower_text("Pattern[b, Blank[]]").unwrap();
+        assert!(!stable_data(&mut own_value, &shadowed));
+        assert_eq!(
+            own_value
+                .eval_text("Pattern[b, Blank[]]")
+                .unwrap()
+                .value
+                .to_string(),
+            "Pattern[5, Blank[]]"
+        );
+
+        let mut upvalue = Session::new();
+        upvalue.eval_text("b /: Pattern[b, x_] := 42").unwrap();
+        let guarded = upvalue.lower_text("Pattern[b, Blank[]]").unwrap();
+        assert!(!stable_data(&mut upvalue, &guarded));
+        assert_eq!(
+            upvalue
+                .eval_text("Pattern[b, Blank[]]")
+                .unwrap()
+                .value
+                .to_string(),
+            "42"
+        );
+
+        let mut redefined = Session::new();
+        for source in [
+            "Unprotect[Pattern]",
+            "Pattern[b_, Blank[]] := 42",
+            "Protect[Pattern]",
+        ] {
+            let outcome = redefined.eval_text(source).unwrap();
+            assert!(
+                outcome.messages.is_empty(),
+                "{source}: {:?}",
+                outcome.messages
+            );
+        }
+        assert_eq!(
+            redefined
+                .eval_text("Pattern[b, Blank[]]")
+                .unwrap()
+                .value
+                .to_string(),
+            "42"
+        );
+        let redefined_expr = redefined.lower_text("Pattern[b, Blank[]]").unwrap();
+        assert!(!stable_data(&mut redefined, &redefined_expr));
+
+        let mut blank_redefined = Session::new();
+        for source in ["Unprotect[Blank]", "Blank[] := 7", "Protect[Blank]"] {
+            let outcome = blank_redefined.eval_text(source).unwrap();
+            assert!(
+                outcome.messages.is_empty(),
+                "{source}: {:?}",
+                outcome.messages
+            );
+        }
+        assert_eq!(
+            blank_redefined
+                .eval_text("Blank[]")
+                .unwrap()
+                .value
+                .to_string(),
+            "7"
+        );
+        let blank_expr = blank_redefined.lower_text("Blank[]").unwrap();
+        assert!(!stable_data(&mut blank_redefined, &blank_expr));
+
+        let mut attributes = Session::new();
+        for source in ["Unprotect[Pattern]", "SetAttributes[Pattern, Flat]"] {
+            let outcome = attributes.eval_text(source).unwrap();
+            assert!(
+                outcome.messages.is_empty(),
+                "{source}: {:?}",
+                outcome.messages
+            );
+        }
+        let changed = attributes.lower_text("Pattern[b, Blank[]]").unwrap();
+        assert!(!stable_data(&mut attributes, &changed));
     }
 }

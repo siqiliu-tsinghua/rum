@@ -185,13 +185,16 @@ fn exact_types_and_constructor_claims_match_rustc() {
     // 2026-12-17: PVM9's stability proofs resolve new option-route helper
     // bodies, adding nineteen live constructor contexts: 294 (296 with both
     // preserved clone-return contexts).
+    // 2026-12-18: PVM12's Pattern/Blank stability proof adds four live
+    // constructor contexts: 298 (300 with both preserved clone-return
+    // contexts).
     assert_eq!(
-        total, 294,
+        total, 298,
         "all live constructor contexts, including the direct unarmed guest entry"
     );
     assert_eq!(
         total + legacy_clone_claims,
-        296,
+        300,
         "all live contexts and both preserved clone-return contexts"
     );
     fs::write(directory.join("production.tsv"), out).unwrap();

@@ -203,6 +203,7 @@ rum_runtime::runtime::model::session::Session::begin_association_call_cache_visi
 rum_runtime::runtime::model::session::Session::begin_dependencies	crates/rum-runtime/src/runtime/builtins_context_loader.rs
 rum_runtime::runtime::model::session::Session::begin_ordered_abandonment	crates/rum-runtime/src/runtime/suspension/core/abandon.rs
 rum_runtime::runtime::model::session::Session::begin_package_context	crates/rum-runtime/src/runtime/session/session_api.rs
+rum_runtime::runtime::model::session::Session::blank_data_stability_with_bloom	crates/rum-runtime/src/runtime/eval_core/stability.rs
 rum_runtime::runtime::model::session::Session::bump_evaluation_epoch	crates/rum-runtime/src/runtime/evaluation_cache/stability.rs
 rum_runtime::runtime::model::session::Session::cache_call_stability_result	crates/rum-runtime/src/runtime/evaluation_cache/stability.rs
 rum_runtime::runtime::model::session::Session::cached_attribute_set_for_head	crates/rum-runtime/src/runtime/call_preparation.rs
@@ -259,6 +260,8 @@ rum_runtime::runtime::model::session::Session::mark_package_loaded	crates/rum-ru
 rum_runtime::runtime::model::session::Session::merged_option_exprs_for_symbol	crates/rum-runtime/src/runtime/options/core.rs
 rum_runtime::runtime::model::session::Session::next_output_stamp	crates/rum-runtime/src/runtime/model/session.rs
 rum_runtime::runtime::model::session::Session::park_vm_caller_suffix	crates/rum-runtime/src/runtime/suspension/core.rs
+rum_runtime::runtime::model::session::Session::pattern_data_stability_with_bloom	crates/rum-runtime/src/runtime/eval_core/stability.rs
+rum_runtime::runtime::model::session::Session::pattern_data_stability_with_bloom_association_rooted	crates/rum-runtime/src/runtime/eval_core/stability.rs
 rum_runtime::runtime::model::session::Session::poll_resumed_native_stack	crates/rum-runtime/src/runtime/suspension/core/evaluation_context.rs
 rum_runtime::runtime::model::session::Session::pop_accounted_evaluation_entry	crates/rum-runtime/src/runtime/debug_tools/resources/maintained.rs
 rum_runtime::runtime::model::session::Session::pop_cold_armed_evaluation_entry	crates/rum-runtime/src/runtime/debug_tools/resources/maintained.rs
