@@ -831,13 +831,16 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
     // literal proof inside the cache predicate adds +17 rejected RET002 edges.
     // 2026-12-17: PVM9's catalog builtin check in vm/routes.rs adds one
     // counted body and +10 rejected RET002 edges.
+    // 2026-12-17: PVM10's literal-True own-guard fast path in
+    // vm/guest/definitions.rs adds +16 rejected RET002 edges and +1 RET003
+    // edge; bodies stays 561.
     assert_eq!(bodies, 561);
     assert_eq!(
         rejected,
         BTreeMap::from([
             (Kind::RET001, 27),
-            (Kind::RET002, 5646),
-            (Kind::RET003, 186)
+            (Kind::RET002, 5662),
+            (Kind::RET003, 187)
         ])
     );
 }

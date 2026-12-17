@@ -188,6 +188,50 @@ fn true_guard_issues_completes_and_releases_ten_thousand_rhs_blocks() {
 }
 
 #[test]
+fn literal_true_guard_fast_paths_scalar_body_and_rechecks_true_stability() {
+    let _entry = NativeStackEntry::enter();
+    let mut s = session(true);
+    s.eval_request("g:=123/;True").unwrap();
+    assert_eq!(
+        s.eval_request("{g,g}").unwrap().value,
+        s.lower_text("{123,123}").unwrap()
+    );
+
+    let true_symbol = Symbol::system("True");
+    let binding = s.push_dynamic_own_value_binding(
+        true_symbol,
+        Some(Expr::Atom(Atom::Symbol(Symbol::system("False")))),
+    );
+    assert_eq!(
+        s.eval_request("g").unwrap().value,
+        s.lower_text("g").unwrap()
+    );
+    s.truncate_dynamic_own_value_bindings(binding);
+    assert_eq!(s.eval_request("g").unwrap().value, Expr::small_integer(123));
+
+    s.store_immediate_symbol_own_value(
+        true_symbol,
+        Expr::Atom(Atom::Symbol(Symbol::system("False"))),
+    );
+    assert_eq!(
+        s.eval_request("g").unwrap().value,
+        s.lower_text("g").unwrap()
+    );
+    s.definitions
+        .get_mut(&true_symbol)
+        .unwrap()
+        .clear_own_values();
+    s.bump_evaluation_epoch_for_symbol(&true_symbol);
+    assert_eq!(s.eval_request("g").unwrap().value, Expr::small_integer(123));
+
+    s.eval_request("h:=123/;False").unwrap();
+    assert_eq!(
+        s.eval_request("h").unwrap().value,
+        s.lower_text("h").unwrap()
+    );
+}
+
+#[test]
 fn false_guard_evaluates_ten_thousand_times_without_rhs_entry() {
     count_reads(
         "g:=123/;False",

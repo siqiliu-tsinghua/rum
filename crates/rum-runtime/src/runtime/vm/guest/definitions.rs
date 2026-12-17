@@ -35,6 +35,31 @@ pub(in crate::runtime::vm) fn own_guard(
     let guards = s.definitions.get(&name)?.own_value_guards();
     use super::super::scope::{Next, Phase};
     let first = guards.first()?;
+    let literal_true = guards.len() == 1
+        && matches!(
+            first,
+            Expr::Atom(Atom::Symbol(symbol))
+                if symbol.is_system_name("True") && symbol.identity().is_none()
+        );
+    #[cfg(test)]
+    let turn_observed = super::super::machine::probe::observing_turns();
+    #[cfg(not(test))]
+    let turn_observed = false;
+    if literal_true && !turn_observed && super::unobserved(program, s) {
+        if let Expr::Atom(Atom::Symbol(symbol)) = first {
+            if s.symbol_is_atom_evaluation_stable_uncached(symbol) {
+                if crate::runtime::expr_is_self_evaluating_atom(body) {
+                    return Some(Next::Return(body.clone()));
+                }
+                let symbol_expr = Expr::Atom(Atom::Symbol(name));
+                return Some(if body == &symbol_expr {
+                    Next::Return(symbol_expr)
+                } else {
+                    Next::OwnValue(name, body.clone())
+                });
+            }
+        }
+    }
     let phase = if guards.len() == 1
         && matches!(
             body,

@@ -39,6 +39,18 @@ pub(super) fn after_simple(session: &mut Session, pc: usize, offset: usize, op: 
     }
 }
 
+/// A test observer may inspect compact frames and per-turn roots; shortcuts
+/// that would skip those observable frames decline while one is installed.
+pub(in crate::runtime::vm) fn observing_turns() -> bool {
+    let turn = TURN_OBSERVER.with(|slot| {
+        let observer = slot.take();
+        let active = observer.is_some();
+        slot.set(observer);
+        active
+    });
+    turn || OBSERVE.get().is_some() || AFTER_SIMPLE.get().is_some()
+}
+
 impl Code {
     pub(in crate::runtime) fn dispatch_position(&self) -> (usize, usize, usize, usize) {
         (self.block, self.pc, self.last_pc, self.next_completion)
