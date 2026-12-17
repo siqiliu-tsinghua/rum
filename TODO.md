@@ -340,6 +340,45 @@ release notes are in `CHANGELOG.md`.
   rule-rhs-deep-small -20.97% (PVM11 +31.57%), all-label median -12.01%
   (PVM11 -7.54%). Records: `.temp/vm-perf/pvm-gate12b/`,
   `.temp/vm-perf/panel/pvm12-r*`, `.temp/vm-perf/cg/pvm12-*`.
+- 2026-12-18: `do-small` landed at `171fee0a` (18 files): a template-only
+  `evaluated_locals` compiler flag emits the new `Instruction::LocalEval`
+  for direct Module local references so templates compile and evaluate
+  fresh gensyms; unobserved symbol pushes evaluate unstable symbols
+  through `push_unstable_symbol`; Held instantiation substitutes lazily
+  and structurally for Set/Do/CompoundExpression; prepared `Set` resolves
+  a direct dynamic own-value atom RHS without a frame; `literal_value`
+  avoids per-call `Symbol::system("List")`, dollar-name scanning uses
+  bytes, and Module reclaim skips work when all gensyms or scalar roots
+  are reclaimed. Tests `module_direct_local_body_reuses_template` and
+  `module_direct_local_body_assigns_and_captures_distinct_gensyms`
+  replace the fallback test. Derived pins refreshed: profile anchor
+  `vm/bytecode.rs:151`; production options/VM frontier 2322->2327 (RET001
+  20 and RET003 93 unchanged, RET002 2209->2214; runtime/vm count 238 and
+  public wrapper 21 unchanged); prepared bodies 73->74 (RET001 9, RET002
+  1022->1053, RET003 58->59); dynamic-scope bodies 564 (RET001 30->29,
+  RET002 5769->5799, RET003 190); loop/lazy bodies 173 (RET002
+  1555->1556, RET001 22 and RET003 63); compiler oracle constructor
+  contexts 298 unchanged (300 with clone returns); option receivers 431
+  unchanged; ownership captures 3823->3829, macros 3631->3633, attributes
+  2368 unchanged, storage 206 and host_payloads 91 unchanged; LP01 stamps
+  `vm/guest/mod.rs:746@fnv1a64:c539b1039d97420b` (55 rows) and
+  `vm/prepared/literal.rs:71@fnv1a64:e2e882aa20ce029e` (50 rows).
+  Preliminary gate PVM13 was green before the guard reorder; final Gate
+  PVM13B (1 h 22 min): format, workspace 4,712/0/67 (74 targets, D3 name
+  review clean), shape runtime 98/0, slots 11/0/1 and std 67/0 in both
+  configs, post_oracle 532/532 in both hash configs with LP01 858/858 in
+  all five modes, images green. Default CLI sha256
+  `9ae125532da4cedf32ecc2748ffffb693bd986aa8c8567e12e03107c0d844461`;
+  `.text` `65f7e701f902c2d6b0018ff3fcbf1139745a6663c46fea8666d11840da02f826`
+  9,621,632 B; `.rodata`
+  `c89fb75503d05def6a1a597427557832b06f21073cf9a085fee42f1c37ce10ed`
+  393,196 B. Callgrind do-small: PVM12 235,125,514 -> PVM13 147,001,812
+  Ir (-37.47%; pinned walker 188,780,213, -22.13%). Panel: three fresh
+  120-label rounds against the pinned walker medians
+  -11.49/-8.84/-8.59%, zero label medians >2x; persistent do-small
+  -22.69% (PVM12 +30.04%), module-local -29.62% (PVM12 +2.98%), all-label
+  median -9.18% (PVM12 -12.01%). Records: `.temp/vm-perf/pvm-gate13b/`,
+  `.temp/vm-perf/panel/pvm13-r*`, `.temp/vm-perf/cg/pvm13-*`.
 
 ## Active line — suspension VM, route B (ruled 2026-12-01)
 
