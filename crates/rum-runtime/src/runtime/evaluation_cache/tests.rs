@@ -165,6 +165,139 @@ fn plain_atom_list_stability_caches_its_proof_and_rejects_effectful_entries() {
     assert!(!session.cached_expr_is_evaluation_stable(&with_call));
 }
 
+fn derivative_factor(symbol: Symbol, variable: Symbol, depth: usize) -> Expr {
+    let operator = Expr::call(
+        Expr::call(system_expr("Derivative"), vec![Expr::small_integer(1)]),
+        vec![Expr::Atom(Atom::Symbol(symbol))],
+    );
+    let mut argument = Expr::Atom(Atom::Symbol(variable));
+    for _ in 0..depth {
+        argument = Expr::call(Expr::Atom(Atom::Symbol(symbol)), vec![argument]);
+    }
+    Expr::call(operator, vec![argument])
+}
+
+fn derivative_product(symbol: Symbol, variable: Symbol, count: usize) -> Expr {
+    Expr::call(
+        system_expr("Times"),
+        (0..count)
+            .map(|depth| derivative_factor(symbol, variable, depth))
+            .collect(),
+    )
+}
+
+#[test]
+fn canonical_derivative_product_is_stable_and_rechecks_symbol_writes() {
+    let _entry = crate::runtime::native_stack_guard::NativeStackEntry::enter();
+    let mut session = Session::default();
+    let sin = Symbol::from_name("Sin");
+    let variable = Symbol::from_name("x");
+    let product = derivative_product(sin, variable, 8);
+    cache_stable_call(&mut session, &product);
+    let evaluated = session.eval_text(&product.to_string()).unwrap().value;
+    assert_eq!(evaluated, product);
+    let Expr::Call { args, .. } = &product else {
+        panic!("expected Times product");
+    };
+    for factor in args.iter() {
+        assert!(session.cached_expr_is_evaluation_stable(factor));
+    }
+
+    let definition = session.definitions.entry(variable).or_default();
+    definition.own_value = Some(Expr::small_integer(7));
+    session.bump_evaluation_epoch_for_symbol(&variable);
+    assert!(!session.cached_expr_is_evaluation_stable(&product));
+    assert!(!session.cached_expr_is_evaluation_stable(&derivative_product(sin, variable, 8)));
+
+    let mut derivative_session = Session::default();
+    let derivative = Symbol::system("Derivative");
+    let cached_product = derivative_product(sin, variable, 8);
+    cache_stable_call(&mut derivative_session, &cached_product);
+    derivative_session
+        .definitions
+        .entry(derivative)
+        .or_default()
+        .own_value = Some(Expr::small_integer(7));
+    derivative_session.bump_evaluation_epoch_for_symbol(&derivative);
+    assert!(!derivative_session.cached_expr_is_evaluation_stable(&cached_product));
+
+    let mut subvalue_session = Session::default();
+    let subvalue_product = derivative_product(sin, variable, 8);
+    cache_stable_call(&mut subvalue_session, &subvalue_product);
+    let subvalue_lhs = Expr::call(
+        Expr::call(system_expr("Derivative"), vec![Expr::small_integer(1)]),
+        vec![Expr::Atom(Atom::Symbol(sin))],
+    );
+    let mut definition = SymbolDefinition::default();
+    definition.sub_values.push(SubValue {
+        lhs: subvalue_lhs.clone(),
+        rhs: Expr::small_integer(99),
+        delayed: false,
+        rhs_may_splice_without_bindings: false,
+        matcher: MatcherNode::Exact(subvalue_lhs),
+        matcher_attribute_revision: 0,
+        guards: Box::new([]),
+    });
+    subvalue_session.definitions.insert(derivative, definition);
+    subvalue_session.bump_evaluation_epoch_for_symbol(&derivative);
+    assert!(!subvalue_session.cached_expr_is_evaluation_stable(&subvalue_product));
+}
+
+#[test]
+fn symbolic_product_stability_rejects_reducible_or_unordered_factors() {
+    let _entry = crate::runtime::native_stack_guard::NativeStackEntry::enter();
+    let mut session = Session::default();
+    let sin = Symbol::from_name("Sin");
+    let variable = Symbol::from_name("x");
+    let first = derivative_factor(sin, variable, 0);
+    let second = derivative_factor(sin, variable, 1);
+    let third = derivative_factor(sin, variable, 2);
+
+    let ordered = Expr::call(
+        system_expr("Times"),
+        vec![first.clone(), second.clone(), third.clone()],
+    );
+    cache_stable_call(&mut session, &ordered);
+
+    let unordered = Expr::call(
+        system_expr("Times"),
+        vec![second.clone(), first.clone(), third.clone()],
+    );
+    assert!(!session.cached_expr_is_evaluation_stable(&unordered));
+
+    let duplicate = Expr::call(
+        system_expr("Times"),
+        vec![first.clone(), second.clone(), second.clone()],
+    );
+    assert!(!session.cached_expr_is_evaluation_stable(&duplicate));
+
+    let numeric = Expr::call(
+        system_expr("Times"),
+        vec![Expr::small_integer(2), first.clone(), second.clone()],
+    );
+    assert!(!session.cached_expr_is_evaluation_stable(&numeric));
+
+    let power = Expr::call(
+        system_expr("Power"),
+        vec![Expr::Atom(Atom::Symbol(variable)), Expr::small_integer(2)],
+    );
+    let with_power = Expr::call(system_expr("Times"), vec![power, first.clone()]);
+    assert!(!session.cached_expr_is_evaluation_stable(&with_power));
+
+    let times = Symbol::system("Times");
+    let mut changed_attributes = crate::runtime::default_system_attribute_set(&times);
+    changed_attributes.remove(Attribute::Orderless);
+    session.set_attribute_set_for_symbol(times, changed_attributes);
+    assert!(!session.cached_expr_is_evaluation_stable(&ordered));
+
+    let mut definition_session = Session::default();
+    let mut definition = SymbolDefinition::default();
+    definition.own_value = Some(Expr::small_integer(0));
+    definition_session.definitions.insert(times, definition);
+    definition_session.bump_evaluation_epoch();
+    assert!(!definition_session.cached_expr_is_evaluation_stable(&ordered));
+}
+
 #[test]
 fn append_to_args_become_exclusive_after_definition_take_and_cache_entry_removal() {
     let mut semantic_session = Session::default();

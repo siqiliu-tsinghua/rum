@@ -474,16 +474,22 @@ fn baseline(source: &Source) {
     // PVM8's plain atom-list stability shortcut in eval_core/stability.rs adds
     // five rejected RET002 rows on the `is_system_name`/`iter().all` guard;
     // options and VM frontiers both move 2092 -> 2097.
+    // 2026-12-17: PVM9's canonical symbolic Times and Derivative stability
+    // proofs in eval_core/stability.rs resolve direct calls into
+    // compare_expr_canonical, default_system_attribute_set and the upvalue
+    // helpers, walking the comparison and attribute bodies plus the new
+    // proof bodies. Options and VM frontiers both move 2097 -> 2291
+    // (RET002 1987 -> 2180, RET003 90 -> 91, RET001 20 unchanged).
     assert!(options.rejected.iter().any(
         |r| r.site.file.ends_with("kernel_data/association_data.rs")
             && r.site.start == (191, 18)
             && r.site.end == (191, 31)
             && r.kind == Kind::RET002
     ));
-    assert_eq!(options.rejected.len(), 2097);
+    assert_eq!(options.rejected.len(), 2291);
     assert_eq!(
         kinds,
-        BTreeMap::from([(Kind::RET001, 20), (Kind::RET002, 1987), (Kind::RET003, 90)])
+        BTreeMap::from([(Kind::RET001, 20), (Kind::RET002, 2180), (Kind::RET003, 91)])
     );
     // 2026-12-12: the resident Replace domain and its checked turns add four
     // rejection rows under /runtime/vm/ (and two net in the VM frontier);
@@ -511,7 +517,7 @@ fn baseline(source: &Source) {
     // D1 follows vm_monitor_event through its former cfg boundary.
     // Its ten sites replace one rejected call. The root fixed-point call
     // also resolves. Three further method sites change rejection reason.
-    assert_eq!(vm.rejected.len(), 2097);
+    assert_eq!(vm.rejected.len(), 2291);
     assert_eq!(vm.resolved, options.resolved);
 
     // D2 retains the same four sites at the VM handoff.
@@ -823,12 +829,14 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
     // paths add stable_association_literal and flat_canonical_association_args
     // in vm/guest/mod.rs: bodies 560, RET002 +56, RET003 +2. Keeping the
     // literal proof inside the cache predicate adds +17 rejected RET002 edges.
-    assert_eq!(bodies, 560);
+    // 2026-12-17: PVM9's catalog builtin check in vm/routes.rs adds one
+    // counted body and +10 rejected RET002 edges.
+    assert_eq!(bodies, 561);
     assert_eq!(
         rejected,
         BTreeMap::from([
             (Kind::RET001, 27),
-            (Kind::RET002, 5636),
+            (Kind::RET002, 5646),
             (Kind::RET003, 186)
         ])
     );

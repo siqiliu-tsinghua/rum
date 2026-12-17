@@ -16,6 +16,14 @@ impl Session {
             return (false, bloom);
         }
 
+        if let Some(name) = expr_as_symbol(head) {
+            if name.is_system_name("Times") && name.identity().is_none() && args.len() >= 2 {
+                if let Some(stable) = self.canonical_symbolic_times_stability(name, args, bloom) {
+                    return stable;
+                }
+            }
+        }
+
         if let Some((stable, data_bloom)) =
             self.data_constructor_stability_with_bloom(head, args, bloom)
         {
@@ -451,6 +459,75 @@ impl Session {
         })
     }
 
+    /// A `Times` call whose arguments are already stable, strictly in
+    /// canonical order, and outside the arithmetic reduction shapes evaluates
+    /// to itself under the default catalog handler. Returns `None` whenever
+    /// the proof does not apply so the ordinary effect and argument walk runs.
+    fn canonical_symbolic_times_stability(
+        &mut self,
+        name: &Symbol,
+        args: &[Expr],
+        mut bloom: StabilityBloom,
+    ) -> Option<(bool, StabilityBloom)> {
+        if !self.evaluation_attributes_match_default(name)
+            || self.definitions.get(name).is_some_and(|d| !d.is_empty())
+            || !self.vm_catalog_builtin_is_canonical(*name)
+            || self.live_upvalue_tag_in_arguments(args)
+        {
+            return None;
+        }
+
+        let mut previous: Option<&Expr> = None;
+        for arg in args {
+            if !symbolic_product_factor_is_quotable(arg) {
+                return None;
+            }
+            let (stable, arg_bloom) = self.cached_expr_stability_with_bloom(arg);
+            bloom.union_assign(arg_bloom);
+            if !stable {
+                return None;
+            }
+            if let Some(previous) = previous {
+                if !compare_expr_canonical(previous, arg).is_lt() {
+                    return None;
+                }
+            }
+            previous = Some(arg);
+        }
+        Some((true, bloom))
+    }
+
+    fn evaluation_attributes_match_default(&mut self, name: &Symbol) -> bool {
+        let mut live = self.cached_attribute_set_for_symbol(name);
+        let mut default = crate::runtime::default_system_attribute_set(name);
+        live.remove(Attribute::Protected);
+        default.remove(Attribute::Protected);
+        live == default
+    }
+
+    fn derivative_application_has_evaluation_effect(
+        &mut self,
+        base: Symbol,
+        args: &[Expr],
+    ) -> bool {
+        !self.symbol_is_atom_evaluation_stable(&base)
+            || !self.evaluation_attributes_match_default(&base)
+            || self.definitions.get(&base).is_some_and(|d| !d.is_empty())
+            || self.live_upvalue_tag_in_arguments(args)
+    }
+
+    fn live_upvalue_tag_in_arguments(&self, args: &[Expr]) -> bool {
+        self.has_up_value_definitions
+            && args
+                .iter()
+                .filter_map(crate::runtime::upvalue_tag_symbol_at_position)
+                .any(|tag| {
+                    self.definitions
+                        .get(tag)
+                        .is_some_and(|definition| !definition.up_values.is_empty())
+                })
+    }
+
     #[inline(never)]
     fn call_head_has_evaluation_effect(&mut self, head: &Expr, args: &[Expr]) -> bool {
         if let Some(symbol) = expr_as_symbol(head) {
@@ -469,6 +546,12 @@ impl Session {
                 return false;
             }
             return self.symbol_call_head_has_evaluation_effect(symbol, args.is_empty());
+        }
+
+        if let Some(base) = crate::runtime::base_head_symbol_of_nested_call(head) {
+            if base.is_system_name("Derivative") && base.identity().is_none() {
+                return self.derivative_application_has_evaluation_effect(*base, args);
+            }
         }
 
         let attributes = self.cached_attribute_set_for_head(head);
@@ -606,6 +689,19 @@ impl Session {
             return false;
         }
         true
+    }
+}
+
+fn symbolic_product_factor_is_quotable(expr: &Expr) -> bool {
+    match expr {
+        Expr::Atom(Atom::Symbol(_)) => true,
+        Expr::Call { .. } => {
+            crate::runtime::base_head_symbol_of_nested_call(expr).is_some_and(|base| {
+                !base.is_system()
+                    || (base.is_system_name("Derivative") && base.identity().is_none())
+            })
+        }
+        _ => false,
     }
 }
 

@@ -531,6 +531,20 @@ impl Engine {
 }
 
 impl Session {
+    /// A catalog-attested ordinary builtin with no live capability refusal.
+    /// Stability shortcuts that bypass the builtin-effect check consult this
+    /// before assuming the kernel's canonical handler runs.
+    pub(in crate::runtime) fn vm_catalog_builtin_is_canonical(&self, symbol: Symbol) -> bool {
+        let Some(spec) = self.builtin_dispatch_spec_for_symbol(&symbol) else {
+            return false;
+        };
+        spec.dispatch == crate::runtime::BuiltinDispatch::Ordinary
+            && spec.handler.is_some()
+            && self.engine.state(descriptor(&symbol), Some(spec)) == State::Canonical
+            && self.capability_policy.allows(spec.capability)
+            && !self.value_q_refuses_capability(spec.capability)
+    }
+
     pub(super) fn bind_vm_catalog(&mut self, since: u64) {
         let debug = &mut self.engine.debug;
         debug.bindings.attest(since);

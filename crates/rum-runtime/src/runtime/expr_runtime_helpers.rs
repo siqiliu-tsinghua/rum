@@ -111,8 +111,10 @@ pub(super) fn flatten_flat_call_args(head: &Expr, args: Vec<Expr>) -> Vec<Expr> 
 }
 
 pub fn compare_expr_canonical(lhs: &Expr, rhs: &Expr) -> std::cmp::Ordering {
-    if let Some(ordering) = compare_negative_power_canonical(lhs, rhs) {
-        return ordering;
+    if is_power_call(lhs) || is_power_call(rhs) {
+        if let Some(ordering) = compare_negative_power_canonical(lhs, rhs) {
+            return ordering;
+        }
     }
 
     match (lhs, rhs) {
@@ -173,6 +175,7 @@ fn compare_call_canonical(
     lhs_args.len().cmp(&rhs_args.len())
 }
 
+#[inline]
 fn compare_negative_power_canonical(lhs: &Expr, rhs: &Expr) -> Option<std::cmp::Ordering> {
     match (
         negative_power_components(lhs),
@@ -205,17 +208,29 @@ fn compare_negative_power_canonical(lhs: &Expr, rhs: &Expr) -> Option<std::cmp::
     }
 }
 
+#[inline]
+fn is_power_call(expr: &Expr) -> bool {
+    matches!(
+        expr,
+        Expr::Call { head, args }
+            if args.len() == 2 && is_system_symbol_name(head, "Power")
+    )
+}
+
+#[inline]
 fn negative_power_components(expr: &Expr) -> Option<(&Expr, Rational)> {
     let [base, exponent] = power_args(expr)?;
     let exponent = exact_atom_numeric_value(exponent)?;
     (exponent.numerator() < &BigInt::from(0_u8)).then_some((base, exponent))
 }
 
+#[inline]
 fn power_base(expr: &Expr) -> Option<&Expr> {
     let [base, _] = power_args(expr)?;
     Some(base)
 }
 
+#[inline]
 fn power_args(expr: &Expr) -> Option<&[Expr; 2]> {
     match expr {
         Expr::Call { head, args } if is_system_symbol_name(head, "Power") && args.len() == 2 => {
@@ -225,6 +240,7 @@ fn power_args(expr: &Expr) -> Option<&[Expr; 2]> {
     }
 }
 
+#[inline]
 fn exact_atom_numeric_value(expr: &Expr) -> Option<Rational> {
     match expr {
         Expr::Atom(Atom::Integer(value)) => Some(Rational::from_integer(value.to_bigint())),
@@ -233,6 +249,7 @@ fn exact_atom_numeric_value(expr: &Expr) -> Option<Rational> {
     }
 }
 
+#[inline]
 fn compare_call_head_canonical(lhs: &Expr, rhs: &Expr) -> std::cmp::Ordering {
     match (expr_symbol(lhs), expr_symbol(rhs)) {
         (Some(lhs), Some(rhs)) => compare_call_head_symbols(lhs, rhs),
@@ -240,7 +257,11 @@ fn compare_call_head_canonical(lhs: &Expr, rhs: &Expr) -> std::cmp::Ordering {
     }
 }
 
+#[inline]
 fn compare_call_head_symbols(lhs: &Symbol, rhs: &Symbol) -> std::cmp::Ordering {
+    if lhs == rhs {
+        return std::cmp::Ordering::Equal;
+    }
     let lhs_rank = system_call_head_rank(lhs);
     let rhs_rank = system_call_head_rank(rhs);
     match (lhs_rank, rhs_rank) {
@@ -251,6 +272,7 @@ fn compare_call_head_symbols(lhs: &Symbol, rhs: &Symbol) -> std::cmp::Ordering {
     }
 }
 
+#[inline]
 fn system_call_head_rank(symbol: &Symbol) -> Option<(u8, u8)> {
     if symbol.context() != SYSTEM_CONTEXT {
         return None;
@@ -267,13 +289,26 @@ fn system_call_head_rank(symbol: &Symbol) -> Option<(u8, u8)> {
     }
 }
 
+#[inline]
 fn compare_symbol_canonical(lhs: &Symbol, rhs: &Symbol) -> std::cmp::Ordering {
+    if lhs.interned_id() == rhs.interned_id() {
+        return lhs.identity().cmp(&rhs.identity());
+    }
+
     let name_ordering = compare_symbol_names(lhs.name(), rhs.name());
     if name_ordering != std::cmp::Ordering::Equal {
         return name_ordering;
     }
 
-    let context_ordering = lhs.context().cmp(rhs.context());
+    let lhs_context = lhs.context();
+    let rhs_context = rhs.context();
+    let context_ordering = if lhs_context.len() == rhs_context.len()
+        && std::ptr::eq(lhs_context.as_ptr(), rhs_context.as_ptr())
+    {
+        std::cmp::Ordering::Equal
+    } else {
+        lhs_context.cmp(rhs_context)
+    };
     if context_ordering != std::cmp::Ordering::Equal {
         return context_ordering;
     }
@@ -281,7 +316,38 @@ fn compare_symbol_canonical(lhs: &Symbol, rhs: &Symbol) -> std::cmp::Ordering {
     lhs.identity().cmp(&rhs.identity())
 }
 
+#[inline]
 fn compare_symbol_names(lhs: &str, rhs: &str) -> std::cmp::Ordering {
+    let lhs_bytes = lhs.as_bytes();
+    let rhs_bytes = rhs.as_bytes();
+    let common = lhs_bytes.len().min(rhs_bytes.len());
+    for index in 0..common {
+        let lhs_byte = lhs_bytes[index];
+        let rhs_byte = rhs_bytes[index];
+        if lhs_byte >= 0x80 || rhs_byte >= 0x80 {
+            return compare_symbol_names_unicode(lhs, rhs);
+        }
+        let lhs_key = ascii_symbol_name_char_key(lhs_byte);
+        let rhs_key = ascii_symbol_name_char_key(rhs_byte);
+        if lhs_key != rhs_key {
+            return lhs_key.cmp(&rhs_key);
+        }
+    }
+    lhs_bytes.len().cmp(&rhs_bytes.len())
+}
+
+#[inline]
+fn ascii_symbol_name_char_key(byte: u8) -> u32 {
+    if byte.is_ascii_alphabetic() {
+        (u32::from(byte.to_ascii_lowercase()) << 8) | u32::from(byte.is_ascii_uppercase())
+    } else if byte.is_ascii_digit() {
+        (1 << 24) | (u32::from(byte) << 8)
+    } else {
+        (2 << 24) | (u32::from(byte) << 8)
+    }
+}
+
+fn compare_symbol_names_unicode(lhs: &str, rhs: &str) -> std::cmp::Ordering {
     let mut lhs_chars = lhs.chars();
     let mut rhs_chars = rhs.chars();
 
@@ -300,6 +366,7 @@ fn compare_symbol_names(lhs: &str, rhs: &str) -> std::cmp::Ordering {
     }
 }
 
+#[inline]
 fn symbol_name_char_key(ch: char) -> (u8, u32, u8) {
     if ch.is_ascii_alphabetic() {
         return (
@@ -316,6 +383,7 @@ fn symbol_name_char_key(ch: char) -> (u8, u32, u8) {
     (2, ch as u32, 0)
 }
 
+#[inline]
 fn expr_symbol(expr: &Expr) -> Option<&Symbol> {
     match expr {
         Expr::Atom(Atom::Symbol(symbol)) => Some(symbol),
@@ -421,4 +489,169 @@ pub fn is_system_symbol_name(expr: &Expr, name: &str) -> bool {
     expr_as_symbol(expr)
         .map(|symbol| symbol.is_system_name(name))
         .unwrap_or(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cmp::Ordering;
+
+    fn reference_symbol_name_key(ch: char) -> (u8, u32, u8) {
+        if ch.is_ascii_alphabetic() {
+            return (
+                0,
+                ch.to_ascii_lowercase() as u32,
+                u8::from(ch.is_ascii_uppercase()),
+            );
+        }
+        if ch.is_ascii_digit() {
+            return (1, ch as u32, 0);
+        }
+        (2, ch as u32, 0)
+    }
+
+    fn reference_compare_symbol_names(lhs: &str, rhs: &str) -> Ordering {
+        let mut lhs_chars = lhs.chars();
+        let mut rhs_chars = rhs.chars();
+        loop {
+            match (lhs_chars.next(), rhs_chars.next()) {
+                (Some(lhs), Some(rhs)) => {
+                    let ordering =
+                        reference_symbol_name_key(lhs).cmp(&reference_symbol_name_key(rhs));
+                    if ordering != Ordering::Equal {
+                        return ordering;
+                    }
+                }
+                (Some(_), None) => return Ordering::Greater,
+                (None, Some(_)) => return Ordering::Less,
+                (None, None) => return Ordering::Equal,
+            }
+        }
+    }
+
+    fn reference_compare_symbols(lhs: &Symbol, rhs: &Symbol) -> Ordering {
+        reference_compare_symbol_names(lhs.name(), rhs.name())
+            .then_with(|| lhs.context().cmp(rhs.context()))
+            .then_with(|| lhs.identity().cmp(&rhs.identity()))
+    }
+
+    #[test]
+    fn canonical_symbol_comparison_fast_paths_match_reference_order() {
+        let names = [
+            "",
+            "a",
+            "A",
+            "b",
+            "B",
+            "z",
+            "Z",
+            "0",
+            "9",
+            "_",
+            "a0",
+            "A0",
+            "Sin",
+            "Cos",
+            "Derivative",
+            "gMicroDVariable",
+            "Power",
+            "Times",
+            "Plus",
+            "é",
+            "É",
+            "~",
+            "µ",
+            "x`y",
+            "$Context",
+        ];
+        for lhs in names {
+            for rhs in names {
+                assert_eq!(
+                    compare_symbol_names(lhs, rhs),
+                    reference_compare_symbol_names(lhs, rhs),
+                    "{lhs:?} vs {rhs:?}"
+                );
+            }
+        }
+
+        let symbols = [
+            Symbol::system("Sin"),
+            Symbol::system("Cos"),
+            Symbol::system("x"),
+            Symbol::from_name("Sin"),
+            Symbol::from_name("x"),
+            Symbol::from_name("é"),
+            Symbol::system("é"),
+            Symbol::with_identity("System`", "g", 7),
+            Symbol::with_identity("System`", "g", 2),
+            Symbol::new("Other`", "g"),
+        ];
+        for lhs in &symbols {
+            for rhs in &symbols {
+                assert_eq!(
+                    compare_symbol_canonical(lhs, rhs),
+                    reference_compare_symbols(lhs, rhs),
+                    "{lhs:?} vs {rhs:?}"
+                );
+            }
+        }
+
+        fn reference_compare_expr_canonical(lhs: &Expr, rhs: &Expr) -> Ordering {
+            if let Some(ordering) = compare_negative_power_canonical(lhs, rhs) {
+                return ordering;
+            }
+            match (lhs, rhs) {
+                (Expr::Atom(lhs), Expr::Atom(rhs)) => compare_atom_canonical(lhs, rhs),
+                (
+                    Expr::Call {
+                        head: lhs_head,
+                        args: lhs_args,
+                    },
+                    Expr::Call {
+                        head: rhs_head,
+                        args: rhs_args,
+                    },
+                ) => compare_call_canonical(lhs_head, lhs_args, rhs_head, rhs_args),
+                _ => expr_order_rank(lhs).cmp(&expr_order_rank(rhs)),
+            }
+        }
+
+        let x = Expr::Atom(Atom::Symbol(Symbol::from_name("x")));
+        let y = Expr::Atom(Atom::Symbol(Symbol::from_name("y")));
+        let power = |args: Vec<Expr>| Expr::call(system_expr("Power"), args);
+        let expressions = [
+            Expr::small_integer(2),
+            Expr::small_integer(-1),
+            Expr::rational(Rational::new(BigInt::from(-1_i32), BigInt::from(2_i32)).unwrap()),
+            Expr::string("s".to_string()),
+            x.clone(),
+            y.clone(),
+            power(vec![x.clone(), Expr::small_integer(2)]),
+            power(vec![x.clone(), Expr::small_integer(-1)]),
+            power(vec![
+                x.clone(),
+                Expr::rational(Rational::new(BigInt::from(-1_i32), BigInt::from(2_i32)).unwrap()),
+            ]),
+            power(vec![x.clone(), y.clone()]),
+            power(vec![
+                x.clone(),
+                Expr::small_integer(2),
+                Expr::small_integer(3),
+            ]),
+            Expr::call(system_expr("Times"), vec![x.clone(), y.clone()]),
+            Expr::call(
+                Expr::Atom(Atom::Symbol(Symbol::from_name("f"))),
+                vec![x.clone()],
+            ),
+        ];
+        for lhs in &expressions {
+            for rhs in &expressions {
+                assert_eq!(
+                    compare_expr_canonical(lhs, rhs),
+                    reference_compare_expr_canonical(lhs, rhs),
+                    "{lhs:?} vs {rhs:?}"
+                );
+            }
+        }
+    }
 }
