@@ -182,6 +182,35 @@ release notes are in `CHANGELOG.md`.
   +30.47% (PVM6 +75.76%), association-small-literal-repeat -34.83% (PVM6
   -20.62%). Records: `.temp/vm-perf/pvm-gate7b/`,
   `.temp/vm-perf/panel/pvm7-r*`, `.temp/vm-perf/cg/pvm7-*`.
+- 2026-12-17: default `Sort`/`ReverseSort` landed at `6e21abd2` (7 files):
+  keyless, ordering-less calls clone each element once into `Vec<Expr>` and
+  sort directly with `compare_structural_order` (same-variant atom fast
+  paths) instead of the double-cloned `Item` wrapper and `Normal` drop;
+  `call_stability_uncached_with_bloom` fast-certifies system `List` of
+  Integer/Rational/String atoms after the effect check while still inserting
+  the cache entry, and the `Nothing` scan matches symbol atoms directly.
+  Test, production census pin (options/VM 2092->2097, RET002 1982->1987),
+  C4 pin (RET002 3029->3041) and ownership inventories (captures
+  3805->3806, macros 3618->3620) refreshed. First gate run failed the
+  production census pin and was fixed before PVM8B. Gate PVM8 (1 h 26 min;
+  second run): format, workspace 4,703/0/67 (74 targets, D3 name review
+  clean), shape runtime 98/0, slots 11/0/1 and std 67/0 in both configs,
+  post_oracle 532/532 in both hash configs with LP01 858/858 in all five
+  modes, images green. Default CLI sha256
+  `e0840413f44161fee339117f0de2eff8416037def1dd3b8a5180768a8af4b5a9`;
+  `.text` `f2a934011fad2ada4a8f4957efdd320db9bfcb2bd23a4d6277c8800d0fb06615`
+  9,598,080 B; `.rodata`
+  `d61d86d2ea71aa2b990a21a70afa3c9b8b4bec84be0b98784d0f7ab92630058b`
+  392,532 B. Callgrind vs PVM7: sort-default-wide 6,378,410 -> 3,016,077 Ir
+  (-52.71%), reversesort-default-wide 6,379,737 -> 3,019,146 (-52.68%),
+  sort-symbol-default-width4000 35,601,133 -> 31,817,989 (-10.63%),
+  sortby-default-wide -0.83%, keysort-default-wide +0.05% (flat). Panel:
+  three fresh 120-label rounds against the pinned walker medians
+  -8.50/-7.66/-8.02%, zero label medians >2x; persistent medians
+  sort-default-wide -13.61% (was +56.11%), reversesort-default-wide -14.07%
+  (was +52.81%), all-label median -8.03% (PVM7 -7.37%). Records:
+  `.temp/vm-perf/pvm-gate8b/`, `.temp/vm-perf/panel/pvm8-r*`,
+  `.temp/vm-perf/cg/pvm8-*`.
 
 ## Active line — suspension VM, route B (ruled 2026-12-01)
 
