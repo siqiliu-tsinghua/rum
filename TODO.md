@@ -127,6 +127,31 @@ release notes are in `CHANGELOG.md`.
   >2x; persistent median -55.60% (was +75.52%). Records:
   `.temp/vm-perf/pvm-gate5/`, `.temp/vm-perf/panel/pvm5-r*`,
   `.temp/vm-perf/cg/pvm5-*`.
+- 2026-12-17: wide atom-Blank collection fast paths landed at `1dcd8ac5`
+  (12 files): `PreparedBlank` captures `Blank[atom]` constraints at scan
+  setup; unobserved atom candidates in Cases/Count/Position/MemberQ/FreeQ
+  scans and `DeleteCases` answer inline without a match turn while
+  non-atoms and observed machines keep the general path; post-order path
+  components use small integers and reserve wide child capacity. Tests,
+  C4 census pin (bodies 225->228, RET002 3012->3029, RET003 82->83),
+  ownership inventories and the isolated rules15 accounting pin refreshed.
+  Gate PVM6 (1 h 35 min; third run): format, workspace 4,700/0/67 (74
+  targets, D3 name review clean), shape runtime 98/0, slots 11/0/1 and
+  std 67/0 in both configs, post_oracle 532/532 in both hash configs with
+  LP01 858/858 in all five modes, images green. Default CLI sha256
+  `56f892baeda13754cd40910a0f7248e408ced4e06ee4ce6eeb622cf54709a9e7`;
+  `.text` `40e5c59a2a4878bef55d34d60eaf6c98bbc8afb5eb2434cde10b9b9169389c91`
+  9,593,536 B; `.rodata`
+  `fc7cf2a1f4d77c87cdb98c688e51e7dd0a2c53bf721c20e5ddf10c4766009d63`
+  392,532 B. Callgrind vs PVM4: cases-wide -72.59%, count-wide -72.61%,
+  position-wide -72.57%, deletecases-wide -56.16%,
+  deletecases-association -27.14% (first four -38..-65% vs walker).
+  Panel: clean rounds r1/r5/r6 medians -7.73/-6.83/-7.25%, zero labels
+  >2x (r2-r4 rejected under external host load); persistent wide medians
+  cases -57.46%, count -54.59%, deletecases-wide +14.24% (was +69.14%),
+  deletecases-association +4.91% (was +24.93%), replaceall-simple
+  -54.08%. Records: `.temp/vm-perf/pvm-gate6c/`,
+  `.temp/vm-perf/panel/pvm6-r*`, `.temp/vm-perf/cg/pvm6-*`.
 
 ## Active line — suspension VM, route B (ruled 2026-12-01)
 
