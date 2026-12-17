@@ -247,6 +247,33 @@ release notes are in `CHANGELOG.md`.
   all-label median -8.47% (PVM8 -8.03%). Records:
   `.temp/vm-perf/pvm-gate9b/`, `.temp/vm-perf/panel/pvm9-r*`,
   `.temp/vm-perf/cg/pvm9-*`.
+- 2026-12-17: `symbol-ownvalue-guarded-read` landed at `83424ea1` (6 files):
+  `own_guard` skips the guard Scope frame when the single guard is
+  identity-free system `True`, the VM is unobserved, no test turn observer
+  is active and `True` is atom-evaluation stable; self-evaluating atom
+  bodies return directly, other bodies return the symbol or `OwnValue`,
+  and observed/shadowed/unstable cases keep the existing guard path. New
+  test covers fast path, dynamic and immediate ownvalue shadowing of
+  `True`, and the False guard falsifier; test-only `probe::observing_turns`
+  checks the turn observers. Derived pins refreshed: dynamic-scope bodies
+  561 unchanged and rejected RET002 5646->5662, RET003 186->187; ownership
+  captures 3811 rows unchanged (line shifts) and macros 3621->3622 rows;
+  C4, compiler oracle, option receivers and LP01 stamps unchanged.
+  Gate PVM10 (1 h 22 min, first run): format, workspace 4,707/0/67 (74
+  targets, D3 name review clean), shape runtime 98/0, slots 11/0/1 and std
+  67/0 in both configs, post_oracle 532/532 in both hash configs with LP01
+  858/858 in all five modes, images green. Default CLI sha256
+  `aacda0d3fcb138944741491e53f20d9a782d2e438702b0bc9dd8dfb78932afb2`;
+  `.text` `cb72cdabf9c5bd8c2f64fd1a27d5372bb93aa948456a5957e3824baa83e668b9`
+  9,600,992 B; `.rodata`
+  `2af5d06572c135e713f6a888b2a64ce9558c8129beec9009d8ec7b6d974fae05`
+  392,532 B. Callgrind symbol-ownvalue-guarded-read: PVM9 76,956,047 ->
+  PVM10 43,122,523 Ir (-43.96%; pinned walker 49,569,684, -13.01%).
+  Panel: three fresh 120-label rounds against the pinned walker medians
+  -7.14/-10.30/-10.42%, zero label medians >2x; persistent
+  symbol-ownvalue-guarded-read -16.16% (PVM9 +61.05%), all-label median
+  -9.67% (PVM9 -8.47%). Records: `.temp/vm-perf/pvm-gate10/`,
+  `.temp/vm-perf/panel/pvm10-r*`, `.temp/vm-perf/cg/pvm10-*`.
 
 ## Active line — suspension VM, route B (ruled 2026-12-01)
 
