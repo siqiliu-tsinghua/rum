@@ -274,6 +274,41 @@ release notes are in `CHANGELOG.md`.
   symbol-ownvalue-guarded-read -16.16% (PVM9 +61.05%), all-label median
   -9.67% (PVM9 -8.47%). Records: `.temp/vm-perf/pvm-gate10/`,
   `.temp/vm-perf/panel/pvm10-r*`, `.temp/vm-perf/cg/pvm10-*`.
+- 2026-12-17: `module-retained-gensym-gc-batch` landed at `dbec339d` (17
+  files): reusable Module body templates cache up to eight held-only-local
+  bodies compiled with `Named` parameters and move the block between the
+  template slot and `Program.blocks` via `Block.template_tag` and
+  `release_block`; active-slot reentry, direct-local bodies, non-reusable
+  decisions and observed modes fall back to substituted compilation.
+  `Held::instantiate` gains the all-Named atom structural fast path;
+  template locals keep inline `Build`, `finish_call` uses canonical `Hold`
+  fixed-point stability, `Sow` skips trivial `Blank[]` turns unobserved and
+  self-evaluating binding initializers advance iteratively in `scope_step`.
+  Tests cover distinct per-call gensyms, direct-local fallback and
+  reentrant active-template release. Derived pins refreshed:
+  dynamic-scope bodies 561->564, RET001 27->30, RET002 5662->5750, RET003
+  187->190; loop/lazy RET002 1550->1555; package/retirement RET002
+  487->492; production options/VM frontier 2291 unchanged (`bytecode.rs`
+  anchor 145->149); ownership captures 3811->3819, macros 3622->3629,
+  attributes 2367->2368, storage 206 and host_payloads 91 unchanged;
+  LP01 producer stamps refreshed for `vm/scope/mod.rs` and
+  `vm/guest/mod.rs`. First gate run failed workspace on those LP01 stamps
+  and was fixed before PVM11B. Gate PVM11 (1 h 24 min, second run): format,
+  workspace 4,710/0/67 (74 targets, D3 name review clean), shape runtime
+  98/0, slots 11/0/1 and std 67/0 in both configs, post_oracle 532/532 in
+  both hash configs with LP01 858/858 in all five modes, images green.
+  Default CLI sha256
+  `43e70a233cffcb4866c14f38d5ab4af7460a903fa82a21cd225cd40edf3465cb`;
+  `.text` `516345c7304db01ac6d4280893cebe1f0d85713d623afec54fefbbaca4b83cf6`
+  9,616,720 B; `.rodata`
+  `cefaec1ec60d26583a944de206c0fe2d69c6b0034604186170cd2331f56d524d`
+  393,028 B. Callgrind module-retained-gensym-gc-batch: PVM10 7,977,993 ->
+  PVM11 6,306,875 Ir (-20.95%; pinned walker 4,869,739, +29.51%). Panel:
+  three fresh 120-label rounds against the pinned walker medians
+  -9.28/-7.30/-5.58%, zero label medians >2x; persistent
+  module-retained-gensym-gc-batch +16.35% (PVM10 +44.48%), all-label
+  median -7.54% (PVM10 -9.67%). Records: `.temp/vm-perf/pvm-gate11b/`,
+  `.temp/vm-perf/panel/pvm11-r*`, `.temp/vm-perf/cg/pvm11-*`.
 
 ## Active line — suspension VM, route B (ruled 2026-12-01)
 
