@@ -103,6 +103,30 @@ release notes are in `CHANGELOG.md`.
   -24.52%, -32.99%, -46.68% (block-local general path +9.58%). Records:
   `.temp/vm-perf/pvm-gate4/`, `.temp/vm-perf/panel/pvm4-r*`,
   `.temp/vm-perf/cg/pvm4-*`.
+- 2026-12-17: atom rule-symbol `ReplaceAll` landed at `05b867cd` (7 files):
+  `dispatch_prepared` answers unobserved `ReplaceAll[atom, rules]` directly
+  through `fast_replace_all_atom` when `rules` names an admitted small-rule
+  list; shared admission moves into `rules15_list_args`/`rules15_pair`;
+  non-symbol rule arguments, delayed own values, guards, literal lists,
+  non-atom targets, system keys and observed machines keep the ordinary
+  Reconstruction turn. Test, ownership inventories (unknown_captures
+  3,797->3,799, unknown_macros 3,614->3,615), retention census (dynamic
+  scope RET002 5559->5563, RET003 184 unchanged, bodies 558; loop/lazy
+  bodies 170->173, RET002 1524->1550, RET003 62->63) and LP01 stamp
+  refreshed. Gate PVM5 (1 h 18 min): format, workspace 4,698/0/67 (74
+  targets, D3 name review clean), shape runtime 98/0, slots 11/0/1 and
+  std 67/0 in both configs, post_oracle 532/532 in both hash configs with
+  LP01 858/858 in all five modes, images green. Default CLI sha256
+  `b747225e1720de5da029cde00cfaff7cf71080b663d03863735556dbff805964`;
+  `.text` `e079d110527a64dec3529533473bbb1e58aba263cff1bf314c44084845821537`
+  9,590,752 B; `.rodata`
+  `1c5767916ad0626ddd83234a7fc5ece5d3f7e851990476cfa696ff2b71f56025`
+  392,524 B. Callgrind `replaceall-simple` 146,508,756 -> 41,517,968 Ir
+  (-71.66% vs PVM4, -46.29% vs walker). Panel: three fresh 120-label
+  rounds against the pinned walker medians -6.82/-8.02/-7.60%, zero labels
+  >2x; persistent median -55.60% (was +75.52%). Records:
+  `.temp/vm-perf/pvm-gate5/`, `.temp/vm-perf/panel/pvm5-r*`,
+  `.temp/vm-perf/cg/pvm5-*`.
 
 ## Active line — suspension VM, route B (ruled 2026-12-01)
 
