@@ -816,13 +816,17 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
     // +11 rejected RET002 edges and +1 RET003 edge.
     // 2026-12-17: the atom rule-symbol ReplaceAll fast path adds +4 rejected
     // RET002 edges; bodies stays 558.
-    assert_eq!(bodies, 558);
+    // 2026-12-17: canonical association literals and association argument fast
+    // paths add stable_association_literal and flat_canonical_association_args
+    // in vm/guest/mod.rs: bodies 560, RET002 +56, RET003 +2. Keeping the
+    // literal proof inside the cache predicate adds +17 rejected RET002 edges.
+    assert_eq!(bodies, 560);
     assert_eq!(
         rejected,
         BTreeMap::from([
             (Kind::RET001, 27),
-            (Kind::RET002, 5563),
-            (Kind::RET003, 184)
+            (Kind::RET002, 5636),
+            (Kind::RET003, 186)
         ])
     );
 }

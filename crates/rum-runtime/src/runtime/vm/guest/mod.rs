@@ -9,9 +9,9 @@ use super::machine::{Machine, pop, take};
 use super::profile::{End, Turn};
 use crate::runtime::kernel_api::{FrameRootTrace, FrameRootVisitor};
 use crate::runtime::{
-    Attribute, BuiltinFn, EvalError, FunctionSpec, Session, call_items_with_head, expr_as_symbol,
-    is_system_symbol_name, parse_function, substitute_lexical_bindings, substitute_slots,
-    system_expr,
+    ASSOCIATION_INDEX_THRESHOLD, Attribute, BuiltinFn, EvalError, FunctionSpec, Session,
+    call_items_with_head, expr_as_symbol, is_system_symbol_name, parse_function,
+    substitute_lexical_bindings, substitute_slots, system_expr,
 };
 use rum_core::{Atom, Expr, SharedArgs, Symbol};
 use std::collections::BTreeSet;
@@ -239,6 +239,143 @@ fn inert_data_head(expr: &Expr) -> bool {
     )
 }
 
+/// A small `Association` literal whose arguments are already canonical
+/// flat immediate-rule entries with distinct keys, and whose parts all
+/// evaluate to themselves. Such a literal needs neither canonicalization
+/// nor entry-form rendering, so it can be delivered as inert data.
+///
+/// The proof must stay inside `cached_expr_is_evaluation_stable`: a hosted
+/// literal frame rechecks its value through that predicate, so a part the
+/// cache rejects would bounce between the literal fast path and the recheck.
+/// `Key` is therefore not admitted even though `Key[x]` returns itself.
+fn stable_association_literal(session: &mut Session, expr: &Expr) -> bool {
+    let Expr::Call { head, args } = expr else {
+        return false;
+    };
+    let Some(name) = expr_as_symbol(head) else {
+        return false;
+    };
+    if !name.is_system_name("Association") || args.len() > ASSOCIATION_INDEX_THRESHOLD {
+        return false;
+    }
+    let mut pending = vec![expr];
+    while let Some(node) = pending.pop() {
+        match node {
+            Expr::Atom(Atom::Symbol(symbol)) => {
+                if !session.symbol_is_atom_evaluation_stable(symbol) {
+                    return false;
+                }
+            }
+            Expr::Atom(_) => (),
+            Expr::Call { head, args } => {
+                let Some(name) = expr_as_symbol(head) else {
+                    return false;
+                };
+                if !name.is_system()
+                    || !session.symbol_is_atom_evaluation_stable(name)
+                    || !stable_data_attributes_ok(session, name)
+                {
+                    return false;
+                }
+                match name.name() {
+                    "Association" => {
+                        if args.len() > ASSOCIATION_INDEX_THRESHOLD {
+                            return false;
+                        }
+                        for (index, entry) in args.iter().enumerate() {
+                            let Expr::Call { head, args: parts } = entry else {
+                                return false;
+                            };
+                            let Some(rule) = expr_as_symbol(head) else {
+                                return false;
+                            };
+                            if !rule.is_system_name("Rule")
+                                || parts.len() != 2
+                                || !session.symbol_is_atom_evaluation_stable(rule)
+                                || !stable_data_attributes_ok(session, rule)
+                            {
+                                return false;
+                            }
+                            for earlier in &args[..index] {
+                                if let Expr::Call {
+                                    head,
+                                    args: earlier_parts,
+                                } = earlier
+                                {
+                                    if expr_as_symbol(head)
+                                        .is_some_and(|name| name.is_system_name("Rule"))
+                                        && earlier_parts.get(0) == parts.get(0)
+                                    {
+                                        return false;
+                                    }
+                                }
+                            }
+                            pending.extend(parts.iter().rev());
+                        }
+                    }
+                    "List" => {
+                        if session
+                            .cached_builtin_dispatch_spec_for_symbol(&name)
+                            .is_some()
+                            || session.definitions.get(&name).is_some_and(|definition| {
+                                !definition.down_values.is_empty()
+                                    || !definition.sub_values.is_empty()
+                            })
+                        {
+                            return false;
+                        }
+                        pending.extend(args.iter());
+                    }
+                    "Rule" => {
+                        if args.len() != 2 {
+                            return false;
+                        }
+                        pending.extend(args.iter());
+                    }
+                    // The cache checks only a held rule's left-hand side.
+                    "RuleDelayed" => {
+                        if args.len() != 2 {
+                            return false;
+                        }
+                        pending.push(&args[0]);
+                    }
+                    _ => return false,
+                }
+            }
+        }
+    }
+    true
+}
+
+fn flat_canonical_association_args(args: &[Expr]) -> bool {
+    if args.len() > ASSOCIATION_INDEX_THRESHOLD {
+        return false;
+    }
+    for (index, entry) in args.iter().enumerate() {
+        let Expr::Call { head, args: parts } = entry else {
+            return false;
+        };
+        if !(is_system_symbol_name(head, "Rule") || is_system_symbol_name(head, "RuleDelayed"))
+            || parts.len() != 2
+        {
+            return false;
+        }
+        for earlier in &args[..index] {
+            let Expr::Call {
+                args: earlier_parts,
+                ..
+            } = earlier
+            else {
+                return false;
+            };
+            if earlier_parts.get(0) == parts.get(0) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
 pub(in crate::runtime::vm) fn hostable_call_is_stable(session: &mut Session, expr: &Expr) -> bool {
     match expr {
         Expr::Call { head, .. }
@@ -360,7 +497,8 @@ impl Machine {
                     Expr::Atom(Atom::Symbol(name))
                         if session.symbol_is_atom_evaluation_stable(name)
                 )
-                || (inert_data_head(&expr) && hostable_call_is_stable(session, &expr)))
+                || (inert_data_head(&expr) && hostable_call_is_stable(session, &expr))
+                || stable_association_literal(session, &expr))
         {
             self.push_frame(Frame::Literal(Some(expr)));
             return Ok(());
@@ -678,6 +816,23 @@ impl Machine {
             [one] => call_items_with_head(one, &system_expr("List")).unwrap_or(&args),
             many => many,
         };
+        let direct = !matches!(
+            args.as_ref(),
+            [one] if call_items_with_head(one, &system_expr("List")).is_some()
+        );
+        let fast_stable = direct
+            && flat_canonical_association_args(items)
+            && items.iter().all(|entry| match entry {
+                Expr::Call { args: parts, .. } => s.cached_expr_is_evaluation_stable(&parts[0]),
+                _ => false,
+            });
+        if fast_stable {
+            self.values.push(Expr::call_with_shared_args(
+                system_expr("Association"),
+                args,
+            ));
+            return Ok(());
+        }
         let Some(entries) = crate::runtime::parse_association_entry_forms_deep(items) else {
             self.values.push(Expr::call_with_shared_args(
                 system_expr("Association"),
@@ -971,5 +1126,52 @@ mod tests {
         let identity = Symbol::with_identity(SYSTEM_CONTEXT, "Association", 9);
         let _ = admit_system_name(&mut session, identity);
         assert_eq!(text_head_lookups(), 1);
+    }
+
+    #[test]
+    fn canonical_association_literal_fast_path_requires_flat_distinct_stable_entries() {
+        let _entry = crate::runtime::native_stack_guard::NativeStackEntry::enter();
+        let mut session = Session::new();
+        for (source, expected) in [
+            ("<||>", true),
+            ("<|a -> 1, b -> 2|>", true),
+            ("<|a -> <|x -> 1, y -> 2|>, b -> 3|>", true),
+            ("<|a -> {1, 2}|>", true),
+            ("<|a -> (b :> 1 + 2)|>", true),
+            ("<|a -> 1, a -> 2|>", false),
+            ("<|a -> 1 + 2|>", false),
+            ("<|a :> 1|>", false),
+            ("<|Key[k] -> 1|>", false),
+            ("<|a -> Key[k]|>", false),
+            ("<|a -> ((1 + 2) :> 3)|>", false),
+            ("<|a -> Rule[b]|>", false),
+            ("Association[{a -> 1}]", false),
+            ("Association[Rule[a, 1], Rule[a, 2]]", false),
+        ] {
+            let expr = session.lower_text(source).unwrap();
+            assert_eq!(
+                stable_association_literal(&mut session, &expr),
+                expected,
+                "{source}"
+            );
+            if expected {
+                assert!(
+                    session.cached_expr_is_evaluation_stable(&expr),
+                    "hosted literal must also be cache-stable: {source}"
+                );
+            }
+        }
+        session.eval_text("x = 5").unwrap();
+        let dynamic = session.lower_text("<|a -> x|>").unwrap();
+        assert!(!stable_association_literal(&mut session, &dynamic));
+        let wide = format!(
+            "Association[{}]",
+            (1..=17)
+                .map(|i| format!("Rule[k{i}, {i}]"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+        let wide = session.lower_text(&wide).unwrap();
+        assert!(!stable_association_literal(&mut session, &wide));
     }
 }
