@@ -188,6 +188,12 @@ impl Machine {
         {
             return self.general_call(session, name, vec![arg].into(), profile);
         }
+        if unobserved
+            && crate::runtime::expr_is_self_evaluating_atom(&arg)
+            && self.try_guarded_unary_rules(session, name, &arg)?
+        {
+            return Ok(());
+        }
         // A non-compact rule continues this same stage on the scan cursor
         // at the same depth. A terminal miss below has no continuation.
         let mut turn = self.child_profile(profile);
@@ -304,6 +310,184 @@ impl Machine {
         self.values
             .push(Expr::call(Expr::Atom(Atom::Symbol(name)), vec![arg]));
         Ok(())
+    }
+
+    fn literal_comparison_guard(
+        session: &mut Session,
+        expr: &Expr,
+    ) -> Result<Option<bool>, EvalError> {
+        let Expr::Call { head, args } = expr else {
+            return Ok(None);
+        };
+        let Some(name) = crate::runtime::expr_as_symbol(head).copied() else {
+            return Ok(None);
+        };
+        if !name.is_system()
+            || name.identity().is_some()
+            || !matches!(
+                name.name(),
+                "Greater" | "Less" | "GreaterEqual" | "LessEqual" | "Equal" | "Unequal"
+            )
+        {
+            return Ok(None);
+        }
+        let Some(value) = Self::literal_numeric_call(session, name, args)? else {
+            return Ok(None);
+        };
+        Ok(Some(crate::runtime::is_system_symbol_name(&value, "True")))
+    }
+
+    /// Unobserved unary atom calls whose first downvalue rule is guarded:
+    /// match rules in order, evaluate literal comparison guards directly, and
+    /// apply the first surviving rule without a reconstruction turn. Any
+    /// non-comparison guard, broader pattern or compile fallback
+    /// declines untouched to the ordinary compact/general path.
+    fn try_guarded_unary_rules(
+        &mut self,
+        session: &mut Session,
+        name: Symbol,
+        arg: &Expr,
+    ) -> Result<bool, EvalError> {
+        let rule_count = match session.definitions.get(&name) {
+            Some(definition)
+                if definition
+                    .down_values
+                    .first()
+                    .is_some_and(|rule| !rule.guards.is_empty()) =>
+            {
+                definition.down_values.len()
+            }
+            _ => return Ok(false),
+        };
+        for index in 0..rule_count {
+            let parameter;
+            let guard_count;
+            {
+                let Some(rule) = session
+                    .definitions
+                    .get(&name)
+                    .and_then(|definition| definition.down_values.get(index))
+                else {
+                    return Ok(false);
+                };
+                let Ok(pattern) = unary_pattern(&rule.lhs) else {
+                    return Ok(false);
+                };
+                let pattern_parameter = match pattern {
+                    UnaryPattern::Literal(literal) => {
+                        if literal != arg {
+                            continue;
+                        }
+                        None
+                    }
+                    UnaryPattern::Blank {
+                        name: parameter_name,
+                        constraint,
+                    } => {
+                        if !rule.delayed {
+                            return Ok(false);
+                        }
+                        if let Some(constraint) = constraint {
+                            if !crate::runtime::matcher_and_symbols::match_blank(
+                                Some(constraint),
+                                arg,
+                            ) {
+                                continue;
+                            }
+                        }
+                        Some(parameter_name)
+                    }
+                };
+                parameter = pattern_parameter;
+                guard_count = rule.guards.len();
+            }
+            if guard_count != 0 {
+                let mut bindings = SymbolExprMap::with_capacity_and_hasher(1, Default::default());
+                if let Some(parameter) = parameter {
+                    if !crate::runtime::bind_pattern_name(&parameter, arg.clone(), &mut bindings) {
+                        return Ok(false);
+                    }
+                }
+                let mut passed = true;
+                for guard_index in 0..guard_count {
+                    let guard = {
+                        let Some(rule) = session
+                            .definitions
+                            .get(&name)
+                            .and_then(|definition| definition.down_values.get(index))
+                        else {
+                            return Ok(false);
+                        };
+                        let Some(guard) = rule.guards.get(guard_index) else {
+                            return Ok(false);
+                        };
+                        guard.clone()
+                    };
+                    let substituted = crate::runtime::substitute_bindings(&guard, &bindings);
+                    match Self::literal_comparison_guard(session, &substituted)? {
+                        Some(true) => {}
+                        Some(false) => {
+                            passed = false;
+                            break;
+                        }
+                        None => return Ok(false),
+                    }
+                }
+                if !passed {
+                    continue;
+                }
+            }
+            let body = {
+                let Some(rule) = session
+                    .definitions
+                    .get(&name)
+                    .and_then(|definition| definition.down_values.get(index))
+                else {
+                    return Ok(false);
+                };
+                if crate::runtime::expr_is_self_evaluating_atom(&rule.rhs) {
+                    self.values.push(rule.rhs.clone());
+                    return Ok(true);
+                }
+                if let (Some(parameter), Expr::Atom(Atom::Symbol(symbol))) = (parameter, &rule.rhs)
+                {
+                    if symbol == &parameter {
+                        self.values.push(arg.clone());
+                        return Ok(true);
+                    }
+                }
+                let id = self.program.definition(
+                    session,
+                    &rule.lhs,
+                    &rule.rhs,
+                    parameter.map(Parameter::Named),
+                )?;
+                if self.program.definitions[id].instantiate {
+                    return Ok(false);
+                }
+                self.program.definitions[id].body
+            };
+            self.active_evaluations.enter_unary(
+                self.frames.len() + 1,
+                session.evaluation_epoch,
+                name,
+                arg,
+            )?;
+            let locals = if parameter.is_some() {
+                vec![arg.clone()]
+            } else {
+                Vec::new()
+            };
+            let mut code = Code::new(body, self.values.len(), locals, None);
+            code.catch_return = true;
+            self.push_frame(Frame::Code(code));
+            return Ok(true);
+        }
+        self.values.push(Expr::call(
+            Expr::Atom(Atom::Symbol(name)),
+            vec![arg.clone()],
+        ));
+        Ok(true)
     }
 
     pub(super) fn general_call(

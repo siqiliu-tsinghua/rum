@@ -65,6 +65,13 @@ pub(in crate::runtime::vm) fn literal_operands(
     .then_some(args)
 }
 
+pub(in crate::runtime::vm) fn literal_numeric_head(name: &Symbol) -> bool {
+    matches!(
+        name.name(),
+        "Plus" | "Total" | "Greater" | "Less" | "GreaterEqual" | "LessEqual" | "Equal" | "Unequal"
+    )
+}
+
 impl Machine {
     pub(in crate::runtime::vm) fn eager_primitive(
         &mut self,
@@ -117,9 +124,10 @@ impl Machine {
         self.build(s, name, attrs, args, None, profile)
     }
 
-    /// A literal arrow-free arithmetic call in an unobserved canonical
-    /// session: Plus over exact numeric atoms, or Total over a literal list
-    /// of them (which Total reduces through Plus at level one).
+    /// A literal arrow-free arithmetic or comparison call in an unobserved
+    /// canonical session: Plus and comparisons over exact numeric atoms, or
+    /// Total over a literal list of them (which Total reduces through Plus at
+    /// level one).
     pub(in crate::runtime::vm) fn literal_numeric_call(
         s: &mut Session,
         name: Symbol,
@@ -135,6 +143,14 @@ impl Machine {
         };
         match name.name() {
             "Plus" if numeric(args) => {
+                let Some(handler) = super::super::dispatch::canonical_eager_handler(s, name) else {
+                    return Ok(None);
+                };
+                s.invoke_vm_handler(handler, name, args).map(Some)
+            }
+            "Greater" | "Less" | "GreaterEqual" | "LessEqual" | "Equal" | "Unequal"
+                if args.len() >= 2 && numeric(args) =>
+            {
                 let Some(handler) = super::super::dispatch::canonical_eager_handler(s, name) else {
                     return Ok(None);
                 };

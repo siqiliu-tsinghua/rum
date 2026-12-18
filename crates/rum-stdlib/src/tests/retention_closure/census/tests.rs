@@ -858,13 +858,16 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
     // 2026-12-18: PVM17's direct own-value body shortcut adds
     // direct_own_value_atom in vm/guest/definitions.rs and its delivery/entry
     // checks: bodies 565 -> 566, +55 RET002, +3 RET003 edges.
-    assert_eq!(bodies, 566);
+    // 2026-12-19: PVM19's guarded unary literal comparison path adds two
+    // counted bodies in vm/dispatch.rs: bodies 566 -> 568, +63 RET002,
+    // +1 RET001 and +2 RET003 edges.
+    assert_eq!(bodies, 568);
     assert_eq!(
         rejected,
         BTreeMap::from([
-            (Kind::RET001, 29),
-            (Kind::RET002, 5890),
-            (Kind::RET003, 194)
+            (Kind::RET001, 30),
+            (Kind::RET002, 5953),
+            (Kind::RET003, 196)
         ])
     );
 }
@@ -1171,10 +1174,13 @@ fn vm_loop_and_lazy_retention_edges_are_inventoried() {
     // and +2 RET003 edges.
     // 2026-12-19: PVM18 shares the clean dynamic binding update in
     // rearm_known_named: +10 rejected RET002 edges; bodies stays 180.
-    assert_eq!(bodies, 180);
+    // 2026-12-19: PVM19 adds literal comparison completion in
+    // vm/guest/arithmetic.rs and logic/comparison.rs: bodies 180 -> 181,
+    // +9 RET002 and +1 RET003 edges; RET001 stays 22.
+    assert_eq!(bodies, 181);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 22), (Kind::RET002, 1646), (Kind::RET003, 65)])
+        BTreeMap::from([(Kind::RET001, 22), (Kind::RET002, 1655), (Kind::RET003, 66)])
     );
 }
 

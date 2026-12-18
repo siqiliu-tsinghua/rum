@@ -227,6 +227,47 @@ fn eval_comparison_subset(
         return predicate_bool_expr(true);
     }
 
+    if args
+        .iter()
+        .all(|arg| matches!(arg, Expr::Atom(Atom::Integer(_))))
+    {
+        let result = match relation {
+            ComparisonRelation::Equal => args.windows(2).all(|pair| match (&pair[0], &pair[1]) {
+                (Expr::Atom(Atom::Integer(left)), Expr::Atom(Atom::Integer(right))) => {
+                    left == right
+                }
+                _ => false,
+            }),
+            ComparisonRelation::Unequal => {
+                if let [
+                    Expr::Atom(Atom::Integer(left)),
+                    Expr::Atom(Atom::Integer(right)),
+                ] = args
+                {
+                    left != right
+                } else {
+                    let mut seen = HashSet::with_capacity(args.len());
+                    args.iter().all(|arg| match arg {
+                        Expr::Atom(Atom::Integer(value)) => seen.insert(value),
+                        _ => false,
+                    })
+                }
+            }
+            ComparisonRelation::Less
+            | ComparisonRelation::Greater
+            | ComparisonRelation::LessEqual
+            | ComparisonRelation::GreaterEqual => {
+                args.windows(2).all(|pair| match (&pair[0], &pair[1]) {
+                    (Expr::Atom(Atom::Integer(left)), Expr::Atom(Atom::Integer(right))) => {
+                        ordering_satisfies_relation(left.cmp(right), relation)
+                    }
+                    _ => false,
+                })
+            }
+        };
+        return predicate_bool_expr(result);
+    }
+
     if relation == ComparisonRelation::Equal {
         if let Some(result) = reduce_equal_prefix_chain(args) {
             return predicate_bool_expr(result);

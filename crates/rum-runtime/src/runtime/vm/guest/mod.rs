@@ -546,7 +546,7 @@ impl Machine {
             if let Expr::Atom(Atom::Symbol(name)) = head.as_ref() {
                 if name.is_system()
                     && name.identity().is_none()
-                    && matches!(name.name(), "Plus" | "Total")
+                    && arithmetic::literal_numeric_head(name)
                     && !self.program.tracing
                     && self.program.profile.is_none()
                     && session.current_memory_limit.is_none()
@@ -1144,7 +1144,58 @@ pub(in crate::runtime) fn reset_text_head_lookups() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::runtime::{BuiltinSpec, MemoryGrowthContract};
     use rum_core::SYSTEM_CONTEXT;
+
+    fn install_test_comparisons(session: &mut Session) {
+        fn compare(
+            _session: &mut Session,
+            head: &Expr,
+            args: &SharedArgs,
+        ) -> Result<Expr, EvalError> {
+            let name = expr_as_symbol(head).expect("comparison head").name();
+            let values = args
+                .iter()
+                .map(|arg| match arg {
+                    Expr::Atom(Atom::Integer(value)) => {
+                        value.to_string().parse::<i64>().expect("test integer")
+                    }
+                    other => panic!("unexpected comparison operand: {other:?}"),
+                })
+                .collect::<Vec<_>>();
+            let result = match name {
+                "Greater" => values.windows(2).all(|pair| pair[0] > pair[1]),
+                "Less" => values.windows(2).all(|pair| pair[0] < pair[1]),
+                "GreaterEqual" => values.windows(2).all(|pair| pair[0] >= pair[1]),
+                "LessEqual" => values.windows(2).all(|pair| pair[0] <= pair[1]),
+                "Equal" => values.windows(2).all(|pair| pair[0] == pair[1]),
+                "Unequal" => {
+                    let mut seen = std::collections::BTreeSet::new();
+                    values.iter().all(|value| seen.insert(*value))
+                }
+                _ => panic!("unexpected comparison head: {name}"),
+            };
+            Ok(system_expr(if result { "True" } else { "False" }))
+        }
+        for name in [
+            "Greater",
+            "Less",
+            "GreaterEqual",
+            "LessEqual",
+            "Equal",
+            "Unequal",
+        ] {
+            session.register_vm_fixture(
+                BuiltinSpec::ordinary(
+                    name,
+                    "test comparison",
+                    compare,
+                    MemoryGrowthContract::Delegated,
+                )
+                .protected(),
+            );
+        }
+    }
 
     fn plus_args() -> Vec<Expr> {
         let nested = Expr::call(
@@ -1345,11 +1396,21 @@ mod tests {
     fn literal_numeric_call_evaluates_canonical_plus_and_total() {
         let _entry = crate::runtime::native_stack_guard::NativeStackEntry::enter();
         let mut session = Session::new();
+        install_test_comparisons(&mut session);
         for (source, expected) in [
             ("Plus[1, 2, 3]", "6"),
             ("Plus[1/2, 1/3]", "5/6"),
             ("Total[{3, 6}]", "9"),
             ("Total[{}]", "0"),
+            ("Greater[-1, 0]", "False"),
+            ("Greater[1, 0]", "True"),
+            ("Less[1, 2]", "True"),
+            ("GreaterEqual[0, 1]", "False"),
+            ("LessEqual[1, 1]", "True"),
+            ("Equal[1, 1]", "True"),
+            ("Equal[1, 2]", "False"),
+            ("Unequal[1, 2]", "True"),
+            ("Greater[3, 2, 1]", "True"),
         ] {
             let expr = session.lower_text(source).unwrap();
             let (name, args) = numeric_call(&expr);
@@ -1366,6 +1427,11 @@ mod tests {
             "Total[{1, 2}, 2]",
             "Total[1]",
             "Total[{1, {2}}]",
+            "Greater[1, \"a\"]",
+            "Greater[\"a\", \"b\"]",
+            "Greater[1]",
+            "Equal[1, x]",
+            "Unequal[\"a\", \"b\"]",
         ] {
             let expr = session.lower_text(source).unwrap();
             let (name, args) = numeric_call(&expr);
@@ -1381,7 +1447,7 @@ mod tests {
     #[test]
     fn literal_numeric_call_declines_changed_definitions_and_attributes() {
         let _entry = crate::runtime::native_stack_guard::NativeStackEntry::enter();
-        let cases: [(&[&str], &str); 4] = [
+        let cases: [(&[&str], &str); 6] = [
             (
                 &["Unprotect[Plus]", "Plus[a_, b_] := 42", "Protect[Plus]"],
                 "Total[{3, 6}]",
@@ -1402,9 +1468,22 @@ mod tests {
                 ],
                 "Total[{3, 6}]",
             ),
+            (
+                &[
+                    "Unprotect[Greater]",
+                    "Greater[a_, b_] := True",
+                    "Protect[Greater]",
+                ],
+                "Greater[-1, 0]",
+            ),
+            (
+                &["Unprotect[Less]", "SetAttributes[Less, Listable]"],
+                "Less[1, 2]",
+            ),
         ];
         for (setup, source) in cases {
             let mut session = Session::new();
+            install_test_comparisons(&mut session);
             for line in setup {
                 let outcome = session.eval_text(line).unwrap();
                 assert!(
@@ -1428,10 +1507,15 @@ mod tests {
     fn push_expression_evaluates_literal_numeric_calls_without_emitting_blocks() {
         let _entry = crate::runtime::native_stack_guard::NativeStackEntry::enter();
         let mut session = Session::new();
+        install_test_comparisons(&mut session);
         let entry = session.lower_text("Null").unwrap();
         let mut machine = Machine::new(&session, entry).unwrap();
         let blocks = machine.program.blocks.len();
-        for (source, expected) in [("Plus[1, 2, 3]", "6"), ("Total[{3, 6}]", "9")] {
+        for (source, expected) in [
+            ("Plus[1, 2, 3]", "6"),
+            ("Total[{3, 6}]", "9"),
+            ("Greater[-1, 0]", "False"),
+        ] {
             let expr = session.lower_text(source).unwrap();
             let before = machine.values.len();
             machine.push_expression(&mut session, expr, false).unwrap();

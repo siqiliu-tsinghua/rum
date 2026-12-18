@@ -54,6 +54,61 @@ fn test_integer_order(
     }))
 }
 
+fn canonical_guard_test_session() -> Session {
+    fn test_integer_greater(
+        _session: &mut Session,
+        head: &Expr,
+        args: &SharedArgs,
+    ) -> Result<Expr, EvalError> {
+        let args = args.as_ref();
+        test_integer_order(head, args, |left, right| left > right)
+    }
+    let mut session = session_with_test_control_builtins();
+    session.register_vm_fixture(
+        BuiltinSpec::ordinary(
+            "Greater",
+            "Test-local exact-integer comparison.",
+            test_integer_greater,
+            MemoryGrowthContract::NonAmplifying,
+        )
+        .protected(),
+    );
+    session
+}
+
+#[test]
+fn guarded_unary_literal_comparison_guards_match_decline_and_fall_back() {
+    let mut session = canonical_guard_test_session();
+    session.eval_text("f[x_Integer] := x + 1 /; x > 0").unwrap();
+    session.eval_text("f[x_] := x").unwrap();
+    session.eval_text("g[x_] := x^2 /; x > 0").unwrap();
+
+    assert_eq!(session.eval_text("f[3]").unwrap().value.to_string(), "4");
+    assert_eq!(session.eval_text("f[0]").unwrap().value.to_string(), "0");
+    assert_eq!(session.eval_text("f[-1]").unwrap().value.to_string(), "-1");
+    assert_eq!(session.eval_text("g[3]").unwrap().value.to_string(), "9");
+    assert_eq!(session.eval_text("g[0]").unwrap().value.to_string(), "g[0]");
+    assert_eq!(
+        session.eval_text("g[-3]").unwrap().value.to_string(),
+        "g[-3]"
+    );
+}
+
+#[test]
+fn guarded_unary_comparison_falls_back_for_nested_and_user_guards() {
+    let mut session = canonical_guard_test_session();
+    session.eval_text("h[x_] := x + 10 /; x + 1 > 0").unwrap();
+    session.eval_text("h[x_] := x").unwrap();
+    assert_eq!(session.eval_text("h[0]").unwrap().value.to_string(), "10");
+    assert_eq!(session.eval_text("h[-1]").unwrap().value.to_string(), "-1");
+
+    session.eval_text("myPos[x_] := x > 0").unwrap();
+    session.eval_text("p[x_] := x + 1 /; myPos[x]").unwrap();
+    session.eval_text("p[x_] := x").unwrap();
+    assert_eq!(session.eval_text("p[1]").unwrap().value.to_string(), "2");
+    assert_eq!(session.eval_text("p[-1]").unwrap().value.to_string(), "-1");
+}
+
 #[test]
 fn delayed_downvalue_rhs_guard_accepts_or_declines_without_messages() {
     let mut session = guard_test_session();
