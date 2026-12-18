@@ -474,6 +474,44 @@ release notes are in `CHANGELOG.md`.
   +25.49%), all-label -10.59% (PVM15 -11.25%); candidate1 panel cleaner
   (-11.57%, zero >2x). Records: `.temp/vm-perf/pvm-gate16/`,
   `.temp/vm-perf/panel/pvm16-r*`, `.temp/vm-perf/cg/pvm16-*`.
+- 2026-12-18: direct own-value `Do` bodies landed at `d73a274b` (14 files):
+  `guest/definitions.rs` `direct_own_value_atom` admits unobserved non-system
+  symbols with immediate self-evaluating atom own values and no guards,
+  delays, dynamic bindings, stubs or removals; `scope/mod.rs` hosts symbol
+  iterator bodies; `iteration/vm.rs` adds `stored_symbol_body`,
+  `hosts_symbol_body`, `counted_symbol_trip_due`, `named_symbol_trip_due`,
+  `rearm_symbol_named` and `Binding::rebind_clean`; `eval_core/symbol.rs`
+  adds `replace_dynamic_own_value_binding`; `machine/run.rs` delivers direct
+  own values, revalidates each trip and adds `CountedOwn`/`NamedOwn` interior
+  rearming. Four new tests (`iterator_body/own_value_body.rs`) cover counted/
+  named in-place trips, mutation fallback, ordinary-path declines and named
+  binding updates/restoration. Derived pins refreshed: dynamic-scope bodies
+  565->566 (RET001 29 unchanged, RET002 5835->5890, RET003 191->194);
+  loop/lazy bodies 174->180 (RET001 22 unchanged, RET002 1587->1636, RET003
+  63->65); ownership captures 3835 unchanged (line shifts), macros
+  3638->3642, attributes 2368 unchanged, storage 206 and host_payloads 91
+  unchanged; LP01 stamps `vm/scope/mod.rs:938@fnv1a64:629eb8e5cdf3932f` (30
+  rows) and `vm/guest/mod.rs:770@fnv1a64:d810bff7439022a9` (55 rows);
+  typed-slot stage receipts `Machine::run` ordinals 228/256/233 ->
+  241/269/246. Gate PVM17 (1 h 02 min; third run, first failed typed-slot
+  ordinals, second a host thread-stack placement flake that passed 5/5
+  serial reruns): format, workspace 4,725/0/67 (74 targets, D3 name review
+  clean), shape runtime 98/0, slots 11/0/1 and std 67/0 in both configs,
+  post_oracle 532/532 in both hash configs with LP01 858/858 in all five
+  modes, images green. Default CLI sha256
+  `d6ea2675b45fcdfd9e483bd4e013358d49b7d8d37e0793ece8ad4ecd0fc12b81`;
+  `.text` `a6be8902c3f90956d38e855739ba4f5c9f7bbe997c2d2b5bb5b983521652ca38`
+  9,630,928 B; `.rodata`
+  `d741028173d6a42d47bf6161e3d67acc80b3a92739eb4dfb36d713cc2a90cb92`
+  393,228 B. Callgrind symbol-ownvalue-read: PVM16 82,278,129 -> PVM17
+  28,893,291 Ir (-64.88%; pinned walker 61,781,954, -53.23%). Panel: final
+  rounds -11.07/-11.39/-11.69%, zero label medians >2x, max pair +40.41%
+  loop-empty r2; persistent symbol-ownvalue-read -55.35% (PVM16 +20.68%,
+  shift -76.03 pp), all-label -11.15% (PVM16 -10.59%); untouched drifts up
+  to -37.11 pp association positional read and +16.39 pp do-count-null.
+  Records: `.temp/vm-perf/pvm-gate17c/` (failed attempts
+  `pvm-gate17-failed/`, `pvm-gate17b-failed/`), `.temp/vm-perf/panel/pvm17-r*`,
+  `.temp/vm-perf/cg/pvm17-*`.
 
 ## Active line — suspension VM, route B (ruled 2026-12-01)
 
