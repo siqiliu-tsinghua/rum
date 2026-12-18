@@ -692,6 +692,8 @@ UnknownConstruct	crates/rum-runtime/src/runtime/kernel_data/control_data/branchi
 UnknownConstruct	crates/rum-runtime/src/runtime/kernel_data/control_data/branching_loops/iteration/table_fast_path.rs	228	45	closure captures: |symbol| (capture types/modes unresolved)
 UnknownConstruct	crates/rum-runtime/src/runtime/kernel_data/control_data/branching_loops/iteration/vm.rs	97	45	closure captures: |a| (capture types/modes unresolved)
 UnknownConstruct	crates/rum-runtime/src/runtime/kernel_data/control_data/branching_loops/iteration/vm.rs	261	22	closure captures: |a| (capture types/modes unresolved)
+UnknownConstruct	crates/rum-runtime/src/runtime/kernel_data/control_data/branching_loops/iteration/vm.rs	384	40	closure captures: |_| (capture types/modes unresolved)
+UnknownConstruct	crates/rum-runtime/src/runtime/kernel_data/control_data/branching_loops/iteration/vm.rs	385	29	closure captures: |pending : & Pending , index : usize| (capture types/modes unresolved)
 UnknownConstruct	crates/rum-runtime/src/runtime/kernel_data/control_data/branching_loops/iteration_aggregate.rs	276	31	closure captures: || (capture types/modes unresolved)
 UnknownConstruct	crates/rum-runtime/src/runtime/kernel_data/control_data/branching_loops/iteration_aggregate.rs	302	14	closure captures: || (capture types/modes unresolved)
 UnknownConstruct	crates/rum-runtime/src/runtime/kernel_data/control_data/branching_loops/iteration_aggregate.rs	323	14	closure captures: || (capture types/modes unresolved)

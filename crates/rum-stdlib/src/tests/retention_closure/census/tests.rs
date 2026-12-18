@@ -1169,10 +1169,12 @@ fn vm_loop_and_lazy_retention_edges_are_inventoried() {
     // hosts_symbol_body, counted/named_symbol_trip_due, rearm_symbol_named and
     // Binding::rebind_clean in iteration/vm.rs: bodies 174 -> 180, +49 RET002
     // and +2 RET003 edges.
+    // 2026-12-19: PVM18 shares the clean dynamic binding update in
+    // rearm_known_named: +10 rejected RET002 edges; bodies stays 180.
     assert_eq!(bodies, 180);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 22), (Kind::RET002, 1636), (Kind::RET003, 65)])
+        BTreeMap::from([(Kind::RET001, 22), (Kind::RET002, 1646), (Kind::RET003, 65)])
     );
 }
 

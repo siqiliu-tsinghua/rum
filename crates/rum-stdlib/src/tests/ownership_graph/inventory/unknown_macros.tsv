@@ -521,7 +521,7 @@ UnknownConstruct	crates/rum-runtime/src/runtime/kernel_data/control_data/branchi
 UnknownConstruct	crates/rum-runtime/src/runtime/kernel_data/control_data/branching_loops/iteration/vm.rs	261	26	unexpanded macro matches! (ends at 261:94)
 UnknownConstruct	crates/rum-runtime/src/runtime/kernel_data/control_data/branching_loops/iteration/vm.rs	270	9	unexpanded macro matches! (ends at 273:10)
 UnknownConstruct	crates/rum-runtime/src/runtime/kernel_data/control_data/branching_loops/iteration/vm.rs	302	9	unexpanded macro matches! (ends at 302:41)
-UnknownConstruct	crates/rum-runtime/src/runtime/kernel_data/control_data/branching_loops/iteration/vm.rs	402	56	unexpanded macro format! (ends at 402:90)
+UnknownConstruct	crates/rum-runtime/src/runtime/kernel_data/control_data/branching_loops/iteration/vm.rs	430	56	unexpanded macro format! (ends at 430:90)
 UnknownConstruct	crates/rum-runtime/src/runtime/kernel_data/control_data/branching_loops/iteration_aggregate.rs	69	17	unexpanded macro format! (ends at 69:79)
 UnknownConstruct	crates/rum-runtime/src/runtime/kernel_data/control_data/branching_loops/iteration_aggregate.rs	83	25	unexpanded macro crate :: resume_or_suspend! (ends at 91:10)
 UnknownConstruct	crates/rum-runtime/src/runtime/kernel_data/control_data/branching_loops/iteration_aggregate.rs	166	21	unexpanded macro crate :: resume_or_suspend! (ends at 166:120)
