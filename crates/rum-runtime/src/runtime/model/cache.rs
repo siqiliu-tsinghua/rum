@@ -76,6 +76,75 @@ impl Hasher for RuntimeCacheHasher {
     }
 }
 
+/// Mixing Fx-style hasher for scratch maps keyed by arbitrary expressions;
+/// unlike `RuntimeCacheHasher::write_u64`, every word feeds the running state.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ExprCacheHasher(u64);
+
+impl ExprCacheHasher {
+    #[inline]
+    fn add(&mut self, word: u64) {
+        self.0 = (self.0.rotate_left(5) ^ word).wrapping_mul(0x517c_c1b7_2722_0a95);
+    }
+}
+
+impl Hasher for ExprCacheHasher {
+    #[inline]
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    #[inline]
+    fn write(&mut self, mut bytes: &[u8]) {
+        while let [a, b, c, d, e, f, g, h, rest @ ..] = bytes {
+            self.add(u64::from_ne_bytes([*a, *b, *c, *d, *e, *f, *g, *h]));
+            bytes = rest;
+        }
+        while let [a, b, c, d, rest @ ..] = bytes {
+            self.add(u64::from(u32::from_ne_bytes([*a, *b, *c, *d])));
+            bytes = rest;
+        }
+        while let [a, b, rest @ ..] = bytes {
+            self.add(u64::from(u16::from_ne_bytes([*a, *b])));
+            bytes = rest;
+        }
+        if let [byte, ..] = bytes {
+            self.add(u64::from(*byte));
+        }
+    }
+
+    #[inline]
+    fn write_u8(&mut self, value: u8) {
+        self.add(u64::from(value));
+    }
+
+    #[inline]
+    fn write_u16(&mut self, value: u16) {
+        self.add(u64::from(value));
+    }
+
+    #[inline]
+    fn write_u32(&mut self, value: u32) {
+        self.add(u64::from(value));
+    }
+
+    #[inline]
+    fn write_u64(&mut self, value: u64) {
+        self.add(value);
+    }
+
+    #[inline]
+    fn write_usize(&mut self, value: usize) {
+        self.add(value as u64);
+    }
+}
+
+pub(in crate::runtime) type ExprIndexMap =
+    HashMap<Expr, usize, BuildHasherDefault<ExprCacheHasher>>;
+
+pub(in crate::runtime) type ExprSet =
+    std::collections::HashSet<Expr, BuildHasherDefault<ExprCacheHasher>>;
+
 pub(in crate::runtime) type CallStabilityCache =
     HashMap<CallStabilityCacheKey, CallStabilityCacheEntry, BuildHasherDefault<RuntimeCacheHasher>>;
 

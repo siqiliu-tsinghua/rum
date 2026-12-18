@@ -17,9 +17,9 @@ pub(super) use cache::{
     ASSOCIATION_LOOKUP_CACHE_MAX_KEYS, ASSOCIATION_LOOKUP_INDEX_THRESHOLD, AssociationLookupCache,
     AssociationLookupCacheProbe, AssociationWriteIndex, AttributeMap, AttributeSetCache,
     BuiltinDispatchSpecCache, BuiltinSpecMap, CallEffectCacheEntry, CallStabilityCache,
-    CallStabilityCacheEntry, CallStabilityCacheKey, DefinitionMap, StabilityBloom,
-    SymbolCallEffectCache, SymbolCallEffectKey, SymbolCountMap, SymbolSet, SymbolStabilityCache,
-    SymbolStabilityCacheEntry,
+    CallStabilityCacheEntry, CallStabilityCacheKey, DefinitionMap, ExprIndexMap, ExprSet,
+    StabilityBloom, SymbolCallEffectCache, SymbolCallEffectKey, SymbolCountMap, SymbolSet,
+    SymbolStabilityCache, SymbolStabilityCacheEntry,
 };
 pub use cache::{RuntimeCacheHasher, SymbolExprMap};
 pub use config::{ResourceLimits, SessionConfig};

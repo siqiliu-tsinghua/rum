@@ -1,5 +1,5 @@
 use super::*;
-use std::collections::HashSet;
+use crate::runtime::model::ExprSet;
 
 mod association_tail;
 
@@ -326,7 +326,7 @@ impl Session {
     ) -> (bool, StabilityBloom) {
         let mut linear_keys: Vec<Expr> =
             Vec::with_capacity(args.len().min(ASSOCIATION_INDEX_THRESHOLD + 1));
-        let mut indexed_keys: Option<HashSet<Expr>> = None;
+        let mut indexed_keys: Option<ExprSet> = None;
         for arg in args {
             let Some(entry) = parse_association_entry_form(arg) else {
                 return (false, bloom);
@@ -342,7 +342,8 @@ impl Session {
                 }
                 linear_keys.push(entry.key);
                 if linear_keys.len() > ASSOCIATION_INDEX_THRESHOLD {
-                    let mut keys = HashSet::with_capacity(args.len());
+                    let mut keys =
+                        ExprSet::with_capacity_and_hasher(args.len(), Default::default());
                     keys.extend(linear_keys.drain(..));
                     indexed_keys = Some(keys);
                 }

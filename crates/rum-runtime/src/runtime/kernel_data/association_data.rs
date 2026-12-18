@@ -7,8 +7,8 @@ use crate::runtime::kernel_api::slot_witness;
 use crate::runtime::kernel_api::{
     AccumulatorChain, AccumulatorChainNode, FrameRootTrace, FrameRootVisitor,
 };
+use crate::runtime::model::ExprIndexMap;
 use crate::runtime::native_stack_guard::{NativeStackDepth, run_with_native_stack_guard};
-use std::collections::HashMap;
 use std::sync::Arc;
 
 pub(in crate::runtime) const ASSOCIATION_INDEX_THRESHOLD: usize = 16;
@@ -196,7 +196,7 @@ pub fn list_items(expr: &Expr) -> Option<&[Expr]> {
 
 fn canonicalize_association_entries(entries: Vec<(Expr, Expr)>) -> Vec<(Expr, Expr)> {
     let mut canonical: Vec<(Expr, Expr)> = Vec::new();
-    let mut indexed_keys: Option<HashMap<Expr, usize>> = None;
+    let mut indexed_keys: Option<ExprIndexMap> = None;
     let entry_count = entries.len();
 
     for (key, value) in entries {
@@ -218,7 +218,8 @@ fn canonicalize_association_entries(entries: Vec<(Expr, Expr)>) -> Vec<(Expr, Ex
         } else {
             canonical.push((key, value));
             if canonical.len() > ASSOCIATION_INDEX_THRESHOLD {
-                let mut key_indices = HashMap::with_capacity(entry_count);
+                let mut key_indices =
+                    ExprIndexMap::with_capacity_and_hasher(entry_count, Default::default());
                 key_indices.extend(
                     canonical
                         .iter()
@@ -331,7 +332,7 @@ fn canonicalize_association_entry_forms(
     entries: Vec<AssociationEntryForm>,
 ) -> Vec<AssociationEntryForm> {
     let mut canonical: Vec<AssociationEntryForm> = Vec::new();
-    let mut indexed_keys: Option<HashMap<Expr, usize>> = None;
+    let mut indexed_keys: Option<ExprIndexMap> = None;
     let entry_count = entries.len();
 
     for entry in entries {
@@ -353,7 +354,8 @@ fn canonicalize_association_entry_forms(
         } else {
             canonical.push(entry);
             if canonical.len() > ASSOCIATION_INDEX_THRESHOLD {
-                let mut key_indices = HashMap::with_capacity(entry_count);
+                let mut key_indices =
+                    ExprIndexMap::with_capacity_and_hasher(entry_count, Default::default());
                 key_indices.extend(
                     canonical
                         .iter()

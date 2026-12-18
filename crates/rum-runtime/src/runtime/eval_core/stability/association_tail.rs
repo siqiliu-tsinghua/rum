@@ -2,6 +2,7 @@ use super::*;
 use crate::runtime::evaluation_cache::stability::{
     AssociationCallCacheMiss, AssociationCallCacheStart,
 };
+use std::collections::HashSet;
 
 #[cfg(test)]
 use std::cell::Cell;
