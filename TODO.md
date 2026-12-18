@@ -443,6 +443,37 @@ release notes are in `CHANGELOG.md`.
   replace-wide-no-match -96.82% (PVM14 +33.83%), all-label median -11.25%
   (PVM14 -11.28%). Records: `.temp/vm-perf/pvm-gate15/`,
   `.temp/vm-perf/panel/pvm15-r*`, `.temp/vm-perf/cg/pvm15-*`.
+- 2026-12-18: `stringreplace-single-literal-unguarded` landed at `25386b78`
+  (4 files): `strings/patterns/vm.rs` adds single-exact-literal direct
+  matching and `scan_after_all_rules_failed`, which finds the next match
+  by first-character search, copies unmatched runs with one extend, and
+  starts replacement output directly under the 1,024-char budget; tail
+  matches finish directly for non-overlapping (or one-character
+  Overlapping) literals while longer Overlapping literals keep trailing
+  scan semantics. Four new tests cover Unicode/tail copy, false candidate
+  chars, limit/end finish and Overlapping tail. Derived pins refreshed:
+  reconstruction/comparison bodies 229->231 (RET001 44 and RET003 85
+  unchanged, RET002 3103->3157); all other census frontiers, compiler
+  oracle contexts 298 (exact 413 agreements), option receivers 431 and
+  LP01 stamps unchanged; ownership captures 3833->3835, macros
+  3637->3638, attributes 2368 unchanged, storage 206 and host_payloads 91
+  unchanged. Gate PVM16 (1 h 08 min): format, workspace 4,721/0/67 (74
+  targets, D3 name review clean), shape runtime 98/0, slots 11/0/1 and
+  std 67/0 in both configs, post_oracle 532/532 in both hash configs with
+  LP01 858/858 in all five modes, images green. Default CLI sha256
+  `6c48b32f04f8c3829bdad3d64a6e9321f503734ad2df355e3d986a26553c0f42`;
+  `.text` `254fe3e1694120fc80490b7833fad22dff29d4f926e1d710caf3a1fbb23b956a`
+  9,626,288 B; `.rodata`
+  `23168ea31844656842b95cd8c0e22bbadac02ecb26f95ed776655c7fc09ee745`
+  393,196 B. Callgrind stringreplace-single-literal-unguarded: PVM15
+  125,365,351 -> PVM16 91,358,365 Ir (-27.13%; pinned walker 105,040,301,
+  -13.03%). Panel: final rounds -9.57/-10.59/-11.19%, zero label medians
+  >2x, one untouched-control pair >2x (+284.43% set-part-fixed100-len100
+  r1, round median +2.03%) and large untouched shifts (up to +39.75 pp),
+  persistent stringreplace-single-literal-unguarded -10.83% (PVM15
+  +25.49%), all-label -10.59% (PVM15 -11.25%); candidate1 panel cleaner
+  (-11.57%, zero >2x). Records: `.temp/vm-perf/pvm-gate16/`,
+  `.temp/vm-perf/panel/pvm16-r*`, `.temp/vm-perf/cg/pvm16-*`.
 
 ## Active line — suspension VM, route B (ruled 2026-12-01)
 
