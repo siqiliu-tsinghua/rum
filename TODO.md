@@ -379,6 +379,42 @@ release notes are in `CHANGELOG.md`.
   -22.69% (PVM12 +30.04%), module-local -29.62% (PVM12 +2.98%), all-label
   median -9.18% (PVM12 -12.01%). Records: `.temp/vm-perf/pvm-gate13b/`,
   `.temp/vm-perf/panel/pvm13-r*`, `.temp/vm-perf/cg/pvm13-*`.
+- 2026-12-18: `merge-nested-small` landed at `17ad65a1` (8 files):
+  `canonical_eager_handler` returns an ordinary builtin handler only when
+  definitions, attribute drift, route replacement, capability refusal and
+  ValueQ trial all leave it canonical; `literal_numeric_call` evaluates
+  system `Plus` over numeric atoms and `Total` over one literal numeric
+  `List` (proving canonical List attributes, stability, no definitions
+  and no builtin dispatch) via the canonical Plus handler;
+  `push_expression` pushes these values in unobserved modes with
+  `evaluation_pass_limit > 1` without emitting temporary blocks. Tests
+  cover canonical results, decline cases and zero emitted blocks. Derived
+  pins refreshed: profile anchor `vm/bytecode.rs:151`; production
+  options/VM frontier 2327 unchanged; prepared bodies 74 unchanged;
+  dynamic-scope bodies 564->565 (RET001 29 unchanged, RET002 5799->5835,
+  RET003 190->191); loop/lazy bodies 173->174 (RET001 22 and RET003 63
+  unchanged, RET002 1556->1587); compiler oracle constructor contexts 298
+  unchanged (300 with clone returns; fresh exact 413 agreements, 0
+  disagreements); option receivers 431 unchanged; ownership captures
+  3829->3832, macros 3633->3635, attributes 2368 unchanged, storage 206
+  and host_payloads 91 unchanged; LP01 stamp
+  `vm/guest/mod.rs:770@fnv1a64:5c7b031baf67896e` (55 rows), prepared
+  literal stamp unchanged. Gate PVM14 (1 h 17 min): format, workspace
+  4,715/0/67 (74 targets, D3 name review clean), shape runtime 98/0,
+  slots 11/0/1 and std 67/0 in both configs, post_oracle 532/532 in both
+  hash configs with LP01 858/858 in all five modes, images green. Default
+  CLI sha256
+  `3a0594a7917ba5036911d1c2d109c4ee1dee01d021bd65659c0f5a5ed375b8be`;
+  `.text` `485e3ea9e3a4624dc02c655afcee54fa16e3bc44d2a28bcbc11ec1fbf56aba1c`
+  9,624,448 B; `.rodata`
+  `b077b3e7a1b417cc20bef0d4d768b133da86f1139569050f5f1bd87fcc5e86f9`
+  393,196 B. Callgrind merge-nested-small: PVM13 301,857,356 -> PVM14
+  203,064,239 Ir (-32.73%; pinned walker 237,506,339, -14.50%). Panel:
+  three fresh 120-label rounds against the pinned walker medians
+  -12.33/-10.92/-10.92%, zero label medians >2x; persistent
+  merge-nested-small -15.41% (PVM13 +31.04%), all-label median -11.28%
+  (PVM13 -9.18%). Records: `.temp/vm-perf/pvm-gate14/`,
+  `.temp/vm-perf/panel/pvm14-r*`, `.temp/vm-perf/cg/pvm14-*`.
 
 ## Active line — suspension VM, route B (ruled 2026-12-01)
 
