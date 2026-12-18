@@ -299,6 +299,15 @@ impl Reconstruction {
                 }
             }
             Task::Visit(expr, level) => {
+                if r.finish_resident_unchanged(s, program, &expr, level) {
+                    r.completed.push((expr, false));
+                    #[cfg(test)]
+                    {
+                        s.rewrite_rebuilds_elided += 1;
+                        resident::note_shortcut();
+                    }
+                    return Ok(());
+                }
                 if r.levels.is_none_or(|spec| {
                     spec.matches(level, Session::vm_replace_depth(&expr, r.heads))
                 }) {

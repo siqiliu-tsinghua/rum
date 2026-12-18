@@ -57,6 +57,73 @@ impl Rewrite {
         matches!(self.domain, Domain::Qualified)
     }
 
+    /// A qualified Replace proved the rule is one exact non-system symbol
+    /// over a flat list of small integers, so no level-one leaf can match.
+    /// In an unobserved session the root visit completes unchanged without
+    /// staging a leaf visit and scan for every element.
+    pub(in crate::runtime::vm::reconstruct) fn finish_resident_unchanged(
+        &self,
+        s: &Session,
+        p: &Program,
+        expr: &Expr,
+        level: usize,
+    ) -> bool {
+        if level != 0
+            || !matches!(self.domain, Domain::Qualified)
+            || self.source != RuleApplicationSource::Replace
+            || self.heads
+            || self.levels != Some(CasesLevelSpec::exact(1))
+            || self.rules.len() != 1
+        {
+            return false;
+        }
+        #[cfg(test)]
+        if crate::runtime::vm::machine::probe::observing_turns()
+            || crate::runtime::vm::machine::probe::POLL_HOOK
+                .get()
+                .is_some()
+        {
+            return false;
+        }
+        if !unobserved(p, s) {
+            return false;
+        }
+        let Expr::Call { head, args: xs } = expr else {
+            return false;
+        };
+        let Some(list) = expr_as_symbol(head) else {
+            return false;
+        };
+        if !list.is_system_name("List")
+            || !bare(s, list)
+            || s.attribute_set_for_symbol(list) != default_system_attribute_set(list)
+            || s.builtin_dispatch_spec_for_symbol(list)
+                .is_some_and(|spec| spec.handler.is_some())
+            || !(1..=4096).contains(&xs.len())
+            || !xs.iter().all(small)
+        {
+            return false;
+        }
+        let rule = &self.rules[0];
+        let Expr::Atom(Atom::Symbol(key)) = &rule.lhs else {
+            return false;
+        };
+        if key.is_system()
+            || rule.delayed
+            || !rule.guards.is_empty()
+            || !small(&rule.rhs)
+            || !matches!(&rule.matcher, MatcherNode::Exact(e) if expr_as_symbol(e) == Some(key))
+            || !bare(s, key)
+            || !s.attribute_set_for_symbol(key).is_empty()
+            || s.builtin_dispatch_spec_for_symbol(key).is_some()
+            || !standard(s, &Symbol::system("Replace"))
+            || !standard(s, &Symbol::system("Rule"))
+        {
+            return false;
+        }
+        true
+    }
+
     pub(super) fn qualify_resident(
         &mut self,
         s: &Session,
@@ -172,6 +239,11 @@ impl Reconstruction {
         }
         true
     }
+}
+
+#[cfg(test)]
+pub(super) fn note_shortcut() {
+    tests::note_shortcut();
 }
 
 #[cfg(test)]
