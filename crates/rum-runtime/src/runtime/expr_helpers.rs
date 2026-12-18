@@ -71,7 +71,10 @@ pub fn expr_as_string_list(expr: &Expr) -> Option<Vec<String>> {
 
 pub fn expr_as_non_negative_usize(expr: &Expr) -> Option<usize> {
     match expr {
-        Expr::Atom(Atom::Integer(value)) => value.to_bigint().to_string().parse::<usize>().ok(),
+        Expr::Atom(Atom::Integer(rum_core::IntValue::Small(value))) => usize::try_from(*value).ok(),
+        Expr::Atom(Atom::Integer(rum_core::IntValue::Big(value))) => {
+            usize::try_from(value.as_ref()).ok()
+        }
         _ => None,
     }
 }
@@ -82,7 +85,10 @@ pub fn is_negative_one_expr(expr: &Expr) -> bool {
 
 pub fn expr_as_signed_isize(expr: &Expr) -> Option<isize> {
     match expr {
-        Expr::Atom(Atom::Integer(value)) => value.to_bigint().to_string().parse::<isize>().ok(),
+        Expr::Atom(Atom::Integer(rum_core::IntValue::Small(value))) => isize::try_from(*value).ok(),
+        Expr::Atom(Atom::Integer(rum_core::IntValue::Big(value))) => {
+            isize::try_from(value.as_ref()).ok()
+        }
         Expr::Call { head, args } if is_system_symbol_name(head, "Times") && args.len() == 2 => {
             if is_negative_one_expr(&args[0]) {
                 expr_as_non_negative_usize(&args[1])
@@ -97,5 +103,64 @@ pub fn expr_as_signed_isize(expr: &Expr) -> Option<isize> {
             }
         }
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rum_core::BigInt;
+
+    #[test]
+    fn integer_expr_conversions_use_numeric_ranges() {
+        assert_eq!(expr_as_non_negative_usize(&Expr::small_integer(0)), Some(0));
+        assert_eq!(expr_as_non_negative_usize(&Expr::small_integer(5)), Some(5));
+        assert_eq!(expr_as_non_negative_usize(&Expr::small_integer(-1)), None);
+        assert_eq!(
+            expr_as_non_negative_usize(&Expr::integer(BigInt::from(usize::MAX))),
+            Some(usize::MAX)
+        );
+        assert_eq!(
+            expr_as_non_negative_usize(&Expr::integer(BigInt::from(usize::MAX) + 1)),
+            None
+        );
+        assert_eq!(
+            expr_as_non_negative_usize(&Expr::integer(BigInt::from(-1))),
+            None
+        );
+
+        assert_eq!(expr_as_signed_isize(&Expr::small_integer(-3)), Some(-3));
+        assert_eq!(expr_as_signed_isize(&Expr::small_integer(0)), Some(0));
+        assert_eq!(
+            expr_as_signed_isize(&Expr::integer(BigInt::from(isize::MAX))),
+            Some(isize::MAX)
+        );
+        assert_eq!(
+            expr_as_signed_isize(&Expr::integer(BigInt::from(isize::MIN))),
+            Some(isize::MIN)
+        );
+        assert_eq!(
+            expr_as_signed_isize(&Expr::integer(BigInt::from(isize::MAX) + 1)),
+            None
+        );
+        assert_eq!(
+            expr_as_signed_isize(&Expr::integer(BigInt::from(isize::MIN) - 1)),
+            None
+        );
+
+        let negative =
+            |value: Expr| Expr::call(system_expr("Times"), vec![Expr::small_integer(-1), value]);
+        assert_eq!(
+            expr_as_signed_isize(&negative(Expr::small_integer(7))),
+            Some(-7)
+        );
+        assert_eq!(
+            expr_as_signed_isize(&negative(Expr::integer(BigInt::from(usize::MAX)))),
+            None
+        );
+        assert_eq!(
+            expr_as_signed_isize(&negative(Expr::integer(BigInt::from(-1)))),
+            None
+        );
     }
 }

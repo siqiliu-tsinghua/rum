@@ -155,6 +155,73 @@ fn set_positional_part_direct_path_keeps_spine_identity_and_leaves_proofs_evicte
 }
 
 #[test]
+fn set_positional_part_direct_path_stays_available_with_active_upvalues() {
+    let mut session = session_with_test_control_builtins();
+    let target = Symbol::new(GLOBAL_CONTEXT, "upvaluePartOwner");
+    session
+        .eval_text(
+            "upvaluePartOwner = {{1, 2}, {3, 4}}; \
+             upvalueTag /: upvalueHead[upvalueTag] := 1",
+        )
+        .unwrap();
+    assert!(session.has_up_value_definitions);
+    let (cache_keys, before) = seed_plain_list_path_stability(&mut session, &target, &[0, 1]);
+
+    let outcome = session.eval_text("upvaluePartOwner[[1, 2]] = 9").unwrap();
+    assert_eq!(outcome.value.to_string(), "9");
+    assert!(outcome.messages.is_empty());
+    let (_, after) = definition_plain_list_path(&session, &target, &[0, 1]);
+    assert_eq!(
+        after, before,
+        "unrelated active upvalues must not force the copying rebuild"
+    );
+    assert!(
+        cache_keys
+            .iter()
+            .all(|key| !session.call_stability_cache.contains_key(key)),
+        "changed root-through-parent calls must remain evicted"
+    );
+    assert_eq!(
+        session
+            .eval_text("upvaluePartOwner")
+            .unwrap()
+            .value
+            .to_string(),
+        "List[List[1, 9], List[3, 4]]"
+    );
+}
+
+#[test]
+fn set_positional_part_direct_path_preserves_later_list_upvalue_application() {
+    let mut session = session_with_test_control_builtins();
+    let outcome = session
+        .eval_text(
+            "partOwner = {u, 0}; u /: List[u, 1] := transformed; \
+             partOwner[[2]] = 1; {partOwner, u}",
+        )
+        .unwrap();
+    assert_eq!(outcome.value.to_string(), "List[transformed, u]");
+    assert!(outcome.messages.is_empty());
+}
+
+#[test]
+fn set_positional_part_direct_path_under_upvalues_preserves_aliases() {
+    let mut session = session_with_test_control_builtins();
+    let outcome = session
+        .eval_text(
+            "upvalueAliasOwner = {{1}, {2}}; upvalueAlias = upvalueAliasOwner; \
+             otherTag /: otherHead[otherTag] := 1; \
+             upvalueAliasOwner[[1, 1]] = 9; {upvalueAliasOwner, upvalueAlias}",
+        )
+        .unwrap();
+    assert_eq!(
+        outcome.value.to_string(),
+        "List[List[List[9], List[2]], List[List[1], List[2]]]"
+    );
+    assert!(outcome.messages.is_empty());
+}
+
+#[test]
 fn set_positional_part_cow_preserves_a_root_alias() {
     let mut session = session_with_test_control_builtins();
     let outcome = session

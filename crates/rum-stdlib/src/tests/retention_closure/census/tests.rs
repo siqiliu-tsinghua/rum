@@ -490,16 +490,19 @@ fn baseline(source: &Source) {
     // 2026-12-18: PVM13's LocalEval instruction, held-instantiation fast path,
     // direct dynamic Set RHS, module reclaim fast path and dollar-name scan
     // move options and VM frontiers 2322 -> 2327 (RET002 +5, others unchanged).
+    // 2026-12-19: PVM20's numeric usize conversion in expr_helpers.rs replaces
+    // the string round trip with two TryFrom branches, adding two RET002 rows;
+    // options and VM frontiers both move 2327 -> 2329 (RET002 +2).
     assert!(options.rejected.iter().any(
         |r| r.site.file.ends_with("kernel_data/association_data.rs")
             && r.site.start == (191, 18)
             && r.site.end == (191, 31)
             && r.kind == Kind::RET002
     ));
-    assert_eq!(options.rejected.len(), 2327);
+    assert_eq!(options.rejected.len(), 2329);
     assert_eq!(
         kinds,
-        BTreeMap::from([(Kind::RET001, 20), (Kind::RET002, 2214), (Kind::RET003, 93)])
+        BTreeMap::from([(Kind::RET001, 20), (Kind::RET002, 2216), (Kind::RET003, 93)])
     );
     // 2026-12-12: the resident Replace domain and its checked turns add four
     // rejection rows under /runtime/vm/ (and two net in the VM frontier);
@@ -527,7 +530,7 @@ fn baseline(source: &Source) {
     // D1 follows vm_monitor_event through its former cfg boundary.
     // Its ten sites replace one rejected call. The root fixed-point call
     // also resolves. Three further method sites change rejection reason.
-    assert_eq!(vm.rejected.len(), 2327);
+    assert_eq!(vm.rejected.len(), 2329);
     assert_eq!(vm.resolved, options.resolved);
 
     // D2 retains the same four sites at the VM handoff.
@@ -649,7 +652,9 @@ fn vm_prepared_target_retention_edges_are_inventoried() {
     // fast path net +11 RET002.
     // 2026-12-18: PVM13's direct dynamic Set RHS helper in prepared/literal.rs
     // adds one counted body and nets +31 RET002 and +1 RET003.
-    assert_eq!(bodies, 74);
+    // 2026-12-19: PVM20 splits the incremental mutation environment predicate
+    // and adds a Part-only direct predicate (+2 bodies, rejected unchanged).
+    assert_eq!(bodies, 76);
     assert_eq!(
         rejected,
         // Literal updates retain the resolved operation head through dispatch.

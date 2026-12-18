@@ -161,7 +161,7 @@ impl Session {
         path: &[isize],
         rhs: &Expr,
     ) -> Result<bool, EvalError> {
-        if !self.incremental_append_environment_is_unobservable(target) {
+        if !self.direct_part_assignment_environment_is_unobservable(target) {
             return Ok(false);
         }
 
