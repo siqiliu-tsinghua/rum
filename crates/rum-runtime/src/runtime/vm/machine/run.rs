@@ -307,18 +307,59 @@ impl Machine {
                         return Err(EvalError::VmPaused);
                     }
                     let hosted = scope.pending.is_some();
+                    let mut own_value_symbol = None;
+                    #[cfg(test)]
+                    let mut noted = false;
                     let value = if let Some(expr) = scope.pending.take() {
-                        let stable = Self::literal_stable(session, &expr);
+                        let mut own_value = None;
+                        if let Expr::Atom(Atom::Symbol(name)) = &expr {
+                            if !name.is_system()
+                                && matches!(&scope.phase, scope::Phase::Iterator(iter) if iter.hosts_symbol_body(*name))
+                            {
+                                own_value =
+                                    guest::direct_own_value_atom(session, *name, &self.program);
+                            }
+                        }
+                        let initial_stable =
+                            own_value.is_none() && Self::literal_stable(session, &expr);
                         #[cfg(test)]
-                        let noted = stable && session.vm_hosted_entry(scope)?;
-                        #[cfg(test)]
-                        let stable = if noted {
-                            Self::check_waiting(parents, &self.program.blocks, session)?;
-                            Self::literal_stable(session, &expr)
+                        let stable = if initial_stable {
+                            noted = session.vm_hosted_entry(scope)?;
+                            if noted {
+                                Self::check_waiting(parents, &self.program.blocks, session)?;
+                                Self::literal_stable(session, &expr)
+                            } else {
+                                initial_stable
+                            }
                         } else {
-                            stable
+                            initial_stable
                         };
-                        if !stable {
+                        #[cfg(not(test))]
+                        let stable = initial_stable;
+                        #[cfg(test)]
+                        if own_value.is_some() && !noted {
+                            noted = session.vm_hosted_entry(scope)?;
+                            if noted {
+                                Self::check_waiting(parents, &self.program.blocks, session)?;
+                                own_value = if let Expr::Atom(Atom::Symbol(name)) = &expr {
+                                    if !name.is_system()
+                                        && matches!(&scope.phase, scope::Phase::Iterator(iter) if iter.hosts_symbol_body(*name))
+                                    {
+                                        guest::direct_own_value_atom(session, *name, &self.program)
+                                    } else {
+                                        None
+                                    }
+                                } else {
+                                    None
+                                };
+                            }
+                        }
+                        if let Some(value) = own_value {
+                            if let Expr::Atom(Atom::Symbol(name)) = &expr {
+                                own_value_symbol = Some(*name);
+                            }
+                            value
+                        } else if !stable {
                             self.push_scope_code(session, expr)?;
                             #[cfg(test)]
                             if noted {
@@ -327,8 +368,9 @@ impl Machine {
                                 }
                             }
                             continue;
+                        } else {
+                            expr
                         }
-                        expr
                     } else {
                         pop(&mut self.values, scope.base)?
                     };
@@ -371,16 +413,32 @@ impl Machine {
                         None,
                         Counted,
                         Named,
+                        CountedOwn(Symbol),
+                        NamedOwn(Symbol),
                     }
-                    let interior = if hosted && matches!(value, Expr::Atom(_)) {
+                    let mut delivered = Some(value);
+                    let interior = if hosted && matches!(delivered, Some(Expr::Atom(_))) {
                         match &scope.phase {
                             scope::Phase::Iterator(iter) => {
-                                if iter.interior_trip_due(&value) {
-                                    Interior::Counted
-                                } else if iter.named_trip_due(&value) {
-                                    Interior::Named
+                                if let Some(symbol) = own_value_symbol {
+                                    if iter.counted_symbol_trip_due(symbol) {
+                                        Interior::CountedOwn(symbol)
+                                    } else if iter.named_symbol_trip_due(symbol) {
+                                        Interior::NamedOwn(symbol)
+                                    } else {
+                                        Interior::None
+                                    }
                                 } else {
-                                    Interior::None
+                                    let Some(value) = delivered.as_ref() else {
+                                        return Err(error("missing scope delivery"));
+                                    };
+                                    if iter.interior_trip_due(value) {
+                                        Interior::Counted
+                                    } else if iter.named_trip_due(value) {
+                                        Interior::Named
+                                    } else {
+                                        Interior::None
+                                    }
                                 }
                             }
                             _ => Interior::None,
@@ -391,13 +449,36 @@ impl Machine {
                     if !matches!(interior, Interior::None)
                         && Self::literal_rearm_admitted(&mut self.program, session)
                     {
+                        let mut next_pending = None;
                         let advanced = if let scope::Phase::Iterator(iter) = &mut scope.phase {
                             match interior {
                                 Interior::Counted => {
                                     iter.advance_interior();
+                                    next_pending = delivered.take();
                                     true
                                 }
-                                Interior::Named => iter.rearm_named(session, &value),
+                                Interior::Named => {
+                                    let advanced = match delivered.as_ref() {
+                                        Some(value) => iter.rearm_named(session, value),
+                                        None => false,
+                                    };
+                                    if advanced {
+                                        next_pending = delivered.take();
+                                    }
+                                    advanced
+                                }
+                                Interior::CountedOwn(symbol) => {
+                                    iter.advance_interior();
+                                    next_pending = Some(Expr::Atom(Atom::Symbol(symbol)));
+                                    true
+                                }
+                                Interior::NamedOwn(symbol) => {
+                                    let advanced = iter.rearm_symbol_named(session, symbol);
+                                    if advanced {
+                                        next_pending = Some(Expr::Atom(Atom::Symbol(symbol)));
+                                    }
+                                    advanced
+                                }
                                 Interior::None => false,
                             }
                         } else {
@@ -408,10 +489,13 @@ impl Machine {
                             {
                                 self.program.interior_advances += 1;
                             }
-                            scope.pending = Some(value);
+                            scope.pending = next_pending;
                             continue;
                         }
                     }
+                    let Some(value) = delivered else {
+                        return Err(error("missing scope delivery"));
+                    };
                     let Some(Frame::Scope(mut scope)) = self.pop_frame() else {
                         return Err(error("missing scope frame"));
                     };

@@ -3,6 +3,7 @@ use super::*;
 mod guards;
 mod lifetime;
 mod list_rearm;
+mod own_value_body;
 mod rearm;
 
 fn session() -> Session {

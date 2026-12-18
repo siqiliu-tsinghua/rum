@@ -855,13 +855,16 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
     // dollar-name byte scan net +30 RET002 and -1 RET001; bodies stays 564.
     // 2026-12-18: PVM14's literal numeric Plus/Total fast path adds one body
     // and net +36 RET002, +1 RET003 edges; bodies 564 -> 565.
-    assert_eq!(bodies, 565);
+    // 2026-12-18: PVM17's direct own-value body shortcut adds
+    // direct_own_value_atom in vm/guest/definitions.rs and its delivery/entry
+    // checks: bodies 565 -> 566, +55 RET002, +3 RET003 edges.
+    assert_eq!(bodies, 566);
     assert_eq!(
         rejected,
         BTreeMap::from([
             (Kind::RET001, 29),
-            (Kind::RET002, 5835),
-            (Kind::RET003, 191)
+            (Kind::RET002, 5890),
+            (Kind::RET003, 194)
         ])
     );
 }
@@ -1162,10 +1165,14 @@ fn vm_loop_and_lazy_retention_edges_are_inventoried() {
     // set add +1 rejected RET002 edge; bodies stays 173.
     // 2026-12-18: PVM14's literal numeric Plus/Total fast path adds one body
     // and +31 rejected RET002 edges; bodies 173 -> 174.
-    assert_eq!(bodies, 174);
+    // 2026-12-18: PVM17's direct own-value body shortcut adds stored_symbol_body,
+    // hosts_symbol_body, counted/named_symbol_trip_due, rearm_symbol_named and
+    // Binding::rebind_clean in iteration/vm.rs: bodies 174 -> 180, +49 RET002
+    // and +2 RET003 edges.
+    assert_eq!(bodies, 180);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 22), (Kind::RET002, 1587), (Kind::RET003, 63)])
+        BTreeMap::from([(Kind::RET001, 22), (Kind::RET002, 1636), (Kind::RET003, 65)])
     );
 }
 

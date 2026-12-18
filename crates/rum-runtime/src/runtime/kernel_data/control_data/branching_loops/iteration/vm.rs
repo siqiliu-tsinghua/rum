@@ -40,6 +40,17 @@ impl Binding {
             }
         }
     }
+
+    fn rebind_clean(&mut self, s: &mut Session, symbol: Symbol, value: Expr) -> bool {
+        match self {
+            Self::Dynamic(bound, depth)
+                if *bound == symbol && s.dynamic_scope_symbol_state_is_clean(&symbol) =>
+            {
+                s.replace_dynamic_own_value_binding(symbol, *depth, value)
+            }
+            _ => false,
+        }
+    }
 }
 
 #[derive(FrameRootTrace)]
@@ -253,6 +264,100 @@ impl Iteration {
 
     pub(in crate::runtime) fn rearm_named(&mut self, s: &mut Session, child: &Expr) -> bool {
         self.named_trip_due(child) && self.rearm_known_named(s)
+    }
+
+    fn stored_symbol_body(&self, symbol: Symbol) -> bool {
+        matches!(
+            &self.pending,
+            Pending::Body { body: Expr::Atom(Atom::Symbol(name)), .. } if *name == symbol
+        )
+    }
+
+    /// True when the iteration body is the bare symbol `symbol` and the host
+    /// may deliver its immediate atom own value from the scope turn instead
+    /// of compiling bytecode. Only `Do` bodies qualify; named iterators need
+    /// a binding for another symbol so the read cannot change with the trip.
+    pub(in crate::runtime) fn hosts_symbol_body(&self, symbol: Symbol) -> bool {
+        if self.name.name() != "Do" || self.block.is_some() || !self.stored_symbol_body(symbol) {
+            return false;
+        }
+        let Pending::Body { spec, .. } = &self.pending else {
+            return false;
+        };
+        match spec {
+            DoSpec::Count(_) => self.binding.is_none(),
+            DoSpec::Iterator {
+                symbol: iterator, ..
+            } => self.binding.is_some() && *iterator != symbol,
+        }
+    }
+
+    pub(in crate::runtime) fn counted_symbol_trip_due(&self, symbol: Symbol) -> bool {
+        if self.binding.is_some() || self.block.is_some() || self.name.name() != "Do" {
+            return false;
+        }
+        let Pending::Body { spec, next, .. } = &self.pending else {
+            return false;
+        };
+        matches!(spec, DoSpec::Count(_))
+            && *next < spec.iteration_count()
+            && self.stored_symbol_body(symbol)
+    }
+
+    pub(in crate::runtime) fn named_symbol_trip_due(&self, symbol: Symbol) -> bool {
+        if self.name.name() != "Do" || self.block.is_some() || self.binding.is_none() {
+            return false;
+        }
+        let Pending::Body {
+            spec:
+                DoSpec::Iterator {
+                    symbol: iterator,
+                    values,
+                },
+            next,
+            ..
+        } = &self.pending
+        else {
+            return false;
+        };
+        *iterator != symbol && *next < values.len() && self.stored_symbol_body(symbol)
+    }
+
+    pub(in crate::runtime) fn rearm_symbol_named(
+        &mut self,
+        s: &mut Session,
+        symbol: Symbol,
+    ) -> bool {
+        if !self.named_symbol_trip_due(symbol) {
+            return false;
+        }
+        let (iterator, value) = {
+            let Pending::Body {
+                spec:
+                    DoSpec::Iterator {
+                        symbol: iterator,
+                        values,
+                    },
+                next,
+                ..
+            } = &self.pending
+            else {
+                return false;
+            };
+            let Some(value) = values.get(*next).cloned() else {
+                return false;
+            };
+            (*iterator, value)
+        };
+        if let Some(binding) = self.binding.as_mut() {
+            if binding.rebind_clean(s, iterator, value) {
+                if let Pending::Body { next, .. } = &mut self.pending {
+                    *next += 1;
+                }
+                return true;
+            }
+        }
+        self.rearm_known_named(s)
     }
 
     /// Leave the delivered trip's binding, then enter the next one. A failed

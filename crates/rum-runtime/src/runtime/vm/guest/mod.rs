@@ -26,7 +26,7 @@ pub(super) use operand15::{take_user_operand, unobserved};
 mod definitions;
 pub(in crate::runtime) use definitions::own_value;
 pub(super) use definitions::{
-    after_stored, has_own_guards, own_guard, supported_upvalues, upvalue,
+    after_stored, direct_own_value_atom, has_own_guards, own_guard, supported_upvalues, upvalue,
 };
 
 /// A cheap sufficient fixed-point condition for evaluated data expressions.

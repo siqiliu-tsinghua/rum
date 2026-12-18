@@ -75,6 +75,25 @@ impl Session {
         );
     }
 
+    pub(in crate::runtime) fn replace_dynamic_own_value_binding(
+        &mut self,
+        symbol: Symbol,
+        depth: usize,
+        value: Expr,
+    ) -> bool {
+        let Some(frame) = self.dynamic_own_values.get_mut(depth) else {
+            return false;
+        };
+        if frame.symbol != symbol {
+            return false;
+        }
+        frame.value = Some(value);
+        self.refresh_memory_owner(
+            crate::runtime::debug_tools::resources::MemoryOwner::DynamicOwnValues,
+        );
+        true
+    }
+
     pub(in crate::runtime) fn dynamic_own_value_binding(
         &self,
         symbol: &Symbol,

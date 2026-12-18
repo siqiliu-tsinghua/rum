@@ -720,7 +720,12 @@ impl Machine {
             && self.program.profile.is_none()
             && s.current_memory_limit.is_none()
             && match &expr {
-                Expr::Atom(Atom::Symbol(name)) => s.symbol_is_atom_evaluation_stable(name),
+                Expr::Atom(Atom::Symbol(name)) => {
+                    s.symbol_is_atom_evaluation_stable(name)
+                        || (matches!(&phase, Phase::Iterator(iter) if iter.hosts_symbol_body(*name))
+                            && super::guest::direct_own_value_atom(s, *name, &self.program)
+                                .is_some())
+                }
                 other => super::guest::hostable_literal(other),
             };
         if host {

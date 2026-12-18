@@ -26,6 +26,32 @@ pub(in crate::runtime::vm) fn after_stored(s: &Session, name: Symbol) -> Option<
     }
 }
 
+/// Resolve a bare user symbol whose immediate own value is already a
+/// self-evaluating atom. Only unobserved machines take this boundary-free read;
+/// guards, delayed values, dynamic bindings, stubs, removals and system
+/// symbols keep the ordinary symbol evaluation path.
+pub(in crate::runtime::vm) fn direct_own_value_atom(
+    s: &Session,
+    name: Symbol,
+    program: &super::super::bytecode::Program,
+) -> Option<Expr> {
+    let definition = s.definitions.get(&name)?;
+    if definition.delayed_own_value.is_some() || !definition.own_value_guards().is_empty() {
+        return None;
+    }
+    let value = definition.own_value.as_ref()?;
+    if !crate::runtime::expr_is_self_evaluating_atom(value)
+        || name.is_system()
+        || s.dynamic_own_value_binding(&name).is_some()
+        || s.vm_loads_stub(&name)
+        || s.removed_symbols.contains(&name)
+        || !super::unobserved(program, s)
+    {
+        return None;
+    }
+    Some(value.clone())
+}
+
 pub(in crate::runtime::vm) fn own_guard(
     s: &Session,
     name: Symbol,
