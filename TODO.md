@@ -586,6 +586,53 @@ release notes are in `CHANGELOG.md`.
   deletecases-wide-no-match +12.66%, set-part-fixed100-len800 +10.48%.
   Records: `.temp/vm-perf/pvm-gate19/`, `.temp/vm-perf/panel/pvm19-r*`,
   `.temp/vm-perf/cg/pvm19-*`.
+- 2026-12-19: positional Part assignment direct path under active upvalues
+  and numeric selector conversion landed at `ca5ed39b` (7 files).
+  `definitions/incremental_mutation.rs` factors the shared observation guard
+  and adds `direct_part_assignment_environment_is_unobservable` without the
+  `!has_up_value_definitions` decline (AppendTo keeps it because its
+  returned List must evaluate; positional Part stores unevaluated so later
+  reads apply List upvalues and `args.make_mut` preserves aliases).
+  `expr_helpers.rs` replaces `BigInt -> to_string -> parse` with direct
+  `TryFrom` conversions in `expr_as_non_negative_usize` and
+  `expr_as_signed_isize`. Three new `part_assignment` tests (active
+  upvalues, later List upvalue application, aliases) and one `expr_helpers`
+  boundary test. An initial PVM20 exact-MatchQ inert-operand skip candidate
+  was rejected at gate `pvm-gate20-matchskip-failed` (two operand15
+  observer tests and three operand_memory threshold tests) and reverted;
+  patch saved in `.temp/vm-perf/attempts/pvm20-inert-match-skip.patch`.
+  Derived pins refreshed: production rejection options/VM frontiers
+  2327->2329 (RET002 2214->2216, RET001 20 / RET003 93 unchanged); C2
+  prepared target bodies 74->76 (rejected 9/1053/59 unchanged); other
+  census frontiers unchanged; ownership captures 3845 unchanged (line
+  shifts), macros 3646 unchanged (line shift), attributes 2368, storage 206
+  and host_payloads 91 unchanged; typed-slot receipts and LP01 stamps
+  unchanged. Gate PVM20 (1 h 07 min): format, workspace 4,731/0/67 (74
+  targets, 9 native ZeroMQ, D3 name review clean), shape runtime 98/0,
+  slots 11/0/1 and std 67/0 both configs, post_oracle 532/532 both hash
+  configs with LP01 858/858 five modes, images green. Default CLI sha256
+  `697cec00a8ebb9b38d85192aa4133dd87a3bc65571a212219e14707da6c7e006`;
+  `.text` `ee94e0ba8a618bd2b804d66fba5599d73c0d494491414e48537b134b862994b8`
+  9,642,160 B; `.rodata`
+  `bccadc1b479edc4fce0f275d77d7c320ac6662248c4e399bc84b2fb097b52922`
+  393,372 B. Callgrind PVM19 -> PVM20: set-part-fixed100-len800
+  47,161,510 -> 7,977,569 (-83.09%; walker 46,441,168, -82.82%);
+  set-part-fill-large 113,644,861 -> 32,626,789 (-71.29%; walker
+  113,166,106, -71.17%); set-part-fill-small 37,806,055 -> 16,372,328
+  (-56.69%); set-part-fixed100-len100 13,843,031 -> 7,983,040 (-42.33%);
+  association-part-positional-read-width4000 5,398,305 -> 4,858,265
+  (-10.00%; walker -20.84%); replacepart-guarded-decline-fallback
+  142,229,191 -> 130,259,320 (-8.42%; walker +2.08%); replacepart-hit
+  114,981,851; controls within 0.34%. Panel: rounds -24.84/-23.39/-24.85%,
+  zero label medians >2x, one isolated pair +148.65% matcher-single-tiny
+  r1, persistent set-part-fixed100-len800 -86.50% (PVM19 +10.48%, shift
+  -96.98 pp), set-part-fill-large -76.09% (PVM19 +8.62%), fill-small
+  -62.48%, len100 -48.50%, association-positional-read-width4000 -30.53%
+  (PVM19 +8.31%), replacepart-guarded-decline-fallback +0.29% (PVM19
+  +8.34%), all-label -24.70% (PVM19 -17.41%). Top regressions:
+  matcher-single-tiny +23.23%, module-retained-gensym-gc-batch +13.17%,
+  deletecases-wide-no-match +11.61%. Records: `.temp/vm-perf/pvm-gate20/`,
+  `.temp/vm-perf/panel/pvm20-r*`, `.temp/vm-perf/cg/pvm20-*`.
 
 ## Active line — suspension VM, route B (ruled 2026-12-01)
 
