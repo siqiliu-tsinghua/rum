@@ -853,13 +853,15 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
     // rejected RET002 edges; bodies stays 564.
     // 2026-12-18: PVM13's unstable-symbol push, module reclaim fast paths and
     // dollar-name byte scan net +30 RET002 and -1 RET001; bodies stays 564.
-    assert_eq!(bodies, 564);
+    // 2026-12-18: PVM14's literal numeric Plus/Total fast path adds one body
+    // and net +36 RET002, +1 RET003 edges; bodies 564 -> 565.
+    assert_eq!(bodies, 565);
     assert_eq!(
         rejected,
         BTreeMap::from([
             (Kind::RET001, 29),
-            (Kind::RET002, 5799),
-            (Kind::RET003, 190)
+            (Kind::RET002, 5835),
+            (Kind::RET003, 191)
         ])
     );
 }
@@ -1152,10 +1154,12 @@ fn vm_loop_and_lazy_retention_edges_are_inventoried() {
     // add +5 rejected RET002 edges; bodies stays 173.
     // 2026-12-18: PVM13's LocalEval opcode and held-instantiation fast head
     // set add +1 rejected RET002 edge; bodies stays 173.
-    assert_eq!(bodies, 173);
+    // 2026-12-18: PVM14's literal numeric Plus/Total fast path adds one body
+    // and +31 rejected RET002 edges; bodies 173 -> 174.
+    assert_eq!(bodies, 174);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 22), (Kind::RET002, 1556), (Kind::RET003, 63)])
+        BTreeMap::from([(Kind::RET001, 22), (Kind::RET002, 1587), (Kind::RET003, 63)])
     );
 }
 

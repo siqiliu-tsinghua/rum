@@ -1718,7 +1718,7 @@ UnknownConstruct	crates/rum-runtime/src/runtime/vm/frames.rs	23	1	unresolved att
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/frames.rs	107	1	unresolved attribute/expansion derive (rum_derive :: FrameRootTrace)
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/frames.rs	116	1	unresolved attribute/expansion derive (rum_derive :: FrameRootTrace)
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/guest/mod.rs	438	1	unresolved attribute/expansion derive (Debug , rum_derive :: FrameRootTrace)
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/guest/mod.rs	651	9	unresolved attribute/expansion cfg (any (test , feature = "test-continuation-slots"))
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/guest/mod.rs	675	9	unresolved attribute/expansion cfg (any (test , feature = "test-continuation-slots"))
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/loops.rs	22	1	unresolved attribute/expansion derive (rum_derive :: FrameRootTrace)
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/loops.rs	34	1	unresolved attribute/expansion derive (rum_derive :: FrameRootTrace)
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/machine.rs	35	1	unresolved attribute/expansion derive (Default , rum_derive :: FrameRootTrace)

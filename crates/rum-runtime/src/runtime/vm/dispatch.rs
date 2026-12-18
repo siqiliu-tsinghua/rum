@@ -408,6 +408,30 @@ pub(super) fn admitted_symbol(
     admit_route(session, symbol, false)
 }
 
+/// The canonical ordinary handler when no definition, attribute change,
+/// route replacement, capability refusal or effect trial would redirect it.
+pub(super) fn canonical_eager_handler(session: &Session, symbol: Symbol) -> Option<BuiltinFn> {
+    if session
+        .definitions
+        .get(&symbol)
+        .is_some_and(|d| !d.is_empty())
+    {
+        return None;
+    }
+    let spec = session.builtin_dispatch_spec_for_symbol(&symbol)?;
+    let handler = spec.handler?;
+    let desc = super::routes::descriptor(&symbol);
+    if spec.dispatch != BuiltinDispatch::Ordinary
+        || session.engine.state(desc, Some(spec)) != super::routes::State::Canonical
+        || !attributes_match(session, symbol, desc, spec)
+        || !session.capability_policy.allows(spec.capability)
+        || session.value_q_refuses_capability(spec.capability)
+    {
+        return None;
+    }
+    Some(handler)
+}
+
 pub(super) fn admit_route(
     session: &mut Session,
     symbol: Symbol,

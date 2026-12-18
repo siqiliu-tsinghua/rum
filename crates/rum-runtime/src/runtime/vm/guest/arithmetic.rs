@@ -116,4 +116,56 @@ impl Machine {
         }
         self.build(s, name, attrs, args, None, profile)
     }
+
+    /// A literal arrow-free arithmetic call in an unobserved canonical
+    /// session: Plus over exact numeric atoms, or Total over a literal list
+    /// of them (which Total reduces through Plus at level one).
+    pub(in crate::runtime::vm) fn literal_numeric_call(
+        s: &mut Session,
+        name: Symbol,
+        args: &SharedArgs,
+    ) -> Result<Option<Expr>, EvalError> {
+        if name.identity().is_some() {
+            return Ok(None);
+        }
+        let numeric = |items: &[Expr]| {
+            items
+                .iter()
+                .all(|item| matches!(item, Expr::Atom(Atom::Integer(_) | Atom::Rational(_))))
+        };
+        match name.name() {
+            "Plus" if numeric(args) => {
+                let Some(handler) = super::super::dispatch::canonical_eager_handler(s, name) else {
+                    return Ok(None);
+                };
+                s.invoke_vm_handler(handler, name, args).map(Some)
+            }
+            "Total" => {
+                let [Expr::Call { head, args: items }] = args.as_ref() else {
+                    return Ok(None);
+                };
+                let Expr::Atom(Atom::Symbol(list)) = head.as_ref() else {
+                    return Ok(None);
+                };
+                if !list.is_system_name("List")
+                    || list.identity().is_some()
+                    || !numeric(items)
+                    || s.attribute_set_for_symbol(list)
+                        != crate::runtime::default_system_attribute_set(list)
+                    || !s.symbol_is_atom_evaluation_stable(list)
+                    || s.definitions.contains_key(list)
+                    || s.builtin_dispatch_spec_for_symbol(list).is_some()
+                    || super::super::dispatch::canonical_eager_handler(s, name).is_none()
+                {
+                    return Ok(None);
+                }
+                let plus = Symbol::system("Plus");
+                let Some(handler) = super::super::dispatch::canonical_eager_handler(s, plus) else {
+                    return Ok(None);
+                };
+                s.invoke_vm_handler(handler, plus, items).map(Some)
+            }
+            _ => Ok(None),
+        }
+    }
 }

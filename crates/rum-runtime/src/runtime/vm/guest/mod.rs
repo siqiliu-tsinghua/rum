@@ -542,6 +542,30 @@ impl Machine {
                 }
             }
         }
+        if let Expr::Call { head, args } = &expr {
+            if let Expr::Atom(Atom::Symbol(name)) = head.as_ref() {
+                if name.is_system()
+                    && name.identity().is_none()
+                    && matches!(name.name(), "Plus" | "Total")
+                    && !self.program.tracing
+                    && self.program.profile.is_none()
+                    && session.current_memory_limit.is_none()
+                    && session.resource_limits.evaluation_pass_limit > 1
+                    && unobserved(&self.program, session)
+                {
+                    #[cfg(test)]
+                    let observed = crate::runtime::vm::machine::probe::observing_turns();
+                    #[cfg(not(test))]
+                    let observed = false;
+                    if !observed {
+                        if let Some(value) = Self::literal_numeric_call(session, *name, args)? {
+                            self.values.push(value);
+                            return Ok(());
+                        }
+                    }
+                }
+            }
+        }
         self.push_operand(session, expr, top)
     }
 
@@ -1305,5 +1329,119 @@ mod tests {
         }
         let changed = attributes.lower_text("Pattern[b, Blank[]]").unwrap();
         assert!(!stable_data(&mut attributes, &changed));
+    }
+
+    fn numeric_call(expr: &Expr) -> (Symbol, &SharedArgs) {
+        let Expr::Call { head, args } = expr else {
+            panic!("expected a call, got {expr:?}");
+        };
+        let Expr::Atom(Atom::Symbol(symbol)) = head.as_ref() else {
+            panic!("expected a symbol head, got {head:?}");
+        };
+        (*symbol, args)
+    }
+
+    #[test]
+    fn literal_numeric_call_evaluates_canonical_plus_and_total() {
+        let _entry = crate::runtime::native_stack_guard::NativeStackEntry::enter();
+        let mut session = Session::new();
+        for (source, expected) in [
+            ("Plus[1, 2, 3]", "6"),
+            ("Plus[1/2, 1/3]", "5/6"),
+            ("Total[{3, 6}]", "9"),
+            ("Total[{}]", "0"),
+        ] {
+            let expr = session.lower_text(source).unwrap();
+            let (name, args) = numeric_call(&expr);
+            let value = Machine::literal_numeric_call(&mut session, name, args)
+                .unwrap()
+                .unwrap_or_else(|| panic!("fast path declined {source}"));
+            assert_eq!(value.to_string(), expected, "{source}");
+        }
+        for source in [
+            "Plus[\"a\", \"b\"]",
+            "Plus[1, x]",
+            "Total[\"abc\"]",
+            "Total[{1, x}]",
+            "Total[{1, 2}, 2]",
+            "Total[1]",
+            "Total[{1, {2}}]",
+        ] {
+            let expr = session.lower_text(source).unwrap();
+            let (name, args) = numeric_call(&expr);
+            assert!(
+                Machine::literal_numeric_call(&mut session, name, args)
+                    .unwrap()
+                    .is_none(),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn literal_numeric_call_declines_changed_definitions_and_attributes() {
+        let _entry = crate::runtime::native_stack_guard::NativeStackEntry::enter();
+        let cases: [(&[&str], &str); 4] = [
+            (
+                &["Unprotect[Plus]", "Plus[a_, b_] := 42", "Protect[Plus]"],
+                "Total[{3, 6}]",
+            ),
+            (
+                &["Unprotect[Total]", "Total[x_] := 7", "Protect[Total]"],
+                "Total[{3, 6}]",
+            ),
+            (
+                &["Unprotect[Plus]", "ClearAttributes[Plus, Flat]"],
+                "Plus[1, 2]",
+            ),
+            (
+                &[
+                    "Unprotect[List]",
+                    "SetAttributes[List, Orderless]",
+                    "Protect[List]",
+                ],
+                "Total[{3, 6}]",
+            ),
+        ];
+        for (setup, source) in cases {
+            let mut session = Session::new();
+            for line in setup {
+                let outcome = session.eval_text(line).unwrap();
+                assert!(
+                    outcome.messages.is_empty(),
+                    "{line}: {:?}",
+                    outcome.messages
+                );
+            }
+            let expr = session.lower_text(source).unwrap();
+            let (name, args) = numeric_call(&expr);
+            assert!(
+                Machine::literal_numeric_call(&mut session, name, args)
+                    .unwrap()
+                    .is_none(),
+                "{setup:?} / {source}"
+            );
+        }
+    }
+
+    #[test]
+    fn push_expression_evaluates_literal_numeric_calls_without_emitting_blocks() {
+        let _entry = crate::runtime::native_stack_guard::NativeStackEntry::enter();
+        let mut session = Session::new();
+        let entry = session.lower_text("Null").unwrap();
+        let mut machine = Machine::new(&session, entry).unwrap();
+        let blocks = machine.program.blocks.len();
+        for (source, expected) in [("Plus[1, 2, 3]", "6"), ("Total[{3, 6}]", "9")] {
+            let expr = session.lower_text(source).unwrap();
+            let before = machine.values.len();
+            machine.push_expression(&mut session, expr, false).unwrap();
+            assert_eq!(machine.values.len(), before + 1);
+            assert_eq!(machine.values.last().unwrap().to_string(), expected);
+        }
+        assert_eq!(
+            machine.program.blocks.len(),
+            blocks,
+            "literal numeric calls must not emit temporary bytecode"
+        );
     }
 }
