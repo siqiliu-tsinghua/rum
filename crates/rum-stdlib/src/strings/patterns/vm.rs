@@ -195,12 +195,97 @@ fn invalid() -> EvalError {
     EvalError::VmError("invalid string match cursor".into())
 }
 
+fn single_exact_literal<'a>(
+    rules: &'a [Rule],
+    replace: bool,
+    match_config: StringPatternMatchConfig,
+) -> Option<&'a [char]> {
+    if replace && rules.len() == 1 && rules[0].guard.is_none() {
+        matcher::exact_literal_pattern(&rules[0].pattern, match_config)
+            .filter(|literal| !literal.is_empty())
+    } else {
+        None
+    }
+}
+
 impl Strings {
     fn next_rule(mut self: Box<Self>) -> library::Result {
         self.rule += 1;
         self.phase = Phase::Scan;
         self.bindings.clear();
         Ok(Next::Run(self))
+    }
+    fn scan_after_all_rules_failed(mut self: Box<Self>) -> library::Result {
+        let start = self.index;
+        let len = self.chars.len();
+        if let Some(literal) =
+            single_exact_literal(&self.rules, self.replace, self.config.match_config)
+        {
+            if start >= len {
+                return self.finish_value();
+            }
+            let limit = start.saturating_add(1024).min(len);
+            let last_start = len.checked_sub(literal.len());
+            let search_end = last_start.map_or(limit, |last| limit.min(last + 1));
+            let mut cursor = start + 1;
+            let match_start = loop {
+                if cursor >= search_end {
+                    break None;
+                }
+                let Some(offset) = self.chars[cursor..search_end]
+                    .iter()
+                    .position(|&ch| ch == literal[0])
+                else {
+                    break None;
+                };
+                let candidate = cursor + offset;
+                if self.chars[candidate..].starts_with(literal) {
+                    break Some(candidate);
+                }
+                cursor = candidate + 1;
+            };
+            let stop = match_start.unwrap_or(limit);
+            self.text.extend(self.chars[start..stop].iter());
+            self.index = stop;
+            self.rule = 0;
+            if let Some(candidate) = match_start {
+                self.end = candidate + literal.len();
+                self.bindings.clear();
+                return self.output(0);
+            }
+            return if stop < len {
+                Ok(Next::Run(self))
+            } else {
+                self.finish_value()
+            };
+        }
+        let mut budget = 1024;
+        loop {
+            let Some(ch) = self.chars.get(self.index).copied() else {
+                return self.finish_value();
+            };
+            if self.replace {
+                self.text.push(ch);
+            }
+            self.index += 1;
+            self.rule = 0;
+            budget -= 1;
+            if budget == 0 || self.index >= self.chars.len() {
+                return Ok(Next::Run(self));
+            }
+            let matches = self.rules.iter().any(|rule| {
+                matcher::best_pattern_match_state(
+                    &rule.pattern,
+                    &self.chars,
+                    self.index,
+                    self.config.match_config,
+                )
+                .is_some()
+            });
+            if matches {
+                return Ok(Next::Run(self));
+            }
+        }
     }
     fn finish_value(mut self: Box<Self>) -> library::Result {
         let value = if self.replace {
@@ -261,6 +346,18 @@ impl Cursor for Strings {
                 } else {
                     self.matches.push(value);
                 }
+                if self.replace && self.end == self.chars.len() {
+                    if let Some(literal) =
+                        single_exact_literal(&self.rules, self.replace, self.config.match_config)
+                    {
+                        if !matches!(self.config.overlaps, StringSearchOverlaps::Overlapping)
+                            || literal.len() == 1
+                        {
+                            self.index = self.end;
+                            return self.finish_value();
+                        }
+                    }
+                }
                 let Some(next) = next_string_match_index(
                     self.index,
                     self.end,
@@ -281,53 +378,23 @@ impl Cursor for Strings {
         if self.accepted >= self.limit {
             return self.finish_value();
         }
-        let Some(rule) = self.rules.get(self.rule) else {
-            // All rules failed at this index. Copy the run of characters that
-            // no rule can start at in one step instead of one VM round trip
-            // per character; a match at the next index is handed back to the
-            // normal Scan phase, and the budget bounds interrupt latency.
-            //
-            // With a single unguarded exact literal the "could any rule start
-            // here" test is a suffix comparison; the ordinary rule attempt
-            // below still establishes bindings and evaluates the replacement.
-            let literal = if self.replace && self.rules.len() == 1 && self.rules[0].guard.is_none()
-            {
-                matcher::exact_literal_pattern(&self.rules[0].pattern, self.config.match_config)
-                    .filter(|literal| !literal.is_empty())
-            } else {
-                None
-            };
-            let mut budget = 1024;
-            loop {
-                let Some(ch) = self.chars.get(self.index).copied() else {
+        if let Some(literal) =
+            single_exact_literal(&self.rules, self.replace, self.config.match_config)
+        {
+            if self.rule == 0 {
+                if self.index >= self.chars.len() {
                     return self.finish_value();
-                };
-                if self.replace {
-                    self.text.push(ch);
                 }
-                self.index += 1;
-                self.rule = 0;
-                budget -= 1;
-                if budget == 0 || self.index >= self.chars.len() {
-                    return Ok(Next::Run(self));
-                }
-                let matches = if let Some(literal) = literal {
-                    self.chars[self.index..].starts_with(literal)
-                } else {
-                    self.rules.iter().any(|rule| {
-                        matcher::best_pattern_match_state(
-                            &rule.pattern,
-                            &self.chars,
-                            self.index,
-                            self.config.match_config,
-                        )
-                        .is_some()
-                    })
-                };
-                if matches {
-                    return Ok(Next::Run(self));
+                if self.chars[self.index..].starts_with(literal) {
+                    self.end = self.index + literal.len();
+                    self.bindings.clear();
+                    return self.output(0);
                 }
             }
+            return self.scan_after_all_rules_failed();
+        }
+        let Some(rule) = self.rules.get(self.rule) else {
+            return self.scan_after_all_rules_failed();
         };
         let Some(hit) = matcher::best_pattern_match_state(
             &rule.pattern,
@@ -518,5 +585,50 @@ mod tests {
         let mut session = Session::new();
         let done = run_to_done(cursor, &mut session, "Y");
         assert_eq!(done, Expr::string(expected));
+    }
+
+    #[test]
+    fn exact_literal_scan_copies_between_unicode_matches_and_tail() {
+        let mut cursor = cursor("异a异a", &['异'], "Q");
+        cursor.limit = 10;
+        let mut session = Session::new();
+        let done = run_to_done(cursor, &mut session, "Q");
+        assert_eq!(done, Expr::string("QaQa"));
+    }
+
+    #[test]
+    fn exact_literal_scan_skips_false_first_character_candidates() {
+        let mut cursor = cursor("aaaaaab", &['a', 'a', 'a', 'b'], "X");
+        cursor.limit = 10;
+        let mut session = Session::new();
+        let done = run_to_done(cursor, &mut session, "X");
+        assert_eq!(done, Expr::string("aaaX"));
+    }
+
+    #[test]
+    fn exact_literal_matches_finish_at_the_end_and_respect_limit() {
+        let mut all = cursor("abXabYab", &['a', 'b'], "Q");
+        all.limit = 10;
+        let mut session = Session::new();
+        let done = run_to_done(all, &mut session, "Q");
+        assert_eq!(done, Expr::string("QXQYQ"));
+        let mut limited = cursor("abXabYab", &['a', 'b'], "Q");
+        limited.limit = 2;
+        let done = run_to_done(limited, &mut session, "Q");
+        assert_eq!(done, Expr::string("QXQYab"));
+    }
+
+    /// Overlapping replacement advances by one character after a match, so a
+    /// match ending at the input tail still leaves the trailing prefix for
+    /// the following scan; only non-overlapping (or a one-character literal)
+    /// can finish directly at the tail.
+    #[test]
+    fn overlapping_exact_literal_at_tail_keeps_trailing_character() {
+        let mut cursor = cursor("aaaa", &['a', 'a'], "X");
+        cursor.limit = 10;
+        cursor.config.overlaps = StringSearchOverlaps::Overlapping;
+        let mut session = Session::new();
+        let done = run_to_done(cursor, &mut session, "X");
+        assert_eq!(done, Expr::string("XXXa"));
     }
 }

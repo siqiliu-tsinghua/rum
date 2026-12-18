@@ -3169,6 +3169,7 @@ UnknownConstruct	crates/rum-stdlib/src/strings/patterns/search/rules/cases.rs	36
 UnknownConstruct	crates/rum-stdlib/src/strings/patterns/search/rules/cases.rs	465	24	unexpanded macro rum_runtime :: resume_or_suspend! (ends at 474:18)
 UnknownConstruct	crates/rum-stdlib/src/strings/patterns/search/rules/cases.rs	506	24	unexpanded macro rum_runtime :: resume_or_suspend! (ends at 515:18)
 UnknownConstruct	crates/rum-stdlib/src/strings/patterns/vm.rs	107	17	unexpanded macro vec! (ends at 107:35)
+UnknownConstruct	crates/rum-stdlib/src/strings/patterns/vm.rs	353	29	unexpanded macro matches! (ends at 353:94)
 UnknownConstruct	crates/rum-stdlib/src/strings/scripting/args.rs	33	25	unexpanded macro matches! (ends at 33:68)
 UnknownConstruct	crates/rum-stdlib/src/strings/scripting/args.rs	56	18	unexpanded macro unreachable! (ends at 56:83)
 UnknownConstruct	crates/rum-stdlib/src/strings/scripting/args.rs	147	28	unexpanded macro vec! (ends at 162:10)

@@ -984,10 +984,13 @@ fn vm_reconstruction_and_comparison_retention_edges_are_inventoried() {
     // 2026-12-18: PVM15's resident unchanged-root shortcut adds one body in
     // rewrite/resident.rs and one checked call in rewrite.rs: body +1,
     // RET002 +62, RET003 +2.
-    assert_eq!(bodies, 229);
+    // 2026-12-18: PVM16's exact-literal string scan adds single_exact_literal
+    // and scan_after_all_rules_failed in strings/patterns/vm.rs: body +2,
+    // RET002 +54.
+    assert_eq!(bodies, 231);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 44), (Kind::RET002, 3103), (Kind::RET003, 85)])
+        BTreeMap::from([(Kind::RET001, 44), (Kind::RET002, 3157), (Kind::RET003, 85)])
     );
     // The inherent-method census stops at trait dispatch. Discover the
     // implementations that a saved cursor and its ordered batch plan can call.
