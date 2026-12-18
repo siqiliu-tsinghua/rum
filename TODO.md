@@ -415,6 +415,34 @@ release notes are in `CHANGELOG.md`.
   merge-nested-small -15.41% (PVM13 +31.04%), all-label median -11.28%
   (PVM13 -9.18%). Records: `.temp/vm-perf/pvm-gate14/`,
   `.temp/vm-perf/panel/pvm14-r*`, `.temp/vm-perf/cg/pvm14-*`.
+- 2026-12-18: `replace-wide-no-match` landed at `feaf7ef2` (6 files):
+  the root `Task::Visit` shortcut in `reconstruct/rewrite.rs` calls
+  `finish_resident_unchanged` and completes an unobserved qualified
+  single-exact-symbol-rule Replace over a flat system small-integer List
+  at exact level without staging Visit/Scan/Build turns. The guard
+  revalidates target/rule/attribute/matcher state and live session
+  observation, and the two new tests cover the shortcut and 15 decline
+  settings. Derived pins refreshed: reconstruction/comparison bodies
+  228->229 (RET001 44 unchanged, RET002 3041->3103, RET003 83->85); all
+  other census frontiers, compiler oracle contexts 298 (fresh exact 413
+  agreements, 0 disagreements), option receivers 431 and LP01 stamps
+  unchanged; ownership captures 3832->3833, macros 3635->3637, attributes
+  2368 unchanged, storage 206 and host_payloads 91 unchanged. Gate PVM15
+  (1 h 14 min): format, workspace 4,717/0/67 (74 targets, D3 name review
+  clean), shape runtime 98/0, slots 11/0/1 and std 67/0 in both configs,
+  post_oracle 532/532 in both hash configs with LP01 858/858 in all five
+  modes, images green. Default CLI sha256
+  `808dfc27f821bdd98f07a2f8c196bc6fd9fa89a600ffc4f70bd6025f01f94602`;
+  `.text` `dd2537251421bde9413d82fefd3363ff1b2de88d779aef25c16cec99036935ab`
+  9,625,072 B; `.rodata`
+  `d29b9a79365a88fb381ee939ef1e94f280841eee9df6e4de7d2955d95993752c`
+  393,196 B. Callgrind replace-wide-no-match: PVM14 35,392,305 -> PVM15
+  672,579 Ir (-98.10%; pinned walker 15,975,424, -95.79%). Panel: three
+  fresh 120-label rounds against the pinned walker medians
+  -12.13/-11.82/-8.72%, zero label medians >2x; persistent
+  replace-wide-no-match -96.82% (PVM14 +33.83%), all-label median -11.25%
+  (PVM14 -11.28%). Records: `.temp/vm-perf/pvm-gate15/`,
+  `.temp/vm-perf/panel/pvm15-r*`, `.temp/vm-perf/cg/pvm15-*`.
 
 ## Active line — suspension VM, route B (ruled 2026-12-01)
 
