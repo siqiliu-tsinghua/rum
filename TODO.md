@@ -633,6 +633,40 @@ release notes are in `CHANGELOG.md`.
   matcher-single-tiny +23.23%, module-retained-gensym-gc-batch +13.17%,
   deletecases-wide-no-match +11.61%. Records: `.temp/vm-perf/pvm-gate20/`,
   `.temp/vm-perf/panel/pvm20-r*`, `.temp/vm-perf/cg/pvm20-*`.
+- 2026-12-19: expression-keyed association cache hashing landed at
+  `e1785deb` (11 files). `model/cache.rs` adds the mixing Fx-style
+  `ExprCacheHasher` (every word feeds the state) with `ExprIndexMap` and
+  `ExprSet`; both association canonicalization maps in
+  `kernel_data/association_data.rs` and the large-association duplicate-key
+  set in `eval_core/stability.rs` switch off default SipHash. Derived pins
+  refreshed: options/VM frontiers 2329->2331 (RET002 2216->2218; RET001 20 /
+  RET003 93 unchanged), C2 prepared target bodies 76 unchanged; ownership
+  attributes 2368->2369 (+1 row), captures 3845, macros 3646, storage 206,
+  host_payloads 91 unchanged (line shifts), self_reaching
+  `AssociationSelectorNode` 622->624; typed-slot receipts and LP01 stamps
+  unchanged; no new tests. Gate PVM21 (1 h 07 min): format, workspace
+  4,731/0/67 (74 targets, 9 native ZeroMQ, D3 name review clean), shape
+  runtime 98/0, slots 11/0/1 and std 67/0 both configs, post_oracle 532/532
+  both hash configs with LP01 858/858 five modes, images green. Default CLI
+  sha256
+  `0f500ec127d6d46297bc2be8ca147b1c4c0dfa5146d938e30adeae654090b9b5`;
+  `.text` `2797924dfd14eb5c259b76a3eb241d10b94533348e643cddc78eea1c481556e6`
+  9,645,392 B; `.rodata`
+  `c18b9d865e6855423a798d9cd2e43ce7aa1de1eff380279ae242c2a9a2345699`
+  393,372 B. Callgrind paired PVM20 -> PVM21: keysort-default-wide
+  114,148,099 -> 77,703,033 (-31.93%), keysortby-default-wide 214,354,400
+  -> 177,558,671 (-17.17%), keysort/keysortby callbacks -8.6%..-12.4%,
+  sort/sortby/reversesort and association-key-read controls flat within
+  0.01%. Panel: disturbed set archived at
+  `.temp/vm-perf/panel/pvm21-disturbed/`; fresh rounds
+  -27.72/-25.64/-27.46%, zero pairs_above_2x, max pair +23.88%
+  matcher-single-tiny r3, persistent keysort-default-wide -21.04% (PVM20
+  +7.40%, shift -28.44 pp), keysortby-default-wide -18.72%, association
+  set-key incremental large/small -36.11/-34.57%, all-label -26.42% (PVM20
+  -24.70%). Top regressions: matcher-single-tiny +20.21%,
+  module-retained-gensym-gc-batch +12.65%, deletecases-wide-no-match
+  +9.10%. Records: `.temp/vm-perf/pvm-gate21/`,
+  `.temp/vm-perf/panel/pvm21-r*`, `.temp/vm-perf/cg/pvm21-*`.
 
 ## Active line — suspension VM, route B (ruled 2026-12-01)
 
