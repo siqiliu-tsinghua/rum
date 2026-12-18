@@ -512,6 +512,37 @@ release notes are in `CHANGELOG.md`.
   Records: `.temp/vm-perf/pvm-gate17c/` (failed attempts
   `pvm-gate17-failed/`, `pvm-gate17b-failed/`), `.temp/vm-perf/panel/pvm17-r*`,
   `.temp/vm-perf/cg/pvm17-*`.
+- 2026-12-19: clean dynamic iterator binding updates landed at `c8c5b669`
+  (4 files): `iteration/vm.rs` `rearm_known_named` replaces a clean
+  `Binding::Dynamic` value in place through
+  `Session::replace_dynamic_own_value_binding` and advances the trip; other
+  bindings keep the leave/enter path. Candidate1's shared helper doubled a
+  clone and regressed `symbol-ownvalue-read`, so the specialized PVM17
+  `rearm_symbol_named` path is unchanged; the extra `#[inline]` was removed.
+  Derived pins refreshed: loop/lazy bodies 180 unchanged (RET001 22
+  unchanged, RET002 1636->1646, RET003 65 unchanged); ownership captures
+  3835->3837 (+2 closures), macros 3642 unchanged (line shift), attributes
+  2368 unchanged, storage 206 and host_payloads 91 unchanged; other census
+  frontiers, typed-slot receipts and LP01 stamps unchanged. Gate PVM18
+  (1 h 05 min): format, workspace 4,725/0/67 (74 targets, 9 native ZeroMQ,
+  D3 name review clean), shape runtime 98/0, slots 11/0/1 and std 67/0 in
+  both configs, post_oracle 532/532 in both hash configs with LP01 858/858
+  in all five modes, images green. Default CLI sha256
+  `ecbd86ba836ca63f761c367c52fe1c9a71add2939793360cf0fa14d583865b45`;
+  `.text` `10343a07c79c087785ba719b0112f0087fb42faf99117723b82bb6933668de4b`
+  9,631,280 B; `.rodata`
+  `ca78bfa110ee70c33ae3d88dc62abcc030c2231ac59839197243c8b63a1e5be6`
+  393,228 B. Callgrind literal-integer: PVM17 30,740,676 -> PVM18 22,420,428
+  Ir (-27.07%; pinned walker 25,288,787, -11.34%); literal-string
+  31,949,961 -> 23,480,530 (-26.51%; walker 28,566,382, -17.80%);
+  symbol-ownvalue-read 28,893,291 -> 29,425,684 (+1.84%; walker 61,781,954,
+  -52.37%). Panel: final rounds -13.83/-12.72/-17.74%, zero label medians
+  >2x, max pair +178.24% stringtrim-literal-list-4000 r3 under intermittent
+  external Lean builds (first attempt archived `panel/pvm18-disturbed/`);
+  persistent literal-integer -11.08% (PVM17 +21.59%), literal-string -15.96%
+  (PVM17 +18.67%), symbol-ownvalue-read -56.12%, all-label -13.77% (PVM17
+  -11.15%). Records: `.temp/vm-perf/pvm-gate18/`,
+  `.temp/vm-perf/panel/pvm18-r*`, `.temp/vm-perf/cg/pvm18-*`.
 
 ## Active line — suspension VM, route B (ruled 2026-12-01)
 
