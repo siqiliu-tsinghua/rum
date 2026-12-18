@@ -543,6 +543,49 @@ release notes are in `CHANGELOG.md`.
   (PVM17 +18.67%), symbol-ownvalue-read -56.12%, all-label -13.77% (PVM17
   -11.15%). Records: `.temp/vm-perf/pvm-gate18/`,
   `.temp/vm-perf/panel/pvm18-r*`, `.temp/vm-perf/cg/pvm18-*`.
+- 2026-12-19: guarded unary literal comparison rules landed at `1803950c`
+  (9 files): `guest/arithmetic.rs` extends the canonical literal numeric fast
+  path from Plus/Total to the six system comparisons over exact numeric atoms;
+  `vm/dispatch.rs` adds `literal_comparison_guard` and
+  `try_guarded_unary_rules` (unobserved unary self-evaluating atom with a
+  guarded first downvalue: match rules in order, capacity-one bindings,
+  substitute and evaluate literal comparison guards directly, apply the first
+  surviving rule; atom or identity parameter RHS pushes directly, other
+  bodies compile to `Frame::Code`; declines untouched); `logic/comparison.rs`
+  adds an all-exact-integer fast path to `eval_comparison_subset`. Two new
+  `definitions_rhs_guards` tests and canonical comparison test fixture.
+  Derived pins refreshed: dynamic-scope bodies 566->568 (RET001 29->30,
+  RET002 5890->5953, RET003 194->196); loop/lazy bodies 180->181 (RET001 22
+  unchanged, RET002 1646->1655, RET003 65->66); ownership captures
+  3837->3845, macros 3642->3646, attributes 2368 unchanged (line shifts),
+  storage 206 and host_payloads 91 unchanged; typed-slot receipts unchanged;
+  LP01 stamp `vm/guest/mod.rs:770@fnv1a64:d810bff7439022a9` ->
+  `@fnv1a64:231990a174d9a2fa` (55 rows). Gate PVM19 (1 h 07 min): format,
+  workspace 4,727/0/67 (74 targets, 9 native ZeroMQ, D3 name review clean),
+  shape runtime 98/0, slots 11/0/1 and std 67/0 both configs, post_oracle
+  532/532 both hash configs with LP01 858/858 five modes, images green.
+  Default CLI sha256
+  `94b5834eec336afc01ab8e373dbfce3ffc644e363336223c329e3b9747ebb352`;
+  `.text` `80693a140ca9d9759296458959d8da146e798eb982fb1420c1f7921ccbc3c3c3`
+  9,640,736 B; `.rodata`
+  `0a74fc1c637021e21127551d4a810252eae92d85f9b358a41ebadf03fb655fc2`
+  393,372 B. Callgrind downvalue-guarded-decline-fallback: PVM18 360,170,725
+  -> PVM19 76,420,796 Ir (-78.78%; walker 289,999,658, -73.65%);
+  downvalue-guarded-hit 329,712,307 -> 144,014,592 (-56.32%; walker
+  383,275,080, -62.43%); collateral matcher-single-tiny 189,504,455 ->
+  187,484,939 (-1.07%), others within 0.11%. Panel: final rounds
+  -17.97/-17.29/-17.78%, zero label medians >2x, max pair +24.57%
+  matcher-single-tiny r3 (first attempt archived `panel/pvm19-disturbed/`
+  with r1 pair0 cluster outliers to +243.06%); persistent
+  downvalue-guarded-decline-fallback -76.43% (PVM18 +23.29%, shift
+  -99.72 pp), downvalue-guarded-hit -64.67% (PVM18 -16.60%), all-label
+  -17.41% (PVM18 -13.77%); integer comparison fast path also improved
+  sort/keysort comparator callbacks (-54.66 to -78.05%); untouched controls
+  drifted up to +25.06 pp association positional reads. Top regressions:
+  matcher-single-tiny +21.40%, module-retained-gensym-gc-batch +18.57%,
+  deletecases-wide-no-match +12.66%, set-part-fixed100-len800 +10.48%.
+  Records: `.temp/vm-perf/pvm-gate19/`, `.temp/vm-perf/panel/pvm19-r*`,
+  `.temp/vm-perf/cg/pvm19-*`.
 
 ## Active line — suspension VM, route B (ruled 2026-12-01)
 
