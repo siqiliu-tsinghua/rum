@@ -225,8 +225,9 @@ impl Session {
         level: usize,
         deleted_before: usize,
     ) {
+        let argument_count = args.len();
         let mut children =
-            Vec::with_capacity(args.len() + usize::from(state.traversal.include_heads));
+            Vec::with_capacity(argument_count + usize::from(state.traversal.include_heads));
         if state.traversal.include_heads {
             children.push((true, head.clone(), false));
         }
@@ -250,7 +251,7 @@ impl Session {
             level,
             subtree_start: deleted_before,
             deleted_before,
-            rebuilt_args: Vec::new(),
+            rebuilt_args: Vec::with_capacity(argument_count),
             max_child_depth: 1,
             rebuilt_head: Some(head),
             head_deleted: false,
@@ -269,8 +270,9 @@ impl Session {
         level: usize,
         deleted_before: usize,
     ) {
+        let entry_count = args.len();
         let mut children =
-            Vec::with_capacity(args.len() + usize::from(state.traversal.include_heads));
+            Vec::with_capacity(entry_count + usize::from(state.traversal.include_heads));
         if state.traversal.include_heads {
             children.push((true, None, head.clone(), false));
         }
@@ -311,7 +313,7 @@ impl Session {
                 level,
                 subtree_start: deleted_before,
                 deleted_before,
-                rebuilt_entries: Vec::new(),
+                rebuilt_entries: Vec::with_capacity(entry_count),
                 max_child_depth: 1,
                 rebuilt_head: Some(head),
                 head_deleted: false,
@@ -327,7 +329,7 @@ impl Session {
     fn finish_delete_cases_traversal_call_child(
         &mut self,
         state: &mut DeleteCasesTraversalState,
-        children: Vec<(bool, Expr, bool)>,
+        mut children: Vec<(bool, Expr, bool)>,
         child_index: usize,
         level: usize,
         subtree_start: usize,
@@ -391,7 +393,8 @@ impl Session {
         }
 
         let next_index = child_index + 1;
-        if let Some((_, child, _)) = children.get(next_index).cloned() {
+        if next_index < children.len() {
+            let child = std::mem::replace(&mut children[next_index].1, Expr::small_integer(0));
             state.work.push(DeleteCasesTraversalWork::FinishCall {
                 children,
                 child_index: next_index,
@@ -437,7 +440,7 @@ impl Session {
     fn finish_delete_cases_traversal_association_child(
         &mut self,
         state: &mut DeleteCasesTraversalState,
-        children: Vec<(bool, Option<Expr>, Expr, bool)>,
+        mut children: Vec<(bool, Option<Expr>, Expr, bool)>,
         child_index: usize,
         level: usize,
         subtree_start: usize,
@@ -514,7 +517,8 @@ impl Session {
         }
 
         let next_index = child_index + 1;
-        if let Some((_, _, child, _)) = children.get(next_index).cloned() {
+        if next_index < children.len() {
+            let child = std::mem::replace(&mut children[next_index].2, Expr::small_integer(0));
             state
                 .work
                 .push(DeleteCasesTraversalWork::FinishAssociation {

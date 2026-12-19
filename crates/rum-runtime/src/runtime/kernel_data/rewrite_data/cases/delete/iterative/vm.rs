@@ -67,12 +67,16 @@ impl VmDelete {
         self.pending.is_some()
     }
 
+    pub(in crate::runtime) fn pattern(&self) -> &Expr {
+        &self.state.pattern
+    }
+
     pub(in crate::runtime) fn step(
         &mut self,
         s: &mut Session,
         matched: bool,
     ) -> Result<DeleteStep, EvalError> {
-        let mut completed = self.pending.take().map(|(expr, depth, start, before)| {
+        let completed = self.pending.take().map(|(expr, depth, start, before)| {
             let count = usize::from(matched);
             DeleteCasesOutcome {
                 result: if matched {
@@ -85,6 +89,112 @@ impl VmDelete {
                 exhausted: self.state.traversal.limit_reached(before + count),
             }
         });
+        self.step_inner(s, completed, None)
+    }
+
+    /// Run a prepared atomic blank synchronously inside the traversal loop.
+    /// Every leaf whose blank yields a verdict avoids the pending expression
+    /// and pattern clones of the general Match protocol.
+    pub(in crate::runtime) fn step_blank(
+        &mut self,
+        s: &mut Session,
+        mut matches: impl FnMut(&Expr) -> Option<bool>,
+    ) -> Result<DeleteStep, EvalError> {
+        debug_assert!(self.pending.is_none());
+        if s.current_time_deadline.is_none() && s.current_memory_limit.is_none() {
+            if let Some(expr) = self.unchanged_flat_call(&mut matches) {
+                return Ok(DeleteStep::Complete(expr));
+            }
+        }
+        let fast: &mut dyn FnMut(&Expr) -> Option<bool> = &mut matches;
+        self.step_inner(s, None, Some(fast))
+    }
+
+    /// A flat call cannot be matched by an atomic blank at its head, so when
+    /// no level-one child matches the traversal must return the call unchanged.
+    fn unchanged_flat_call(
+        &mut self,
+        matches: &mut impl FnMut(&Expr) -> Option<bool>,
+    ) -> Option<Expr> {
+        if self.state.work.len() != 1 || self.state.traversal.include_heads {
+            return None;
+        }
+        let DeleteCasesTraversalWork::Visit {
+            expr,
+            level,
+            deleted_before,
+        } = self.state.work.first()?
+        else {
+            return None;
+        };
+        if *level != 0 || *deleted_before != 0 {
+            return None;
+        }
+        let Expr::Call { args, .. } = expr else {
+            return None;
+        };
+        if self.state.traversal.levels.matches(1, 1) {
+            for arg in args.iter() {
+                if !matches!(arg, Expr::Atom(_)) || matches(arg) != Some(false) {
+                    return None;
+                }
+            }
+        } else if !args.iter().all(|arg| matches!(arg, Expr::Atom(_))) {
+            return None;
+        }
+        let DeleteCasesTraversalWork::Visit { expr, .. } = self.state.work.pop()? else {
+            return None;
+        };
+        Some(expr)
+    }
+
+    #[inline]
+    fn leaf_step(
+        &mut self,
+        fast: &mut Option<&mut dyn FnMut(&Expr) -> Option<bool>>,
+        completed: &mut Option<DeleteCasesOutcome>,
+        expr: Expr,
+        level: usize,
+        depth: usize,
+        subtree_start: usize,
+        deleted_before: usize,
+    ) -> Option<DeleteStep> {
+        let exhausted = self.state.traversal.limit_reached(deleted_before);
+        if !exhausted && self.state.traversal.levels.matches(level, depth) {
+            if let Some(matcher) = fast.as_mut() {
+                if let Some(verdict) = (**matcher)(&expr) {
+                    let count = usize::from(verdict);
+                    *completed = Some(DeleteCasesOutcome {
+                        result: if verdict {
+                            DeleteCasesResult::Delete
+                        } else {
+                            DeleteCasesResult::Keep(expr)
+                        },
+                        depth,
+                        deleted_count: deleted_before - subtree_start + count,
+                        exhausted: self.state.traversal.limit_reached(deleted_before + count),
+                    });
+                    return None;
+                }
+            }
+            self.pending = Some((expr.clone(), depth, subtree_start, deleted_before));
+            return Some(DeleteStep::Match(self.state.pattern.clone(), expr));
+        }
+        *completed = Some(DeleteCasesOutcome {
+            result: DeleteCasesResult::Keep(expr),
+            depth,
+            deleted_count: deleted_before - subtree_start,
+            exhausted,
+        });
+        None
+    }
+
+    fn step_inner(
+        &mut self,
+        s: &mut Session,
+        mut completed: Option<DeleteCasesOutcome>,
+        mut fast: Option<&mut dyn FnMut(&Expr) -> Option<bool>>,
+    ) -> Result<DeleteStep, EvalError> {
         while let Some(task) = self.state.work.pop() {
             s.enforce_active_time_limit()?;
             match task {
@@ -92,7 +202,23 @@ impl VmDelete {
                     expr,
                     level,
                     deleted_before,
-                } => s.schedule_delete_cases_visit(&mut self.state, expr, level, deleted_before),
+                } => {
+                    if matches!(expr, Expr::Atom(_)) {
+                        if let Some(step) = self.leaf_step(
+                            &mut fast,
+                            &mut completed,
+                            expr,
+                            level,
+                            1,
+                            deleted_before,
+                            deleted_before,
+                        ) {
+                            return Ok(step);
+                        }
+                    } else {
+                        s.schedule_delete_cases_visit(&mut self.state, expr, level, deleted_before)
+                    }
+                }
                 DeleteCasesTraversalWork::FinishNode {
                     expr,
                     level,
@@ -100,17 +226,17 @@ impl VmDelete {
                     subtree_start,
                     deleted_before,
                 } => {
-                    let exhausted = self.state.traversal.limit_reached(deleted_before);
-                    if !exhausted && self.state.traversal.levels.matches(level, depth) {
-                        self.pending = Some((expr.clone(), depth, subtree_start, deleted_before));
-                        return Ok(DeleteStep::Match(self.state.pattern.clone(), expr));
-                    }
-                    completed = Some(DeleteCasesOutcome {
-                        result: DeleteCasesResult::Keep(expr),
+                    if let Some(step) = self.leaf_step(
+                        &mut fast,
+                        &mut completed,
+                        expr,
+                        level,
                         depth,
-                        deleted_count: deleted_before - subtree_start,
-                        exhausted,
-                    });
+                        subtree_start,
+                        deleted_before,
+                    ) {
+                        return Ok(step);
+                    }
                 }
                 DeleteCasesTraversalWork::FinishCall {
                     children,

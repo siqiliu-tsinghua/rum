@@ -526,3 +526,35 @@ fn deletecases_can_delete_heads_and_association_values() {
             .any(|message| message.symbol == "DeleteCases" && message.tag == "optx")
     );
 }
+
+#[test]
+fn deletecases_flat_atomic_blank_keeps_unchanged_and_falls_back() {
+    let mut session = session_with_test_rewrite_builtins();
+    let eval = |session: &mut crate::runtime::Session, source: &str| {
+        session.eval_text(source).unwrap().value.to_string()
+    };
+
+    assert_eq!(
+        eval(&mut session, "DeleteCases[f[1, 2, 3], _String, {1}]"),
+        "f[1, 2, 3]"
+    );
+    assert_eq!(
+        eval(&mut session, "DeleteCases[f[1, \"a\", 3], _String, {1}]"),
+        "f[1, 3]"
+    );
+    assert_eq!(
+        eval(
+            &mut session,
+            "DeleteCases[f[1, \"a\", \"b\"], _String, {1}, 1]"
+        ),
+        "f[1, \"b\"]"
+    );
+    assert_eq!(
+        eval(&mut session, "DeleteCases[f[g[\"x\"]], _String, {2}]"),
+        "f[g[]]"
+    );
+    assert_eq!(
+        eval(&mut session, "DeleteCases[<|a -> 1, b -> 2|>, _String]"),
+        "Association[Rule[a, 1], Rule[b, 2]]"
+    );
+}

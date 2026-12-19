@@ -333,9 +333,21 @@ impl Reconstruction {
                 self.part_step(s, step, values);
             }
             Work::Delete(mut d) => {
+                let fast_blank = crate::runtime::vm::guest::unobserved(program, s);
+                if fast_blank && !d.waiting() {
+                    if let Some(blank) = matching::PreparedBlank::new(s, d.pattern()) {
+                        match d.step_blank(s, |value| blank.matches(value))? {
+                            DeleteStep::Complete(expr) => values.push(expr),
+                            DeleteStep::Match(p, expr) => {
+                                self.work.push(Work::Delete(d));
+                                self.begin_match(s, &p, expr);
+                            }
+                        }
+                        return Ok(Step::Continue);
+                    }
+                }
                 let mut matched =
                     d.waiting() && is_system_symbol_name(&pop(values, self.base)?, "True");
-                let fast_blank = crate::runtime::vm::guest::unobserved(program, s);
                 let mut prepared: Option<Option<matching::PreparedBlank>> = None;
                 loop {
                     match d.step(s, matched)? {
