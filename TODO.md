@@ -240,7 +240,7 @@ release notes are in `CHANGELOG.md`.
   9,600,992 B; `.rodata`
   `1cd4c698c85d62d74b053e6ed4c459dbdc89d80b0b9ed4c96b89ae7002cc5db0`
   392,532 B. Callgrind d-nested-sin-small: PVM8 1,927,524,884 -> first
-  candidate 1,617,623,234 (-16.1%) -> PVM9 596,650,871 Ir (-69.05%;
+  candidate 1,617,626,234 (-16.1%) -> PVM9 596,650,871 Ir (-69.05%;
   pinned walker 1,266,556,106, -52.89%). Panel: three fresh 120-label
   rounds against the pinned walker medians -5.36/-9.01/-9.21%, zero label
   medians >2x; persistent d-nested-sin-small -44.58% (PVM8 +59.02%),
@@ -265,7 +265,7 @@ release notes are in `CHANGELOG.md`.
   858/858 in all five modes, images green. Default CLI sha256
   `aacda0d3fcb138944741491e53f20d9a782d2e438702b0bc9dd8dfb78932afb2`;
   `.text` `cb72cdabf9c5bd8c2f64fd1a27d5372bb93aa948456a5957e3824baa83e668b9`
-  9,600,992 B; `.rodata`
+  9,601,312 B; `.rodata`
   `2af5d06572c135e713f6a888b2a64ce9558c8129beec9009d8ec7b6d974fae05`
   392,532 B. Callgrind symbol-ownvalue-guarded-read: PVM9 76,956,047 ->
   PVM10 43,122,523 Ir (-43.96%; pinned walker 49,569,684, -13.01%).
@@ -373,7 +373,7 @@ release notes are in `CHANGELOG.md`.
   9,621,632 B; `.rodata`
   `c89fb75503d05def6a1a597427557832b06f21073cf9a085fee42f1c37ce10ed`
   393,196 B. Callgrind do-small: PVM12 235,125,514 -> PVM13 147,001,812
-  Ir (-37.47%; pinned walker 188,780,213, -22.13%). Panel: three fresh
+  Ir (-37.48%; pinned walker 188,780,213, -22.13%). Panel: three fresh
   120-label rounds against the pinned walker medians
   -11.49/-8.84/-8.59%, zero label medians >2x; persistent do-small
   -22.69% (PVM12 +30.04%), module-local -29.62% (PVM12 +2.98%), all-label
@@ -468,8 +468,8 @@ release notes are in `CHANGELOG.md`.
   393,196 B. Callgrind stringreplace-single-literal-unguarded: PVM15
   125,365,351 -> PVM16 91,358,365 Ir (-27.13%; pinned walker 105,040,301,
   -13.03%). Panel: final rounds -9.57/-10.59/-11.19%, zero label medians
-  >2x, one untouched-control pair >2x (+284.43% set-part-fixed100-len100
-  r1, round median +2.03%) and large untouched shifts (up to +39.75 pp),
+  >2x, r1 pair 0 had 20 labels >+100% (incl. +284.43% set-part-fixed100-len100,
+  round median +2.03%) and large untouched shifts (up to +39.75 pp),
   persistent stringreplace-single-literal-unguarded -10.83% (PVM15
   +25.49%), all-label -10.59% (PVM15 -11.25%); candidate1 panel cleaner
   (-11.57%, zero >2x). Records: `.temp/vm-perf/pvm-gate16/`,
@@ -537,8 +537,9 @@ release notes are in `CHANGELOG.md`.
   31,949,961 -> 23,480,530 (-26.51%; walker 28,566,382, -17.80%);
   symbol-ownvalue-read 28,893,291 -> 29,425,684 (+1.84%; walker 61,781,954,
   -52.37%). Panel: final rounds -13.83/-12.72/-17.74%, zero label medians
-  >2x, max pair +178.24% stringtrim-literal-list-4000 r3 under intermittent
-  external Lean builds (first attempt archived `panel/pvm18-disturbed/`);
+  >2x, max pair +178.24% stringtrim-literal-list-4000 r3; retained r2/r3 had
+  4/10 label-pair entries >+100% in pairs 1/2 under intermittent external
+  Lean builds (first attempt archived `panel/pvm18-disturbed/`, 4/7/1);
   persistent literal-integer -11.08% (PVM17 +21.59%), literal-string -15.96%
   (PVM17 +18.67%), symbol-ownvalue-read -56.12%, all-label -13.77% (PVM17
   -11.15%). Records: `.temp/vm-perf/pvm-gate18/`,
@@ -616,7 +617,7 @@ release notes are in `CHANGELOG.md`.
   9,642,160 B; `.rodata`
   `bccadc1b479edc4fce0f275d77d7c320ac6662248c4e399bc84b2fb097b52922`
   393,372 B. Callgrind PVM19 -> PVM20: set-part-fixed100-len800
-  47,161,510 -> 7,977,569 (-83.09%; walker 46,441,168, -82.82%);
+  47,161,510 -> 7,977,569 (-83.08%; walker 46,441,168, -82.82%);
   set-part-fill-large 113,644,861 -> 32,626,789 (-71.29%; walker
   113,166,106, -71.17%); set-part-fill-small 37,806,055 -> 16,372,328
   (-56.69%); set-part-fixed100-len100 13,843,031 -> 7,983,040 (-42.33%);
@@ -624,8 +625,9 @@ release notes are in `CHANGELOG.md`.
   (-10.00%; walker -20.84%); replacepart-guarded-decline-fallback
   142,229,191 -> 130,259,320 (-8.42%; walker +2.08%); replacepart-hit
   114,981,851; controls within 0.34%. Panel: rounds -24.84/-23.39/-24.85%,
-  zero label medians >2x, one isolated pair +148.65% matcher-single-tiny
-  r1, persistent set-part-fixed100-len800 -86.50% (PVM19 +10.48%, shift
+  zero label medians >2x, r1 pair 0 had four labels >+100% (matcher-single-tiny
+  +148.65%, matchq-integer-fail +138.51%, matchq-integer-success +132.83%,
+  with-deep-body-small +111.37%), persistent set-part-fixed100-len800 -86.50% (PVM19 +10.48%, shift
   -96.98 pp), set-part-fill-large -76.09% (PVM19 +8.62%), fill-small
   -62.48%, len100 -48.50%, association-positional-read-width4000 -30.53%
   (PVM19 +8.31%), replacepart-guarded-decline-fallback +0.29% (PVM19
@@ -686,7 +688,7 @@ release notes are in `CHANGELOG.md`.
   `0a5eafccdda5309f75a9b187759f48e350dd020107f7d0cc20289495d3a9f145`
   393,372 B. Callgrind paired PVM21 -> PVM22: with-deep-body-small
   381,577,936 -> 319,004,172 (-16.40%), subvalue-unguarded-miss 173,870,185
-  -> 170,598,432 (-1.88%), block-local -0.01%, module -0.01%, deletecases
+  -> 170,598,432 (-1.88%), block-local -0.01%, module -0.00%, deletecases
   +0.00%, keysort +0.04%. Panel: rounds -26.96/-26.28/-27.18%, zero
   pairs_above_2x, max pair +24.50% matcher-single-tiny r3, persistent
   with-deep-body-small -15.28% (PVM21 +4.98%, shift -20.26 pp), all-label
@@ -1682,13 +1684,15 @@ name, not by count.
   frozen line's apparatus then, keeping the E1 oracle core.
 - The trusted-leaf fingerprint in `retention_closure/inventory/leaves.tsv`
   includes `Cargo.lock`; a workspace version bump refreshes five rows.
-- Code hygiene (measured read-only at `bff19354`; cleanup after the VM line):
-  1,548 tracked `.rs` / 400,180 lines; 293 files ≥10k, 93 ≥20k, 3 >35k
-  (`profiling/logical/mod.rs` 51.9k, `profiling/logical/epoch.rs` 42.2k,
-  `structure_ops/ordering_sets.rs` 35.6k); tests 98 ≥15k, 15 ≥25k, 2 >45k.
-  Fan-out over the ~20 soft ceiling: `rum-stdlib/src/tests` 93,
-  `rum-runtime/src/runtime/tests` 81, `profiling/tests` 40. Policy
-  `docs/code-organization-guidelines.md`; order: test side, the 3 >35k, then
-  assess-on-touch the 20–35k; splits move bodies verbatim.
-  `session_requests.rs` crossed 35k during B2 (35.7k); split at the
-  ticket/checkpoint boundary.
+- Code hygiene (working tree measured 2026-12-19; cleanup after the VM line):
+  1,764 tracked `.rs` / 451,019 lines; 545 files ≥10k, 147 ≥20k, 12 >35k
+  (7 non-test >35k: `vm/machine/run.rs` 65.1k, `vm/guest/mod.rs` 58.3k,
+  `profiling/logical/mod.rs` 50.4k, `profiling/logical/epoch.rs` 42.2k,
+  `session/session_requests.rs` 36.5k, `vm/scope/mod.rs` 36.2k,
+  `structure_ops/ordering_sets.rs` 36.0k; the remaining 5 are test files);
+  test-like files 817: 99 ≥15k, 17 ≥25k, 3 >45k.
+  Policy `docs/code-organization-guidelines.md`; order: test side, the 7
+  non-test >35k (split plans pending; splits move bodies verbatim), then
+  assess-on-touch the 20–35k. `session_requests.rs` split at the
+  ticket/checkpoint boundary remains pending. TODO remains over the 150-line
+  convention (PVM history and older route-B line) pending archival to docs/dev.
