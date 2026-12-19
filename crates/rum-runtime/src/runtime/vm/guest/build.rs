@@ -114,6 +114,8 @@ impl Session {
         operands: Vec<Expr>,
         slots: &[(CallArgumentMode, bool)],
     ) -> Result<(SharedArgs, Option<SharedArgs>), EvalError> {
+        #[cfg(test)]
+        held_atom::note(name, false);
         let metadata = self.vm_build_spec(name)?.is_none();
         self.pack_arguments(
             &Expr::Atom(Atom::Symbol(name)),
@@ -122,6 +124,21 @@ impl Session {
             slots.iter().copied(),
             metadata,
         )
+    }
+
+    fn build_needs_scan(&self, name: Symbol, attrs: AttributeSet, args: &[Expr]) -> bool {
+        let scan_upvalues = self.has_up_value_definitions
+            && !attrs.contains(Attribute::HoldAllComplete)
+            && args.iter().any(|arg| {
+                crate::runtime::upvalue_tag_symbol_at_position(arg)
+                    .and_then(|symbol| self.definitions.get(symbol))
+                    .is_some_and(|d| !d.up_values.is_empty())
+            });
+        let scan_downvalues = self
+            .definitions
+            .get(&name)
+            .is_some_and(|d| !d.down_values.is_empty());
+        scan_upvalues || scan_downvalues
     }
 
     /// Inline Build and the suspended application cursor use the same slot
@@ -175,6 +192,34 @@ impl Session {
 }
 
 impl Machine {
+    /// After ResolveBuild and literal substitution, one raw atom under
+    /// ordinary Hold cannot splice, normalize, thread or need restoration.
+    /// With no scan or listable observation there is no guest work before
+    /// finish_build's live vm_build_spec. This does not grant a handler.
+    pub(in crate::runtime::vm) fn can_finish_held_atom(
+        &self,
+        s: &Session,
+        name: Symbol,
+        attrs: AttributeSet,
+        operands: &[Expr],
+    ) -> bool {
+        let immediate = matches!(operands, [Expr::Atom(_)])
+            && name.is_system_name("Hold")
+            && name.identity().is_none()
+            && attrs
+                == AttributeSet::from_hold(crate::runtime::HoldAttribute::HoldAll)
+                    .with(Attribute::Protected)
+            && s.attribute_set_for_symbol(&name) == attrs
+            && unobserved(&self.program, s)
+            && !rum_core::repr_profile_enabled()
+            && !s.build_needs_scan(name, attrs, operands);
+        #[cfg(test)]
+        if immediate {
+            held_atom::note(name, true);
+        }
+        immediate
+    }
+
     pub(in crate::runtime::vm) fn build(
         &mut self,
         s: &mut Session,
@@ -196,20 +241,20 @@ impl Machine {
         if !name.is_system() && self.scoped_options_call(s, name, &args, profile)? {
             return Ok(());
         }
-        let scan_upvalues = s.has_up_value_definitions
-            && !attrs.contains(Attribute::HoldAllComplete)
-            && args.iter().any(|arg| {
-                crate::runtime::upvalue_tag_symbol_at_position(arg)
-                    .and_then(|symbol| s.definitions.get(symbol))
-                    .is_some_and(|d| !d.up_values.is_empty())
-            });
-        let scan_downvalues = s
-            .definitions
-            .get(&name)
-            .is_some_and(|d| !d.down_values.is_empty());
-        if scan_upvalues || scan_downvalues {
+        if s.build_needs_scan(name, attrs, &args) {
             return self.scan_prepared(s, head, args, Some((name, restore)));
         }
+        self.complete_build(s, name, args, restore)
+    }
+
+    /// Only after ruling out threading, scoped options and definition scans.
+    pub(in crate::runtime::vm) fn complete_build(
+        &mut self,
+        s: &mut Session,
+        name: Symbol,
+        args: SharedArgs,
+        restore: Option<SharedArgs>,
+    ) -> Result<(), EvalError> {
         // Explicit observations walk even an unarmed machine. Preserve
         // an independent enclosing request without installing a meter.
         let sample = (observes_memory(name) && s.current_memory_limit.is_none()).then(|| {
@@ -293,3 +338,6 @@ impl Session {
 pub(in crate::runtime::vm) fn observes_memory(name: Symbol) -> bool {
     name.is_system() && matches!(name.name(), "MemoryInUse" | "MaxMemoryUsed")
 }
+
+#[cfg(test)]
+mod held_atom;

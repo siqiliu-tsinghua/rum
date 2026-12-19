@@ -883,13 +883,17 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
     // 2026-12-20: PVM28 replaces finish_compared_call with a specialized
     // finish_call body, adds CallComparison::compare and a test-only
     // instantiation counter in Held::instantiate: bodies stays 574, +10 RET002.
-    assert_eq!(bodies, 574);
+    // 2026-12-20: PVM30's immediate single-held-atom Build adds build_needs_scan,
+    // can_finish_held_atom and complete_build plus the run dispatch branch, and
+    // moves the scanner's vm_build_spec resolution into complete_build:
+    // bodies 574 -> 577, +29 RET002 and +2 RET003 edges.
+    assert_eq!(bodies, 577);
     assert_eq!(
         rejected,
         BTreeMap::from([
             (Kind::RET001, 30),
-            (Kind::RET002, 5993),
-            (Kind::RET003, 196)
+            (Kind::RET002, 6022),
+            (Kind::RET003, 198)
         ])
     );
 }

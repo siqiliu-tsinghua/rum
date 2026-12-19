@@ -1736,7 +1736,7 @@ UnknownConstruct	crates/rum-runtime/src/runtime/vm/machine/meter.rs	23	1	unresol
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/machine/native.rs	14	1	unresolved attribute/expansion derive (Clone , Copy , rum_derive :: FrameRootTrace)
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/machine/native.rs	20	1	unresolved attribute/expansion derive (rum_derive :: FrameRootTrace)
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/machine/native.rs	384	17	unresolved attribute/expansion cfg (any (debug_assertions , test))
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/machine/run.rs	979	25	unresolved attribute/expansion cfg (feature = "test-continuation-slots")
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/machine/run.rs	986	25	unresolved attribute/expansion cfg (feature = "test-continuation-slots")
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/mod.rs	19	1	unresolved attribute/expansion cfg (any (test , feature = "test-continuation-slots"))
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/mod.rs	79	1	unresolved attribute/expansion derive (Default)
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/mod.rs	104	9	unresolved attribute/expansion cfg (any (test , feature = "test-continuation-slots"))

@@ -900,11 +900,18 @@ impl Machine {
                             continue 'turn;
                         }
                         Op::Build(name, attrs, slots) => {
+                            use crate::runtime::CallArgumentMode;
                             code.issue_cold(session, offset)?;
                             let args = take(values, base, slots.len())?;
-                            let (args, restore) =
-                                session.build_arguments(*name, *attrs, args, slots)?;
-                            self.build(session, *name, *attrs, args, restore, profile)?;
+                            if matches!(slots.as_slice(), [(CallArgumentMode::Hold, true)])
+                                && self.can_finish_held_atom(session, *name, *attrs, &args)
+                            {
+                                self.complete_build(session, *name, args.into(), None)?;
+                            } else {
+                                let (args, restore) =
+                                    session.build_arguments(*name, *attrs, args, slots)?;
+                                self.build(session, *name, *attrs, args, restore, profile)?;
+                            }
                             continue 'turn;
                         }
                         Op::DispatchPrepared(name, splice, ordinary) => {
