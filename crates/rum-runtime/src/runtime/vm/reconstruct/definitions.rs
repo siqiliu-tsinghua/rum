@@ -17,13 +17,16 @@ struct Candidate {
 macro_rules! candidate {
     ($rule:expr, $source:expr, $symbol:expr, $index:expr) => {{
         let rule = $rule;
+        let source = $source;
+        #[cfg(test)]
+        tests::note_clone(source);
         Candidate {
             lhs: rule.lhs.clone(),
             rhs: rule.rhs.clone(),
             splice: rule.rhs_may_splice_without_bindings,
             matcher: rule.matcher.clone(),
             revision: rule.matcher_attribute_revision,
-            source: $source,
+            source,
             identity: Rule {
                 symbol: $symbol,
                 index: $index,
@@ -117,46 +120,102 @@ impl Scan {
         }
     }
 
-    fn next(&mut self, s: &Session, profiled: bool) -> Option<(Candidate, Expr)> {
-        if let Some(pair) = self.prior.pop() {
-            return Some(pair);
-        }
-        let index = self.index;
-        self.index += 1;
-        let rule = match self.table? {
-            Table::Down(name) => {
-                let rules = &s.definitions.get(&name)?.down_values;
-                let mut rule = rules.get(index)?;
-                while rule.lhs_is_ground && strip_hold_pattern(&rule.lhs) != &self.normalized {
-                    if profiled {
-                        profiling::record_profile_definition_dispatch_candidate(
-                            "down_value",
-                            &name,
-                        );
-                        profiling::record_profile_definition_dispatch_fast_outcome(
-                            "down_value",
-                            &name,
-                            false,
-                        );
-                    }
-                    rule = rules.get(self.index)?;
-                    self.index += 1;
-                }
-                candidate!(
-                    rule,
-                    Some(RuleApplicationSource::DownValue),
-                    name,
-                    self.index - 1
-                )
+    fn enter(&self, s: &Session, p: &mut Turn<'_>) {
+        use profiling::logical::PhaseKey::*;
+        let stage = match self.prior.last() {
+            Some((candidate, _)) if candidate.source.is_some() => {
+                Some((CallStageUpValues, candidate.identity.symbol))
             }
-            Table::Sub(name) => candidate!(
-                s.definitions.get(&name)?.sub_values.get(index)?,
-                Some(RuleApplicationSource::SubValue),
-                name,
-                index
-            ),
+            _ => match self.table {
+                Some(Table::Down(symbol)) => Some((CallStageDownValues, symbol)),
+                Some(Table::Sub(symbol)) => Some((CallStageSubValues, symbol)),
+                None => None,
+            },
         };
-        Some((rule, self.normalized.clone()))
+        if let Some((phase, symbol)) = stage {
+            p.enter_scan(s, phase, symbol);
+            if !self
+                .prior
+                .last()
+                .is_some_and(|(rule, _)| rule.source.is_none())
+            {
+                p.direct_miss();
+            }
+        }
+    }
+
+    /// Return the next admitted pair, owned before any matcher can suspend.
+    fn next(
+        &mut self,
+        s: &Session,
+        mut profile: Option<&mut Turn<'_>>,
+    ) -> Option<(Candidate, Expr)> {
+        loop {
+            if let Some(p) = &mut profile {
+                self.enter(s, p);
+            }
+            let profile = profile.as_deref();
+            if let Some(pair) = self.prior.pop() {
+                if pair.0.admit(s, &pair.1, profile) {
+                    return Some(pair);
+                }
+                continue;
+            }
+            let index = self.index;
+            self.index += 1;
+            match self.table? {
+                Table::Down(name) => {
+                    let rules = &s.definitions.get(&name)?.down_values;
+                    let mut rule = rules.get(index)?;
+                    while rule.lhs_is_ground && strip_hold_pattern(&rule.lhs) != &self.normalized {
+                        if profile.is_some() {
+                            profiling::record_profile_definition_dispatch_candidate(
+                                "down_value",
+                                &name,
+                            );
+                            profiling::record_profile_definition_dispatch_fast_outcome(
+                                "down_value",
+                                &name,
+                                false,
+                            );
+                        }
+                        rule = rules.get(self.index)?;
+                        self.index += 1;
+                    }
+                    let rule = candidate!(
+                        rule,
+                        Some(RuleApplicationSource::DownValue),
+                        name,
+                        self.index - 1
+                    );
+                    let target = self.normalized.clone();
+                    if rule.admit(s, &target, profile) {
+                        return Some((rule, target));
+                    }
+                }
+                Table::Sub(symbol) => {
+                    // Borrow just this live rule. An earlier guard may have
+                    // replaced it, and only a survivor needs an owned matcher.
+                    let rule = s.definitions.get(&symbol)?.sub_values.get(index)?;
+                    let source = Some(RuleApplicationSource::SubValue);
+                    if admit(
+                        s,
+                        profile,
+                        source,
+                        Rule { symbol, index },
+                        &rule.lhs,
+                        &rule.matcher,
+                        rule.matcher_attribute_revision,
+                        &self.normalized,
+                    ) {
+                        return Some((
+                            candidate!(rule, source, symbol, index),
+                            self.normalized.clone(),
+                        ));
+                    }
+                }
+            }
+        }
     }
 
     pub(super) fn visit_capacity(&self, v: &mut dyn FrameRootVisitor) {
@@ -169,6 +228,46 @@ impl Scan {
             matching::visit_capacity(&candidate.matcher, v);
         }
     }
+}
+
+impl Candidate {
+    fn admit(&self, s: &Session, target: &Expr, profile: Option<&Turn<'_>>) -> bool {
+        admit(
+            s,
+            profile,
+            self.source,
+            self.identity,
+            &self.lhs,
+            &self.matcher,
+            self.revision,
+            target,
+        )
+    }
+}
+
+#[inline]
+fn admit(
+    s: &Session,
+    profile: Option<&Turn<'_>>,
+    source: Option<RuleApplicationSource>,
+    identity: Rule,
+    lhs: &Expr,
+    matcher: &MatcherNode,
+    revision: u64,
+    target: &Expr,
+) -> bool {
+    if let Some(p) = profile {
+        p.candidate(source, identity);
+    }
+    if !s.definition_lhs_could_match_candidate(lhs, matcher, target)
+        || s.vm_nested_definition_miss(lhs, matcher, revision, target)
+    {
+        if let Some(p) = profile {
+            p.skipped(source, identity);
+        }
+        return false;
+    }
+    true
 }
 
 #[derive(FrameRootTrace)]
@@ -204,48 +303,7 @@ impl Reconstruction {
         values: &mut Vec<Expr>,
         mut profile: Option<Turn<'_>>,
     ) -> Result<Step, EvalError> {
-        loop {
-            if let Some(p) = &mut profile {
-                use profiling::logical::PhaseKey::*;
-                let stage = match scan.prior.last() {
-                    Some((candidate, _)) if candidate.source.is_some() => {
-                        Some((CallStageUpValues, candidate.identity.symbol))
-                    }
-                    _ => match scan.table {
-                        Some(Table::Down(symbol)) => Some((CallStageDownValues, symbol)),
-                        Some(Table::Sub(symbol)) => Some((CallStageSubValues, symbol)),
-                        None => None,
-                    },
-                };
-                if let Some((phase, symbol)) = stage {
-                    p.enter_scan(s, phase, symbol);
-                    if !scan
-                        .prior
-                        .last()
-                        .is_some_and(|(rule, _)| rule.source.is_none())
-                    {
-                        p.direct_miss();
-                    }
-                }
-            }
-            let Some((rule, target)) = scan.next(s, profile.is_some()) else {
-                break;
-            };
-            if let Some(p) = &mut profile {
-                p.candidate(rule.source, rule.identity);
-            }
-            if !s.definition_lhs_could_match_candidate(&rule.lhs, &rule.matcher, &target) {
-                if let Some(p) = &mut profile {
-                    p.skipped(rule.source, rule.identity);
-                }
-                continue;
-            }
-            if s.vm_nested_definition_miss(&rule.lhs, &rule.matcher, rule.revision, &target) {
-                if let Some(p) = &mut profile {
-                    p.skipped(rule.source, rule.identity);
-                }
-                continue;
-            }
+        if let Some((rule, target)) = scan.next(s, profile.as_mut()) {
             let matcher = if rule.revision == s.attribute_revision {
                 rule.matcher
             } else {
@@ -350,3 +408,6 @@ impl Matched {
         self.scan.visit_capacity(v);
     }
 }
+
+#[cfg(test)]
+mod tests;
