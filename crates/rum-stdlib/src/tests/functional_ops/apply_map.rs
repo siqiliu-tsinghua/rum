@@ -1,6 +1,26 @@
 use super::*;
 
 #[test]
+fn apply_level_zero_call_fast_path_preserves_nested_args_and_association_exclusion() {
+    let mut session = core_session();
+
+    for (expr, expected) in [
+        ("Apply[f, g[a, b]]", "f[a, b]"),
+        ("Apply[f, g[h[a, b], c]]", "f[h[a, b], c]"),
+        ("Apply[f, g[a], 0]", "f[a]"),
+        ("Apply[f, g[a], Heads -> False]", "f[a]"),
+        ("Apply[f, <|a -> 1, b -> 2|>]", "f[1, 2]"),
+        ("Apply[f, x]", "x"),
+    ] {
+        assert_eq!(
+            session.eval_text(expr).unwrap().value.to_string(),
+            expected,
+            "{expr}"
+        );
+    }
+}
+
+#[test]
 fn apply_and_mapapply_cover_operator_forms_levelspecs_and_association_values() {
     let mut session = core_session();
 

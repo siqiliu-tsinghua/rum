@@ -148,7 +148,16 @@ pub(crate) fn eval_apply(
             operator,
             expr,
             config,
-        } => Ok(apply_heads_with_config(&expr, &operator, config, ApplyFlavor::Apply).0),
+        } => {
+            if !config.include_heads && config.levels == CasesLevelSpec::exact(0) {
+                if let Expr::Call { head, args } = &expr {
+                    if !is_system_symbol_name(head, "Association") {
+                        return Ok(Expr::call(operator, args.to_vec()));
+                    }
+                }
+            }
+            Ok(apply_heads_with_config(&expr, &operator, config, ApplyFlavor::Apply).0)
+        }
     }
 }
 
