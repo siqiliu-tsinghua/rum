@@ -650,6 +650,25 @@ impl Machine {
                             } else {
                                 code.issue_cold(session, offset)?;
                                 let result = pop(values, base)?;
+                                // Input, debugger stops and native loans project levels into
+                                // State, which survives even a lone-machine wake.
+                                if block.template_tag.is_some()
+                                    && self.state.is_none()
+                                    && stack_enclosing == 0
+                                {
+                                    if let Some(proof) = self.program.compare_template_call(
+                                        session,
+                                        block,
+                                        &code.locals,
+                                        held,
+                                        &result,
+                                    ) {
+                                        #[cfg(test)]
+                                        crate::runtime::vm::control::tests::note_proof(&proof);
+                                        self.finish_compared_call(session, None, proof, result)?;
+                                        continue 'turn;
+                                    }
+                                }
                                 let before = held.instantiate(&code.locals);
                                 self.finish_call(session, &before, result)?;
                                 continue 'turn;

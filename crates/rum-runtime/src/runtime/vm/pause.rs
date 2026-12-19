@@ -255,4 +255,8 @@ impl Engine {
     pub(in crate::runtime) fn between_segments(&self) -> bool {
         self.debug.segment == Segment::Idle
     }
+
+    pub(super) fn in_native_segment(&self) -> bool {
+        self.debug.segment == Segment::Native
+    }
 }

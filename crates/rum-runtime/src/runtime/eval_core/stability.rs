@@ -803,10 +803,13 @@ fn hold_literal_stability_with_bloom(
     args: &[Expr],
     mut bloom: StabilityBloom,
 ) -> (bool, StabilityBloom) {
-    for symbol in crate::runtime::collect_upvalue_candidate_symbols(args) {
-        bloom.union_assign(
-            crate::runtime::evaluation_cache::stability::symbol_stability_bloom(&symbol),
-        );
+    // Unlike matching, bloom union is insensitive to order and duplicates.
+    for arg in args {
+        if let Some(tag) = crate::runtime::upvalue_tag_symbol_at_position(arg) {
+            bloom.union_assign(
+                crate::runtime::evaluation_cache::stability::symbol_stability_bloom(tag),
+            );
+        }
     }
     (hold_all_literal_args_are_stable(args), bloom)
 }
@@ -852,3 +855,6 @@ fn immediate_rule_entry_expr(expr: &Expr) -> bool {
             if is_system_symbol_name(head, "Rule") && args.len() == 2
     )
 }
+
+#[cfg(test)]
+mod hold;

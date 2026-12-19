@@ -50,13 +50,7 @@ rum_runtime::runtime::debug_tools::resources::memory::render_runtime_message_mem
 rum_runtime::runtime::debug_tools::resources::memory::render_trace_event_memory_proxy_bytes	crates/rum-runtime/src/runtime/debug_tools/resources/memory.rs
 rum_runtime::runtime::debug_tools::shared::render_echo_fragment	crates/rum-runtime/src/runtime/debug_tools/shared.rs
 rum_runtime::runtime::definitions::definition_analysis_helpers::base_head_symbol_of_nested_call	crates/rum-runtime/src/runtime/definitions/definition_analysis_helpers.rs
-rum_runtime::runtime::definitions::definition_analysis_helpers::collect_upvalue_candidate_symbols	crates/rum-runtime/src/runtime/definitions/definition_analysis_helpers.rs
-rum_runtime::runtime::definitions::definition_analysis_helpers::collect_upvalue_candidate_symbols_in_matching_order	crates/rum-runtime/src/runtime/definitions/definition_analysis_helpers.rs
-rum_runtime::runtime::definitions::definition_analysis_helpers::preserve_upvalue_candidate_matching_order	crates/rum-runtime/src/runtime/definitions/definition_analysis_helpers.rs
 rum_runtime::runtime::definitions::definition_analysis_helpers::upvalue_tag_symbol_at_position	crates/rum-runtime/src/runtime/definitions/definition_analysis_helpers.rs
-rum_runtime::runtime::definitions::unique_symbols::UniqueSymbolCollector::into_symbols	crates/rum-runtime/src/runtime/definitions/unique_symbols.rs
-rum_runtime::runtime::definitions::unique_symbols::UniqueSymbolCollector::push	crates/rum-runtime/src/runtime/definitions/unique_symbols.rs
-rum_runtime::runtime::definitions::unique_symbols::UniqueSymbolCollector::with_capacity_hint	crates/rum-runtime/src/runtime/definitions/unique_symbols.rs
 rum_runtime::runtime::eval_core::call::ResumeCallWithDispatchPlanSuspensionFrame::freeze	crates/rum-runtime/src/runtime/eval_core/call.rs
 rum_runtime::runtime::eval_core::call::suspend_call_stage_with_boundary	crates/rum-runtime/src/runtime/eval_core/call.rs
 rum_runtime::runtime::eval_core::stability::failure_details_would_normalize	crates/rum-runtime/src/runtime/eval_core/stability.rs

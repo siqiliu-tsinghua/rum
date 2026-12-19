@@ -1,6 +1,6 @@
 //! VM instructions used by feedback callbacks, including the held operations
 //! which must leave their pending store or selected branch on the VM stacks.
-use super::control::Held;
+use super::control::{CallComparison, Held};
 use super::dispatch::{admitted, admitted_symbol, dispatch};
 use super::error;
 use super::feedback::{Cursor, Feedback};
@@ -818,18 +818,39 @@ impl Machine {
         Ok(())
     }
 
+    #[inline]
     pub(in crate::runtime::vm) fn finish_call(
         &mut self,
         s: &mut Session,
         before: &Expr,
         result: Expr,
     ) -> Result<(), EvalError> {
-        if before != &result {
+        let comparison = if before == &result {
+            CallComparison::Equal
+        } else {
+            CallComparison::changed(before)
+        };
+        self.finish_compared_call(
+            s,
+            self.program.tracing.then_some(before),
+            comparison,
+            result,
+        )
+    }
+
+    pub(super) fn finish_compared_call(
+        &mut self,
+        s: &mut Session,
+        trace_source: Option<&Expr>,
+        comparison: CallComparison,
+        result: Expr,
+    ) -> Result<(), EvalError> {
+        if let CallComparison::Changed { stored_value } = comparison {
             let Some(passes) = self.completing_pass() else {
                 self.values.push(result);
                 return Ok(());
             };
-            if self.program.tracing {
+            if let Some(before) = trace_source {
                 super::trace::pass(s, before, &result);
             }
             // As in Session::evaluate, a changed answer needs a pass even
@@ -842,11 +863,6 @@ impl Machine {
             // occurrence for them thrashes the cache on trace/monitor work.
             // A Set completion returns the stored definition value: keep its
             // stability proof so later incremental list updates can consume it.
-            let stored_value = matches!(
-                before,
-                Expr::Call { head, .. }
-                    if expr_as_symbol(head).is_some_and(|name| name.is_system_name("Set"))
-            );
             if !stored_value && stable_data(s, &result) {
                 self.values.push(result);
                 return Ok(());

@@ -496,16 +496,20 @@ fn baseline(source: &Source) {
     // 2026-12-19: PVM21's fast expression-keyed hash maps replace the two
     // HashSet/HashMap with_capacity calls with expression hashers/reserving
     // paths, moving options and VM frontiers 2329 -> 2331 (RET002 +2).
+    // 2026-12-19: PVM27's direct bloom-tag iteration removes the three
+    // collector/reordering helpers and UniqueSymbolCollector's three methods
+    // from the option reachable set, moving options and VM frontiers
+    // 2331 -> 2291 (RET001 20 -> 19, RET002 2218 -> 2181, RET003 93 -> 91).
     assert!(options.rejected.iter().any(
         |r| r.site.file.ends_with("kernel_data/association_data.rs")
             && r.site.start == (191, 18)
             && r.site.end == (191, 31)
             && r.kind == Kind::RET002
     ));
-    assert_eq!(options.rejected.len(), 2331);
+    assert_eq!(options.rejected.len(), 2291);
     assert_eq!(
         kinds,
-        BTreeMap::from([(Kind::RET001, 20), (Kind::RET002, 2218), (Kind::RET003, 93)])
+        BTreeMap::from([(Kind::RET001, 19), (Kind::RET002, 2181), (Kind::RET003, 91)])
     );
     // 2026-12-12: the resident Replace domain and its checked turns add four
     // rejection rows under /runtime/vm/ (and two net in the VM frontier);
@@ -533,7 +537,7 @@ fn baseline(source: &Source) {
     // D1 follows vm_monitor_event through its former cfg boundary.
     // Its ten sites replace one rejected call. The root fixed-point call
     // also resolves. Three further method sites change rejection reason.
-    assert_eq!(vm.rejected.len(), 2331);
+    assert_eq!(vm.rejected.len(), 2291);
     assert_eq!(vm.resolved, options.resolved);
 
     // D2 retains the same four sites at the VM handoff.
@@ -871,12 +875,15 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
     // +1 RET001 and +2 RET003 edges.
     // 2026-12-19: PVM23's flat Block body template check adds flat_call_body
     // in vm/scope/bindings.rs: bodies 568 -> 569, +5 RET002 edges.
-    assert_eq!(bodies, 569);
+    // 2026-12-19: PVM27's borrowed completion comparison adds five bodies
+    // (changed, compare_symbol_chain, atom_substitution_head,
+    // finish_compared_call, in_native_segment): bodies 569 -> 574, +25 RET002.
+    assert_eq!(bodies, 574);
     assert_eq!(
         rejected,
         BTreeMap::from([
             (Kind::RET001, 30),
-            (Kind::RET002, 5958),
+            (Kind::RET002, 5983),
             (Kind::RET003, 196)
         ])
     );

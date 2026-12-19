@@ -251,7 +251,15 @@ pub(in crate::runtime) fn expr_contains_symbol(expr: &Expr, target: &Symbol) -> 
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    pub(in crate::runtime) static UPVALUE_COLLECTIONS: std::cell::Cell<usize> =
+        const { std::cell::Cell::new(0) };
+}
+
 pub(in crate::runtime) fn collect_upvalue_candidate_symbols(args: &[Expr]) -> Vec<Symbol> {
+    #[cfg(test)]
+    UPVALUE_COLLECTIONS.set(UPVALUE_COLLECTIONS.get() + 1);
     let mut symbols = UniqueSymbolCollector::with_capacity_hint(args.len());
     let mut has_nested_argument = false;
 

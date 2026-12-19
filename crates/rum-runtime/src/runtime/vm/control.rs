@@ -2,8 +2,8 @@
 use super::bytecode::Parameter;
 use crate::runtime::kernel_api::{FrameRootTrace, FrameRootVisitor};
 use crate::runtime::{
-    SymbolExprMap, is_system_symbol_name, substitute_lexical_bindings, substitute_slots,
-    system_expr, truthiness_symbol,
+    SymbolExprMap, expr_as_symbol, is_system_symbol_name, substitute_lexical_bindings,
+    substitute_slots, system_expr, truthiness_symbol,
 };
 use rum_core::{Atom, Expr, Symbol};
 use std::collections::BTreeSet;
@@ -66,6 +66,86 @@ impl Held {
     }
 }
 
+/// The only facts about an unobserved source that completion consumes.
+pub(super) enum CallComparison {
+    Equal,
+    Changed { stored_value: bool },
+}
+
+impl CallComparison {
+    pub(super) fn changed(source: &Expr) -> Self {
+        Self::Changed {
+            stored_value: matches!(source, Expr::Call { head, .. } if is_system_symbol_name(head, "Set")),
+        }
+    }
+}
+
+impl Held {
+    /// Compare a unary call or pair of calls with the same substitution as
+    /// `instantiate_symbol_atoms_changed`. Even after an answer mismatch we
+    /// must prove every source head and reach the actual Named parameter.
+    pub(super) fn compare_symbol_chain(
+        &self,
+        fresh: &Symbol,
+        result: &Expr,
+    ) -> Option<CallComparison> {
+        fn unary(expr: &Expr) -> Option<(&Symbol, &Expr)> {
+            let Expr::Call { head, args } = expr else {
+                return None;
+            };
+            let [arg] = args.as_ref() else { return None };
+            Some((expr_as_symbol(head)?, arg))
+        }
+
+        let [Parameter::Named(bound)] = self.parameters.as_slice() else {
+            return None;
+        };
+        if bound.is_system() || fresh.is_system() || bound == fresh {
+            return None;
+        }
+        let mut source = &self.expr;
+        let mut answer = Some(result);
+        for _ in 0..2 {
+            let (head, arg) = unary(source)?;
+            if !atom_substitution_head(head) {
+                return None;
+            }
+            answer = match answer.and_then(unary) {
+                Some((actual, child)) if actual == head => Some(child),
+                _ => None,
+            };
+            if expr_as_symbol(arg) == Some(bound) {
+                return Some(if answer.and_then(expr_as_symbol) == Some(fresh) {
+                    CallComparison::Equal
+                } else {
+                    CallComparison::changed(&self.expr)
+                });
+            }
+            source = arg;
+        }
+        None
+    }
+}
+
+fn atom_substitution_head(name: &Symbol) -> bool {
+    name.is_system()
+        && name.identity().is_none()
+        && matches!(
+            name.name(),
+            "Hold"
+                | "HoldComplete"
+                | "HoldPattern"
+                | "HoldAll"
+                | "HoldAllComplete"
+                | "List"
+                | "Sow"
+                | "Reap"
+                | "Set"
+                | "Do"
+                | "CompoundExpression"
+        )
+}
+
 /// Substitution of an atom-valued Named parameter over heads whose lexical
 /// substitution is purely structural. Binding or wrapper-sensitive heads
 /// return None so the general lexical walk handles shadowing and escaping.
@@ -91,23 +171,7 @@ fn instantiate_symbol_atoms_changed(
             let Expr::Atom(Atom::Symbol(name)) = head.as_ref() else {
                 return None;
             };
-            if !name.is_system()
-                || name.identity().is_some()
-                || !matches!(
-                    name.name(),
-                    "Hold"
-                        | "HoldComplete"
-                        | "HoldPattern"
-                        | "HoldAll"
-                        | "HoldAllComplete"
-                        | "List"
-                        | "Sow"
-                        | "Reap"
-                        | "Set"
-                        | "Do"
-                        | "CompoundExpression"
-                )
-            {
+            if !atom_substitution_head(name) {
                 return None;
             }
             let mut changed: Option<Vec<Expr>> = None;
@@ -125,7 +189,11 @@ fn instantiate_symbol_atoms_changed(
                     }
                 }
             }
-            Some(changed.map(|values| Expr::call(head.as_ref().clone(), values)))
+            Some(changed.map(|values| {
+                #[cfg(test)]
+                tests::REBUILDS.set(tests::REBUILDS.get() + 1);
+                Expr::call(head.as_ref().clone(), values)
+            }))
         }
     }
 }
@@ -179,3 +247,6 @@ impl Logic {
 fn boolean(truth: bool) -> Expr {
     system_expr(if truth { "True" } else { "False" })
 }
+
+#[cfg(test)]
+pub(super) mod tests;

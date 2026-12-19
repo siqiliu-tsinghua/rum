@@ -198,11 +198,59 @@ fn block_references_local_directly(block: &Block, symbols: &[Symbol]) -> bool {
     })
 }
 
+impl Program {
+    /// A tagged block can outlive its original observation mode or guards.
+    /// Recheck here, after the real call, and require the current Module's
+    /// sole gensym, not just a symbol with a generated-looking spelling.
+    pub(in crate::runtime::vm) fn compare_template_call(
+        &self,
+        s: &Session,
+        block: &Block,
+        locals: &[Expr],
+        source: &Held,
+        result: &Expr,
+    ) -> Option<super::super::control::CallComparison> {
+        let [Expr::Atom(Atom::Symbol(fresh))] = locals else {
+            return None;
+        };
+        let [activation] = s.module_activations.as_slice() else {
+            return None;
+        };
+        if activation.gensyms.as_slice() != [*fresh]
+            || source.parameters != block.parameters
+            || !block.guards.current(s)
+            || s.engine.in_native_segment()
+            || s.resuming_suspension.is_some()
+            || s.pending_suspension_generation().is_some()
+            || s.abandonment_active
+            || !super::super::guest::unobserved(self, s)
+            || rum_core::repr_profile_enabled()
+        {
+            return None;
+        }
+        #[cfg(test)]
+        if super::super::machine::probe::observing_turns()
+            || super::super::machine::probe::POLL_HOOK.get().is_some()
+        {
+            return None;
+        }
+        #[cfg(any(test, feature = "test-continuation-slots"))]
+        if !s.engine.debug.observers.is_empty() {
+            return None;
+        }
+        source.compare_symbol_chain(fresh, result)
+    }
+}
+
+#[cfg(test)]
+mod completion;
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::runtime::native_stack_guard::NativeStackEntry;
     use crate::runtime::test_builtins;
+    use crate::runtime::vm::control::tests::take_counts;
     use crate::runtime::vm::machine::Machine;
 
     fn list_items(expr: &Expr) -> &[Expr] {
@@ -222,7 +270,9 @@ mod tests {
             .unwrap();
         let mut m = Machine::new(&s, expr).unwrap();
         m.program.observed_body = Some((s.lower_text("Sow[Hold[x]]").unwrap(), 0, 0));
+        take_counts();
         let value = m.run_until_input(&mut s).unwrap();
+        let counts = take_counts();
         let (watched, builds, _) = m.program.observed_body.as_ref().unwrap();
         assert!(watched == &s.lower_text("Sow[Hold[x]]").unwrap());
         assert_eq!(*builds, 1);
@@ -240,18 +290,23 @@ mod tests {
         };
         let mut names = Vec::new();
         for value in values {
-            let Expr::Call { args, .. } = value else {
+            let Expr::Call { head, args } = value else {
                 panic!("expected Hold, got {value:?}");
             };
+            assert_eq!(head.as_ref(), &system_expr("Hold"));
             let [Expr::Atom(Atom::Symbol(symbol))] = args.as_ref() else {
                 panic!("expected held gensym, got {value:?}");
             };
             assert_ne!(*symbol, x_symbol);
             names.push(symbol.name().to_string());
+            let release = Expr::call(system_expr("ReleaseHold"), vec![value.clone()]);
+            assert_eq!(s.evaluate(release).unwrap(), Expr::small_integer(1));
         }
         names.sort();
         names.dedup();
         assert_eq!(names.len(), 4, "each Module call needs a fresh symbol");
+        // Each trip finishes the actual Hold (equal) and Sow (changed).
+        assert_eq!(counts, (0, 4, 4), "source rebuilds, equal, changed");
     }
 
     #[test]
