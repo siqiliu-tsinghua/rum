@@ -3,6 +3,11 @@
 The director's session discipline for this repository, as Claude Code hooks.
 Outside the rum repository every hook passes through.
 
+- **Dual-agent iron rule (user ruling 2026-12-19).** Implementation is
+  dispatched to a subscription worker, and design, implementation, tests and
+  decisions all require an independent second agent's review. No single agent
+  authors and self-approves a line; cost and size never override this rule.
+
 - **Dispatch guard.** A worker dispatch (`scripts/dispatch-worker.sh <prompt>
   <log>`, `cdx exec`, `grk exec`, `mst exec`)
   must be its own Bash call with `run_in_background: true`: not chained,

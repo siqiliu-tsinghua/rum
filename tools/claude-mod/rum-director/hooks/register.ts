@@ -5,8 +5,9 @@ import type { Pending } from '../types'
 // to the 2026-11-30 direct workflow:
 // - a dispatch guard (a worker dispatch is one background Bash call, alone);
 // - a commit guard (staging and committing are separate calls, so the guard
-//   reads the final staged set; no brief or handoff file is required, since
-//   small and medium work goes direct);
+//   reads the final staged set; no brief or handoff file is required, though
+//   the 2026-12-19 dual-agent iron rule requires a second agent's review for
+//   design, implementation, tests and decisions);
 // - a push guard (user ruling 2026-10-30: every commit is pushed at once, so a
 //   commit or a dispatch is refused while HEAD is ahead of its upstream);
 // - compaction after every commit once the context reaches FLOOR_TOKENS;
