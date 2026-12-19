@@ -11,10 +11,13 @@ done directly: inspect, edit, test, and leave the tree for the director's
 gate. There are no task-brief, JSON-report or state-handoff documents.
 
 **Dual-agent iron rule (user ruling 2026-12-19):** every line is built by
-two agents. Design, implementation, tests and decisions all require an
-independent second agent's review; no single agent may author and
-self-approve a change. Implementation is dispatched to a worker rather than
-done by the director, for both cost and quality reasons.
+two agents. A subscription worker writes the first draft (implementation,
+tests, local verification) and the director independently reviews and gates
+it; design, implementation, tests and decisions all require that second
+agent. No single agent may author and self-approve a change. The reverse
+division (director as primary author, worker as reviewer) is only an
+explicit user-approved remediation audit of existing self-authored work, not
+the normal workflow. This is required for both cost and quality reasons.
 
 ## Project Snapshot
 

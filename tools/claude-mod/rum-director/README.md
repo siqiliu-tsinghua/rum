@@ -3,10 +3,13 @@
 The director's session discipline for this repository, as Claude Code hooks.
 Outside the rum repository every hook passes through.
 
-- **Dual-agent iron rule (user ruling 2026-12-19).** Implementation is
-  dispatched to a subscription worker, and design, implementation, tests and
-  decisions all require an independent second agent's review. No single agent
-  authors and self-approves a line; cost and size never override this rule.
+- **Dual-agent iron rule (user ruling 2026-12-19).** The subscription worker
+  writes the first draft (implementation, tests, local verification) and the
+  director independently reviews and gates it; design, implementation, tests
+  and decisions all require the second agent. No single agent authors and
+  self-approves a line. Director-as-primary with worker-as-reviewer is only
+  an explicit user-approved remediation audit, never the normal division;
+  cost and size never override this rule.
 
 - **Dispatch guard.** A worker dispatch (`scripts/dispatch-worker.sh <prompt>
   <log>`, `cdx exec`, `grk exec`, `mst exec`)
