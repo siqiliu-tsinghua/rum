@@ -84,6 +84,14 @@ pub(super) fn atom_block(s: &Session, args: &[Expr]) -> Option<Expr> {
     None
 }
 
+fn flat_call_body(expr: &Expr) -> bool {
+    let Expr::Call { head, args } = expr else {
+        return false;
+    };
+    matches!(head.as_ref(), Expr::Atom(Atom::Symbol(_)))
+        && args.iter().all(|arg| matches!(arg, Expr::Atom(_)))
+}
+
 pub(super) fn start(s: &mut Session, name: Symbol, args: &[Expr]) -> Result<Next, EvalError> {
     let with = name.is_system_name("With");
     if with && args.len() > 2 {
@@ -238,10 +246,12 @@ impl Bindings {
             body: raw_body,
             ..
         } = *self;
-        if matches!(restore, Restore::Module(_))
-            && !symbols.is_empty()
-            && matches!(raw_body, Expr::Call { .. })
-        {
+        let reusable_body = match &restore {
+            Restore::Module(_) => !symbols.is_empty() && matches!(raw_body, Expr::Call { .. }),
+            Restore::Block(_) => symbols.is_empty() && flat_call_body(&raw_body),
+            Restore::Lexical => false,
+        };
+        if reusable_body {
             return Ok(Next::ModuleBody {
                 body: raw_body,
                 symbols,

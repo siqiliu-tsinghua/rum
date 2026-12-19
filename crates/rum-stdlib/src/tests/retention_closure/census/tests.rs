@@ -869,12 +869,14 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
     // 2026-12-19: PVM19's guarded unary literal comparison path adds two
     // counted bodies in vm/dispatch.rs: bodies 566 -> 568, +63 RET002,
     // +1 RET001 and +2 RET003 edges.
-    assert_eq!(bodies, 568);
+    // 2026-12-19: PVM23's flat Block body template check adds flat_call_body
+    // in vm/scope/bindings.rs: bodies 568 -> 569, +5 RET002 edges.
+    assert_eq!(bodies, 569);
     assert_eq!(
         rejected,
         BTreeMap::from([
             (Kind::RET001, 30),
-            (Kind::RET002, 5953),
+            (Kind::RET002, 5958),
             (Kind::RET003, 196)
         ])
     );

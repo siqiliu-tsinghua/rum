@@ -36,7 +36,6 @@ impl Program {
             || self.profile.is_some()
             || s.current_memory_limit.is_some()
             || values.len() != symbols.len()
-            || symbols.is_empty()
             || !matches!(body, Expr::Call { .. })
             || super::super::guest::hostable_literal(body)
             || symbols.iter().any(Symbol::is_system)
@@ -358,5 +357,43 @@ mod tests {
         let sown = list_items(planted);
         let three = s.lower_text("3").unwrap();
         assert_eq!(sown, &[three.clone(), three.clone(), three.clone(), three]);
+    }
+
+    #[test]
+    fn repeated_block_body_reuses_template() {
+        let _entry = NativeStackEntry::enter();
+        let mut s = Session::new_suspension_vm();
+        test_builtins::register_test_control_builtins(&mut s);
+        test_builtins::register_test_arithmetic_builtins(&mut s);
+        let expr = s.lower_text("Table[Block[{x = 1}, x + 1], {4}]").unwrap();
+        let mut m = Machine::new(&s, expr).unwrap();
+        m.program.observed_body = Some((s.lower_text("x + 1").unwrap(), 0, 0));
+        let value = m.run_until_input(&mut s).unwrap();
+        let (_, builds, _) = m.program.observed_body.as_ref().unwrap();
+        assert_eq!(*builds, 1);
+        assert_eq!(m.program.module_templates.len(), 1);
+        let two = s.lower_text("2").unwrap();
+        assert_eq!(
+            list_items(&value),
+            &[two.clone(), two.clone(), two.clone(), two]
+        );
+    }
+
+    #[test]
+    fn block_template_rechecks_changed_dynamic_bindings() {
+        let _entry = NativeStackEntry::enter();
+        let mut s = Session::new_suspension_vm();
+        test_builtins::register_test_control_builtins(&mut s);
+        test_builtins::register_test_arithmetic_builtins(&mut s);
+        let expr = s
+            .lower_text("Table[Block[{x = i}, x + 1], {i, 1, 3}]")
+            .unwrap();
+        let mut m = Machine::new(&s, expr).unwrap();
+        let value = m.run_until_input(&mut s).unwrap();
+        assert_eq!(m.program.module_templates.len(), 1);
+        let values = list_items(&value);
+        for (value, expected) in values.iter().zip(["2", "3", "4"]) {
+            assert_eq!(value, &s.lower_text(expected).unwrap());
+        }
     }
 }
