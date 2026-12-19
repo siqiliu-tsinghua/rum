@@ -915,6 +915,47 @@ release notes are in `CHANGELOG.md`.
   `.temp/vm-perf/panel/pvm28-parent-r*`, `.temp/vm-perf/cg/pvm28-final-*`,
   `.temp/vm-perf/pvm28/`, `.temp/vm-perf/logs/pvm28-*`.
 
+- 2026-12-20: PVM29 guarded StringReplace landed (pi draft; 5 source/test
+  files incl. 5 new tests): shared rule-list and rule-shape helpers; preflight
+  validates only list/rule shape and LHS pattern before options without
+  splitting RHS, finish_options builds owned rules once; per-rule and
+  lookahead exact literal matching uses starts_with when case-sensitive;
+  guards, rule order, suspension, IgnoreCase/captures/anchors unchanged.
+  Pins: ownership 37 coordinate-only rows (captures 20, macros 17;
+  attributes/storage/host payloads unchanged); C4 bodies 241->243, RET002
+  3254->3265 (RET001 45, RET003 89 unchanged); typed-slot and LP01 unchanged.
+  Gate PVM29 (1 h 06 min 01 s): format, workspace 4,765/0/67 (74 targets, 9
+  native ZeroMQ, 5 new tests, D3 name review clean), shape 98/0 + slots
+  11/0/1 + std 67/0 both configs, post_oracle 532/532 both hash configs with
+  LP01 858/858 five modes, warnings empty. Image sha
+  `9ea33ec49495b5d0413163363c53907655eed9f85eac5d4afeaeb057b3cc9f21`
+  14,823,096 B, `.text`
+  `9097085dd8c2167592f75bda456603741a2b07526dd0f1a928863902792d7aae`
+  9,655,008 B, `.rodata`
+  `87b4c13e7fc4f9a8b5a5ccb0c5475dc730ce7a0ee15fdf8b1acff9746cb4c1bf`
+  393,452 B. Paired Callgrind PVM28->PVM29 (matched 17-label selection):
+  stringreplace-guarded-hit 154,833,530->137,659,090 Ir (-11.09%; now -9.68%
+  vs walkerbase), decline-fallback 188,024,056->158,495,482 (-15.71%; -12.85%
+  vs walkerbase), single-literal-unguarded -1.22%, pattern-unguarded -1.50%;
+  controls within +0.1% except literal-string +0.31..0.61% (memcmp path);
+  matched-label recapture key for module-retained. Walker panel all-label
+  medians -27.80/-28.21/-26.47%; persistent guarded-hit -9.98%, decline
+  -11.88% (12/12 negative), single-literal -14.20%, pattern -23.18%;
+  remaining positive persistent 4 (module-retained +3.65,
+  table-iterator-pair-list +2.29, matcher-single-tiny +0.79,
+  subvalue-unguarded-hit +0.34). Parent panel (pvm28-final vs pvm29-final):
+  persistent guarded-hit -11.89% (repeat -11.72%), decline -15.59% (repeat
+  -15.93%); 16 labels >=+2% wall (max loop-empty +9.27, repeat +10.18) all
+  paired Ir neutral within 0.1% except literal-string +0.31..0.61%
+  (layout/microarchitectural from +544 B .text shift); all remain faster
+  than walkerbase. Ledger audit: 850 rows, 818 raw paths, 818 intact, 32
+  historical overwritten, 0 missing, 0 mismatch. Records:
+  `.temp/vm-perf/pvm-gate29/`, `.temp/vm-perf/panel/pvm29-r*`,
+  `.temp/vm-perf/panel/pvm29-parent-r*`,
+  `.temp/vm-perf/panel/pvm29-parent2-r*`,
+  `.temp/vm-perf/cg/pvm29-final-*`, `.temp/vm-perf/pvm29/`,
+  `.temp/vm-perf/logs/pvm29-*`.
+
 ## Active line — suspension VM, route B (ruled 2026-12-01)
 
 - Staged plan `docs/dev/suspension-vm-staged-plan-2026-12-02.md`; Layer C and
