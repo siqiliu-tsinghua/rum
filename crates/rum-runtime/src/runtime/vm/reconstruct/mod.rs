@@ -116,7 +116,11 @@ impl Reconstruction {
                 Work::Start(name, _) => Some(*name),
                 _ => None,
             },
-            work: vec![work],
+            work: {
+                let mut work_vec = Vec::with_capacity(4);
+                work_vec.push(work);
+                work_vec
+            },
             bindings: SymbolExprMap::default(),
             rewrite: None,
             matched: false,
@@ -406,13 +410,22 @@ impl Reconstruction {
                 probe::exact::prepared(s, raw_exact);
                 if raw_exact && exact::prepared(s, program, &pattern, &value) {
                     self.checked_exact = true;
-                    self.begin_compiled_match(
-                        MatcherNode::Exact(pattern.clone()),
-                        s.normalize_match_expr(&value),
-                    );
-                } else {
-                    self.begin_match(s, &pattern, value);
+                    #[cfg(test)]
+                    probe::exact::issued(s, true);
+                    let value = if exact::plain_call_atom_args(&value) {
+                        value
+                    } else {
+                        s.normalize_match_expr(&value)
+                    };
+                    crate::runtime::vm::resources::poll_guest(s)?;
+                    let matched = exact::checked_equal(s, &pattern, &value)?;
+                    crate::runtime::vm::resources::poll_guest(s)?;
+                    #[cfg(test)]
+                    probe::end_exact_observation();
+                    values.push(boolean(matched));
+                    return Ok(Step::Continue);
                 }
+                self.begin_match(s, &pattern, value);
                 #[cfg(test)]
                 probe::exact::issued(s, self.checked_exact);
             }
@@ -493,6 +506,15 @@ impl Reconstruction {
         values: &mut Vec<Expr>,
         program: &super::bytecode::Program,
     ) -> Result<(), EvalError> {
+        if name.is_system_name("MatchQ") && args.len() == 2 && exact::raw(s, program, &args[1]) {
+            let mut parts = args.into_vec();
+            let pattern = parts.pop().expect("MatchQ pattern argument");
+            let value = parts.pop().expect("MatchQ value argument");
+            self.work.push(Work::MatchPrepared(true));
+            self.work.push(Work::Prepare(pattern));
+            self.work.push(Work::Eval(value));
+            return Ok(());
+        }
         match (name.name(), args.as_ref()) {
             ("Cases" | "Count" | "DeleteCases" | "FreeQ" | "MemberQ" | "Position", _) => {
                 self.collection(name, args, s, values)
@@ -665,7 +687,12 @@ impl Reconstruction {
                 && args
                     .iter()
                     .all(crate::runtime::expr_is_self_evaluating_atom);
-            if wrapped_data || crate::runtime::definitions::vm_contains_pattern(raw) {
+            let flat_atom_call = matches!(head.as_ref(), Expr::Atom(_))
+                && matcher_pattern_head(head).is_none()
+                && args.iter().all(|arg| matches!(arg, Expr::Atom(_)));
+            if wrapped_data
+                || (!flat_atom_call && crate::runtime::definitions::vm_contains_pattern(raw))
+            {
                 self.work.push(Work::Build(args.len()));
                 for arg in args.iter().rev() {
                     self.work.push(Work::PrepareChild(arg.clone()));

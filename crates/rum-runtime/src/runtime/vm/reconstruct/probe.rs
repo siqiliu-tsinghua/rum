@@ -52,4 +52,8 @@ pub(super) fn note_resident_collect() {
     RESIDENT_COLLECT_STEPS.with(|count| count.set(count.get() + 1));
 }
 
+pub(in crate::runtime) fn end_exact_observation() {
+    exact::boolean();
+}
+
 pub(in crate::runtime) mod exact;

@@ -1006,10 +1006,13 @@ fn vm_reconstruction_and_comparison_retention_edges_are_inventoried() {
     // 2026-12-19: PVM24's DeleteCases traversal adds pattern, step_blank,
     // step_inner, leaf_step and unchanged_flat_call in delete/iterative/vm.rs:
     // body +5, RET002 +55, RET003 +3.
-    assert_eq!(bodies, 236);
+    // 2026-12-19: PVM25's direct exact MatchQ path adds plain_call_atom_args
+    // and exact_atom_equal in exact.rs plus capture sites in start/prepare/
+    // MatchPrepared: body +2, RET001 +1, RET002 +34, RET003 +1.
+    assert_eq!(bodies, 238);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 44), (Kind::RET002, 3212), (Kind::RET003, 88)])
+        BTreeMap::from([(Kind::RET001, 45), (Kind::RET002, 3246), (Kind::RET003, 89)])
     );
     // The inherent-method census stops at trait dispatch. Discover the
     // implementations that a saved cursor and its ordered batch plan can call.

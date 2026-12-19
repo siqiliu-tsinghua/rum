@@ -43,6 +43,22 @@ pub(super) fn prepared(s: &Session, program: &Program, pattern: &Expr, value: &E
             && plain_head(s, head) && head == other && small_integers(args))
 }
 
+pub(super) fn plain_call_atom_args(expr: &Expr) -> bool {
+    matches!(expr, Expr::Call { args, .. } if args.iter().all(|arg| matches!(arg, Expr::Atom(_))))
+}
+
+#[inline]
+fn exact_atom_equal(left: &Expr, right: &Expr) -> bool {
+    match (left, right) {
+        (
+            Expr::Atom(Atom::Integer(IntValue::Small(left))),
+            Expr::Atom(Atom::Integer(IntValue::Small(right))),
+        ) => left == right,
+        (Expr::Atom(Atom::Symbol(left)), Expr::Atom(Atom::Symbol(right))) => left == right,
+        _ => left == right,
+    }
+}
+
 pub(super) fn checked_equal(s: &Session, pattern: &Expr, value: &Expr) -> Result<bool, EvalError> {
     let (
         Expr::Call { head, args },
@@ -57,10 +73,15 @@ pub(super) fn checked_equal(s: &Session, pattern: &Expr, value: &Expr) -> Result
     // The enclosing turn issued the Call. The ordinary matcher next checks
     // the head and every queued child, even after an early mismatch.
     poll_interrupt(s)?;
-    let mut matched = head == other;
+    let mut matched = match (head.as_ref(), other.as_ref()) {
+        (Expr::Atom(Atom::Symbol(left)), Expr::Atom(Atom::Symbol(right))) => left == right,
+        _ => head == other,
+    };
     for (arg, part) in args.iter().zip(parts.iter()) {
         poll_interrupt(s)?;
-        matched = matched && arg == part;
+        if matched {
+            matched = exact_atom_equal(arg, part);
+        }
     }
     Ok(matched)
 }

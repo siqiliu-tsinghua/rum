@@ -36,6 +36,28 @@ fn panel_hits_and_same_arity_misses_issue_exact() {
 }
 
 #[test]
+fn nested_subjects_preserve_exact_polls_and_require_equal_arity() {
+    let _entry = NativeStackEntry::enter();
+    let width = 1;
+    for ordinary in [true, false] {
+        let mut s = exact_session();
+        let _debugger = ordinary.then(|| s.vm_pause_handle().unwrap());
+        let (value, log) = observe(None, None, || run(&mut s, "MatchQ[g[h[1]],g[1]]"));
+        assert_eq!(value, system_expr("False"));
+        assert_eq!(log.raw, [!ordinary]);
+        assert_eq!(log.admissions, usize::from(!ordinary));
+        assert_eq!(log.polls, [width + 3]);
+    }
+
+    // Without the arity check, zip would ignore h[2] and report a match.
+    let mut s = exact_session();
+    let (value, log) = observe(None, None, || run(&mut s, "MatchQ[g[1,h[2]],g[1]]"));
+    assert_eq!(value, system_expr("False"));
+    assert_eq!(log.raw, [true]);
+    assert_eq!(log.admissions, 0);
+}
+
+#[test]
 fn checked_turns_match_the_ordinary_interval_across_instruction_batches() {
     let _entry = NativeStackEntry::enter();
     for width in [0, 1, 4, 1023, 1024, 1025, 2048] {
