@@ -728,6 +728,38 @@ release notes are in `CHANGELOG.md`.
   +10.89%. Records: `.temp/vm-perf/pvm-gate23/`,
   `.temp/vm-perf/panel/pvm23-r*`, `.temp/vm-perf/cg/pvm23-7-*`,
   `.temp/vm-perf/logs/pvm23-*`.
+- 2026-12-19: iterative DeleteCases traversal landed at `0ecea081` (8 files).
+  Preallocates rebuilt argument vectors, moves the next child instead of
+  cloning it, folds atomic-blank verdicts into the traversal loop with inline
+  leaf handling, and returns a flat call with atomic arguments unchanged when
+  no level-one child matches under an atomic Blank; new
+  `deletecases_flat_atomic_blank_keeps_unchanged_and_falls_back` test.
+  Derived pins: unknown_captures 3846->3848, unknown_macros 3647->3651 (line
+  shifts plus the new traversal bodies); C4 reconstruction retention census
+  bodies 231->236, RET002 3157->3212, RET003 85->88; unknown_attributes 2369,
+  unknown_storage 206, host_payloads 91, production census 2331 (RET001 20 /
+  RET002 2218 / RET003 93), C2 bodies 76, typed-slot receipts and LP01 stamps
+  unchanged. Gate PVM24 (1 h 05 min 47 s): format, workspace 4,735/0/67 (74
+  targets, 9 native ZeroMQ, D3 name review clean; one new test passed), shape
+  runtime 98/0, slots 11/0/1 and std 67/0 both configs, post_oracle 532/532
+  both hash configs with LP01 858/858 five modes, images green. Default CLI
+  sha256
+  `7346991fe301eee302844ee6f945c615121e9bb9a5c34fe9e097b01baa4810c6`;
+  `.text` `0164574b67dfb5adecac47575d17551f707dc05e1de28e65cd9ac3847d5a13c4`
+  9,648,128 B; `.rodata`
+  `79828cd731a3ea0d30557942cd2c5b4c851f7f1412b9df95c4c220e0f8281fd7`
+  393,404 B. Callgrind paired PVM23 -> PVM24: deletecases-wide-no-match
+  22,210,681 -> 868,097 (-96.09%), association 73,201,407 -> 62,872,043
+  (-14.11%), leaf-delete 334,265,118 -> 335,228,241 (+0.29%), other controls
+  -0.23%..+0.04%. Panel: clean set, rounds -25.14/-25.09/-25.40%, zero
+  pairs_above_2x, max pair +29.58% module-retained r3, persistent
+  deletecases-wide-no-match -98.55% (PVM23 +12.33%, shift -110.88 pp),
+  association -25.03%, leaf-delete -17.40%, all-label -25.09% (PVM23
+  -24.89%). Top regressions: matcher-single-tiny +21.05%,
+  module-retained-gensym-gc-batch +15.63%, subvalue-unguarded-miss +5.56%.
+  Records: `.temp/vm-perf/pvm-gate24/`, `.temp/vm-perf/panel/pvm24-r*`,
+  `.temp/vm-perf/cg/pvm23-del7-*`, `.temp/vm-perf/cg/pvm24-del7-*`,
+  `.temp/vm-perf/logs/pvm24-*`.
 
 ## Active line — suspension VM, route B (ruled 2026-12-01)
 
