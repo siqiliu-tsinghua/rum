@@ -807,6 +807,36 @@ release notes are in `CHANGELOG.md`.
   test added; F6 hygiene snapshot refreshed, TODO archival still pending.
   An independent Mistral 5 Flash comparison audit reproduced the numeric and
   panel record and returned the same verdict (`.temp/vm-perf/review/`).
+- 2026-12-19: borrowed subvalue admission landed at `0a0f112e` (6 files).
+  `Scan::next` in `vm/reconstruct/definitions.rs` now loops to an admitted
+  survivor and returns the owned pair directly; the shared `admit` gate takes
+  borrowed rule/target references and reports `candidate`/`skipped` around the
+  unchanged shape and nested-miss checks. `Table::Sub` tests the live rule
+  against `&scan.normalized` before `candidate!` or target cloning, while
+  Down/prior keep their direct owned returns. Seven tests include a
+  clone-count falsifier calibrated against the old scan (1 vs 0) and an eager
+  mutant (1 vs 0, 3 vs 1); a first-draft `Entry` enum was replaced after its
+  hit-path window showed extra moves. Derived pins: 7 UnknownConstruct
+  coordinate replacements (row counts 2369/3849/3653 unchanged); C4 census
+  bodies 241, RET001 45, RET002 3254, RET003 89. Gate PVM26b (1 h 04 min
+  51 s): workspace 4,743/0/67 (74 targets, 9 native ZeroMQ, 7 new tests,
+  D3 name review clean), shape 98/0 + slots 11/0/1 + std 67/0 both configs,
+  post_oracle 532/532 both hash configs with LP01 858/858 five modes, image
+  sha `2128f45abb4e5c46da655b2574bd4a4dd8e4c7945ee8111fd8e8a9abbbe68839`,
+  `.text` `6ffe4982cfbdf2d77b903b8113f1bdffa171f91fe86d842ad033e21a8472a84d`
+  9,650,784 B, `.rodata`
+  `776328d5c1a34eac1869cf0457f1b7a7e8122f6f919cb2d8c61393679433c4e4`
+  393,452 B. Paired Callgrind PVM25 -> PVM26b: subvalue-unguarded-miss
+  170,785,961 -> 151,608,587 (-11.23%); subvalue-unguarded-hit +0.26%,
+  other controls -0.09%..+0.08%. Panel (walker-referenced): rounds
+  -28.91/-27.23/-28.20%, persistent subvalue-unguarded-miss -10.81% (PVM25
+  +5.23%, shift -16.04 pp), hit neighbor +0.57%, all-label -27.87%; only
+  five positive persistent labels remain (module-retained +11.66% largest).
+  Ledger audit: 655 rows, 623 intact, 32 historical overwritten, 0 missing,
+  0 mismatch. Three-way diagnosis comparison report:
+  `.temp/vm-perf/compare/comparison-report.md`. Records:
+  `.temp/vm-perf/pvm-gate26b/`, `.temp/vm-perf/panel/pvm26b-r*`,
+  `.temp/vm-perf/cg/pvm26b-final-*`, `.temp/vm-perf/pvm26/`.
 
 ## Active line — suspension VM, route B (ruled 2026-12-01)
 
