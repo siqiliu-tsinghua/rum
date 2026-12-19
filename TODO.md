@@ -694,6 +694,40 @@ release notes are in `CHANGELOG.md`.
   module-retained-gensym-gc-batch +14.98%, deletecases-wide-no-match
   +11.65%. Records: `.temp/vm-perf/pvm-gate22/`,
   `.temp/vm-perf/panel/pvm22-r*`, `.temp/vm-perf/cg/pvm22-*`.
+- 2026-12-19: flat Block body template reuse landed at `a26bad51` (5 files).
+  `module_template.rs` accepts zero-parameter templates and
+  `vm/scope/bindings.rs` routes `Restore::Block` flat call bodies (symbol
+  head, all-atomic arguments) through `ModuleTemplate`, rechecking decisions
+  and guards per reuse; non-flat Block and `With` keep the substituted path;
+  two new `module_template` tests cover reuse and changed dynamic bindings.
+  Derived pins: unknown_captures 3845->3846, unknown_macros 3646->3647 (line
+  shifts plus `flat_call_body`), dynamic scope retention census bodies
+  568->569 and RET002 5953->5958 (first gate attempt failed on these pins,
+  corrected before green); unknown_attributes 2369, unknown_storage 206,
+  host_payloads 91, production census 2331 (RET001 20 / RET002 2218 /
+  RET003 93), C2 bodies 76, typed-slot receipts and LP01 stamps unchanged.
+  Gate PVM23 (1 h 07 min): format, workspace 4,734/0/67 (74 targets, 9
+  native ZeroMQ, D3 name review clean; two new tests passed), shape runtime
+  98/0, slots 11/0/1 and std 67/0 both configs, post_oracle 532/532 both
+  hash configs with LP01 858/858 five modes, images green. Default CLI
+  sha256
+  `58e7cfb5e85edb8957781dc6f9278718a881f890357cac40d6f81eb8bf689f45`;
+  `.text` `bbe3097d431e758630a7de0e4529afc47bd9e4f7f91edcc0c652fb935e8c5ea6`
+  9,646,112 B; `.rodata`
+  `2288fd660a6c5c1174be47ebd03b9ffcae9cb5afac3b865037140b14db376975`
+  393,372 B. Callgrind paired PVM22 -> PVM23: block-local 111,982,820 ->
+  103,108,144 (-7.93%), controls within +0.16%; low-runtime controls
+  association positional reads -0.01%, loop-empty +0.00%, character-range
+  +0.76%. Panel: disturbed set archived at
+  `.temp/vm-perf/panel/pvm23-disturbed/`; fresh rounds -24.64/-23.52/-26.48%,
+  zero pairs_above_2x, max pair +35.33% module-retained r2, persistent
+  block-local -6.20% (PVM22 +5.38%, shift -11.58 pp), all-label -24.89%
+  (PVM22 -27.19%); largest control drift association positional read
+  +20.87 pp with flat Callgrind. Top regressions: matcher-single-tiny
+  +20.49%, deletecases-wide-no-match +12.33%, module-retained-gensym-gc-batch
+  +10.89%. Records: `.temp/vm-perf/pvm-gate23/`,
+  `.temp/vm-perf/panel/pvm23-r*`, `.temp/vm-perf/cg/pvm23-7-*`,
+  `.temp/vm-perf/logs/pvm23-*`.
 
 ## Active line — suspension VM, route B (ruled 2026-12-01)
 
