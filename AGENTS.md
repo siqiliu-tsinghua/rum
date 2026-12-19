@@ -10,6 +10,12 @@ does not need it; follow the task you were given plus this guide. Work is
 done directly: inspect, edit, test, and leave the tree for the director's
 gate. There are no task-brief, JSON-report or state-handoff documents.
 
+**Dual-agent iron rule (user ruling 2026-12-19):** every line is built by
+two agents. Design, implementation, tests and decisions all require an
+independent second agent's review; no single agent may author and
+self-approve a change. Implementation is dispatched to a worker rather than
+done by the director, for both cost and quality reasons.
+
 ## Project Snapshot
 
 `rum` is an embeddable, sandbox-first symbolic term-rewriting language and

@@ -15,9 +15,13 @@ this file under 200 lines; it is read on every call.
 - **Workers own** implementation. They self-verify, leave the tree
   uncommitted, and report with copied verdict lines. They do not commit,
   branch or push, and a report is not evidence until I reproduce it.
-- **Small and medium work goes direct**: inspect, edit, test, commit. No
-  brief documents, no `rum-report/1` JSON, no `.temp/director/state.md`
-  handoff.
+- **Dual-agent collaboration is an iron rule (user ruling 2026-12-19)**:
+  design, implementation, testing and decisions each require a second agent
+  as independent reviewer; I never author and self-approve a change alone.
+  Implementation is dispatched to a worker (`pi` preferred while it has
+  credits, `cdx`/`grk` fallback). Any self-authored work must receive a full
+  independent worker review before it is treated as closed. Cost and size
+  never override this rule.
 - **Cross-crate architectural change** gets a 1-2 page design note with
   `path:line` evidence, invariants, gate tests and risks, confirmed by the
   user before implementation. The complete-inventory rule is reserved for
@@ -44,12 +48,17 @@ rulings; the old text survives only in git history.
 3. **Small-step releases with bounded acceptance lists.** Unfinished
    restructuring does not block a release; the user approves the tag.
 4. **Plan-first only for cross-crate architecture**, 1-2 pages, confirmed by
-   the user; small and medium fixes go direct.
+   the user; small and medium fixes still require a second agent (item 7).
 5. **A conclusion is backed by measurement; a stopped line names what is
    still unwalked or unmeasured.**
 6. **Budget shortfalls within an approved scope are topped up from the
    reserve; a 3x overrun of the estimate means the scope estimate was wrong
    and the line stops for a new ruling.**
+7. **Dual-agent collaboration is an iron rule (added 2026-12-19).** Two agents
+   per line, for both cost and quality: implementation is dispatched to a
+   subscription worker instead of being done by the director, and design,
+   implementation, tests and decisions all require independent review by a
+   second agent. No single agent may author and self-approve a line.
 
 ## Circuit breakers
 
