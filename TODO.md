@@ -876,6 +876,45 @@ release notes are in `CHANGELOG.md`.
   `.temp/vm-perf/cg/pvm27-final-*`, `.temp/vm-perf/pvm27/`,
   `.temp/vm-perf/logs/pvm27-*`.
 
+- 2026-12-20: PVM28 completion parity and exact-MatchQ residual landed (pi
+  draft; 9 source/test files incl. 6 new tests). Part A specializes
+  `finish_call` on `CallSource` (actual source or comparison proof),
+  removing the PVM27 wrapper and the empty-local source clone; Part B borrows
+  the plain Blank pattern when head attributes lack Flat/Orderless, replaces
+  the discarded `call_preparation_metadata` with
+  `cached_attribute_set_for_symbol` in `issue_operand15`, and compares
+  prepared symbol heads by identity. Derived pins: ownership 77
+  coordinate-only rows (attributes 2370, captures 3849, macros 3653 counts
+  unchanged); C2 bodies 76 RET002 1053->1054; C3b bodies 574 RET002
+  5983->5993; EDGE_ALL resolved 19179->19176 / rejected 63880->63903
+  disclosed; typed-slot method ordinals 245/273/250->247/275/252; LP01
+  55/875 producer stamp `guest/mod.rs:770` fnv1a64. Gate PVM28 (1 h 04 min
+  38 s): format, workspace 4,760/0/67 (74 targets, 9 native ZeroMQ, 6 new
+  tests, D3 name review clean), shape 98/0 + slots 11/0/1 + std 67/0 both
+  configs, post_oracle 532/532 both hash configs with LP01 858/858 five
+  modes, warnings empty. Image sha
+  `f85730aa036799da7765699e54dba7a9eadc6420a58d3ce0d08f5865eb6d16c3`
+  14,823,096 B, `.text`
+  `42a60762a12e6c52410674189b944b9b0e30dc174cffab3dcbb45bb0c05ed3bb`
+  9,654,464 B, `.rodata`
+  `47828a87e051ddf4ae0ed4f9e0f10c6fb89d462d01c44d167b7a640d9386d942`
+  393,452 B. Paired Callgrind PVM27->PVM28 (official gate image):
+  matchq-integer-success 68,931,842->65,236,460 (-5.36%; now -1.46% vs
+  walkerbase), matchq-integer-fail 70,483,647->66,781,489 (-5.25%; -1.66%
+  vs walkerbase), matcher-single-tiny 168,732,366->165,444,553 (-1.95%;
+  still +4.04% vs walkerbase); other labels and controls neutral within
+  +0.09%; module-retained first +0.35% within 0.66% capture noise (repeat
+  -0.40%, candidate -0.42%). Walker panel all-label medians
+  -28.48/-28.04/-28.23%; persistent exact-MatchQ -8.84%/-8.79%/+0.47%.
+  Same-path parent panel (pvm27-final vs pvm28-final): all-label medians
+  +0.08/-0.37/+0.03%, exact-MatchQ persistent -6.91%/-8.33%/-2.97%
+  (12/12, 12/12, 10/12 pairs negative); 5 labels >=+2% wall have Ir
+  -0.35%..-0.001% (layout). Ledger audit: 753 rows, 721 raw paths, 721
+  intact, 32 historical overwritten, 0 missing, 0 mismatch. Records:
+  `.temp/vm-perf/pvm-gate28/`, `.temp/vm-perf/panel/pvm28-r*`,
+  `.temp/vm-perf/panel/pvm28-parent-r*`, `.temp/vm-perf/cg/pvm28-final-*`,
+  `.temp/vm-perf/pvm28/`, `.temp/vm-perf/logs/pvm28-*`.
+
 ## Active line — suspension VM, route B (ruled 2026-12-01)
 
 - Staged plan `docs/dev/suspension-vm-staged-plan-2026-12-02.md`; Layer C and
