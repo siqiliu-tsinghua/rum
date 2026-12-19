@@ -763,6 +763,51 @@ release notes are in `CHANGELOG.md`.
   `.temp/vm-perf/cg/pvm23-del7-*`, `.temp/vm-perf/cg/pvm24-del7-*`,
   `.temp/vm-perf/logs/pvm24-*`.
 
+- 2026-12-19: direct exact MatchQ path landed at `ad96d185` (8 files). A raw
+  plain exact call pattern (`exact::raw`, revalidated by `exact::prepared`)
+  schedules Eval/Prepare/MatchPrepared directly, compares head and arguments
+  inline with `exact::checked_equal`/`exact_atom_equal` under per-child
+  polling, and skips subject normalization for flat atom calls and pattern
+  scanning for flat atom heads in `prepare`; observed, debugger-attached,
+  attribute/definition, unequal-arity and non-atomic shapes keep the ordinary
+  matcher. pi added the audit-F5 falsifier
+  `nested_subjects_preserve_exact_polls_and_require_equal_arity`. Derived
+  pins: unknown_captures 3848->3849, unknown_macros 3651->3653
+  (unknown_attributes 2369 unchanged); C4 reconstruction retention census
+  bodies 236->238, RET001 44->45, RET002 3212->3246, RET003 88->89;
+  unknown_storage 206, host_payloads 91, production census 2331, C2 bodies
+  76, typed-slot receipts and LP01 stamps unchanged. Gate PVM25b (1 h 05 min
+  46 s): format, workspace 4,736/0/67 (74 targets, 9 native ZeroMQ, D3 name
+  review clean; new test passed), shape runtime 98/0, slots 11/0/1 and std
+  67/0 both configs, post_oracle 532/532 both hash configs with LP01 858/858
+  five modes, images green. Default CLI sha256
+  `dd9e87c505594ea61f1499bf847f069222346f6684344bbca87aeba7fc158839`;
+  `.text` `5f82394dbec04f08008c2e7d32288a4519451a43f729eba017643848aed04ea5`
+  9,650,704 B; `.rodata`
+  `a4b63678bb68ac93ed334d4b7688002845a3097632f73dadddbba2c9c27f6a54`
+  393,452 B. Callgrind paired PVM24 -> PVM25: matcher-single-tiny
+  187,534,780 -> 168,669,903 (-10.06%), deletecases-leaf -0.77%,
+  rule-rhs -0.42%, other controls -0.18%..+0.08%. Panel (walker-referenced
+  method caveat in report): clean set, rounds -26.11/-27.45/-26.11%, zero
+  pairs_above_2x, max pair +81.13% table-iterator-symbol r1 pair0, persistent
+  matcher-single-tiny +2.86% (PVM24 +21.05%, shift -18.19 pp), wide-small
+  -80.86%, wide-large -82.17%, all-label -26.40% (PVM24 -25.09%). Top
+  regressions: module-retained-gensym-gc-batch +12.43%,
+  subvalue-unguarded-miss +5.23%, matcher-single-tiny +2.86%. Records:
+  `.temp/vm-perf/pvm-gate25b/`, `.temp/vm-perf/panel/pvm25-r*`,
+  `.temp/vm-perf/cg/pvm24-final-*`, `.temp/vm-perf/cg/pvm25-final-*`,
+  `.temp/vm-perf/logs/pvm25-*`.
+- 2026-12-19 audit remediation: the independent GLM-5.3 audit of D3, OPT3 and
+  PVM1-PVM25 returned READY WITH FIXES with no semantic defect. F1 fixed
+  `tools/lab.py` capture isolation and added `ledger-status.tsv`; 19 material
+  targets remeasured fresh (609 rows: 577 intact, 32 historical overwritten,
+  0 missing, 0 mismatch). F2 walker-referenced method caveat and OPT3
+  neighbor shifts are in the report; same-path parent-vs-child harness is
+  still unwalked. F3/F4 metrics corrected above and in the report; F5 PVM25
+  test added; F6 hygiene snapshot refreshed, TODO archival still pending.
+  An independent Mistral 5 Flash comparison audit reproduced the numeric and
+  panel record and returned the same verdict (`.temp/vm-perf/review/`).
+
 ## Active line — suspension VM, route B (ruled 2026-12-01)
 
 - Staged plan `docs/dev/suspension-vm-staged-plan-2026-12-02.md`; Layer C and
