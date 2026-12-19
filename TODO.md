@@ -838,6 +838,44 @@ release notes are in `CHANGELOG.md`.
   `.temp/vm-perf/pvm-gate26b/`, `.temp/vm-perf/panel/pvm26b-r*`,
   `.temp/vm-perf/cg/pvm26b-final-*`, `.temp/vm-perf/pvm26/`.
 
+- 2026-12-20: PVM27 borrowed template-call completion and direct bloom tags
+  landed (pi draft; 7 source files + 3 new test modules). Part A unions the
+  held stability bloom directly from `upvalue_tag_symbol_at_position`; Part
+  B compares a unary Held/structural chain to the sole Module gensym via
+  `CallComparison`/`compare_symbol_chain` and shares `finish_compared_call`,
+  guarded by `Program::compare_template_call` (sole activation/gensym,
+  parameters, guards, no native segment/suspension/abandonment/observers/
+  repr profile) with `held.instantiate` fallback. 11 new tests incl.
+  collector/render falsifiers and six observer/reentrancy/suspension
+  boundary cases; existing template test pins `(0 rebuilds, 4 equal, 4
+  changed)`. Derived pins: unknown_attributes 2369->2370 (captures 3849,
+  macros 3653 unchanged rows); option-receivers 431->425; retention census
+  2331->2291 kinds (19,2181,91), C3b bodies 569->574 RET002 5958->5983;
+  typed-slot method ordinals 245/273/250; LP01 producer stamp. Gate PVM27
+  (1 h 05 min 35 s): format, workspace 4,754/0/67 (74 targets, 9 native
+  ZeroMQ, 11 new tests, D3 name review clean), shape 98/0 + slots 11/0/1 +
+  std 67/0 both configs, post_oracle 532/532 both hash configs with LP01
+  858/858 five modes, warnings empty. Image sha
+  `f1084c1fabd34f97572b4d9abead9887525dae207942a651868459da8c5ef108`,
+  `.text` `829b63dbfd2053fb5998703c0bd189baf7a45b4a29785e3230f332a80e525f71`
+  9,652,480 B, `.rodata`
+  `a97af3e99ffbd9b0dc99642ffd0810494cfc41e1806628b2014c75e319ac7251`
+  393,452 B. Paired Callgrind PVM26b->PVM27: module-retained-gensym-gc-batch
+  6,362,436 -> 5,754,208 (-9.56%); controls +0.013%..-0.512%. Panel
+  (walker-referenced): rounds -27.74/-26.40/-27.52%, persistent target
+  -5.63% (rounds +4.88/-5.63/-9.32, 10/12 pairs negative; previously
+  +11.66%), all-label -27.27%; 8 positive persistent labels remain, largest
+  matcher-single-tiny +4.71%, none >5%. Same-path parent-vs-child (F2
+  harness, pvm26b-final vs pvm27-final): all-label medians
+  -0.41/+0.12/+0.02%, target persistent -12.78% (12/12 pairs negative,
+  range -3.64%..-24.62%); 11 short labels shifted >+2% (max +10.13%) but
+  paired Callgrind shows their Ir within +0.0012% (layout shifts). Ledger
+  audit: 692 rows, 660 raw paths, 660 intact, 32 historical overwritten, 0
+  missing, 0 mismatch. Records: `.temp/vm-perf/pvm-gate27/`,
+  `.temp/vm-perf/panel/pvm27-r*`, `.temp/vm-perf/panel/pvm27-parent-r*`,
+  `.temp/vm-perf/cg/pvm27-final-*`, `.temp/vm-perf/pvm27/`,
+  `.temp/vm-perf/logs/pvm27-*`.
+
 ## Active line — suspension VM, route B (ruled 2026-12-01)
 
 - Staged plan `docs/dev/suspension-vm-staged-plan-2026-12-02.md`; Layer C and
