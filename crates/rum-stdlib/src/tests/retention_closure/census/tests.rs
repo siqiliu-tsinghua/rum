@@ -661,11 +661,13 @@ fn vm_prepared_target_retention_edges_are_inventoried() {
     // adds one counted body and nets +31 RET002 and +1 RET003.
     // 2026-12-19: PVM20 splits the incremental mutation environment predicate
     // and adds a Part-only direct predicate (+2 bodies, rejected unchanged).
+    // 2026-12-20: PVM28's generic CallSource completion parameter leaves the
+    // prepared/literal.rs finish_call edge rejected (bodies stays 76, +1 RET002).
     assert_eq!(bodies, 76);
     assert_eq!(
         rejected,
         // Literal updates retain the resolved operation head through dispatch.
-        BTreeMap::from([(Kind::RET001, 9), (Kind::RET002, 1053), (Kind::RET003, 59)])
+        BTreeMap::from([(Kind::RET001, 9), (Kind::RET002, 1054), (Kind::RET003, 59)])
     );
 }
 
@@ -878,12 +880,15 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
     // 2026-12-19: PVM27's borrowed completion comparison adds five bodies
     // (changed, compare_symbol_chain, atom_substitution_head,
     // finish_compared_call, in_native_segment): bodies 569 -> 574, +25 RET002.
+    // 2026-12-20: PVM28 replaces finish_compared_call with a specialized
+    // finish_call body, adds CallComparison::compare and a test-only
+    // instantiation counter in Held::instantiate: bodies stays 574, +10 RET002.
     assert_eq!(bodies, 574);
     assert_eq!(
         rejected,
         BTreeMap::from([
             (Kind::RET001, 30),
-            (Kind::RET002, 5983),
+            (Kind::RET002, 5993),
             (Kind::RET003, 196)
         ])
     );

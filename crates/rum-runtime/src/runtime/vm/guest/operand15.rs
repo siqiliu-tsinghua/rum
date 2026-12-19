@@ -131,9 +131,10 @@ impl Machine {
             }
             let head = Expr::Atom(Atom::Symbol(name));
             if session.has_up_value_definitions {
-                // Integers have no tag candidates. The ordinary definition scan
-                // still prepares the head, pushes its frame and takes two turns.
-                session.call_preparation_metadata(&head);
+                // Integers have no tag candidates. For this symbol head the
+                // only effect of call_preparation_metadata is the attribute
+                // cache lookup. Keep it, the scan frame and both turns.
+                session.cached_attribute_set_for_symbol(&name);
                 self.frames.reserve(1);
                 poll_interrupt(session)?;
                 poll_interrupt(session)?;

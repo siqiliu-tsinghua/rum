@@ -76,6 +76,15 @@ impl Session {
         {
             return None;
         }
+        // The head and every constraint are atoms. Match normalization can
+        // only visit this root's Flat/Orderless step; keep that step for
+        // live attribute changes, otherwise resolve the borrowed pattern.
+        let attributes = self.attribute_set_for_head(head);
+        if !attributes.contains(Attribute::Flat) && !attributes.contains(Attribute::Orderless) {
+            return self.fast_match_q_resolved_pattern(root, value);
+        }
+        #[cfg(test)]
+        tests::NORMALIZATIONS.set(tests::NORMALIZATIONS.get() + 1);
         let pattern = self.normalize_match_expr(root);
         self.fast_match_q_resolved_pattern(&pattern, value)
     }
@@ -169,6 +178,9 @@ fn fixed_head_blank_args_fast_path_needs_general_matcher(attributes: AttributeSe
         || attributes.contains(Attribute::Orderless)
         || attributes.contains(Attribute::OneIdentity)
 }
+
+#[cfg(test)]
+mod tests;
 
 #[derive(rum_derive::FrameRootTrace, rum_derive::PureFrameAbandon)]
 struct EvalMatchQSuspensionFrame {

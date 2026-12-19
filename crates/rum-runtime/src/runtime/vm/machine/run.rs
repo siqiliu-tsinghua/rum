@@ -5,6 +5,7 @@ use super::probe;
 use super::{Machine, operand_start, pop, take};
 use crate::runtime::arithmetic::parts::total_tail;
 use crate::runtime::vm::bytecode::Instruction;
+use crate::runtime::vm::control::CallComparison;
 use crate::runtime::vm::dispatch::{admitted, admitted_symbol, dispatch};
 use crate::runtime::vm::feedback::Step;
 use crate::runtime::vm::frames::Frame;
@@ -665,12 +666,19 @@ impl Machine {
                                     ) {
                                         #[cfg(test)]
                                         crate::runtime::vm::control::tests::note_proof(&proof);
-                                        self.finish_compared_call(session, None, proof, result)?;
+                                        self.finish_call(session, proof, result)?;
                                         continue 'turn;
                                     }
                                 }
-                                let before = held.instantiate(&code.locals);
-                                self.finish_call(session, &before, result)?;
+                                // With no locals, instantiate would only clone held.expr.
+                                // Once compared, only tracing needs the actual source.
+                                if code.locals.is_empty() && !self.program.tracing {
+                                    let proof = CallComparison::compare(&held.expr, &result);
+                                    self.finish_call(session, proof, result)?;
+                                } else {
+                                    let before = held.instantiate(&code.locals);
+                                    self.finish_call(session, &before, result)?;
+                                }
                                 continue 'turn;
                             }
                         }

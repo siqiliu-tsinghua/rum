@@ -1,11 +1,12 @@
 use super::*;
 use crate::runtime::native_stack_guard::NativeStackEntry;
 use crate::runtime::vm::{frames::Frame, machine::Machine};
-use crate::runtime::{CallStabilityCacheKey, Session};
+use crate::runtime::{CallStabilityCacheKey, EvalError, Session, TraceEvent, test_builtins};
 use std::cell::Cell;
 
 thread_local! {
     pub(super) static REBUILDS: Cell<usize> = const { Cell::new(0) };
+    pub(super) static INSTANTIATIONS: Cell<usize> = const { Cell::new(0) };
     static EQUAL: Cell<usize> = const { Cell::new(0) };
     static CHANGED: Cell<usize> = const { Cell::new(0) };
 }
@@ -19,6 +20,98 @@ pub(in crate::runtime::vm) fn note_proof(proof: &CallComparison) {
 
 pub(in crate::runtime::vm) fn take_counts() -> (usize, usize, usize) {
     (REBUILDS.take(), EQUAL.take(), CHANGED.take())
+}
+
+#[test]
+fn ordinary_completion_borrows_only_untraced_sources_and_charges_changed_roots() {
+    use crate::runtime::vm::{bytecode::Instruction, guest::Op};
+
+    let _entry = NativeStackEntry::enter();
+    for tracing in [false, true] {
+        for (changed, delegated) in [(false, false), (true, false), (true, true)] {
+            let mut s = Session::new();
+            test_builtins::register_test_rewrite_builtins(&mut s);
+            s.enable_tracing(tracing);
+            s.set_evaluation_pass_limit(2);
+            let before = s.lower_text("MatchQ[1,_Integer]").unwrap();
+            let after = if changed {
+                system_expr("True")
+            } else {
+                before.clone()
+            };
+            // Start at the real FinishCall with its answer already on the stack.
+            let mut m = Machine::new(&s, before.clone()).unwrap();
+            let Some(Frame::Code(code)) = m.frames.last_mut() else {
+                panic!()
+            };
+            let block = &m.program.blocks[code.block];
+            assert!(matches!(
+                block.last(),
+                Some(Instruction::Guest(Op::FinishCall(_)))
+            ));
+            code.pc = block.len() - 1;
+            code.passes = 2;
+            code.delegated = delegated;
+            m.values.push(after.clone());
+            INSTANTIATIONS.take();
+            let result = m.run_until_input(&mut s);
+            assert_eq!(INSTANTIATIONS.take(), usize::from(tracing));
+            if changed && !delegated {
+                assert!(matches!(
+                    result,
+                    Err(EvalError::EvaluationPassLimitExceeded { limit: 2 })
+                ));
+            } else {
+                assert_eq!(result.unwrap(), after);
+            }
+            let events = s.take_trace();
+            if tracing && changed && !delegated {
+                assert_eq!(events, [TraceEvent::EvaluationPass { before, after }]);
+            } else {
+                assert!(events.is_empty(), "{events:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn ordinary_completion_keeps_only_the_stored_list_proof_and_reissues_unstable_answers() {
+    let _entry = NativeStackEntry::enter();
+    for borrowed in [false, true] {
+        let mut s = Session::new();
+        s.eval_text("later:=8").unwrap();
+        let mut m = Machine::default();
+        let list = s.lower_text("{1,2}").unwrap();
+        let Expr::Call { head, args } = &list else {
+            panic!()
+        };
+        let key = CallStabilityCacheKey::new(head, args);
+        for source in ["{1,2}", "Global`Set[x,{1,2}]", "x={1,2}"] {
+            let before = s.lower_text(source).unwrap();
+            assert!(!s.call_stability_cache.contains_key(&key));
+            if borrowed {
+                m.finish_call(
+                    &mut s,
+                    CallComparison::compare(&before, &list),
+                    list.clone(),
+                )
+                .unwrap();
+            } else {
+                m.finish_call(&mut s, &before, list.clone()).unwrap();
+            }
+            assert_eq!(m.values.pop().as_ref(), Some(&list));
+        }
+        assert!(s.call_stability_cache[&key].stable);
+        let symbol = Expr::symbol("later");
+        if borrowed {
+            m.finish_call(&mut s, CallComparison::compare(&list, &symbol), symbol)
+                .unwrap();
+        } else {
+            m.finish_call(&mut s, &list, symbol).unwrap();
+        }
+        assert!(matches!(m.frames.last(), Some(Frame::Code(code)) if code.passes == 2));
+        assert_eq!(m.run_until_input(&mut s).unwrap(), Expr::small_integer(8));
+    }
 }
 
 #[test]
@@ -147,12 +240,10 @@ fn template_comparison_preserves_set_proof_and_reissues_unstable_results() {
     let key = CallStabilityCacheKey::new(head, args);
     assert!(!s.call_stability_cache.contains_key(&key));
     let mut m = Machine::default();
-    m.finish_compared_call(&mut s, None, changed, list.clone())
-        .unwrap();
+    m.finish_call(&mut s, changed, list.clone()).unwrap();
     assert_eq!(m.values.pop(), Some(list));
     assert!(s.call_stability_cache[&key].stable);
-    m.finish_compared_call(&mut s, None, reissue, symbol)
-        .unwrap();
+    m.finish_call(&mut s, reissue, symbol).unwrap();
     assert!(matches!(m.frames.last(), Some(Frame::Code(code)) if code.passes == 2));
     assert_eq!(m.run_until_input(&mut s).unwrap(), Expr::small_integer(8));
 }

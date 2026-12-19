@@ -62,6 +62,51 @@ fn late_debugger_and_meter_see_the_original_pc_prefix_and_parked_roots() {
 }
 
 #[test]
+fn exact_matchq_issues_both_operands_and_prepares_the_symbol_before_pattern_delivery() {
+    use crate::runtime::vm::{
+        machine::probe::with_turn_observer, reconstruct::probe::exact::observe,
+    };
+    use std::rc::Rc;
+
+    let _entry = NativeStackEntry::enter();
+    for change in [false, true] {
+        let mut s = session();
+        calibrate(&mut s);
+        s.eval_request("tag /: test[tag,1]:=7").unwrap();
+        assert!(s.has_up_value_definitions);
+        let name = Symbol::from_name("pair");
+        let entries = Rc::new(Cell::new(0));
+        let seen = entries.clone();
+        let (value, log) = observe(None, None, || {
+            with_turn_observer(
+                Box::new(move |m, s| {
+                    if let Some(Frame::Literal(Some(Expr::Call { head, .. }))) = m.frames.last() {
+                        if expr_as_symbol(head) == Some(&name) {
+                            let second = seen.get() == 1;
+                            assert_eq!(s.stable_symbol_cache.contains_key(&name), second);
+                            assert_eq!(s.attribute_set_cache.contains_key(&name), second);
+                            seen.set(seen.get() + 1);
+                            if change && second {
+                                s.set_attribute_set_for_symbol(
+                                    name,
+                                    AttributeSet::from_attribute(Attribute::Orderless),
+                                );
+                            }
+                        }
+                    }
+                    Ok(())
+                }),
+                || s.eval_request("MatchQ[pair[1,2],pair[2,1]]").unwrap().value,
+            )
+        });
+        assert_eq!(entries.get(), 2);
+        assert_eq!(value, system_expr(if change { "True" } else { "False" }));
+        assert_eq!(log.raw, [true]);
+        assert_eq!(log.admissions, usize::from(!change));
+    }
+}
+
+#[test]
 fn an_occupied_matching_cycle_key_takes_the_real_definition_scan() {
     let _entry = NativeStackEntry::enter();
     for width in [1, 4] {

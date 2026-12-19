@@ -40,7 +40,8 @@ pub(super) fn prepared(s: &Session, program: &Program, pattern: &Expr, value: &E
     // so pattern normalization is identity. Subject normalization still runs.
     matches!((pattern, value), (Expr::Call {head, args}, Expr::Call {head: other, args: parts})
         if args.len() == parts.len() && unobserved(s, program)
-            && plain_head(s, head) && head == other && small_integers(args))
+            && plain_head(s, head) && expr_as_symbol(head) == expr_as_symbol(other)
+            && small_integers(args))
 }
 
 pub(super) fn plain_call_atom_args(expr: &Expr) -> bool {
@@ -105,6 +106,24 @@ mod tests {
         });
         assert_eq!(values, [system_expr("True")]);
         assert_eq!(log.admissions, 0);
+    }
+
+    #[test]
+    fn prepared_heads_require_the_same_symbol_including_identity() {
+        let s = Session::new_suspension_vm();
+        let program = Program::default();
+        let fresh = |id| Expr::Atom(Atom::Symbol(Symbol::with_identity("Global`", "g", id)));
+        let call = |head| Expr::call(head, vec![Expr::small_integer(3)]);
+        let pattern = call(fresh(1));
+        assert!(prepared(&s, &program, &pattern, &call(fresh(1))));
+        for head in [
+            fresh(2),
+            Expr::symbol("g"),
+            Expr::contextual_symbol("Other`", "g"),
+            call(fresh(1)),
+        ] {
+            assert!(!prepared(&s, &program, &pattern, &call(head)));
+        }
     }
 
     #[test]

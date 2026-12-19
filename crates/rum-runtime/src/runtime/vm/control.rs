@@ -29,6 +29,8 @@ impl Held {
     }
 
     pub fn instantiate(&self, locals: &[Expr]) -> Expr {
+        #[cfg(test)]
+        tests::INSTANTIATIONS.set(tests::INSTANTIATIONS.get() + 1);
         Self::instantiate_source(&self.expr, &self.parameters, locals)
     }
 
@@ -66,6 +68,25 @@ impl Held {
     }
 }
 
+/// Completion takes either a real source (also available for tracing) or
+/// the proof from an untraced comparison against the borrowed instruction.
+pub(super) enum CallSource<'a> {
+    Actual(&'a Expr),
+    Compared(CallComparison),
+}
+
+impl<'a> From<&'a Expr> for CallSource<'a> {
+    fn from(source: &'a Expr) -> Self {
+        Self::Actual(source)
+    }
+}
+
+impl From<CallComparison> for CallSource<'_> {
+    fn from(proof: CallComparison) -> Self {
+        Self::Compared(proof)
+    }
+}
+
 /// The only facts about an unobserved source that completion consumes.
 pub(super) enum CallComparison {
     Equal,
@@ -73,7 +94,15 @@ pub(super) enum CallComparison {
 }
 
 impl CallComparison {
-    pub(super) fn changed(source: &Expr) -> Self {
+    pub(super) fn compare(source: &Expr, result: &Expr) -> Self {
+        if source == result {
+            Self::Equal
+        } else {
+            Self::changed(source)
+        }
+    }
+
+    fn changed(source: &Expr) -> Self {
         Self::Changed {
             stored_value: matches!(source, Expr::Call { head, .. } if is_system_symbol_name(head, "Set")),
         }

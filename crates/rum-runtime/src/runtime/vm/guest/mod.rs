@@ -1,6 +1,6 @@
 //! VM instructions used by feedback callbacks, including the held operations
 //! which must leave their pending store or selected branch on the VM stacks.
-use super::control::{CallComparison, Held};
+use super::control::{CallComparison, CallSource, Held};
 use super::dispatch::{admitted, admitted_symbol, dispatch};
 use super::error;
 use super::feedback::{Cursor, Feedback};
@@ -818,33 +818,21 @@ impl Machine {
         Ok(())
     }
 
-    #[inline]
-    pub(in crate::runtime::vm) fn finish_call(
+    // Specialize on the source, not a wrapper forwarding the owned result
+    // through a second call for every ordinary completion.
+    pub(in crate::runtime::vm) fn finish_call<'a>(
         &mut self,
         s: &mut Session,
-        before: &Expr,
+        source: impl Into<CallSource<'a>>,
         result: Expr,
     ) -> Result<(), EvalError> {
-        let comparison = if before == &result {
-            CallComparison::Equal
-        } else {
-            CallComparison::changed(before)
+        let (comparison, trace_source) = match source.into() {
+            CallSource::Actual(before) => (
+                CallComparison::compare(before, &result),
+                self.program.tracing.then_some(before),
+            ),
+            CallSource::Compared(proof) => (proof, None),
         };
-        self.finish_compared_call(
-            s,
-            self.program.tracing.then_some(before),
-            comparison,
-            result,
-        )
-    }
-
-    pub(super) fn finish_compared_call(
-        &mut self,
-        s: &mut Session,
-        trace_source: Option<&Expr>,
-        comparison: CallComparison,
-        result: Expr,
-    ) -> Result<(), EvalError> {
         if let CallComparison::Changed { stored_value } = comparison {
             let Some(passes) = self.completing_pass() else {
                 self.values.push(result);
