@@ -67,7 +67,7 @@ pub(crate) fn start(s: &mut Session, name: Symbol, args: SharedArgs) -> library:
         }
         OptionConsumer::StringCases
     } else {
-        if parse_exact_string_replacement_rules(&args[1]).is_none() {
+        if validate_replacement_rules(&args[1]).is_none() {
             return Ok(residual());
         }
         OptionConsumer::StringReplace
@@ -191,6 +191,17 @@ pub(crate) fn finish_options(
     })))
 }
 
+// A malformed rule must still stop us before any delayed option runs. Only
+// the list, rule shape and pattern can fail; splitting the RHS is infallible.
+// Build the owned rules once in finish_options, not across a possible pause.
+fn validate_replacement_rules(expr: &Expr) -> Option<()> {
+    for rule in replacement_rule_items(expr)? {
+        let (lhs, ..) = replacement_rule_parts(rule)?;
+        parse_string_pattern(lhs)?;
+    }
+    Some(())
+}
+
 fn invalid() -> EvalError {
     EvalError::VmError("invalid string match cursor".into())
 }
@@ -215,6 +226,26 @@ impl Strings {
         self.bindings.clear();
         Ok(Next::Run(self))
     }
+
+    // Even in a mixed rule list, an exact literal has at most one end and
+    // no bindings. Share this test with lookahead; unlike the single-rule
+    // bulk scan it changes neither the cursor position nor the guard order.
+    fn match_rule(&self, rule: &Rule) -> Option<matcher::StringPatternMatchState> {
+        let config = self.config.match_config;
+        if self.replace {
+            if let Some(literal) = matcher::exact_literal_pattern(&rule.pattern, config) {
+                if !self.chars.get(self.index..)?.starts_with(literal) {
+                    return None;
+                }
+                return Some(matcher::StringPatternMatchState {
+                    end: self.index + literal.len(),
+                    bindings: SymbolExprMap::default(),
+                });
+            }
+        }
+        matcher::best_pattern_match_state(&rule.pattern, &self.chars, self.index, config)
+    }
+
     fn scan_after_all_rules_failed(mut self: Box<Self>) -> library::Result {
         let start = self.index;
         let len = self.chars.len();
@@ -273,16 +304,11 @@ impl Strings {
             if budget == 0 || self.index >= self.chars.len() {
                 return Ok(Next::Run(self));
             }
-            let matches = self.rules.iter().any(|rule| {
-                matcher::best_pattern_match_state(
-                    &rule.pattern,
-                    &self.chars,
-                    self.index,
-                    self.config.match_config,
-                )
-                .is_some()
-            });
-            if matches {
+            if self
+                .rules
+                .iter()
+                .any(|rule| self.match_rule(rule).is_some())
+            {
                 return Ok(Next::Run(self));
             }
         }
@@ -396,12 +422,7 @@ impl Cursor for Strings {
         let Some(rule) = self.rules.get(self.rule) else {
             return self.scan_after_all_rules_failed();
         };
-        let Some(hit) = matcher::best_pattern_match_state(
-            &rule.pattern,
-            &self.chars,
-            self.index,
-            self.config.match_config,
-        ) else {
+        let Some(hit) = self.match_rule(rule) else {
             return self.next_rule();
         };
         self.end = hit.end;

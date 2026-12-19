@@ -95,6 +95,8 @@ pub(in crate::strings::patterns) fn best_pattern_match_state(
     start: usize,
     config: StringPatternMatchConfig,
 ) -> Option<StringPatternMatchState> {
+    #[cfg(test)]
+    super::super::replacement_tests::note_state_search();
     let states = pattern_match_states(pattern, chars, start, config);
     if pattern_prefers_shortest(pattern) {
         states.into_iter().min_by_key(|state| state.end)

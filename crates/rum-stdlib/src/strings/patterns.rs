@@ -526,21 +526,20 @@ fn parse_string_literal_pattern(value: &str) -> StringPattern {
     }
 }
 
+fn replacement_rule_items(expr: &Expr) -> Option<&[Expr]> {
+    let items = rum_runtime::kernel_api::list_items(expr).unwrap_or(std::slice::from_ref(expr));
+    (!items.is_empty()).then_some(items)
+}
+
 fn parse_exact_string_replacement_rules(expr: &Expr) -> Option<ParsedExactStringReplacementRules> {
-    if let Some(rule) = parse_exact_string_replacement_rule(expr) {
+    let args = replacement_rule_items(expr)?;
+    if let [single] = args {
+        let rule = parse_exact_string_replacement_rule(single)?;
         return Some(if rule.guard.is_some() {
             ParsedExactStringReplacementRules::Guarded(vec![rule])
         } else {
             ParsedExactStringReplacementRules::Unguarded(vec![rule.rule])
         });
-    }
-
-    let Expr::Call { head, args } = expr else {
-        return None;
-    };
-
-    if !is_system_symbol_name(head, "List") || args.is_empty() {
-        return None;
     }
 
     let mut unguarded = Vec::with_capacity(args.len());
@@ -569,14 +568,13 @@ fn parse_exact_string_replacement_rules(expr: &Expr) -> Option<ParsedExactString
     })
 }
 
-fn parse_exact_string_replacement_rule(expr: &Expr) -> Option<GuardedExactStringReplacementRule> {
+fn replacement_rule_parts(expr: &Expr) -> Option<(&Expr, &Expr, bool)> {
     let Expr::Call { head, args } = expr else {
         return None;
     };
-
-    if args.len() != 2 {
+    let [lhs, rhs] = args.as_slice() else {
         return None;
-    }
+    };
 
     let delayed = if is_system_symbol_name(head, "Rule") {
         false
@@ -585,8 +583,15 @@ fn parse_exact_string_replacement_rule(expr: &Expr) -> Option<GuardedExactString
     } else {
         return None;
     };
-    let pattern = parse_string_pattern(&args[0])?;
-    let (body, guards) = split_definition_rhs_guards(args[1].clone());
+    Some((lhs, rhs, delayed))
+}
+
+fn parse_exact_string_replacement_rule(expr: &Expr) -> Option<GuardedExactStringReplacementRule> {
+    let (lhs, rhs, delayed) = replacement_rule_parts(expr)?;
+    let pattern = parse_string_pattern(lhs)?;
+    #[cfg(test)]
+    replacement_tests::note_rhs_split();
+    let (body, guards) = split_definition_rhs_guards(rhs.clone());
     let replacement = if delayed {
         ExactStringReplacementValue::Delayed(body)
     } else {
@@ -599,7 +604,7 @@ fn parse_exact_string_replacement_rule(expr: &Expr) -> Option<GuardedExactString
             replacement,
         },
         guard: (!guards.is_empty()).then(|| StringRuleGuard {
-            lhs: args[0].clone(),
+            lhs: lhs.clone(),
             guards,
         }),
     })
@@ -950,3 +955,6 @@ pub(crate) use search::{
 };
 
 pub(crate) mod vm;
+
+#[cfg(test)]
+mod replacement_tests;

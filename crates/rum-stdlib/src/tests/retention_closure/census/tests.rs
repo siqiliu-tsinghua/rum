@@ -1024,10 +1024,13 @@ fn vm_reconstruction_and_comparison_retention_edges_are_inventoried() {
     // 2026-12-19: PVM26's borrowed subvalue admission adds Scan::enter,
     // Candidate::admit and free admit and moves the scan rejection gate:
     // body +3, RET002 +8.
-    assert_eq!(bodies, 241);
+    // 2026-12-20: PVM29's guarded StringReplace validates rule shapes before
+    // option reads and matches exact literals per rule in strings/patterns/
+    // vm.rs: validate_replacement_rules and match_rule add body +2, RET002 +11.
+    assert_eq!(bodies, 243);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 45), (Kind::RET002, 3254), (Kind::RET003, 89)])
+        BTreeMap::from([(Kind::RET001, 45), (Kind::RET002, 3265), (Kind::RET003, 89)])
     );
     // The inherent-method census stops at trait dispatch. Discover the
     // implementations that a saved cursor and its ordered batch plan can call.

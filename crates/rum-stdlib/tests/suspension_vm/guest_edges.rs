@@ -123,6 +123,36 @@ fn option_reads_follow_each_consumers_validation_order() {
     }
 }
 
+// A declining second guard resumes at the *same* input position. The
+// shorter fallback must consume its own width, and only accepted matches
+// spend the per-string limit. Compare traces and prompts across VM pauses.
+#[test]
+fn guarded_replace_resumes_options_guards_and_outputs_in_order() {
+    compare(
+        r#"
+        seen = {};
+        rules = {
+            "猫x" :> (((AppendTo[seen, 3]; InputString["hit"]) /; (AppendTo[seen, 1]; True))
+                /; (AppendTo[seen, 2]; SameQ[InputString["take"], "yes"])),
+            "猫" :> (AppendTo[seen, 4]; InputString["fallback"])
+        };
+        {StringReplace[{"--猫x猫x", "猫x!"}, rules, 1,
+            IgnoreCase :> (InputString["option"]; False)], seen}
+        "#,
+        &[
+            ("option", ""),
+            ("take", "no"),
+            ("fallback", "Y"),
+            ("take", "yes"),
+            ("hit", "X"),
+        ],
+        list(vec![
+            list(vec![text("--Yx猫x"), text("X!")]),
+            list(vec![int(1), int(2), int(4), int(1), int(2), int(3)]),
+        ]),
+    );
+}
+
 #[test]
 fn changed_option_domain_stops_before_the_next_delayed_read() {
     let mut s = session();
