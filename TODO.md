@@ -667,6 +667,33 @@ release notes are in `CHANGELOG.md`.
   module-retained-gensym-gc-batch +12.65%, deletecases-wide-no-match
   +9.10%. Records: `.temp/vm-perf/pvm-gate21/`,
   `.temp/vm-perf/panel/pvm21-r*`, `.temp/vm-perf/cg/pvm21-*`.
+- 2026-12-19: Apply level-zero direct head replacement landed at
+  `25a291f2` (2 files). `functional_ops/apply_map/mod.rs` `eval_apply`
+  returns `Expr::call(operator, args.to_vec())` directly for non-association
+  calls when `include_heads` is false and the levelspec is exactly `{0}`;
+  atoms and associations keep the general path; a new `apply_map` test
+  covers plain/nested/explicit-0/`Heads -> False`/association/atom forms.
+  Derived pins unchanged (ownership inventories, production census 2331 with
+  RET001 20 / RET002 2218 / RET003 93, C2 bodies 76, typed-slot receipts and
+  LP01 stamps). Gate PVM22 (1 h 06 min): format, workspace 4,732/0/67 (74
+  targets, 9 native ZeroMQ, D3 name review clean; one new test passed),
+  shape runtime 98/0, slots 11/0/1 and std 67/0 both configs, post_oracle
+  532/532 both hash configs with LP01 858/858 five modes, images green.
+  Default CLI sha256
+  `e1b157c2bfc5ed57f933078ad7c21624ee67fb793680d43a890b55ba4702bcfe`;
+  `.text` `13e4968aaa27279a461901d347d182b2bdea2af81252b8311c3c1adf2078b49a`
+  9,646,080 B; `.rodata`
+  `0a5eafccdda5309f75a9b187759f48e350dd020107f7d0cc20289495d3a9f145`
+  393,372 B. Callgrind paired PVM21 -> PVM22: with-deep-body-small
+  381,577,936 -> 319,004,172 (-16.40%), subvalue-unguarded-miss 173,870,185
+  -> 170,598,432 (-1.88%), block-local -0.01%, module -0.01%, deletecases
+  +0.00%, keysort +0.04%. Panel: rounds -26.96/-26.28/-27.18%, zero
+  pairs_above_2x, max pair +24.50% matcher-single-tiny r3, persistent
+  with-deep-body-small -15.28% (PVM21 +4.98%, shift -20.26 pp), all-label
+  -27.19% (PVM21 -26.42%). Top regressions: matcher-single-tiny +19.65%,
+  module-retained-gensym-gc-batch +14.98%, deletecases-wide-no-match
+  +11.65%. Records: `.temp/vm-perf/pvm-gate22/`,
+  `.temp/vm-perf/panel/pvm22-r*`, `.temp/vm-perf/cg/pvm22-*`.
 
 ## Active line — suspension VM, route B (ruled 2026-12-01)
 
