@@ -1083,3 +1083,16 @@ The original plan is followed by entries in landing order.
   `.temp/vm-perf/panel/pvm32-r*`, `.temp/vm-perf/panel/pvm32-parent-r*`,
   `.temp/vm-perf/panel/pvm32-parent2-r*`, `.temp/vm-perf/cg/pvm32-final-*`,
   `.temp/vm-perf/pvm32/`, `.temp/vm-perf/logs/pvm32-*`.
+
+- 2026-12-20: v0.4.1 was tagged (annotated, pushed) at `93bad890`.
+  Release prep: workspace version 0.4.1 (`Cargo.toml`, ten workspace crate
+  version lines in `Cargo.lock`), `CHANGELOG.md` 0.4.1 entry, and five updated
+  substrate fingerprint cells in `retention_closure/inventory/leaves.tsv`
+  (`fnv1a64:6310f2a19c15de82` -> `fnv1a64:56725a5cf03cedae`).
+  Release gate REL041 (20 min 16 s): `cargo fmt --check` and
+  `cargo check --locked --offline --workspace --all-targets` green with no
+  warnings; workspace 4,789/0/67 (74 targets, 9 native ZeroMQ tests) with
+  name review clean against gate32. Full oracle 532/0/0; pinned obligations,
+  leaves and inventory tests green. No OOM or signal. Stage E, snapshot
+  format and incremental compilation remain next-tag work; the LP/typed-slot
+  meta-layer trim follows v0.4.0 per the 2026-12-01 ruling.

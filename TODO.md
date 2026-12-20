@@ -2,7 +2,8 @@
 
 Active work only; history is in git. The 2026-11-30 overhaul replaced the
 brief/gate process with a direct workflow (`docs/dev/overhaul-plan-2026-11-30.md`).
-v0.3.0 was tagged 2026-12-01 at `72b3e5d3` and v0.4.0 on 2026-12-16 at `907c67e6`;
+v0.3.0 was tagged 2026-12-01 at `72b3e5d3`, v0.4.0 on 2026-12-16 at `907c67e6`,
+and v0.4.1 on 2026-12-20 at `93bad890`;
 release notes are in `CHANGELOG.md`. See the
 [route-B VM record](./docs/dev/suspension-vm-route-b-line.md) for the port
 and v0.4.0 release gate.
@@ -14,8 +15,20 @@ Only two labels remained persistently positive in the final walker panel:
 `table-iterator-pair-list` (+3.56%, paired Ir −4.74%, layout) and
 `module-retained-gensym-gc-batch` (+0.12%, GC/allocator noise). The
 [post-VM performance record](./docs/dev/post-vm-performance-line.md) has the
-full per-PVM history, final gate and measurements. Next: tag v0.4.1 after
-F6 closeout.
+full per-PVM history, final gate and measurements.
+
+v0.4.1 was tagged (annotated, pushed) at `93bad890` on 2026-12-20.
+Release prep: workspace version 0.4.1 (`Cargo.toml`, ten workspace crate
+version lines in `Cargo.lock`), `CHANGELOG.md` 0.4.1 entry, and five updated
+substrate fingerprint cells in `retention_closure/inventory/leaves.tsv`
+(`fnv1a64:6310f2a19c15de82` -> `fnv1a64:56725a5cf03cedae`).
+Release gate REL041 (20 min 16 s): `cargo fmt --check` and
+`cargo check --locked --offline --workspace --all-targets` green with no
+warnings; workspace 4,789/0/67 (74 targets, 9 native ZeroMQ tests) with
+name review clean against gate32. Full oracle 532/0/0; pinned obligations,
+leaves and inventory tests green. No OOM or signal. Stage E, snapshot
+format and incremental compilation remain next-tag work; the LP/typed-slot
+meta-layer trim follows v0.4.0 per the 2026-12-01 ruling.
 
 ## Standing engineering debt
 
