@@ -1,7 +1,10 @@
 //! Ordered definition lookup. Upvalues and direct Default entries are captured
 //! on entry. Ordinary downvalues and subvalues are consulted at each new index.
+use super::super::bytecode::Program;
 use super::super::profile::{Rule, Turn};
 use super::*;
+
+mod hit;
 
 #[derive(FrameRootTrace)]
 struct Candidate {
@@ -51,6 +54,11 @@ pub(super) struct Scan {
     /// Terminal action on a miss; the alternate args retain unconsumed
     /// Unevaluated wrappers through any number of suspended guards.
     build: Option<(Symbol, Option<SharedArgs>)>,
+}
+
+enum Next<'s> {
+    Check((Candidate, Expr)),
+    Bound(hit::Subvalue<'s>),
 }
 
 impl Scan {
@@ -144,12 +152,14 @@ impl Scan {
         }
     }
 
-    /// Return the next admitted pair, owned before any matcher can suspend.
-    fn next(
+    /// Only an already complete match can borrow the live rule, and only
+    /// for this turn. Any matcher that can suspend gets an owned pair.
+    fn next<'s>(
         &mut self,
-        s: &Session,
+        s: &'s Session,
         mut profile: Option<&mut Turn<'_>>,
-    ) -> Option<(Candidate, Expr)> {
+        reuse: Option<(&Program, &SymbolExprMap)>,
+    ) -> Option<Next<'s>> {
         loop {
             if let Some(p) = &mut profile {
                 self.enter(s, p);
@@ -157,7 +167,7 @@ impl Scan {
             let profile = profile.as_deref();
             if let Some(pair) = self.prior.pop() {
                 if pair.0.admit(s, &pair.1, profile) {
-                    return Some(pair);
+                    return Some(Next::Check(pair));
                 }
                 continue;
             }
@@ -190,29 +200,39 @@ impl Scan {
                     );
                     let target = self.normalized.clone();
                     if rule.admit(s, &target, profile) {
-                        return Some((rule, target));
+                        return Some(Next::Check((rule, target)));
                     }
                 }
                 Table::Sub(symbol) => {
                     // Borrow just this live rule. An earlier guard may have
-                    // replaced it, and only a survivor needs an owned matcher.
+                    // replaced it. Check it once against the normalized call.
                     let rule = s.definitions.get(&symbol)?.sub_values.get(index)?;
                     let source = Some(RuleApplicationSource::SubValue);
-                    if admit(
+                    let identity = Rule { symbol, index };
+                    match admit(
                         s,
                         profile,
                         source,
-                        Rule { symbol, index },
+                        identity,
                         &rule.lhs,
                         &rule.matcher,
                         rule.matcher_attribute_revision,
                         &self.normalized,
                     ) {
-                        return Some((
-                            candidate!(rule, source, symbol, index),
-                            self.normalized.clone(),
-                        ));
+                        Admission::Reject => continue,
+                        Admission::Current(bindings) => {
+                            if let Some(hit) =
+                                hit::Subvalue::new(s, reuse, rule, identity, bindings)
+                            {
+                                return Some(Next::Bound(hit));
+                            }
+                        }
+                        Admission::Check => (),
                     }
+                    return Some(Next::Check((
+                        candidate!(rule, source, symbol, index),
+                        self.normalized.clone(),
+                    )));
                 }
             }
         }
@@ -232,7 +252,7 @@ impl Scan {
 
 impl Candidate {
     fn admit(&self, s: &Session, target: &Expr, profile: Option<&Turn<'_>>) -> bool {
-        admit(
+        let admission = admit(
             s,
             profile,
             self.source,
@@ -241,8 +261,15 @@ impl Candidate {
             &self.matcher,
             self.revision,
             target,
-        )
+        );
+        !matches!(admission, Admission::Reject)
     }
+}
+
+enum Admission {
+    Reject,
+    Check,
+    Current(SymbolExprMap),
 }
 
 #[inline]
@@ -255,19 +282,21 @@ fn admit(
     matcher: &MatcherNode,
     revision: u64,
     target: &Expr,
-) -> bool {
+) -> Admission {
     if let Some(p) = profile {
         p.candidate(source, identity);
     }
-    if !s.definition_lhs_could_match_candidate(lhs, matcher, target)
-        || s.vm_nested_definition_miss(lhs, matcher, revision, target)
-    {
-        if let Some(p) = profile {
-            p.skipped(source, identity);
+    if s.definition_lhs_could_match_candidate(lhs, matcher, target) {
+        match s.vm_nested_definition_match(lhs, matcher, revision, target) {
+            None => return Admission::Check,
+            Some(hit) if hit.matched => return Admission::Current(hit.bindings),
+            Some(_) => (),
         }
-        return false;
     }
-    true
+    if let Some(p) = profile {
+        p.skipped(source, identity);
+    }
+    Admission::Reject
 }
 
 #[derive(FrameRootTrace)]
@@ -301,9 +330,15 @@ impl Reconstruction {
         s: &mut Session,
         mut scan: Box<Scan>,
         values: &mut Vec<Expr>,
+        program: &Program,
         mut profile: Option<Turn<'_>>,
     ) -> Result<Step, EvalError> {
-        if let Some((rule, target)) = scan.next(s, profile.as_mut()) {
+        let reuse = profile.is_none().then_some((program, &self.bindings));
+        if let Some(next) = scan.next(s, profile.as_mut(), reuse) {
+            let (rule, target) = match next {
+                Next::Check(pair) => pair,
+                Next::Bound(hit) => return hit.deliver(s, self, scan),
+            };
             let matcher = if rule.revision == s.attribute_revision {
                 rule.matcher
             } else {

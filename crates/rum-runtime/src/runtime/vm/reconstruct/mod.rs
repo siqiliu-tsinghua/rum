@@ -108,6 +108,8 @@ impl Reconstruction {
         Self::with_work(Work::Start(name, args), base)
     }
 
+    const INITIAL_WORK_CAPACITY: usize = 4;
+
     fn with_work(work: Work, base: usize) -> Self {
         Self {
             base,
@@ -117,7 +119,7 @@ impl Reconstruction {
                 _ => None,
             },
             work: {
-                let mut work_vec = Vec::with_capacity(4);
+                let mut work_vec = Vec::with_capacity(Self::INITIAL_WORK_CAPACITY);
                 work_vec.push(work);
                 work_vec
             },
@@ -315,7 +317,7 @@ impl Reconstruction {
             return Ok(Step::Return(pop(values, self.base)?));
         };
         match work {
-            Work::Scan(scan) => return self.scan(s, scan, values, profile),
+            Work::Scan(scan) => return self.scan(s, scan, values, program, profile),
             Work::Matched(matched) => return self.matched_definition(s, *matched, values, profile),
             Work::DefinitionResult => {
                 if let Some(p) = profile {

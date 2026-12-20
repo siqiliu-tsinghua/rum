@@ -292,15 +292,17 @@ impl Session {
     /// Definition lookup has a distinct structural decision before the
     /// general (possibly effectful) matcher. In particular a fixed-arity
     /// nested call can already have missed before OneIdentity promotion.
-    pub(in crate::runtime) fn vm_nested_definition_miss(
+    /// Only a current compiled success supplies reusable bindings. `None`
+    /// means the VM must run its ordinary (possibly rebuilt) matcher.
+    pub(in crate::runtime) fn vm_nested_definition_match(
         &self,
         lhs: &Expr,
         matcher: &MatcherNode,
         revision: u64,
         candidate: &Expr,
-    ) -> bool {
+    ) -> Option<CompiledMatchOutcome> {
         let MatcherNode::Call { head, args } = matcher else {
-            return false;
+            return None;
         };
         let nested = |mut node: &MatcherNode| {
             while let MatcherNode::Named { inner, .. } = node {
@@ -313,14 +315,14 @@ impl Session {
                 .iter()
                 .any(|slot| matches!(slot, MatcherArg::Single(node) if nested(node)))
         {
-            return false;
+            return None;
         }
-        // Never substitute a synchronous success for the resumable match.
-        let decision = if revision == self.attribute_revision {
+        if revision == self.attribute_revision {
             self.try_fast_definition_match_compiled(matcher, candidate)
         } else {
+            // The raw lhs is only a miss proof, not the rebuilt matcher.
             self.try_fast_definition_match(lhs, &[], candidate)
-        };
-        decision.is_some_and(|outcome| !outcome.matched)
+                .filter(|outcome| !outcome.matched)
+        }
     }
 }

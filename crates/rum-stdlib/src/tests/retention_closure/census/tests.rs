@@ -1031,10 +1031,13 @@ fn vm_reconstruction_and_comparison_retention_edges_are_inventoried() {
     // 2026-12-20: PVM29's guarded StringReplace validates rule shapes before
     // option reads and matches exact literals per rule in strings/patterns/
     // vm.rs: validate_replacement_rules and match_rule add body +2, RET002 +11.
-    assert_eq!(bodies, 243);
+    // 2026-12-20: PVM31's current-subvalue binding reuse adds
+    // definitions/hit.rs Subvalue::new and deliver plus the Admission/Next
+    // scan plumbing in definitions.rs: body +2, RET002 +40, RET003 +3.
+    assert_eq!(bodies, 245);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 45), (Kind::RET002, 3265), (Kind::RET003, 89)])
+        BTreeMap::from([(Kind::RET001, 45), (Kind::RET002, 3305), (Kind::RET003, 92)])
     );
     // The inherent-method census stops at trait dispatch. Discover the
     // implementations that a saved cursor and its ordered batch plan can call.

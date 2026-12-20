@@ -5,6 +5,8 @@ use crate::runtime::profiling::logical::{
 use crate::runtime::test_builtins::session_with_test_control_builtins;
 use std::cell::Cell;
 
+mod hits;
+
 thread_local! {
     static SUBVALUE_CLONES: Cell<usize> = const { Cell::new(0) };
 }
@@ -87,21 +89,25 @@ fn next_returns_prior_then_skips_rejected_table_entries_once() {
         let mut scan = Scan::new(&mut s, head, args, None);
         SUBVALUE_CLONES.take();
 
-        let (prior, target) = scan.next(&s, None).unwrap();
+        let Some(Next::Check((prior, target))) = scan.next(&s, None, None) else {
+            panic!("missing owned prior");
+        };
         assert_eq!(prior.source, Some(UpValue));
         assert_eq!(target, scan.normalized);
         assert_eq!(scan.index, 0);
         assert_eq!(SUBVALUE_CLONES.take(), 0);
 
         // Resume as after a declining upvalue. Only the generic rule survives.
-        let (rule, target) = scan.next(&s, None).unwrap();
+        let Some(Next::Check((rule, target))) = scan.next(&s, None, None) else {
+            panic!("missing owned survivor");
+        };
         assert_eq!(rule.source, Some(source));
         assert_eq!(rule.identity.symbol, Symbol::new("Global`", "f"));
         assert_eq!(rule.identity.index, 2);
         assert_eq!(target, scan.normalized);
         assert_eq!(scan.index, 3);
         assert_eq!(SUBVALUE_CLONES.take(), usize::from(source == SubValue));
-        assert!(scan.next(&s, None).is_none());
+        assert!(scan.next(&s, None, None).is_none());
         assert_eq!(scan.index, 4);
     }
 }
