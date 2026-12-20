@@ -1,9 +1,12 @@
 //! The private MatchQ interval has no guest calls between issue and Boolean delivery.
 use super::*;
-use crate::runtime::vm::{bytecode::Program, resources::poll_interrupt};
+use crate::runtime::vm::{
+    bytecode::Program,
+    resources::{poll_guest, poll_interrupt},
+};
 use rum_core::IntValue;
 
-fn unobserved(s: &Session, program: &Program) -> bool {
+pub(super) fn unobserved(s: &Session, program: &Program) -> bool {
     !program.scalar_observed(s)
         && s.engine.debugger_unobserved()
         && !profiling::lexical_profile_enabled()
@@ -11,6 +14,48 @@ fn unobserved(s: &Session, program: &Program) -> bool {
         && !profiling::vm_builtin_timing_enabled()
         && !profiling::vm_definition_timing_enabled()
         && !profiling::vm_rhs_timing_enabled()
+}
+
+pub(super) fn stack_limits(s: &Session) -> (usize, usize) {
+    (
+        s.resource_limits.recursion_limit,
+        s.resource_limits.native_stack_limit,
+    )
+}
+
+// Only immediately after an unobserved check on this turn. Until the
+// adjacent Eval or empty-work return there is no guest call, frame/PC
+// change or new stack charge. Keep its poll, including output deferral.
+pub(super) fn join_next(s: &Session) -> Result<bool, EvalError> {
+    if !s.monitor_scopes.is_empty() || rum_core::repr_profile_enabled() {
+        return Ok(false);
+    }
+    #[cfg(test)]
+    if crate::runtime::vm::machine::probe::observing_turns() {
+        return Ok(false);
+    }
+    #[cfg(any(test, feature = "test-continuation-slots"))]
+    if !s.engine.debug.observers.is_empty() {
+        return Ok(false);
+    }
+    poll_guest(s)?;
+    Ok(true)
+}
+
+pub(super) fn issue_operand(
+    s: &Session,
+    work: &mut Vec<Work>,
+    expr: Expr,
+) -> Result<Step, EvalError> {
+    match join_next(s) {
+        Ok(true) => Ok(Step::Evaluate(expr)),
+        pending => {
+            // A stop at the poll still owns the unissued operand.
+            work.push(Work::Eval(expr));
+            pending?;
+            Ok(Step::Continue)
+        }
+    }
 }
 
 fn small_integers(args: &[Expr]) -> bool {
@@ -86,6 +131,9 @@ pub(super) fn checked_equal(s: &Session, pattern: &Expr, value: &Expr) -> Result
     }
     Ok(matched)
 }
+
+#[cfg(test)]
+mod turns;
 
 #[cfg(test)]
 mod tests {

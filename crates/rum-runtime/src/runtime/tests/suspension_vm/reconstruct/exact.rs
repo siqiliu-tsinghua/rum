@@ -116,6 +116,81 @@ fn pattern_syntax_and_live_head_both_restrict_admission() {
 }
 
 #[test]
+fn exact_operands_obey_live_normalization_and_pattern_syntax() {
+    for (source, answer, exact) in [
+        ("MatchQ[pair[1+1,1],pair[2,1]]", "True", true),
+        ("MatchQ[pair[1+1,1],pair[1,2]]", "False", true),
+        (
+            "MatchQ[Other`HoldPattern[1],Other`HoldPattern[1]]",
+            "True",
+            true,
+        ),
+        ("MatchQ[pair[1,2],pair[1|3,2]]", "True", false),
+        ("MatchQ[pair[1,2],pair[__Integer]]", "True", false),
+        (
+            "MatchQ[Hold[pair[1]],HoldPattern[Hold[pair[_]]]]",
+            "True",
+            false,
+        ),
+        (
+            "MatchQ[Hold[Unevaluated[1]],Hold[Unevaluated[1]]]",
+            "True",
+            false,
+        ),
+        (
+            "SetAttributes[pair,Orderless]; MatchQ[pair[2,1],pair[1,2]]",
+            "True",
+            false,
+        ),
+        (
+            "SetAttributes[pair,Flat]; MatchQ[pair[1,pair[2]],pair[1,2]]",
+            "True",
+            false,
+        ),
+        (
+            "SetAttributes[pair,OneIdentity]; MatchQ[1,pair[1]]",
+            "True",
+            false,
+        ),
+    ] {
+        let mut s = exact_session();
+        let (result, log) = observe(None, None, || s.eval_request(source).unwrap());
+        assert_eq!(result.value, system_expr(answer), "{source}");
+        assert_eq!(log.admissions, usize::from(exact), "{source}");
+    }
+}
+
+#[test]
+fn subject_can_suspend_then_install_a_suspending_pattern_definition() {
+    let source = r#"Reap[MatchQ[(Sow[1]; InputString["value"];
+        pat[1] := (Sow[3]; InputString["pattern"]; Sow[4]; pair[1]);
+        Sow[2]; pair[1]),pat[1]]]"#;
+    for observed in [false, true] {
+        let mut s = exact_session();
+        let _profile = observed.then(profiling::tests::engine_support::enabled);
+        let (done, log) = observe(None, None, || {
+            let first = s.eval_request(source).unwrap_err();
+            assert!(
+                matches!(first.error, SessionRequestError::InputRequired { request } if request.prompt == "value")
+            );
+            let second = s.resume_eval_request_with_input("v").unwrap_err();
+            assert!(
+                matches!(second.error, SessionRequestError::InputRequired { request } if request.prompt == "pattern")
+            );
+            s.resume_eval_request_with_input("p").unwrap()
+        });
+        assert_eq!(done.value, s.lower_text("{True,{{1,2,3,4}}}").unwrap());
+        assert_eq!((log.raw.as_slice(), log.admissions), (&[false][..], 0));
+        if observed {
+            assert_eq!(log.scans, 0);
+            Session::logical_profile_test_assert_quiescent();
+        } else {
+            assert_eq!(log.scans, 1, "the value revoked the raw syntax bit");
+        }
+    }
+}
+
+#[test]
 fn orderless_installed_after_prepare_changes_the_match() {
     fn orderless(s: &mut Session) {
         s.set_attribute_set_for_symbol(
@@ -285,6 +360,23 @@ fn a_live_deadline_and_pause_preserve_interrupt_precedence() {
                 Expr::small_integer(17)
             );
         }
+    }
+}
+
+#[test]
+fn a_prepared_limit_change_rechecks_depth_before_returning() {
+    for ordinary in [false, true] {
+        let mut s = exact_session();
+        let _debugger = ordinary.then(|| s.vm_pause_handle().unwrap());
+        // The caller alone fits, the still-live reconstruction leaf does not.
+        let (done, log) = observe(Some(|s| s.set_recursion_limit(1)), None, || {
+            s.eval_request("MatchQ[pair[2,1],pair[1,2]]").unwrap()
+        });
+        assert_eq!(log.admissions, usize::from(!ordinary));
+        assert_eq!(
+            done.termination,
+            Some(EvalTerminationReason::RecursionLimit)
+        );
     }
 }
 

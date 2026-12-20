@@ -381,12 +381,26 @@ impl Reconstruction {
             }
             Work::Rewrite(t) => self.rewrite_step(s, t, values, program)?,
             Work::Collect(c) => self.collect(s, *c, values)?,
-            Work::Start(name, args) => self.start(s, name, args, values, program)?,
+            Work::Start(name, args) => return self.start(s, name, args, values, program),
             Work::Eval(expr) => return Ok(Step::Evaluate(expr)),
             // Only an outer HoldPattern is a transparent pattern inlet.
             // Nested pattern syntax is selected on the raw child, before
             // ordinary head evaluation can replace names inside its binder.
-            Work::Prepare(expr) => self.prepare(s, expr, true, values)?,
+            Work::Prepare(expr) => {
+                if let Some(Work::MatchPrepared(eligible @ true)) = self.work.last_mut() {
+                    // The raw pattern is still a non-System symbol applied
+                    // to small integers, never HoldPattern or a binder. The
+                    // subject could have rebound its head or armed observers.
+                    *eligible = match &expr {
+                        Expr::Call { head, .. } => exact::plain_head(s, head),
+                        Expr::Atom(_) => false,
+                    };
+                    if *eligible && exact::unobserved(s, program) {
+                        return exact::issue_operand(s, &mut self.work, expr);
+                    }
+                }
+                self.prepare(s, expr, true, values)?;
+            }
             Work::PrepareChild(expr) => self.prepare(s, expr, false, values)?,
             Work::Build(n) => {
                 let args = take(values, self.base, n)?;
@@ -408,6 +422,9 @@ impl Reconstruction {
             Work::MatchPrepared(raw_exact) => {
                 let pattern = pop(values, self.base)?;
                 let value = pop(values, self.base)?;
+                // A preparation observer can change the limits after the
+                // machine's stack check. In that case re-enter for Return.
+                let checked_limits = exact::stack_limits(s);
                 #[cfg(test)]
                 probe::exact::prepared(s, raw_exact);
                 if raw_exact && exact::prepared(s, program, &pattern, &value) {
@@ -424,8 +441,24 @@ impl Reconstruction {
                     crate::runtime::vm::resources::poll_guest(s)?;
                     #[cfg(test)]
                     probe::end_exact_observation();
-                    values.push(boolean(matched));
-                    return Ok(Step::Continue);
+                    let answer = boolean(matched);
+                    let joined = if self.work.is_empty()
+                        && values.len() == self.base
+                        && exact::stack_limits(s) == checked_limits
+                    {
+                        exact::join_next(s)
+                    } else {
+                        Ok(false)
+                    };
+                    return match joined {
+                        Ok(true) => Ok(Step::Return(answer)),
+                        pending => {
+                            // A stop at Return sees the completed Boolean.
+                            values.push(answer);
+                            pending?;
+                            Ok(Step::Continue)
+                        }
+                    };
                 }
                 self.begin_match(s, &pattern, value);
                 #[cfg(test)]
@@ -507,15 +540,14 @@ impl Reconstruction {
         args: SharedArgs,
         values: &mut Vec<Expr>,
         program: &super::bytecode::Program,
-    ) -> Result<(), EvalError> {
+    ) -> Result<Step, EvalError> {
         if name.is_system_name("MatchQ") && args.len() == 2 && exact::raw(s, program, &args[1]) {
             let mut parts = args.into_vec();
             let pattern = parts.pop().expect("MatchQ pattern argument");
             let value = parts.pop().expect("MatchQ value argument");
             self.work.push(Work::MatchPrepared(true));
             self.work.push(Work::Prepare(pattern));
-            self.work.push(Work::Eval(value));
-            return Ok(());
+            return exact::issue_operand(s, &mut self.work, value);
         }
         match (name.name(), args.as_ref()) {
             ("Cases" | "Count" | "DeleteCases" | "FreeQ" | "MemberQ" | "Position", _) => {
@@ -557,7 +589,7 @@ impl Reconstruction {
                             invalid.spec
                         ));
                         values.push(Expr::call_with_shared_args(system_expr("MatchQ"), args));
-                        return Ok(());
+                        return Ok(Step::Continue);
                     }
                 }
                 self.work.push(Work::MatchPrepared(raw_exact));
@@ -599,7 +631,7 @@ impl Reconstruction {
                 }
             }
         }
-        Ok(())
+        Ok(Step::Continue)
     }
 
     fn part_step(&mut self, s: &Session, step: part::Step, values: &mut Vec<Expr>) {
@@ -669,11 +701,6 @@ impl Reconstruction {
             &expr
         };
         if let Expr::Call { head, args } = raw {
-            // Subject evaluation may have rebound the raw head. Revoke its
-            // syntax bit before evaluating a pattern that could change heads.
-            if let Some(Work::MatchPrepared(eligible @ true)) = self.work.last_mut() {
-                *eligible = exact::plain_head(s, head);
-            }
             if matcher_pattern_head(head)
                 .is_some_and(|kind| kind != MatcherPatternHead::OptionsPattern)
             {

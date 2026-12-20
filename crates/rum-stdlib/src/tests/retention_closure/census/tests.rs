@@ -1034,10 +1034,13 @@ fn vm_reconstruction_and_comparison_retention_edges_are_inventoried() {
     // 2026-12-20: PVM31's current-subvalue binding reuse adds
     // definitions/hit.rs Subvalue::new and deliver plus the Admission/Next
     // scan plumbing in definitions.rs: body +2, RET002 +40, RET003 +3.
-    assert_eq!(bodies, 245);
+    // 2026-12-20: PVM32's exact-match cursor joins add exact.rs stack_limits,
+    // join_next and issue_operand and rework advance_turn/start/prepare:
+    // body +3, RET002 +18.
+    assert_eq!(bodies, 248);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 45), (Kind::RET002, 3305), (Kind::RET003, 92)])
+        BTreeMap::from([(Kind::RET001, 45), (Kind::RET002, 3323), (Kind::RET003, 92)])
     );
     // The inherent-method census stops at trait dispatch. Discover the
     // implementations that a saved cursor and its ordered batch plan can call.
