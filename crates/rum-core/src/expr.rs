@@ -780,7 +780,7 @@ impl Default for SharedArgs {
 
 impl PartialEq for SharedArgs {
     fn eq(&self, other: &Self) -> bool {
-        Self::ptr_eq(self, other) || self.as_ref() == other.as_ref()
+        equality::args(self, other)
     }
 }
 
@@ -842,11 +842,11 @@ impl PartialEq for Expr {
                     head: rhs_head,
                     args: rhs_args,
                 },
-            ) => {
-                (SharedExpr::ptr_eq(lhs_head, rhs_head) || lhs_head.as_ref() == rhs_head.as_ref())
-                    && (SharedArgs::ptr_eq(lhs_args, rhs_args)
-                        || lhs_args.as_ref() == rhs_args.as_ref())
-            }
+            ) => match equality::heads(lhs_head, rhs_head) {
+                Some(equal) => equal && equality::args(lhs_args, rhs_args),
+                // A compound head can share subexpressions with the arguments.
+                None => equality::nested(self, other),
+            },
             _ => false,
         }
     }
@@ -1013,6 +1013,8 @@ fn pow_bigint(base: &BigInt, exponent: &BigInt) -> BigInt {
 
     result
 }
+
+mod equality;
 
 #[cfg(test)]
 mod tests {
