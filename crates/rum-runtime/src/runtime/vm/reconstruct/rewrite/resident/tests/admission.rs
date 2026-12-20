@@ -165,7 +165,7 @@ fn qualification_checks_live_dispatch_and_both_forms_of_the_rule() {
             levels: Some(CasesLevelSpec::exact(1)),
             heads: false,
             limit: usize::MAX,
-            paths: Vec::new(),
+            plan: scan::Plan::Linear,
             completed: Vec::new(),
         };
         let args = [

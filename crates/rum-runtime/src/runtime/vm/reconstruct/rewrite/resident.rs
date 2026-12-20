@@ -206,11 +206,8 @@ impl Reconstruction {
             return false;
         };
         match task {
-            Task::Visit(e, 1)
-                if small(e)
-                    && r.levels
-                        .is_some_and(|l| l.matches(1, Session::vm_replace_depth(e, r.heads))) =>
-            {
+            // A small integer has depth one regardless of Heads.
+            Task::Visit(e, 1) if small(e) && r.levels.is_some_and(|l| l.matches(1, 1)) => {
                 let leaf = std::mem::replace(e, Expr::small_integer(0));
                 *task = Task::Scan(leaf, 1, 0);
                 #[cfg(test)]

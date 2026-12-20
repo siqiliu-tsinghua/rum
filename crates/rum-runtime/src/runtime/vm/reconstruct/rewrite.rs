@@ -7,6 +7,9 @@ use crate::runtime::kernel_api::{
 };
 
 mod resident;
+mod scan;
+#[cfg(test)]
+mod scan_work;
 
 #[derive(rum_derive::FrameRootTrace)]
 pub(super) struct Rewrite {
@@ -16,7 +19,7 @@ pub(super) struct Rewrite {
     levels: Option<CasesLevelSpec>,
     heads: bool,
     limit: usize,
-    paths: Vec<Vec<isize>>,
+    plan: scan::Plan,
     completed: Vec<(Expr, bool)>,
 }
 
@@ -47,10 +50,7 @@ impl Rewrite {
             v.visit_vm_capacity(r.guards.len(), size_of::<Expr>());
         }
         v.visit_vm_capacity(self.completed.capacity(), size_of::<(Expr, bool)>());
-        v.visit_vm_capacity(self.paths.capacity(), size_of::<Vec<isize>>());
-        for p in &self.paths {
-            v.visit_vm_capacity(p.capacity(), size_of::<isize>());
-        }
+        self.plan.visit_capacity(v);
     }
 }
 
@@ -127,7 +127,7 @@ impl Reconstruction {
             levels: None,
             heads: true,
             limit: usize::MAX,
-            paths: Vec::new(),
+            plan: scan::Plan::Linear,
             completed: Vec::new(),
         }));
         let target = a[0].clone();
@@ -172,7 +172,7 @@ impl Reconstruction {
                         values.push(s.invalid_call_with_arg_form("ReplaceAt",&args,"expected an exact part specification or list of exact part specifications as the third argument"));
                         return Ok(());
                     };
-                    r.paths = paths;
+                    r.plan = scan::Plan::Positions(paths);
                 } else if let Some(limit) = Session::vm_replace_list_limit(&spec) {
                     r.limit = limit.unwrap_or(usize::MAX);
                 } else {
@@ -308,8 +308,19 @@ impl Reconstruction {
                     }
                     return Ok(());
                 }
+                if level == 0 {
+                    r.prepare_scan(s, program, &expr);
+                }
                 if r.levels.is_none_or(|spec| {
-                    spec.matches(level, Session::vm_replace_depth(&expr, r.heads))
+                    // Depth is always positive, so -depth cannot match a
+                    // range starting at zero or above. Keep visiting every
+                    // child for the ordinary VM polls and budget checks.
+                    let depth = if spec.min < 0 {
+                        Session::vm_replace_depth(&expr, r.heads)
+                    } else {
+                        1
+                    };
+                    spec.matches(level, depth)
                 }) {
                     self.task(Task::Scan(expr, level, 0));
                 } else {
@@ -317,6 +328,17 @@ impl Reconstruction {
                 }
             }
             Task::Scan(expr, level, index) => {
+                let index = if index == 0 {
+                    match r.first_rule(s, program, &expr) {
+                        Ok(first) => first,
+                        Err((pending, err)) => {
+                            self.task(Task::Scan(expr, level, pending));
+                            return Err(err);
+                        }
+                    }
+                } else {
+                    index
+                };
                 if r.source == Source::ReplaceList
                     && (r.completed.len() >= r.limit || index >= r.rules.len())
                 {
@@ -406,7 +428,7 @@ impl Reconstruction {
                 let _ = elided;
             }
             Task::At(expr, i) => {
-                if let Some(path) = r.paths.get(i) {
+                if let Some(path) = r.plan.position(i) {
                     if let Some(part) = exact_expr_at_path(&expr, path) {
                         self.task(Task::StoreAt(expr, i));
                         self.task(Task::Scan(part, 0, 0));
@@ -423,13 +445,20 @@ impl Reconstruction {
                     .pop()
                     .ok_or_else(|| error("missing replacement at path"))?;
                 let expr = if changed {
-                    replace_exact_path(expr, &r.paths[i], part)
+                    let path = r
+                        .plan
+                        .position(i)
+                        .ok_or_else(|| error("missing rewrite path"))?;
+                    replace_exact_path(expr, path, part)
                 } else {
                     expr
                 };
                 self.task(Task::At(expr, i + 1));
             }
             Task::Finish => {
+                // Release the index before any guest evaluation, including
+                // the result evaluation between ReplaceRepeated rounds.
+                r.plan = scan::Plan::Linear;
                 let (expr, _) = r
                     .completed
                     .pop()
@@ -614,6 +643,9 @@ fn pushed_capacity(len: usize, capacity: usize, additional: usize) -> Option<usi
 }
 
 #[cfg(test)]
+mod depth;
+
+#[cfg(test)]
 mod reservation_tests {
     use super::*;
 
@@ -644,3 +676,7 @@ mod reservation_tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "rewrite/tests/semantics.rs"]
+mod semantics;

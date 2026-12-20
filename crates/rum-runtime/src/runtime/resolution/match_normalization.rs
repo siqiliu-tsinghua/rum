@@ -7,6 +7,11 @@ use crate::runtime::{
 // measured optimum for match normalization.
 const MATCH_NORMALIZER_RECURSIVE_CALL_DEPTH: usize = 16;
 
+#[cfg(test)]
+thread_local! {
+    static NORMALIZED_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 enum MatchNormalizationWork<'a> {
     Visit(&'a Expr),
     FinishCall {
@@ -16,6 +21,11 @@ enum MatchNormalizationWork<'a> {
 }
 
 impl Session {
+    #[cfg(test)]
+    pub(in crate::runtime) fn take_normalized_match_calls() -> usize {
+        NORMALIZED_CALLS.take()
+    }
+
     pub(in crate::runtime) fn normalize_match_expr(&self, expr: &Expr) -> Expr {
         self.normalize_match_expr_changed(expr)
             .unwrap_or_else(|| expr.clone())
@@ -198,6 +208,9 @@ impl Session {
         normalized_head: &Expr,
         normalized_args: Option<Vec<Expr>>,
     ) -> Option<Vec<Expr>> {
+        // Both the recursive and iterative walks finish each call here.
+        #[cfg(test)]
+        NORMALIZED_CALLS.set(NORMALIZED_CALLS.get() + 1);
         let attributes = self.attribute_set_for_head(normalized_head);
         if !attributes.contains(Attribute::Flat) && !attributes.contains(Attribute::Orderless) {
             return normalized_args;

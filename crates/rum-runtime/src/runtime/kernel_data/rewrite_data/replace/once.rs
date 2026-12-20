@@ -908,10 +908,23 @@ fn option_symbol_matches(expr: &Expr, option_name: &str) -> bool {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    static VM_REPLACE_DEPTH_QUERIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 impl Session {
+    #[cfg(test)]
+    pub(in crate::runtime) fn take_vm_replace_depth_queries() -> usize {
+        VM_REPLACE_DEPTH_QUERIES.take()
+    }
+
     pub(in crate::runtime) fn vm_replace_depth(expr: &Expr, heads: bool) -> usize {
+        #[cfg(test)]
+        VM_REPLACE_DEPTH_QUERIES.set(VM_REPLACE_DEPTH_QUERIES.get() + 1);
         replace_expr_depth_for_heads(expr, heads)
     }
+
     pub(in crate::runtime) fn vm_replace_options(
         args: &[Expr],
     ) -> Option<(Option<Expr>, Vec<Expr>)> {
