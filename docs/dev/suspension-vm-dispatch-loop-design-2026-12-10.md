@@ -52,7 +52,7 @@
 > archived at `.temp/vm-c9/reverted/` (tracked patch and untracked tarball);
 > the tree is back at `c0bf0163`.
 
-Run consecutive simple bytecodes against one borrowed frame in the existing suspension VM. Preserve instruction semantics. Semantic result caching is outside scope. `d36b0be2`, including iterator-body compilation, is the rollback point. Its walker-referenced median is +9.86%, with 17/120 labels above 2× in all four pairs. [TODO.md:113](../../TODO.md#L113)
+Run consecutive simple bytecodes against one borrowed frame in the existing suspension VM. Preserve instruction semantics. Semantic result caching is outside scope. `d36b0be2`, including iterator-body compilation, is the rollback point. Its walker-referenced median is +9.86%, with 17/120 labels above 2× in all four pairs. [Route-B D-bar status after `d36b0be2`](./suspension-vm-route-b-line.md)
 
 | Archived iterator probe | Total Ir | `Machine::run` self Ir | Self share | Inclusive share |
 | --- | ---: | ---: | ---: | ---: |

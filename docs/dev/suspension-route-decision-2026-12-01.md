@@ -56,7 +56,8 @@ keeps both; C preserves the option without exercising it.
   (`suspension_oracle/descriptors.rs:219`).
 - Layer C does not exist; it is **DEFERRED by user ruling 2026-09-02**
   (`docs/dev/durable-suspension-design.md:3,67-95`).
-- G13 has **69 steps left** (S10–S54, F1–F23, R; `TODO.md:95`).
+- G13 has **69 steps left** (S10–S54, F1–F23, R; see the
+  [2026-11-30 overhaul plan, §3.2](./overhaul-plan-2026-11-30.md)).
 
 ## 3. Routes
 

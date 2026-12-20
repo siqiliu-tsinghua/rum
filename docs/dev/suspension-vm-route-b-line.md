@@ -1,0 +1,885 @@
+# Suspension VM, route B (ruled 2026-12-01)
+
+Archived line record. The live roadmap is [`TODO.md`](../../TODO.md).
+The original plan is followed by entries in landing order.
+
+- Staged plan `docs/dev/suspension-vm-staged-plan-2026-12-02.md`; Layer C and
+  on-demand pause are required features, so route A is ruled out.
+- Done: A `01d97ae0`, B1 `25fff031`, B2 `4e5f1e8d`, C1 `3f65526e`,
+  C2 `b6b0451c`, C3b `76ea1d7f`, C4 `744d9075`, C5 `85460589`,
+  C6 `683544c0`, C7 `187e767f`, C7a `c10612ce`, C7b+C7c `fd9879d3`,
+  C8 `b7c8221f`, C9 `7301967b`; stage 0 skipped (the interim fail-closed gap
+  stays until D).
+- Coverage: 235/235 catalog rows, 2,771/2,771 local variants; forced oracle
+  507/507 in both hash configurations; profiler 858/858 on both axes in all
+  five flag modes; cross-engine 2,771 local + 24 shared + 209 historical.
+  The default CLI stayed byte-identical throughout (no default-path cost).
+- A-measurement 2026-12-04 (`70eb34bd` coverage fixes): the VM-default CLI
+  runs the full 120-label panel (Clear/ClearAll, typed SetDelayed patterns,
+  11 native builtins, inert Derivative admitted). 8-pair VM vs walker,
+  control ±2-3%: median of per-label medians **+24.4%**; 85 labels >1%
+  slower, 72 >10%, 33 >100% (worst ~8x list-literal); association key reads
+  **−96%/−99%** (faster than walker). Perf: `48e204e3` (association
+  completion walk + per-read own-value rebuild fixed), `2520c78f` (string
+  cursor copies non-matching runs in one step). Two block-cache designs were
+  measured and rejected (panel wash).
+- Perf `bb400b5c` (stable atom symbols): `push_expression` returns a stable
+  atom symbol from a literal frame, rechecked at execution against the
+  symbol-cache generation; the falsifier test fails without the recheck.
+  Isolated 4-pair old-VM vs new-VM A/B: median −0.39%, 36 labels >1% faster
+  / 10 slower, none >10% slower; do-count-null −33.6%, loop-empty −36.0%,
+  do-iterator-null −31.6%, block-symbol-only −7.5%, guarded own-value read
+  −8.4%. The walker-referenced panel is noise-bound across runs (+26.9% →
+  +27.8% this run; 21–23% earlier), so the isolated A/B is the claim. The
+  census and ownership inventories record the two new call edges and macro
+  rows.
+- Perf `fd6514e2` (stable inert data): a `List`/`Rule`/`Key`/`RuleDelayed`
+  call the stability cache proves a fixed point returns through the literal
+  frame, rechecked at execution against the same cache; Association is
+  excluded so a wide literal cannot thrash the call-cache cap. Isolated
+  4-pair old-VM vs new-VM A/B: median +0.22%, 37 labels >1% faster / 38
+  slower, none >10% slower. Walker-referenced +27.8% → +26.2% (base drift
+  +0.7%), labels >100% slower 33 → 27: list-literal +713% → +111%,
+  table-small +151% → +38%, appendto-list-large +177% → +36%,
+  replace-leaf +147% → +28%. The falsifier fails without the recheck.
+- Perf `a1a03e9a` (default-attribute memo): the VM stability walk and list
+  compilation asked for a symbol's default attribute set once per data node
+  (2.24M lookups in a 20k-iteration rule-RHS probe, 53% of its
+  instructions). The default set is now memoized by interned symbol id in
+  test/`--features` builds only, so the walker CLI stays byte-identical; a
+  constant-key mutation of the cache fails the per-symbol falsifier.
+  Callgrind: rule-rhs-deep 2,777M → 1,447M Ir (−47.9%), with-deep 3,555M →
+  1,932M (−45.6%), replaceall-simple −11.5%; matchq/matcher unchanged.
+  Isolated 4-pair old-VM vs new-VM panel: rule-rhs −49.5% (4/4 pairs),
+  with-deep −47.6% (4/4), replace-leaf −27.7%, deletecases-leaf −23.7%,
+  take-multispec −15.2%, replaceall-simple −13.2%; 37 labels >1% faster,
+  21 slower. The slower set is sub-millisecond label noise: association
+  reads and sort-default-wide alternate sign with pair order and their
+  instruction counts fall or hold (association −3.0%, sort +0.14%).
+- D-bar status after `a1a03e9a` (4-pair walker-referenced panel, fresh
+  binaries, base = default walker CLI): overall median **+18.0%**; 76 labels
+  >1% slower / 39 >1% faster, 65 >10%, 26 >100% (2x), all 4/4 pairs. Worst:
+  replaceall-simple +296%, do-count-null +251%, matcher-single-tiny +212%,
+  matcher wide +181..198%, matchq +174..190%. Since the A-measurement
+  (+24.4%, 33 >2x, worst ~8x) and `fd6514e2` (27 >2x), the count fell to 26
+  and the worst to ~3x. The aggregate drifts a few points between runs; the
+  isolated A/B remains the causal claim. Remaining clusters: loop-body and
+  rule-RHS compile cost (literals +93..98%, block repeat +129..155%,
+  do-count-null +251%, replaceall +296%), matcher/matchq (compile +
+  dispatch), wide no-match scans, downvalue lookup, module chain escape.
+- Perf `3e673f5f` (scope-hosted literals): a scope's literal child no longer
+  takes a separate Literal frame; the scope keeps the pending expression,
+  rechecks the stability verdict at delivery (a host API can flip it while
+  the machine is parked; the falsifier test fails without the recheck) and
+  delivers it on its own turn. The compiled path compiles directly instead
+  of repeating push_expression's checks. Callgrind: Do[Null] 31,816,368 →
+  26,003,911 Ir (−18.3%), integer literal −11.9%, list literal −9.9%;
+  costs: own-value symbol body +1.35% Ir, matchq control +0.55% Ir (the
+  scope frame grew 32 bytes). Isolated 4-pair old-VM vs new-VM panel:
+  do-count-null −20.2%, literal-integer −17.5%, literal-string −17.1%,
+  list-literal-small −16.4%, loop-empty −17.2%, do-iterator −16.2% (0/4
+  pairs slower); median +1.05%, 65 labels >1% slower / 20 faster; the two
+  Table labels move +9..11% with identical instruction counts (the layout
+  noise floor).
+- D-bar status after `3e673f5f` (walker-referenced panel): labels above 2x
+  26 → 25; list-literal-small +112% → +82% and loop-empty +104% → +48%
+  crossed below 2x; with-deep-body-small crossed above (direct panel +0.6%,
+  drift). Worst: replaceall +295%, matcher-single-tiny +226%, matcher wide
+  +194..205%, matchq +193..197%, do-count-null +162%. Remaining clusters:
+  matcher/matchq compile + dispatch, replaceall and rule-RHS compile, block
+  repeat, wide no-match scans, downvalue lookup, module chain escape.
+- Perf `d36b0be2` (nested-body iterator compile, the confirmed design): each
+  Do/Table/Sum/Product invocation compiles its body once into a nested block
+  and re-enters it while the recorded compile-time decisions still match
+  (effective attributes, dispatch kind, feedback/library availability, up to
+  four distinct heads, nested blocks; any unclassified read, failed
+  speculation, stack-deferred emission or reduced native-stack headroom
+  falls back to fresh temporaries). Dynamic reads stay in the instruction
+  stream; literal hosting is unchanged. Isolated 4-pair old-VM vs new-VM
+  panel: median **−5.88%**; matchq −24%, block-init-null-repeat −20%,
+  matcher-single-tiny −10%, replaceall-simple −5.8%, rule-rhs −1.9%; 96
+  labels >1% faster, 12 >1% slower. Callgrind: mq-small −13.7% total Ir
+  (per-iteration compile 173M inclusive → `iterator_code` 26M),
+  rule-rhs-deep −2.1% (`Program::block` 177M → 145M; per-replacement RHS
+  builds counted separately), Do[Null] +2.9% Ir. The trivial-body timing
+  cluster (+5..8%, 3/4) is that per-entry dispatch cost; do-count-null
+  misses the note's ±3% target but the D bar is unaffected. Recovery
+  candidate to measure separately (the dispatch lever does not cover it:
+  do-count-null is scope-resume-bound): the per-entry validation
+  (native-stack headroom sample + decision compare) for tiny bodies, e.g.
+  skip it when a body records no decisions and no nested blocks, or
+  amortize it by depth/generation.
+  upvalue-candidates-wide-small +10.6% (4/4) is layout (Ir +0.1%). Gates:
+  workspace 4,323/0/67 (26 new tests), forced oracle 507/507 both hashes,
+  default CLI `.text`/`.rodata` byte-identical to C8.
+- D-bar status after `d36b0be2` (walker-referenced 4-pair panel, fresh
+  binaries): overall median **+9.86%**; **17 labels still >2x** (down from
+  25), all 4/4; worst replaceall-simple +281%, matcher-single-tiny +201%,
+  matcher wide +179..195%, do-count-null +178%, matchq +130..132%. D remains
+  blocked on the 2x bar.
+- Dispatch loop (ruled 2026-12-10,
+  `docs/dev/suspension-vm-dispatch-loop-design-2026-12-10.md`): implemented
+  and measured, then **reverted** under the note's own rule (no aggregate
+  gain). Callgrind old→new: mq-small total Ir −3.08%, rule-rhs-deep +1.40%,
+  Do +0.74%; issued bytecodes equal (400,009 / 300,018 / 9; bare
+  `Push, Discard, Push` calibrates 3 issues, old 4 / new 2 original turns);
+  run self (helper inlined) +5.58% / +17.1% / +4.89%. Isolated 4-pair
+  old/new VM panel: median −0.05% (39 labels >1% slower, 37 >1% faster; 20
+  slower 4/4 at +3.0..4.9% on list/symbol/association helpers, 25 faster
+  4/4 at up to −8.7%); matchq −5.9..6.2%, matcher-single −4.2..4.7%,
+  block-init −5.6..6.2%. D recheck: median +9.67%, 18 labels >2x (from 17;
+  `sort-default-wide` crossed on an unstable label). Implementation archived
+  at `.temp/vm-c9/reverted/`; the trivial-body per-entry validation, the
+  scope-resume path and the wide scans remain the post-VM-round seeds.
+- Post-VM round (plan confirmed 2026-12-10; details in
+  `.temp/vm-c10/round-plan.md` + review): order is StringReplace
+  lookahead, typed-blank collections, counted-Do scope reuse, Replace/MatchQ
+  cursor, single-dispatch cold path. Validation amortization is parked:
+  the six hosted fixtures never reach `iterator_code`/stack-headroom
+  (presence check calibrated on MatchQ/guarded), so their +5..8% cluster
+  is scope-resume cost.
+- Perf rank 1 (single-literal StringReplace lookahead, VM-gated): the
+  miss-run test for one unguarded exact case-sensitive literal is a suffix
+  comparison; bindings/replacement/1024 budget/pause points unchanged.
+  Callgrind total Ir 108,994,354 -> 52,631,605 (-51.71%),
+  `best_pattern_match_state` inclusive 56,981,382 -> 863,482; isolated
+  4-pair VM panel -42.01% (0/4) on stringreplace-single-literal-unguarded,
+  median -0.61%; D recheck +126.44% -> +31.85% but block-init-null-repeat
+  crossed above (98.88 -> 100.25, layout), so 17 >2x and +9.66% remain;
+  D blocked. Gates: 4 new tests (2 mutants red), oracle 507/507 both
+  hashes, CLI `.text`/`.rodata` == C8, workspace 4,327/0/67.
+- Perf rank 2 (typed-blank matcher construction, VM-gated): a `Blank[atom]`
+  whose Blank head has no Flat/Orderless attributes is compiled to its node
+  directly (normalization there is the identity), at the Cases scan site and
+  `begin_match`; every other pattern keeps the general compiler. Callgrind
+  on count/cases/delete/position: `compile_matcher_for_expr` 102,402 calls /
+  71.7M Ir inclusive -> 2 / 0.23M; totals -11.9/-11.9/-12.7/-12.0%; probe
+  results byte-identical. Isolated 4-pair VM panel:
+  count/cases/position/deletecases-wide-no-match -10.7..-13.7% (0/4),
+  median +0.27%, trivial labels +4.0..+8.6% (layout). D: per-label median
+  +9.66% -> +8.53% (first time under 10%), >2x 17 -> 15 (`replaceall-simple`
+  +279%, matcher-single 188..201%, `do-count-null` +170%, wide-collection
+  cluster 103..134%); D blocked. Gates: 3 new tests (3 mutants red), oracle
+  507/507 both hashes, CLI `.text`/`.rodata` == C8, workspace 4,330/0/67.
+- Perf rank 3 (counted-Do literal scope re-arm, VM-gated): an interior trip
+  of a count-only `Do` whose body is the same hosted atom re-arms the popped
+  scope in place (same box and frame slot), skipping the second stability
+  lookup and the scope round trip; the next delivery still pauses and
+  rechecks live stability, and tracing/profile/memory-limit changes while
+  parked are re-evaluated. Callgrind on `Do[Null,20000]`: total Ir
+  26,411,488 -> 23,388,344 (-11.45%), `symbol_is_atom_evaluation_stable`
+  calls 40,001 -> 20,002, `__rust_alloc` 21,576 -> 1,577, `scope_step`
+  20,002 -> 3; probe results byte-identical. Isolated 4-pair VM panel:
+  do-count-null -17.83% (0/4 slower), wide sort/reverse/set-part labels
+  -7.5..-8.1%, median +0.33%; trivial labels +4.0..+7.9% (layout). D:
+  per-label median +8.53% -> +10.14% (trivial-label layout shift; per-label
+  diff median +0.70%; `do-count-null` +170% -> +134%), >2x stays 15
+  (`cases-wide-no-match` out, `block-init-null-repeat` in, threshold
+  churn); D blocked. Gates: 5 new tests (4 mutants red), oracle 507/507
+  both hashes, CLI `.text`/`.rodata` == C8, workspace 4,335/0/67.
+- Perf rank 4 (wide Replace rebuild + in-place exact leaf, VM-gated): an
+  all-unchanged rebuild suffix is truncated and the original expression
+  pushed without splitting and re-cloning it (`Rewrite::build`); a top
+  `Match(Node(Exact, value))` compares by borrowing and drops that work
+  item where it sits (`Reconstruction::advance`). Callgrind on the wide
+  Replace probe: total Ir 380,564,137 -> 366,720,299 (-3.64%), `split_off`
+  100 -> 0 calls, `with_capacity_in` 102 -> 2, `__rust_alloc` 3,739 ->
+  3,539, probe byte-identical; on the wide matcher probe: 257,216,190 ->
+  244,424,364 (-4.97%), `test` 80,200 -> 100 calls, probe byte-identical.
+  Isolated 4-pair VM panel: replace-wide-no-match -9.00% (0/4),
+  matcher-single-wide -5.9/-5.1% (0/4), median +0.53%;
+  upvalue-candidates-wide-small +12.4% (4/4, layout). D: per-label median
+  +10.14% -> +14.41% (panel-to-panel layout noise; per-label diff median
+  +0.23pp); targeted labels improve (replace-wide 140.9 -> 119.5,
+  matcher-single-wide 181 -> 167 / 193 -> 179), >2x 15 -> 16
+  (`cases-wide-no-match` re-entered); D blocked. Gates: 7 new tests
+  (3 mutants red), oracle 507/507 both hashes, CLI `.text`/`.rodata` ==
+  C8, workspace 4,342/0/67.
+- Perf rank 5 (single-dispatch cold path, VM-gated): a bounded inner loop
+  inside `Machine::run` keeps the borrowed `Code` frame across simple
+  successors; a cold opcode is selected once, polls before its effect when
+  reached from inside a run, executes inline and returns to the checked
+  turn. Full checks, nonconsuming debugger readiness, the 1,024 cap,
+  cold-edge and operand-fault polls, completion/block returns and lexical
+  issue order are preserved; a test-only probe counts fetches and issues
+  at distinct sites, and the mutation recipe ships beside the tests.
+  Callgrind: `mq-small` 1,038,681,494 -> 937,458,433 Ir (-9.74%),
+  `rule-rhs-deep` 1,428,957,882 -> 1,405,032,256 (-1.68%), do -0.90%; the
+  release binary loads the opcode tag 400,009 times for 400,009 issues,
+  and the archived re-index mutant reports 2 selections per issue.
+  Isolated 4-pair VM panel: median -3.15%, 99/120 labels faster, 0
+  labels >10% slower (two table labels 4/4 at +9.6/+7.4% have unchanged
+  callgrind Ir, layout). D: per-label median +14.41% -> +7.73%, >2x
+  16 -> 12 (`replaceall-simple` 259%, matcher-single 158-174%,
+  `symbol-ownvalue-guarded-read` 131%, `do-count-null` 125%,
+  replace/count/delete/cases wide 100-123%); D blocked. Gates: 21 new
+  tests (23 mutant/test pairs red then restored), oracle 507/507 both
+  hashes, CLI `.text`/`.rodata` == C8, workspace 4,363/0/67.
+- Post-rank-5 round (c11; plan `.temp/vm-c11/round-plan.md`), all
+  VM-gated with the default CLI byte-identical to C8:
+  - rank 1 `c4326fd3` Boolean-symbol cache at match delivery: the
+    `finish_match -> Symbol::system` edge (102,400 calls / 27.24M Ir on
+    Count) is gone; Count Ir -6.75%; causal Cases -6.60%, Count -2.23%.
+    D 12 -> 7 >2x, but the five crossings were threshold noise.
+  - rank 2 `b11250a6` rewrite work-buffer reservation: wide Replace Ir
+    -20.58%, the 50.24M growth edge gone; causal -11.66% (0/4);
+    replace-wide +128.44% -> +99.34%.
+  - rank 3 `ce62319d` counted-Do interior advance: 20k-trip Do Ir
+    -52.71%, `Phase::resume` 6.90M -> 2,659; causal do-count-null
+    -80.82% (0/4), loop-empty -19.50%; do-count-null +127.82% ->
+    -46.48%.
+  - ranks 4-5 re-priced and **not staged**: removing the whole
+    frame-depth check saves 2.13% on Merge against the 2.25% needed
+    (the witness cache recovers ~half), and wide ordered MatchQ needs
+    88% of its 28.67% two budgets; evidence
+    `.temp/vm-c11/rank-4-5-repricing.md`.
+  - D after rank 3 (three 4-pair rounds): labels >2x **8/10/9**,
+    overall medians **+7.44/+8.91/+7.03%**. Persistently >2x:
+    replaceall-simple ~+260% (needs 44.5%), matcher-single
+    tiny/wide-small/wide-large +167-180% (25-29%), guarded own-value
+    ~+127-130% (12%); threshold churn: Cases/DeleteCases/Merge/
+    Module-small/loop-empty +102-110%. D stays blocked.
+- Resident-work round (c12; plan `.temp/vm-c12/round-plan.md`), all
+  VM-gated with the default CLI byte-identical to C8:
+  - rank 1 `3a66f120` canonical System-head reuse at call preparation and
+    association admission: Module-small Ir -5.49%, Module-large -5.70%,
+    Merge -3.28%; causal -7.28/-6.25/-2.67%, overall median -0.88%. D
+    median +3.97%, >2x 6.
+  - rank 2 `d978cb31` resident collection walk: Cases/Count/Position Ir
+    -34.06%, DeleteCases -9.79%; causal -44.64/-43.77/-43.16/-10.03%
+    (0/4 slower). D Cases +104.83% -> +11.27%, Count +87.99% -> +9.25%,
+    Position +52.25% -> -12.98%; median +2.43%, >2x 5.
+  - rank 3 `4f28fdc0` hosted named-Do re-arm after the real rebinding:
+    loop-empty/do-named-control Ir -30.75%, literal-integer -21.56%,
+    literal-string -23.53%, do-iterator-null -16.20%; causal
+    -38.74/-37.79/-32.39/-37.38%, median +0.64%. D loop-empty +57.35% ->
+    -13.83%, literal-integer +80.32% -> +6.87%, do-iterator-null +58.64%
+    -> +23.83%, literal-string +76.63% -> +22.34%; median +3.32%, >2x 6
+    (merge-nested-small at +100.82% with its Ir unchanged at -0.03%).
+  - D stays blocked: the per-label >2x bar fails, and the plan's modeled
+    B median (+11.88%) with it. Remaining >2x: scalar ReplaceAll (~43%
+    cut needed), the three structural MatchQs (27-30%) and guarded
+    own-value (11%), plus merge-nested-small at the boundary; no measured
+    design remains for the five structural labels.
+- Structural-label round (c13; plan `.temp/vm-c13/round-plan.md`),
+  VM-gated, default CLI byte-identical to C8:
+  - rank 1 (reuse compiled operand programs and the matcher at a repeated
+    MatchQ site in a retained iterator body) implemented, gated green on
+    the `Do` probes (wide-small 79.17M -> 51.20M, wide-large 154.30M ->
+    97.48M) and **reverted**: the panel's matcher labels run the MatchQ
+    inside `rumMicroOnce`'s `While` loop, not a `Do` iterator body, so the
+    site never opens; the causal wide labels read only -1.9/-2.7% and the D
+    panels left them at +159.7/+159.8%, with list-literal-small pushed to
+    +113.1% at the boundary. Attempt kept at `.temp/vm-c13/rank1-attempt/`;
+    a probe's shape must be checked against the generated panel body
+    before a crossing is priced.
+  - rank 2 `a447cfcf` compact guarded scalar RHS: the guard stays at its
+    ordinary turn, the one-instruction RHS becomes a three-phase frame
+    (Push, completion, return) over a reserved block ordinal, and it
+    materializes at the current phase before any observer. True-guard Ir
+    62,508,084 -> 51,403,645 (-17.76%; cut 11.10M against the 7.509M
+    gate), false -5.28%, plain delayed +0.70%, ordinary read +0.34%;
+    causal guarded label -23.24% (0/4), overall median -0.67%. Three
+    4-pair D rounds: guarded +92.49/+86.60/+93.15% (under 2x in all),
+    overall medians +5.93/+8.20/+3.08%, >2x **4/6/4**. Scalar ReplaceAll
+    (+248-258%) and matcher-single tiny/wide-small/wide-large (+171-184%)
+    stay above in every round; the near band churns at +90-105%.
+  - D stays blocked: four structural labels remain >2x, with no measured
+    design for them; rank 1's family does not apply to the panel workload,
+    and the tiny MatchQ and scalar ReplaceAll designs were priced out.
+- Private-path round (c14; plan `.temp/vm-c14/round-plan.md`), VM-gated,
+  default CLI byte-identical to C8:
+  - rank 1 (H2) stable user-headed operand delivery: implemented, the
+    three instruction targets met (tiny/800/1600), and **retired at the
+    memory-accounting gate**: the cold stability-cache lookup inserted
+    charged session-cache entries; a later public `MemoryConstrained`
+    threshold moved (86,498 -> 80,862). Repairs read zero admissions,
+    lost 9.46M of the tiny cut, or added 10.76M Ir. Two regression tests
+    committed `9d3a4815`.
+  - rank 2 (H1) compact immediate rule-list own value: ReplaceAll windows
+    148.25M against the 159.39M ceiling (margin 11.14M), isolated read
+    56.59M vs 194.29M, inline flat; **retired at the same gate**: the
+    shared compound identity changed the address-keyed call-stability
+    cache (21 vs 5 entries) and the caller operand capacity (384 bytes);
+    exact materialization cost the whole margin (163.61M/160.37M against
+    the ceiling). Three regression tests committed `74ff7e1a`.
+  - boundary decision: required cuts 4.40/2.87/0.40% for wide Replace
+    miss / small List / typed-Blank fail; zero admissions; no priced
+    lever this round; the rows carry as documented flip risk
+    (`.temp/vm-c14/boundary-decision.md`).
+  - rank 3 (H3) `92912e9d` exact prepared MatchQ collapse: tiny
+    404.65M -> 333.64M Ir; wide-small 15.61M -> 7.34M (cut 8.28M
+    against the 7.5M gate); wide-large 31.30M -> 14.58M (cut 16.72M
+    against 15M); zero-admission controls within calibration noise;
+    memory thresholds equal in four configurations; the 24-case harness
+    matches the general matcher in eight observation modes; mutants red;
+    default CLI byte-identical.
+  - Three 4-pair D rounds: ReplaceAll +259.6/+260.0/+257.4%, tiny
+    +124.6/+127.1/+129.6%, list-literal-small +107.4/+105.8/+100.2%,
+    wide-small +32.7/+35.8/+37.2%, wide-large +30.6/+32.7/+34.3%,
+    wide Replace miss +83.9/+96.9/+98.7%, typed-Blank fail
+    +89.3/+93.7/+92.4%; medians +2.66/+3.69/+1.76%, >2x **3/3/3**.
+  - D stays blocked: the wides crossed; scalar ReplaceAll and tiny
+    MatchQ remain >2x in every round (their H1/H2 representations were
+    retired at the memory gate), and the boundary small List stays at
+    the bar. H1/H2 reopen only as new designs with their own measured
+    replacement cost and exact memory accounting; the small-List lever
+    is unpriced.
+- Private-path round (c15; plan `.temp/vm-c15/round-plan.md`), VM-gated,
+  default CLI byte-identical to C8:
+  - rank 1 `abff8c75` fresh cache-neutral user operand: a read-only push
+    screen admits a bare non-System head with small-integer arguments;
+    the checked literal turn rechecks the live head and observers, copies
+    fresh integer storage while replaying the caller growth at each
+    batch, warms the ordinary stable-symbol cache (plus the preparation
+    metadata and two scan turns with unrelated upvalues), and delivers a
+    fresh call; an occupied cycle key takes the ordinary call, a stale or
+    observed verdict the compiled path. Windows tiny 333.88M -> 209.79M
+    (cut 124.09M against 120.67M; director re-acquisition 207.35M),
+    wide-small 7.34M -> 1.35M (5.98M against 4.36M), wide-large 14.58M
+    -> 2.55M (12.03M against 8.79M); 28,000/14/14 admissions, zero
+    elsewhere; operand/rule-list memory thresholds equal in both hash
+    configurations, 148-stop owner/capacity parity, six mutants red;
+    focused causal tiny -16.0/-19.3%, wides -75/-77%. The ownership
+    inventory and the two VM retention census pins were regenerated
+    (stale since H3, whose workspace gate had been blocked); workspace
+    4,430 passed / 1 failed (documented environment-dependent) / 67
+    ignored.
+  - rank 2 `7e108ed9` selected immediate rule-list read: after the atom
+    and closed-value-cache returns, a flat List of 1-16 immediate
+    Rule[key, small-int] pairs is rebuilt fresh instead of compiled;
+    admission checks the live binding, List/Rule attributes and
+    dispatch, capability, observers, the 24-frame / inline-8 /
+    recursion-512 / 512 KiB domain and the projected depth; delivery
+    enters the ordinary cycle key, reserves the Code frame before poll
+    one and Prepared after it, warms each key at its ordinary turn,
+    replays caller value growth and returns fresh Rule/List storage;
+    12/28/132 checked turns, declines fall back to the source value.
+    Window replaceall-simple 285.96M -> 156.17M (cut 129.79M; 2.71M
+    under the 158.89M ceiling, 1.57M above the walker x2 instruction
+    bar; director re-acquisition 156.23M); same-image off->on 290.24M ->
+    156.87M, isolated read 198.27M -> 63.48M, inline +400 Ir with zero
+    reads, 7x1,000 admissions and zero on the other 119 labels. The six
+    committed memory tests plus the literal control agree in both hash
+    configurations (83,093/88,650/88,388 and 82,537/88,094/87,832;
+    literal 75,204/80,238 and 74,648/79,682); CLI 86,484/85,807/78,458;
+    324 caller schedules; 21/28/7,514 owner parity; seven falsifiers
+    red; default CLI byte-identical; workspace 4,449/1/67 (documented
+    failure only). Focused target -17.93/-31.51% vs rank 1 and
+    +77.61/+98.51% vs walker; wide Replace miss is the open elapsed
+    risk (candidate +99.68%, rank 1 +109.07%, zero helper entries), for
+    the D rounds. Landed from the pi worker's first production run.
+  - rank 3 `d0ce6fec` named-Do small-List re-arm: on the hosted
+    scope-pending delivery, after the stability verdict and before the
+    interior transitions, a named Do whose next body is the same
+    ordinary System List of 1-4 small integers re-enters its binding
+    for the next trip in place and keeps the literal pending for the
+    next checked turn; the last trip, a counted Do, nonliteral bodies
+    and every observed, profiled or paused session keep the ordinary
+    path, and the named-atom interior path now shares the rebinding.
+    Window list-literal-small 24.77M -> 17.18M (cut 7.59M against a
+    required 1.24M; director re-acquisition 17,184,612; 6.35M under
+    the 23.53M ceiling); counting image 7x1,999 advances and zero on
+    the other 119 labels; same-image off->on 25.06M -> 17.27M.
+    Memory edges equal (75,204/80,238; CLI 78,458; owners
+    812/7,890); focused target -49.67/-48.34% vs rank 2 and causal
+    -48.08/-52.28%; neighbours neutral (named/null -4.52/-2.39%
+    elapsed with +0.85% Ir, pair Table at noise); suppression mutant
+    red; default CLI byte-identical; workspace 4,454/1/67 (documented
+    failure only). Landed from the pi worker's second production run
+    (42m47s, exit 0, zero git attempts).
+  - rank 4 `76d2b0b8` resident rejected Replace leaf: after the ordinary
+    target/rule/options evaluation, a canonical Replace of a flat List
+    of 1-4,096 small integers under one immediate inert non-System
+    symbol->small-integer rule at exact level 1 completes each rejected
+    leaf's Visit/Scan turns in its cursor slot; the normalizer and shape
+    prefilter still run, a could-match declines, and observers, bindings,
+    attributes, dispatch, capabilities and cancellation keep their
+    checks; no frame, cached result or cycle key is added. Window
+    replace-wide-no-match 42.70M -> 33.53M (cut 9.16M, 21.5%; ceiling
+    38.43M, margin 4.89M; director re-acquisition 33.53M, cut 21.48%);
+    counting 7x(1,3200,3200,3200) and zero on the other 119 labels;
+    focused clocks -35.5/-36.1% vs R3 and +30.0% vs walker; memory edges
+    equal in both hash configurations; default CLI/.text/.rodata
+    byte-identical; workspace 4,468/0/67; oracle 507; 13 new witnesses
+    with the select-off red observed; the frame-root and VM census pins
+    regenerated. Landed from the pi worker's fourth production run
+    (30m07s, exit 0, zero git attempts; its same-tier clock stop was not
+    confirmed by the director's A/A controls or the D panel).
+  - D rounds on the rank-4 image (director, 2026-12-12): three
+    independent four-pair 120-label rounds on `a5231c38` against the
+    pinned walker: medians **+1.134 / +1.923 / +1.599%**, labels >2x
+    **0 / 0 / 0**; `replace-wide-no-match` **+34.22 / +29.61 / +28.29%**
+    (from +102.81%); the wide MatchQ labels stay at -74…-76%.
+    merge-nested-small **96.1 / 94.7 / 96.9** and matchq-integer-fail
+    94.6/98.3/97.1 are the near-bar watch. **D bar crossed** (each
+    round: no label >2x and median of the 120 medians <=+10%).
+  - D rounds (director, 2026-12-12): three independent four-pair
+    120-label rounds on the R3 image (`d3294eee`) against the pinned
+    walker: medians **+1.058 / +0.840 / +1.629%**, labels >2x **0 / 0 /
+    1**; round 3 crosses on `replace-wide-no-match` **+102.81%**
+    (isolated median +93.54%, pairs 85.0/90.6/102.6/96.5), a
+    zero-admission boundary label whose Ir is unchanged by c15;
+    merge-nested-small stays at +97.1/+98.2/+99.8%. The other 119
+    labels are inside the bar in every round (named Do −8.6…−15.6%,
+    counted Do −49.6…−51.2%, pair Table −1.0…−1.5%, counted Table
+    −13.1…−17.5%, literals −5.3…+5.2%, GC batch +58.0…+65.0%). **D not
+    crossed**: the bar requires every round. That timer needs its own
+    measured replacement price before a further rank.
+- D (cutover + walker/568-frame deletion): the performance bar (user,
+  2026-12-05: no panel label >2x, median of per-label medians ≤10%) is
+  crossed on the rank-4 image. User ruling 2026-12-12: start D1 and take
+  the one-step split — D1 and D2 in one cycle, no release between them;
+  the v0.4.0 tag is deferred. D0: pi drafts the D design note
+  (`.temp/vm-d/`); the director reviews and the user confirms before D1.
+  D1 step 0 (compatibility census, 2026-12-12): on the D1 end state
+  (feature on plus the scratch default flip) the workspace suite is
+  3,152 passed / 1,348 failed / 67 ignored against the 4,468/0 walker
+  baseline. 156 documented builtins (Abs, Expand, Factorial, Join,
+  Span, ...) have no VM implementation; 177 of the 179 rejected symbols
+  are absent from every VM table. 543 failures are the runtime test
+  harness shadowing core handlers after the flip (`Binding::Replaced`);
+  ~280 more are semantic gaps (computed head, delayed definition, Set/
+  Power/listable/Function/upvalue, association read, matcher
+  preparation). Verdict: a semantic port is required. User ruling
+  2026-12-12: option A — port the missing language surface first, then
+  flip. The user confirmed the P1-P10 plan, its budget (318/59; 3x
+  954/177; through D1 493/64; through D2 1,033/72) and the override
+  contract on 2026-12-12; P1 landed 2026-12-13 at 63 files (57 modified,
+  6 new; nominal 22/5, stop 66/15). P1 ported route exclusivity (owner /
+  issue / opcode / state, per-block revalidation guards), typed observers
+  and fixture-only bindings; the four ordinary Cases/DeleteCases/Replace
+  reds closed, the 65 canaries stayed green on real VM paths, and the four
+  observer falsifiers fired red. Gate-found repairs in the same commit:
+  Prepared compile/issue attribute split; grant slots 72->16 B; replaced
+  Feedback refusal moved to issue; `Protected` normalization in the stale
+  attribute guard; host-input deadline before conversion while the generic
+  typed resume keeps slot validation first. Default CLI stayed
+  `dab750bb...`. Four `restore_boundary` rehearsal names are a pinned
+  walker / census-flip construction deviation reproduced identically on
+  pristine HEAD plus the same glue; accepted as a D1 adaptation obligation
+  (`.temp/vm-d/port/director/P1-adjudication.md`; user confirmed option A
+  on 2026-12-13). Open residual: the guard's non-`Protected`
+  attribute-change branch has no direct falsifier. P2 landed 2026-12-13 at
+  33 files (32 modified, 1 new; nominal 26/5, stop 78/15). Session bindings
+  classify canonical / installed / absent: a fresh valid downstream override
+  (ordinary or explicit native-return) runs by its own contract, and
+  replacing a canonical instruction never runs the replacement as that
+  instruction. `Catalog/Extension/Withdrawn/Inherited` grants with an
+  interned-id sparse suffix; catalog attestation covers only the installer
+  passed to `bind_core_vm_builtins`; a `NativeReturn` frame lends the one
+  machine through the handler ABI with operand-base, binding, input-
+  generation and queue checks; stale bindings are refused at issue with no
+  input or store. No-core sessions keep Plus / Association /
+  RightComposition symbolic; installer order/reset/restore and the
+  accounting-companion removal keep their contracts. The approved feedback
+  pin became positive + stale negatives; by user ruling 2026-12-13 the two
+  fresh-call refusals (Scan and six held rows) moved to 41/42 positives plus
+  paused-then-replaced stale-binding negatives with the queue empty; pins
+  1-3 remain genuine rejections and the Factorial pin waits for its package.
+  Ledgers replayed from the tests' own diffs (frame-root, typed-slot, four
+  ownership partitions, retention counts, companion scan). Gate P2-g4:
+  plain 4,487/0/67, feature 4,520/0/67, four oracle arms, default CLI
+  byte-identical, census rehearsal 518 closed / 4 pinned-rehearsal names /
+  66 closed and 0 new vs P1, 74 due names, 4 parser-loss names proved by
+  independent serial receipts. g2's one feature failure was a pre-existing
+  stack-layout flake (serial 3/3 green). P3 landed 2026-12-13 at 34 files
+  (31 modified, 3 new; nominal 18/4, stop 54/12). Structural forms now have
+  one owner: a live `ResolveBuild` under the effective hold attributes
+  before any operand keeps raw/evaluated/splice bits on the machine until a
+  single `Build`; the miss reaches `finish_build`, which rechecks the
+  binding, applies capability/memory-growth checks and either invokes the
+  attested ordinary owner or returns guest data restoring only unconsumed
+  `Unevaluated`. No dummy handler satisfies a structural form; `Span` and
+  `Optional` stay absent; `HoldAll`/`DiffObject` stay outside the 540
+  catalog; a handlerless installer declaration gets a `Metadata` sparse
+  grant with an epoch (no ABI) while an unreviewed handler-bearing leaf
+  outside the index gets no extension. Existing inline List keeps its
+  instruction/completion and held or wrapped List uses Build;
+  `CompoundExpression` hold escapes prepare before the first held
+  statement; the matcher inlet separates an outer `HoldPattern` from
+  nested raw syntax; unary Evaluate issues as a child. Live VM hold lookup
+  deliberately declines the walker's literal stability shortcut (the
+  approved fresh-binding contract; four direct and five returned
+  transcript differences disclosed; walker untouched until D1/D2). The
+  known P5 `Length[Unevaluated[1+1]]` census red is unchanged and out of
+  scope. Gate P3-g2: plain 4,515/0/67, feature 4,548/0/67, four oracle
+  arms, default CLI byte-identical, census rehearsal 577 closed / 4
+  pinned-rehearsal names / 59 closed and 0 new vs P2, 110 due names, 5
+  parser-loss names proved by independent serial receipts; g1's one
+  feature failure was the same pre-existing stack-layout flake (serial
+  3/3 green). Design note
+  `docs/dev/suspension-vm-stage-d-port-2026-12-12.md`; P3 evidence in
+  `.temp/vm-d/port/director/P3-boundary-adjudication.md`. P4 landed 2026-12-13 at 13 files plus this TODO
+  (nominal 32/6, stop 96/18):
+  a new handlerless `Owner::Leaf` route class admits 238 canonical ordinary
+  leaves through the existing live Build plan, grouped by catalog owner
+  (arithmetic, combinatorics, digits, number theory, polynomials, logic,
+  predicates, threading, structure, associations, codecs, bytes/digests,
+  strings, dates, random, debug, contexts, symbols, scoping, control); Leaf
+  means Build only and requires the canonical ordinary spec, never a new
+  primitive opcode or handler; `ParentDirectory` stays outside the 540
+  catalog. `DeleteMissing` is admitted with its finite-target delayed-RHS
+  continuation carried by the existing C7a stdlib typed-frame bridge: all
+  eight due pause/resume/cancel/error/no-replay names are green in both
+  configurations (the inventory's false `NoLocalGuestEffect` row and the
+  P7 VM-owned cursor with effects/descriptor/root-phase evidence are
+  recorded P7 obligations; director rulings, confirmed by the user 2026-12-13).
+  The four R4 pins transfer at Factorial admission: the two-argument Table
+  iterator already runs, so the patterns pin becomes
+  `Table[System`Factorial[x],{x,3}] == {1,2,6}` plus independent
+  syntax/Map/Scan/Plus/distinct-identity negatives; the iterator and scope
+  pins keep their watermark/budget/binding/trip and cleanup assertions; the
+  kept pin asserts `Factorial[3]==6` on both engines with a real VM
+  pause/step/rearm control; the P2 feedback pin is unchanged. Five names
+  whose remaining site is P6 (system `Set` on `$Path`) or P9
+  (`RumProfileSnapshot`) move from P4 to those packages in the due ledger
+  (P4's production work closes their P4-side blockers; they stay red
+  exactly as at P3); the feature-off census's ten schema depth names need
+  the stdlib reconstruction driver that only the feature build installs
+  (D1 compiles both engines in both builds). New leaves/effects suites
+  exercise real handlers: arity/list mismatch/Sequence/Unevaluated/upvalue,
+  held and stale Factorial bindings, delayed `DeleteMissing` with two
+  prompts, threaded digits/theory with real input inside produced lists,
+  codec/option errors, digest absence with hash on and off, capability
+  denials before provider access, resource limits before entropy, ValueQ
+  suppression and PRNG rollback, produced-syntax revisits. Gate P4-g2:
+  plain 4,529/0/67, feature 4,562/0/67, four oracle arms, identity
+  bin/.text/.rodata byte-identical, rehearsal 1,018 closed / 4 adjudicated
+  pinned-rehearsal names vs R3 and 441 closed / 0 new vs P3-g2, 546 due
+  cases, three parser-loss names proved by an independent 165.73 s serial
+  receipt (g1's one red was the gate's own due/receipt ordering, now fixed).
+  Both P4 rulings and the gate chronology are in
+  `.temp/vm-d/port/director/P4-boundary-adjudication.md`; the five deferred
+  names are due at P6/P9. P5 landed 2026-12-14 at 40 files plus this TODO
+  (nominal 40/7, stop 120/21; 16 review steps): computed heads,
+  attributed/Function calls, primitive/listable/relational operands and
+  fixed point. A prepared application cursor captures the resolved head
+  before operand effects, carries the live Hold/Evaluate/Sequence plan,
+  owns the unconsumed-call restoration alternative and transfers the
+  displaced operand profile range; Build and Prepared share
+  `plan_argument`/`pack_arguments`; attribute and binding rechecks gate
+  issue, wake and lookup; `Function` is a real constructor with lexical
+  capture, fresh rule binders and fresh-value semantics; the eager
+  `Plus`/`Print`/comparison opcodes keep compact schedules and hand off to
+  the canonical handler on a shape miss; the pass budget charges changed
+  answers, compact returns and reheaded scalar calls. The four refusal
+  pins transferred at first new validity with independent mutation
+  negatives; 34 fault-off controls / 47 fault kinds / 53 predicted named
+  failures were calibrated in a disposable copy. Gate P5-g1 (68 min):
+  plain 4,558/0/67, feature 4,591/0/67, four oracle arms 527/527 each with
+  profile 858/858, identity bin/.text/.rodata byte-identical, rehearsal
+  1,092 closed / 4 adjudicated exemptions vs R3 and 74 closed / 0 new vs
+  P4-g2, 624 due cases, six parser-loss names proved by an independent
+  175.24 s serial receipt, focus
+  `function_accepts_explicit_attributes_for_application`. Two boundary
+  stops moved three names P5→P6 (sequence-pattern definition, OneIdentity
+  matcher, schema-capture matcher; P5 due 78; the first two confirmed by
+  the user 2026-12-13, the schema one pending); the plain-census host name
+  stays P5 with a D1 configuration obligation (stdlib feedback driver).
+  The opt-in census timing shows 54/120 labels higher (largest both-order
+  1.21×, one single-order 1.53×); the default path is byte-identical, and
+  D1 must re-run the D panel on the ported VM and meet the confirmed bar
+  before cutover. Released-hold Function differences follow the P3
+  live-hold contract; nested TagSetDelayed Function tags remain P6.
+  Records: `.temp/vm-d/port/director/P5-boundary-adjudication.md`.
+  P6 landed 2026-12-14 at 41 files plus this TODO (nominal 48/8, stop
+  144/24; pi ran out of credits after seven progress markers, so the
+  director verified the patch and receipts and gated from source).
+  Assignment targets: prepared RHS/lhs/selector/commit for
+  `Set`/`SetDelayed`/`TagSet`/`TagSetDelayed`/`UpSet`/`TagUnset` with
+  exact result-slot accounting before any write; system/special targets
+  (`$Path` et al.) commit once at the end; selectors, associations
+  (`AssociateTo`/`KeyDropFrom`) and compound stores re-validate
+  protection and removal at commit; definitions compile complete delayed
+  patterns (sequences, guards, Optional, OptionsPattern) and keep the RHS
+  held; the reconstruct scan resumes prepared calls (`PreparedResult`),
+  materializes orderless partitions lazily under a match-depth guard,
+  promotes OneIdentity atoms, scopes option values across guard and RHS
+  with pop on decline/throw/cancel, and captures Default lookups before
+  guards can mutate them. The pin ledger was re-audited at first new
+  validity: the Factorial trip and the patterns pin gained their
+  positives with independent negatives (stale override, atomic
+  no-store); 58 faults / 51 observers / 69 predicted named reds were
+  calibrated in disposable copies. Gate P6-g1 (71 min): plain
+  4,582/0/67, feature 4,619/0/67, four oracle arms 527/527 each with
+  profile 858/858, identity bin/.text/.rodata byte-identical, rehearsal
+  1,172 closed / 4 adjudicated exemptions vs R3 and 80 closed / 0 new vs
+  P5-g1, 904 due cases, four parser-loss names proved by an independent
+  serial receipt, focus
+  `downvalue_splices_named_blanksequence_into_rhs_calls`. Boundary
+  adjudications: three names move P6→P7 (Do iterator preflight,
+  ReplaceAllUnheld replaced-constructor binding, ReplaceAll non-rule
+  specification; P6 due 280); the plain-census lifecycle name stays P6
+  with a D1 configuration obligation (stdlib cursor driver); the P5
+  nested `TagSetDelayed[t, Function[t], 7]` item is closed (stored as one
+  `UpValues[t]` entry, the literal constructor not intercepted).
+  Records: `.temp/vm-d/port/director/P6-boundary-adjudication.md`.
+  Checklist: `.temp/director/stage-d-checklist.md`.
+
+  P7 landed 2026-12-14 at 82 files plus this TODO (nominal 42/7, stop
+  126/21; cdx, 5 h 0 min, exit 0, no deferrals). Specialized drivers and
+  local suffixes: installed terminal option consumers (`Depth`/`Level`
+  Heads, `Names`, `DumpSave` compression with a commit-time `FileWrite`
+  recheck, `String*`/`Url*` readers) resume through a typed `Plan` cursor;
+  `Comap`/`ComapApply`/`DeleteMissing`/`Mean`/`Median`/`Operate`/`Through`
+  become Library-driven builds that transfer prepared operands after a
+  definition miss, with the finite-target DeleteMissing cursor owning
+  prefixes, pending delayed entries and siblings; `Scan` compiles inline
+  at level one and otherwise runs the installed postorder cursor, catching
+  each applied Function's Return per element; input arguments and parsed
+  replies suspend independently; ReplacePart guard candidates carry their
+  own option scope; unreleased ValueQ trials refuse capability-denied
+  effects; rewrite rule diagnostics keep the issuing head; Part stores
+  recheck a removed owner after the last selector; a doc-hidden
+  `with_vm_kernel!` macro compiles the local suffixes when another
+  dependency enabled the runtime VM, closing the mixed-build
+  missing-driver boundary. Seven pin audits (positives with discriminating
+  faults and independent negatives), 55 faults / 38 witnesses / 68 named
+  reds, 54 omission proofs, and the 130-case, 235-arity and 70-exit
+  matrices were calibrated in disposable copies. Gate P7-g1 (68 min):
+  plain 4,599/0/67, feature 4,639/0/67, four oracle arms 529/529 with
+  profile 858/858, identity byte-identical, rehearsal 1,193 closed / 4
+  adjudicated exemptions vs R3 and 21 closed / 0 new vs P6-g1, 1,025 due
+  cases, six parser-loss names proved serially, both focus tests, 9
+  native ZeroMQ. Boundary: no moves; the P7-vs-P6 census timing check
+  (matched median peak 1.0569x `replacepart-guarded-decline-fallback`, no
+  median >1.10x, no pair >2x) is not a P7 input and binds the D1 panel
+  re-measure under the confirmed P5 ruling; the complete stdlib cursor
+  install in the plain non-test build stays a D1 obligation; P4's
+  DeleteMissing item is closed. Records:
+  `.temp/vm-d/port/director/P7-boundary-adjudication.md`; checklist
+  `.temp/director/stage-d-checklist.md`.
+
+  P8 landed 2026-12-14 at 60 files plus this TODO (nominal 38/7, stop
+  114/21; cdx dispatched 12:16 and cut by its cybersecurity filter at
+  the final delivery stage 13:39 before writing a report or patch; the
+  director generated the patch from the worker's solution tree, read
+  the full diff, and repaired and gated from source). Resources, request
+  boundaries, retirement and adapters: machine payload/active byte
+  accounting and parked-machine roots, the level accounting shadow and
+  guest stack budget; `Boundary::Machine`/`Scope` requests with receiver
+  transfers, queue/park/deliver, displaced machines and lone-VM wake;
+  scope retirement on input stops and cancellation, panic unwinding, and
+  the input/request adapters; a resumed closing pass records the awaited
+  call at the caller's prefix from its retained mark; the VM completion
+  skips closed-data stability walks except `Set` completions, keeping
+  the definition-store proof for incremental list updates. Director
+  repairs: insertion-context prefix clamp, hygiene module move, compact
+  charge assertion, ownership and census pins, and the default-identity-
+  safe placement of the gated trace entry. Gate P8-g10 (70 min; g1–g9
+  records in `.temp/vm-d/port/director/`): plain 4,615/0/67, feature
+  4,656/0/67, four oracle arms 530/530 with profile 858/858, identity
+  byte-identical, rehearsal 1,226 closed / 4 adjudicated exemptions vs
+  R3 and 33 closed / 0 new vs P7-g1, 1,243 due cases (1,025 + 218),
+  five parser-loss names proved serially, focus green, 9 native ZeroMQ.
+  Boundary: no moves; full nested reply depth remains P9's
+  depth-correct trace; the seven `capability_profiles` rehearsal reds
+  stay P9; the D panel re-measure and opt-in census timing remain D1.
+  Records: `.temp/vm-d/port/director/P8-boundary-adjudication.md`;
+  checklist `.temp/director/stage-d-checklist.md`.
+
+  P9 landed 2026-12-15 at 73 files plus this TODO (nominal 36/6, stop
+  108/18; cdx dispatched 22:08 and finished 02:22, no filter event;
+  the director applied the patch, read the full 8,423-line diff and
+  gated from source). Profiler, depth-correct trace, inventories and
+  calibrated observers: VM logical ranges for evaluation, arguments,
+  assignments, definitions, scans and control (`V/profile/plan.rs`,
+  `ranges.rs`, `definitions.rs`, `live.rs`, `R/profiling/logical/vm.rs`,
+  `R/profiling/vm_timing.rs`), installed `RumProfileSnapshot`/`Reset`
+  through the DEBUG route, clocks and source guards local to the thread,
+  profiled wake/park transfers with accounted capacity, nested-reply
+  trace depth over the P8 closing mark, the plain-graph association
+  driver via the kernel macro, refreshed ownership/retention/frame-root
+  inventories, seven pin audits with 575 classified controls and
+  comparator identity checks. Gate P9-g1 (73 min): plain 4,628/0/67,
+  feature 4,669/0/67, four oracle arms 531/531 with LP01 858/858,
+  identity byte-identical, rehearsal 1,347 closed / 4 adjudicated
+  exemptions vs R3 and 121 closed / 0 new vs P8-g10, 1,410 due cases,
+  five parser-loss names proved serially, focus green, 9 native ZeroMQ.
+  Boundary: no moves. The opt-in census timing screen failed (112/120
+  labels slower both ways, max matched median 1.142x, no pair >2x;
+  disabled counters zero) and binds D1 with the D panel re-measure;
+  the shipping CLI is byte-identical. Records:
+  `.temp/vm-d/port/director/P9-boundary-adjudication.md`; checklist
+  `.temp/director/stage-d-checklist.md`.
+
+  P10 landed 2026-12-15 at 9 files plus this TODO (nominal 16/4, stop
+  48/12; cdx dispatched 03:39 and finished 08:16, no filter event,
+  exit 0; the director applied the patch, read the full diff and gated
+  from source). Unlocalized failures and readiness on the fresh
+  selector rehearsal: all seven P10 names localized and closed. The VM
+  keyed-sort invalid-arity text now uses the canonical counted
+  formatters through an `associations/vm.rs` helper in
+  `structure_ops/ordering_sets/vm.rs`, with a two-wake suspended,
+  stepped and cancelled oracle witness; the public restore fixture
+  pairs its inner host session with the caller's engine
+  (`session::walker()/forced()`, clearing the outer seeds); the P4
+  wide-symbol rendering pin keeps its guest input and SHA-256 digest
+  when hash is absent by digesting the rendered bytes in the test
+  (`sha2` dev-dependency only, no registered Hash); ownership and
+  retention census refreshed (bodies 221->224, RET002 3043->3044). All
+  four P1-adjudicated restore names are green in the selector rehearsal
+  and P10's `name_gate` requires zero failures by name, no exemption.
+  Gate P10-g1 (3 h 10 min): plain 4,628/0/67, feature 4,670/0/67, four
+  oracle arms 532/532 with LP01 858/858, plain-hashless and
+  sim-hashless 4,670/0/67, identity byte-identical, selector rehearsal
+  4,670/0/67 (1,348 closed / 0 new vs R3, 5 closed / 0 new vs P9-g1,
+  four pinned-rehearsal names green, eight parser-loss names proved
+  serially, 1,417 due cases), D-card adapters and stack debug/release
+  green, shape four modes, rehearsal copy discarded, untouched shipping
+  selector and identity re-certified, 9 native ZeroMQ, warnings none.
+  The worker's sandbox denied loopback (nine native EPERM), certified
+  by the director host gate. Boundary: no moves; D1 is next with the P9
+  timing obligations, and the P6 boundary confirmation remains pending
+  with the user. Records:
+  `.temp/vm-d/port/director/P10-boundary-adjudication.md`; checklist
+  `.temp/director/stage-d-checklist.md`.
+
+  D1 landed 2026-12-16 at `59d70f18` (225 files plus this TODO; nominal
+  175/5, stop 525/15; the worker patch plus director performance repairs
+  and refreshed inventories). The default selector now constructs the
+  suspension VM; both engines compile in default and no-default builds,
+  the explicit legacy-walker constructor remains for the D1/D2 window,
+  and the suspension-vm feature spelling is inert until D2. Gate1
+  failed the panel (median +54%, 33 labels >2x); performance repairs
+  boxed large VM payloads, added fast symbol/cycle hashing, maintained
+  incremental frame stack bounds, poll and stability fast paths and
+  shallow/flat stable-data checks. Gate2 failed four runtime tests in
+  workspace (direct test frame-vector assignments bypassed the new
+  weights; layout expectations matched the old sizes); fixed with
+  `push_frame`/`replace_frames`, updated layout assertions, refreshed
+  ownership inventory and oracle/retention expectations. Gate
+  D1-gate3 (1 h 39 min): format, workspace 4,674/0/67, shape green in
+  both feature configurations (slots 10/0/1 each; std 67/0 each;
+  runtime 98/0), both-engine oracles 532/532 each in both hash
+  configurations with LP01 858/858 in all five modes, profiles,
+  adapters, stack debug/release, spike and images/sections green;
+  three fresh 120-label panel rounds against pinned walker `dab750bb...`
+  had medians -2.00/-1.70/-1.34% and zero labels >2x (watch labels
+  merge-nested-small 79.4/80.1/75.6, matchq-integer-fail
+  82.3/83.2/81.2, sort-default-wide 55.3/59.2/59.7). Default CLI
+  sha256 `0a813939e75795ba2fbf080181d6df9f161e7d861280185a4b9cb2445c67f81e`;
+  `.text` `9260f81d6bb3fbd555e8f0b93d4bfbec065678016fa5e90768ef44d579e6a6d5`
+  10,002,496 B; `.rodata`
+  `d9d70d38fcd1a671d121c181fd0d7f08b9479efc365fa4d8ca6a8f2363e92f9f`
+  395,556 B. The P6 boundary confirmation remains pending with the
+  user. D2 is next (540/8, stop 1,620/24) with `GREEN_D1=D1-gate3` and
+  the green gate directory immutable; historical `impl-p*` and old
+  P8/P9/P10 gate build trees were cleaned (home free 285G -> 575G;
+  stage briefs/logs and director adjudication notes remain under
+  `.temp/vm-d/port/`). Records:
+  `.temp/vm-d/D1-gate3/`, `.temp/vm-d/port/director/D1-performance-repair.md`,
+  `.temp/director/stage-d-checklist.md`.
+
+  D2 landed 2026-12-16 at `e924ea18` (194 paths: 166 modified, 16 added,
+  12 deleted; nominal 540/8, stop 1,620/24; worker patch
+  `12e0c2a82df6e9fb80c2064e77c07a30570db09a4142cb0be30f5f11894a1a96`
+  applied cleanly, repo and worker final sources compared path by path).
+  The walker, its evaluation-return/feedback dispatch, the legacy
+  constructor and `suspension-vm` feature wiring are removed; the 12
+  Fold/Nest catalog bindings use the prepared ABI, mixed VM owners share
+  one parked boundary, rooting and nested-cleanup assertions transferred
+  with calibrated omissions, and the post-deletion oracle pins frozen D1
+  semantic transcripts and direct-vs-paused checks while keeping all 532
+  names, LP01 profile children and producer/binding checks. Gate1 failed
+  in post_oracle when a host wall-clock stall (3.35 s inside `Catch`
+  against the harness's 2 s eval timeout) aborted fixture
+  `E1.1205.consumer_routes.route-original`; the same binary/child env
+  passed twice directly (858/858). Gate2 passed every semantic stage and
+  panel but the director's verdict printer raised `KeyError: 'base'`
+  after its assertions had passed. Gate D2-gate3 (1 h 41 min): format,
+  workspace 4,690/0/67 (74 targets, 9 native ZeroMQ on host, D1 name
+  review clean), shape green in both feature configurations (slots
+  11/0/1 each; std 67/0 each; runtime 98/0), post_oracle 532/532 in both
+  hash configurations with LP01 858/858 in all five modes and five
+  producer lines each, adapters, stack debug/release, spike and
+  images/sections green; three fresh 120-label panel rounds against
+  pinned walker `dab750bb...` had medians -1.75/-3.42/-0.59% and zero
+  labels >2x; three D2-vs-green-D1 rounds (control `0a813939...`) had
+  medians -2.45/+2.76/-2.21%, combined 12-pair median -1.49%, max
+  +3.01% (`count-wide-no-match`) and min -7.92%. Default CLI sha256
+  `7dc4b20252ea7e300e755ca19f83659d2d4de9e042c2fe1ed296501a947187a5`;
+  `.text` `adbb3504feb46b203aff9b36155052748c9ece32a3e5a14244095df657bf19b9`
+  9,580,512 B; `.rodata`
+  `a15f131b6cd99ffa1684d241430f06de226f98fe09c10efae096ff31555d8c22`
+  392,468 B. The P6 boundary confirmation remains pending with the
+  user. D3 archive is outside the confirmed D2 budget. Failed
+  `D2-gate1`/`D2-gate2` directories and the worker build tree were
+  cleaned (home free 457G -> 563G; green `D1-gate3`/`D2-gate3`, worker
+  patch/report/log and director notes remain under `.temp/vm-d/`).
+  Records: `.temp/vm-d/D2-gate3/`,
+  `.temp/vm-d/port/director/D2-gate-notes.md`,
+  `.temp/vm-d/port/impl-d2/report.md`.
+
+  D3 landed 2026-12-16 at `4805b09a` (11 files: 1 modified, 10 deleted;
+  nominal 13/3, stop 39/9). The user confirmed the P6 boundary
+  adjudication (three names P6→P7; P6 280 / P7 121) on 2026-12-16, and
+  the recorded status is updated under `.temp/vm-d/port/director/`.
+  Spike retirement gate: `spikes/vm-stage-a` at the last runnable
+  revision `ea192f7aee4b9204852343f17a55bb7448801004` passed the
+  director rerun 19/19 (12 behavior cases + 7 census sizing tests);
+  every behavior case maps to production VM tests (ten same-name stdlib
+  regressions including the binder calibration in
+  `rum-stdlib/tests/suspension_vm.rs:181`, two same-name runtime
+  regressions, plus the runtime nested-bytecode and deep-guest checks
+  and the stdlib stack-budget test). Now-admitted typed blanks, Table
+  and symbolic `Plus[1,x]` have positive coverage
+  (`control::typed_definition_patterns_match_the_walker`; runtime
+  `unsupported_patterns_heads_and_operands_are_rejected` and iterator
+  tests; `empty_traversals_skip_callback_and_integer_plus_is_exact`).
+  `spikes/vm-stage-a` is deleted; the historical `01d97ae0` permalink
+  stays and the executable census link is repointed to the last runnable
+  revision. Gate D3-gate1 (39 min): format, workspace 4,690/0/67 with D2
+  name review clean and 9 native ZeroMQ, post_oracle 532/532 in both
+  hash configurations with LP01 858/858 in all five modes and five
+  producer lines each; oracle names identical to D2-gate3. Stage D is
+  complete; Stage E stays out of scope and the v0.4.0 tag remains
+  deferred. Records: `.temp/vm-d/D3-gate1/`,
+  `.temp/vm-d/port/director/run_gate_d3.sh`, `.temp/vm-d/d3/mapping.md`,
+  `.temp/vm-d/d3/retirement-evidence.txt`.
+
+  Stage D optimization pass landed 2026-12-16 at `05725d7d` (10 files:
+  4 runtime source/test, 1 stdlib test, 1 census test and 4 inventory
+  files). User ruling 2026-12-16: probe Stage D optimization, land the
+  easy wins, then tag v0.4.0; Stage E, snapshot format and incremental
+  compilation stay for the next tag. Changes:
+  `symbol_has_generated_dollar_name` rejects non-digit endings before
+  `rsplit_once('$')`; `push_own_value` returns stable plain nested
+  `List` own values only while `unobserved` (Rule/Key/held-rule own
+  values keep selected-read/owner-accounting and profiling paths);
+  `finish_call` skips `stable_data` for `Set` completions. Tests added:
+  `runtime::evaluation_cache::tests::generated_dollar_name_requires_a_trailing_digit_suffix`
+  and `suspension_vm::stable_inert_own_value_observes_later_symbol_bindings`;
+  ownership/retention inventories and the LP01 producer stamp refreshed.
+  Gate OPT3 (1 h 17 min): format, workspace 4,692/0/67 (74 targets, 9
+  native ZeroMQ, D3 name review clean), shape green in both configs
+  (slots 11/0/1 each, std 67/0 each, runtime 98/0), post_oracle 532/532
+  in both hash configs with LP01 858/858 in all five modes and five
+  producer lines each, images green. Default CLI sha256
+  `02e165b55fcb1457baa00c8a3eccc8fa3c74e8fe24b33651d856614cae8d2e26`;
+  `.text` `ed33fc208f178d1a0943ef75ce783384129a128203ccaf20d33f024de25f0fee`
+  9,584,944 B; `.rodata`
+  `bd398033069dbc177054c23319bc15a751ece9609e303f537bd054a3a6ae3663`
+  392,532 B. Callgrind (D2 vs final, 16 labels): table-count-null
+  35,544,970 -> 20,505,688 (-42.3%), table-iterator-null 7,465,860 ->
+  4,383,512 (-41.3%), with-deep-body-small 591,590,321 -> 382,997,605
+  (-35.3%), rule-rhs-deep-small 1,018,410,713 -> 802,512,046 (-21.2%);
+  other measured labels within -5.4%..+0.9%. Panel: three fresh
+  120-label rounds against D2 medians -1.15/-0.43/-0.09%, zero labels
+  >2x; persistent wins on sort-symbol widths (~-42/-39%),
+  table-count-null (~-42%), table-iterator-null (~-36%),
+  with-deep-body-small (~-35%) and rule-rhs-deep-small (~-20%).
+  Records: `.temp/vm-perf/opt-gate3/`, `.temp/vm-perf/report.md`.
+
+  v0.4.0 was tagged (annotated, pushed) at `907c67e6` on 2026-12-16.
+  Release prep: workspace version 0.4.0 (`Cargo.toml`, `Cargo.lock`),
+  `CHANGELOG.md` v0.4.0 entry, and refreshed
+  `retention_closure/inventory/leaves.tsv` (`fnv1a64:6310f2a19c15de82`).
+  Release gate (23 min): format and all-targets check green; workspace
+  4,692/0/67 with opt-gate3 name review clean (oracle 532/0/0, 9 native
+  ZeroMQ, leaves obligation test green). The name-review helper initially
+  pointed at the failed opt-gate2 log and exited after the suite passed;
+  its rerun against opt-gate3 was clean. Stage E, snapshot format and
+  incremental compilation remain next-tag work; the LP/typed-slot
+  meta-layer trim follows v0.4.0 per the 2026-12-01 ruling.

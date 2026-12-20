@@ -26,6 +26,12 @@ designed and executed at a point in time, and may lag the current code.
   — the confirmed compatibility-port plan (option A) that runs before the
   stage-D cutover: admission contract, observation model, P1-P10 packages,
   gates, budget and the override decision.
+- **[suspension-vm-route-b-line.md](./suspension-vm-route-b-line.md)** —
+  the route-B VM port, performance rounds, cutover and v0.4.0 release.
+- **[post-vm-performance-line.md](./post-vm-performance-line.md)** —
+  PVM1–PVM32 landings, gates and walker-referenced measurements for v0.4.1.
+- **[code-hygiene-split-plans.md](./code-hygiene-split-plans.md)** —
+  the 2026-12-20 Rust file census, split maps and temporary exceptions.
 - **Design docs, contracts, and surveys** (this directory's top level) — per-line
   design documents and behavioral contracts (for example
   `lazy-sequences-design.md`, `sealed-scoping-design.md`,

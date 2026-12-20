@@ -9,7 +9,7 @@
 > own measurement. The user also confirmed the **D performance bar**: no
 > panel label >2x slower than the walker, per-label median ≤10%.
 > Implemented 2026-12-10 (`d36b0be2`); the gates and measured results are
-> recorded in `TODO.md`.
+> in the [route-B line record](./suspension-vm-route-b-line.md).
 >
 > Director's review: every cited path and line was checked in place; the
 > panel labels and callgrind probes are Do-wrapped, so the iterator lever
@@ -38,7 +38,7 @@ Have `Iteration::advance` and `resume` issue `Next::IteratorBody` only for `Pend
 
 **Guard the decisions made before execution.** `List` bakes in hold/splice behavior, `CompoundExpression` expands `Sequence`, and feedback, `Default` and `Association` specialize operands. `DispatchPrepared` carries ordinary-dispatch and splice flags. Record effective attributes, dispatch kind and feedback/library availability actually queried during emission, including negative decisions and nested blocks. Compare at the old compile boundary, before operand effects. Replace stale code there. Bound validation to four distinct heads. Use fresh temporaries on overflow, unregistered/witness-dependent or unclassified reads, failed speculation, stack-deferred emission, or less native-stack headroom than at compilation. [bytecode.rs:312](../../crates/rum-runtime/src/runtime/vm/bytecode.rs#L312) · [bytecode.rs:437](../../crates/rum-runtime/src/runtime/vm/bytecode.rs#L437) · [bytecode.rs:489](../../crates/rum-runtime/src/runtime/vm/bytecode.rs#L489) · [bytecode/feedback.rs:8](../../crates/rum-runtime/src/runtime/vm/bytecode/feedback.rs#L8) · [bytecode/feedback.rs:190](../../crates/rum-runtime/src/runtime/vm/bytecode/feedback.rs#L190) · [bytecode/branches.rs:26](../../crates/rum-runtime/src/runtime/vm/bytecode/branches.rs#L26)
 
-Keep `3e673f5f`’s literal hosting and delivery-time recheck. Apply the guard at delivery if a literal needs compilation. `RepeatedTiming` repeats identical syntax and can use this protocol next. `With` substitutes values and `Module` creates fresh symbols. Two general caches washed out, one on per-call closed-data scans. Here the iterator supplies the ID directly. Unrelated `push_expression` calls pay no lookup or scan. [scope/mod.rs:535](../../crates/rum-runtime/src/runtime/vm/scope/mod.rs#L535) · [machine.rs:373](../../crates/rum-runtime/src/runtime/vm/machine.rs#L373) · [observe.rs:67](../../crates/rum-runtime/src/runtime/vm/scope/observe.rs#L67) · [bindings.rs:187](../../crates/rum-runtime/src/runtime/vm/scope/bindings.rs#L187) · [TODO.md:27](../../TODO.md#L27), `890cda05`
+Keep `3e673f5f`’s literal hosting and delivery-time recheck. Apply the guard at delivery if a literal needs compilation. `RepeatedTiming` repeats identical syntax and can use this protocol next. `With` substitutes values and `Module` creates fresh symbols. Two general caches washed out, one on per-call closed-data scans. Here the iterator supplies the ID directly. Unrelated `push_expression` calls pay no lookup or scan. [scope/mod.rs:535](../../crates/rum-runtime/src/runtime/vm/scope/mod.rs#L535) · [machine.rs:373](../../crates/rum-runtime/src/runtime/vm/machine.rs#L373) · [observe.rs:67](../../crates/rum-runtime/src/runtime/vm/scope/observe.rs#L67) · [bindings.rs:187](../../crates/rum-runtime/src/runtime/vm/scope/bindings.rs#L187) · [route-B A-measurement: rejected block caches](./suspension-vm-route-b-line.md), `890cda05`
 
 ## Lifetime and accounting
 
@@ -57,4 +57,4 @@ The Program owns code once. `VmExecution` charges active roots and capacities un
 
 Estimate 200–300 VM lines plus tests and ownership inventories, entirely safe Rust behind `cfg(any(test, feature = "suspension-vm"))`. Roll back to `Next::Eval` if validation erases the gains or freshness fails. The note’s two questions — the four-head bound and the `RepeatedTiming` follow-up — are ruled in the status block above.
 
-Review covered source and history only. Mutant reds, forecasts, `cargo fmt --check`, the workspace baseline, forced oracle 507/507 in both hash configurations and default CLI `.text`/`.rodata` identity against C8 were run at implementation time (`d36b0be2`: workspace 4,323 passed / 0 failed / 67 ignored, including 26 new tests) and are recorded in `TODO.md`.
+Review covered source and history only. Mutant reds, forecasts, `cargo fmt --check`, the workspace baseline, forced oracle 507/507 in both hash configurations and default CLI `.text`/`.rodata` identity against C8 were run at implementation time (`d36b0be2`: workspace 4,323 passed / 0 failed / 67 ignored, including 26 new tests) and are recorded in the [route-B `d36b0be2` entry](./suspension-vm-route-b-line.md).
