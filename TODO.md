@@ -996,6 +996,55 @@ release notes are in `CHANGELOG.md`.
   `.temp/vm-perf/cg/pvm30-final-*`, `.temp/vm-perf/pvm30/`,
   `.temp/vm-perf/logs/pvm30-*`.
 
+- 2026-12-20: PVM31 current-subvalue binding reuse landed (pi draft; 6
+  source/test files incl. 9 new tests): `fast_match.rs` exposes
+  `vm_nested_definition_match`; `definitions.rs` adds `Admission::{Reject,
+  Check, Current}` and transient `Next::{Check, Bound}`; only the live
+  indexed `Table::Sub` reuses a current compiled success for two Call nodes
+  on the head spine ending in an exact symbol with Single Exact/Blank leaves
+  (Named once), <=5 args total, no profile turn, `unobserved`, repr-profile
+  off, no observers, empty previous bindings, reserving 3+n work slots and
+  polling 3+n+2k times before the ordinary Matched/Boolean pair. Guards,
+  optional/sequence/attributed/nested shapes, stale revisions and observed
+  paths keep the owned matcher. Tests: 9 new hits tests, pi's six mutants,
+  director's independent 72 targeted + full runtime (1,756/0/7 + 22 doc) and
+  three mutants (unobserved, poll count, reserve) red then restored.
+  Pins: ownership UnknownConstruct 10,080->10,084 (attributes +1, macros +3,
+  captures 20 coordinate-only shifts; storage 206, host payloads 91
+  unchanged); C4 bodies 243->245, RET001 45, RET002 3265->3305, RET003
+  89->92 (C2/C3b/C5/C6 and rejection census unchanged); typed-slot and
+  LP01 unchanged.
+  Gate PVM31 (1 h 05 min 32 s): format, workspace 4,781/0/67 (74 targets, 9
+  native ZeroMQ, 9 new tests, D3 name review clean, oracle 532/0/0), shape
+  98/0 + slots 11/0/1 + std 67/0 both configs, post_oracle 532/532 both hash
+  configs with LP01 858/858 five modes, warnings empty. Image sha
+  `37229c865a32076b3f70dba652d327937a74487ad9a35068f66816c23d9b8f52`
+  14,827,576 B (+3,944 B), `.text`
+  `d0b4dd1345a03edb6db7d6a836e2ec96f700e126d6a297d2165ea93b780472e0`
+  9,660,352 B (+3,968 B), `.rodata`
+  `f0eebf003851ee2c0727472335c2f003d0d97e9f6fa2a1f573f2683f747bb234`
+  393,516 B (+64 B). Paired Callgrind PVM30->PVM31: subvalue-unguarded-hit
+  official 295,991,935->227,844,575 Ir (-23.02%); matched repeat
+  296,576,370->227,573,075 (-23.27%; second repeat -23.14%); matched
+  walkerbase 277,721,356 -> -18.06% (PVM30 +6.79%). 22-label controls neutral
+  within allocator spread; deterministic code cost upvalue-guarded-hit +154k
+  (+0.05%), subvalue-unguarded-miss +280k (+0.14..0.18%); parent-positive
+  28-label union paired Ir code-neutral except literal-string -0.31% layout
+  and the +280k miss overhead (+37.7k/+21.1k two tiny labels); +3,968 B
+  .text symbol shifts +0x70/+0xf80. Walker panel all-label medians
+  -27.56/-25.72/-26.25%; target persistent -23.59% (0/12 slower), remaining
+  positive persistent 2: table-iterator-pair-list +2.95% (Ir -4.72% vs
+  walker, layout), matcher-single-tiny +1.58% (paired Ir neutral, +3.85% Ir
+  vs walker). Parent panel target -24.78% (repeat -24.82%; all-label
+  +0.44%/+0.04% from layout); 28-label union >=+1.5% wall is paired-Ir
+  layout/microarch. Ledger audit: 1,119 rows, 1,087 raw paths, 1,087 intact,
+  32 historical overwritten, 0 missing, 0 mismatch. Records:
+  `.temp/vm-perf/pvm-gate31/`, `.temp/vm-perf/panel/pvm31-r*`,
+  `.temp/vm-perf/panel/pvm31-parent-r*`,
+  `.temp/vm-perf/panel/pvm31-parent2-r*`,
+  `.temp/vm-perf/cg/pvm31-final-*`, `.temp/vm-perf/pvm31/`,
+  `.temp/vm-perf/logs/pvm31-*`.
+
 ## Active line — suspension VM, route B (ruled 2026-12-01)
 
 - Staged plan `docs/dev/suspension-vm-staged-plan-2026-12-02.md`; Layer C and
