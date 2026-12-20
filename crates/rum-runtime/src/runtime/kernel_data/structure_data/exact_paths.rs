@@ -443,13 +443,9 @@ fn replace_exact_path_with_front_depth(
                 return BoundedTraversal::Complete(Expr::Call { head, args });
             };
 
-            let args = Expr::unwrap_shared_args(args);
-            let replaced_child = replace_exact_path_with_front_depth(
-                args[index].clone(),
-                rest,
-                rhs,
-                remaining_path_depth - 1,
-            );
+            let (args, child) = take_exact_path_child(args, index);
+            let replaced_child =
+                replace_exact_path_with_front_depth(child, rest, rhs, remaining_path_depth - 1);
             match replaced_child {
                 BoundedTraversal::Complete(replaced_child) => BoundedTraversal::Complete(
                     rebuild_exact_path_child(head, args, index, replaced_child),
@@ -467,6 +463,14 @@ fn rebuild_exact_path_head(expr: Expr, replaced_head: Expr) -> Expr {
         Expr::Atom(_) => Expr::call(replaced_head, Vec::new()),
         Expr::Call { args, .. } => Expr::call_with_shared_args(replaced_head, args),
     }
+}
+
+fn take_exact_path_child(args: SharedArgs, index: usize) -> (Vec<Expr>, Expr) {
+    // Unwrapping detaches shared parents. Move the child out of this private
+    // vector so the saved ancestor doesn't force a copy at the next level.
+    let mut args = Expr::unwrap_shared_args(args);
+    let child = std::mem::replace(&mut args[index], Expr::small_integer(0));
+    (args, child)
 }
 
 fn rebuild_exact_path_child(
@@ -518,8 +522,7 @@ fn replace_exact_path_iterative(mut expr: Expr, path: &[isize], rhs: Expr) -> Ex
             break;
         };
 
-        let args = Expr::unwrap_shared_args(args);
-        let selected = args[index].clone();
+        let (args, selected) = take_exact_path_child(args, index);
         ancestors.push(ReplaceExactPathAncestor::Child { head, args, index });
         expr = selected;
         path_index += 1;

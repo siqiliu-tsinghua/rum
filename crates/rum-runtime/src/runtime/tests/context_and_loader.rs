@@ -55,6 +55,30 @@ fn context_path_and_packages_assignments_update_session_fields() {
 }
 
 #[test]
+fn wide_context_assignments_return_raw_names_and_store_normalized_first_occurrences() {
+    let mut session = session_with_test_control_builtins();
+    let mut names = vec!["System".to_owned(), "Global`".to_owned()];
+    names.extend((0..40).rev().map(|i| format!("Ctx{i}")));
+    let expected = names
+        .iter()
+        .map(|s| format!("{}`", s.trim_end_matches('`')))
+        .collect::<Vec<_>>();
+    names.insert(16, "System`".into());
+    names.extend(["Ctx12`".into(), "Global".into(), "Ctx39".into()]);
+    let rhs = Expr::call(
+        system_expr("List"),
+        names.into_iter().map(Expr::string).collect(),
+    );
+    for variable in ["$Packages", "$ContextPath"] {
+        let result = session.eval_text(&format!("{variable} = {rhs}")).unwrap();
+        assert_eq!(result.value, rhs);
+        assert!(result.messages.is_empty());
+    }
+    assert_eq!(session.loaded_packages(), expected);
+    assert_eq!(session.context_path(), expected);
+}
+
+#[test]
 fn explicitly_protected_session_configuration_variables_reject_assignments() {
     let mut session = session_with_test_control_builtins();
 

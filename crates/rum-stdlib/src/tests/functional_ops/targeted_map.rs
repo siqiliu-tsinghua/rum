@@ -49,6 +49,29 @@ fn mapat_mapthread_and_subsetmap_cover_current_first_pass_subset() {
 }
 
 #[test]
+fn nested_writeback_observes_prior_results_and_keeps_the_original() {
+    let mut session = core_session();
+    let outcome = session
+        .eval_text(
+            "original = {{a, b}, {c, d}}; count = 0; calls = 0;
+            mapped = MapAt[Function[(count = count + 1; hit[count, Slot[1]])],
+                           original, {{1, -1}, {1, 2}, {1}}];
+            subset = SubsetMap[Function[(calls = calls + 1; Reverse[Slot[1]])],
+                               original, {{1, -1}, {1, 1}}];
+            replaced = ReplaceAt[original, z_ :> wrap[z], {{1, -1}, {1, 2}, {1}}];
+            {mapped, count, subset, calls, replaced, original}",
+        )
+        .unwrap();
+    assert!(outcome.messages.is_empty());
+    assert_eq!(
+        outcome.value.to_string(),
+        "List[List[hit[3, List[a, hit[2, hit[1, b]]]], List[c, d]], 3, \
+         List[List[b, a], List[c, d]], 1, List[wrap[List[a, wrap[wrap[b]]]], List[c, d]], \
+         List[List[a, b], List[c, d]]]"
+    );
+}
+
+#[test]
 fn map_at_evaluates_each_target_once_at_scale() {
     let mut session = core_session();
 

@@ -12,18 +12,28 @@ pub(super) fn single_code_point_string(expr: &Expr) -> Option<char> {
     chars.next().is_none().then_some(ch)
 }
 
+#[cfg(test)]
+std::thread_local! {
+    static PAD_SCALARS_READ: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+fn padding_chars(padding: &str) -> impl Iterator<Item = char> + Clone + '_ {
+    let chars = padding.chars();
+    #[cfg(test)]
+    let chars = chars.inspect(|_| PAD_SCALARS_READ.set(PAD_SCALARS_READ.get() + 1));
+    chars
+}
+
 pub(super) fn string_pad_left_value(value: &str, width: usize, padding: &str) -> String {
     let value_len = value.chars().count();
     if value_len >= width {
         return value.to_string();
     }
 
-    let needed = width - value_len;
-    let pad_chars = padding.chars().collect::<Vec<_>>();
-    let mut prefix = String::new();
-    for index in 0..needed {
-        prefix.push(pad_chars[index % pad_chars.len()]);
-    }
+    let mut prefix: String = padding_chars(padding)
+        .cycle()
+        .take(width - value_len)
+        .collect();
     prefix.push_str(value);
     prefix
 }
@@ -34,7 +44,8 @@ pub(super) fn string_pad_left_pieces_value(value: &str, width: usize, pieces: &[
         return value.to_string();
     }
 
-    let mut prefix = padding_from_pieces(width - value_len, pieces);
+    let mut prefix = String::with_capacity(width);
+    padding_from_pieces(&mut prefix, width - value_len, pieces);
     prefix.push_str(value);
     prefix
 }
@@ -45,12 +56,8 @@ pub(super) fn string_pad_right_value(value: &str, width: usize, padding: &str) -
         return value.to_string();
     }
 
-    let needed = width - value_len;
-    let pad_chars = padding.chars().collect::<Vec<_>>();
     let mut padded = value.to_string();
-    for index in 0..needed {
-        padded.push(pad_chars[index % pad_chars.len()]);
-    }
+    padded.extend(padding_chars(padding).cycle().take(width - value_len));
     padded
 }
 
@@ -64,28 +71,58 @@ pub(super) fn string_pad_right_pieces_value(
         return value.to_string();
     }
 
-    let mut padded = value.to_string();
-    padded.push_str(&padding_from_pieces(width - value_len, pieces));
+    let mut padded = String::with_capacity(width);
+    padded.push_str(value);
+    padding_from_pieces(&mut padded, width - value_len, pieces);
     padded
 }
 
-fn padding_from_pieces(width: usize, pieces: &[String]) -> String {
-    let mut output = String::new();
-    let mut remaining = width;
-    let mut index = 0usize;
-
+fn padding_from_pieces(output: &mut String, mut remaining: usize, pieces: &[String]) {
     while remaining > 0 {
-        for ch in pieces[index % pieces.len()].chars() {
-            if remaining == 0 {
-                break;
+        let before = remaining;
+        for piece in pieces {
+            for ch in padding_chars(piece) {
+                output.push(ch);
+                remaining -= 1;
+                if remaining == 0 {
+                    return;
+                }
             }
-            output.push(ch);
-            remaining -= 1;
         }
-        index += 1;
+        if remaining == before {
+            break;
+        }
     }
+}
 
-    output
+#[test]
+fn string_padding_reads_only_the_needed_prefix_per_row() {
+    let pieces = ["🙂中".repeat(512)];
+    let pad = &pieces[0];
+    PAD_SCALARS_READ.set(0);
+    for _ in 0..8 {
+        assert_eq!(string_pad_left_value("é", 2, pad), "🙂é");
+        assert_eq!(string_pad_right_value("é", 2, pad), "é🙂");
+        assert_eq!(string_pad_left_pieces_value("é", 2, &pieces), "🙂é");
+        assert_eq!(string_pad_right_pieces_value("é", 2, &pieces), "é🙂");
+        assert_eq!(string_pad_right_value("é", 1, pad), "é");
+    }
+    assert_eq!(PAD_SCALARS_READ.get(), 8 * 4);
+}
+
+#[test]
+fn piece_padding_stops_inside_a_repeated_piece() {
+    let pieces = ["🙂中".to_owned(), "åβγ".to_owned()];
+    PAD_SCALARS_READ.set(0);
+    assert_eq!(
+        string_pad_left_pieces_value("x", 9, &pieces),
+        "🙂中åβγ🙂中åx"
+    );
+    assert_eq!(
+        string_pad_right_pieces_value("x", 9, &pieces),
+        "x🙂中åβγ🙂中å"
+    );
+    assert_eq!(PAD_SCALARS_READ.get(), 2 * 8);
 }
 
 pub(super) fn string_lines_value(value: &str) -> Vec<String> {

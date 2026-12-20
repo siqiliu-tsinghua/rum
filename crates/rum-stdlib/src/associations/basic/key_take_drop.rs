@@ -101,16 +101,17 @@ fn keyed_take_drop_result_for_expr_with_front_depth(
     keep_selected: bool,
     remaining_call_depth: usize,
 ) -> BoundedTraversal<Result<Expr, KeyTakeDropInvalid>> {
+    let selection = KeySelection::new(selected_keys);
     match keyed_take_drop_result_for_expr_recursive_bounded(
         expr,
-        selected_keys,
+        &selection,
         keep_selected,
         remaining_call_depth,
     ) {
         Some(result) => BoundedTraversal::Complete(result),
         None => BoundedTraversal::Exhausted(keyed_take_drop_result_for_expr_iterative(
             expr,
-            selected_keys,
+            &selection,
             keep_selected,
         )),
     }
@@ -118,7 +119,7 @@ fn keyed_take_drop_result_for_expr_with_front_depth(
 
 fn keyed_take_drop_result_for_expr_recursive_bounded(
     expr: &Expr,
-    selected_keys: &[Expr],
+    selection: &KeySelection<'_>,
     keep_selected: bool,
     remaining_call_depth: usize,
 ) -> Option<Result<Expr, KeyTakeDropInvalid>> {
@@ -126,7 +127,7 @@ fn keyed_take_drop_result_for_expr_recursive_bounded(
         return Some(Ok(Expr::call(system_expr(heads::structure::LIST), vec![])));
     }
 
-    if let Some(result) = keyed_take_drop_terminal_result(expr, selected_keys, keep_selected) {
+    if let Some(result) = keyed_take_drop_terminal_result(expr, selection, keep_selected) {
         return Some(Ok(result));
     }
 
@@ -142,7 +143,7 @@ fn keyed_take_drop_result_for_expr_recursive_bounded(
     for item in items {
         match keyed_take_drop_result_for_expr_recursive_bounded(
             item,
-            selected_keys,
+            selection,
             keep_selected,
             child_call_depth,
         )? {
@@ -163,35 +164,50 @@ fn keyed_take_drop_result_for_expr_recursive_bounded(
     Some(Ok(Expr::call(system_expr(heads::structure::LIST), results)))
 }
 
+#[cfg(test)]
+std::thread_local! {
+    static SELECTION_KEYS_READ: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+fn selection_iter(keys: &[Expr]) -> impl Iterator<Item = &Expr> {
+    let iter = keys.iter();
+    #[cfg(test)]
+    let iter = iter.inspect(|_| SELECTION_KEYS_READ.set(SELECTION_KEYS_READ.get() + 1));
+    iter
+}
+
+// This selection is borrowed for the entire synchronous walk, including a
+// possible restart in the iterative tail.
+enum KeySelection<'a> {
+    Linear(&'a [Expr]),
+    Indexed(HashMap<&'a Expr, usize>),
+}
+
+impl<'a> KeySelection<'a> {
+    fn new(keys: &'a [Expr]) -> Self {
+        if keys.len() <= KEY_SELECT_INDEX_THRESHOLD {
+            return Self::Linear(keys);
+        }
+
+        let mut ranks = HashMap::with_capacity(keys.len());
+        for key in selection_iter(keys) {
+            let next = ranks.len();
+            ranks.entry(key).or_insert(next);
+        }
+        Self::Indexed(ranks)
+    }
+}
+
 fn keyed_take_drop_terminal_result(
     expr: &Expr,
-    selected_keys: &[Expr],
+    selection: &KeySelection<'_>,
     keep_selected: bool,
 ) -> Option<Expr> {
     let entries = single_rule_or_keyed_entry_forms_from_expr(expr)?;
-    let indexed = entries.len() > KEY_SELECT_INDEX_THRESHOLD
-        && selected_keys.len() > KEY_SELECT_INDEX_THRESHOLD;
-    let filtered = if keep_selected {
-        if indexed {
-            // The result keeps selection order, so index the entries by key
-            // and walk the selected keys. Overwriting inserts keep the last
-            // entry for a duplicated key — what rendering's canonicalization
-            // would pick — and `remove` emits a repeated selection once while
-            // missing keys fall through silently.
-            let mut by_key = HashMap::with_capacity(entries.len());
-            for entry in &entries {
-                by_key.insert(entry.key.clone(), entry.clone());
-            }
+    let filtered = match (selection, keep_selected) {
+        (KeySelection::Linear(keys), true) => {
             let mut taken = Vec::new();
-            for selected_key in selected_keys {
-                if let Some(entry) = by_key.remove(selected_key) {
-                    taken.push(entry);
-                }
-            }
-            taken
-        } else {
-            let mut taken = Vec::new();
-            for selected_key in selected_keys {
+            for selected_key in selection_iter(keys) {
                 taken.extend(
                     entries
                         .iter()
@@ -201,27 +217,44 @@ fn keyed_take_drop_terminal_result(
             }
             taken
         }
-    } else if indexed {
-        let selected = selected_keys
-            .iter()
-            .cloned()
-            .collect::<std::collections::HashSet<_>>();
-        entries
+        (KeySelection::Linear(keys), false) => entries
             .into_iter()
-            .filter(|entry| !selected.contains(&entry.key))
-            .collect()
-    } else {
-        entries
+            .filter(|entry| !selection_iter(keys).any(|key| key == &entry.key))
+            .collect(),
+        (KeySelection::Indexed(ranks), false) => entries
             .into_iter()
-            .filter(|entry| {
-                !selected_keys
-                    .iter()
-                    .any(|candidate| candidate == &entry.key)
-            })
-            .collect()
+            .filter(|entry| !ranks.contains_key(&entry.key))
+            .collect(),
+        (KeySelection::Indexed(ranks), true) => take_by_rank(entries, ranks),
     };
 
     Some(render_association_entry_forms_preserving_heads(filtered))
+}
+
+fn take_by_rank(
+    entries: Vec<AssociationEntryForm>,
+    ranks: &HashMap<&Expr, usize>,
+) -> Vec<AssociationEntryForm> {
+    // Keep dense takes linear. Only allocate one slot per distinct request
+    // when the row itself is at least that wide.
+    if ranks.len() <= entries.len() {
+        let mut slots = vec![None; ranks.len()];
+        for entry in entries {
+            if let Some(&rank) = ranks.get(&entry.key) {
+                slots[rank] = Some(entry);
+            }
+        }
+        return slots.into_iter().flatten().collect();
+    }
+
+    // A narrow row pays only for its hits. Stable order among equal ranks
+    // lets rendering keep the last rule (including its delayed head).
+    let mut hits: Vec<_> = entries
+        .into_iter()
+        .filter_map(|entry| ranks.get(&entry.key).map(|&rank| (rank, entry)))
+        .collect();
+    hits.sort_by_key(|&(rank, _)| rank);
+    hits.into_iter().map(|(_, entry)| entry).collect()
 }
 
 enum KeyTakeDropWork {
@@ -233,7 +266,7 @@ enum KeyTakeDropWork {
 #[inline(never)]
 fn keyed_take_drop_result_for_expr_iterative(
     expr: &Expr,
-    selected_keys: &[Expr],
+    selection: &KeySelection<'_>,
     keep_selected: bool,
 ) -> Result<Expr, KeyTakeDropInvalid> {
     let root = expr.clone();
@@ -252,7 +285,7 @@ fn keyed_take_drop_result_for_expr_iterative(
                 }
 
                 if let Some(result) =
-                    keyed_take_drop_terminal_result(&expr, selected_keys, keep_selected)
+                    keyed_take_drop_terminal_result(&expr, selection, keep_selected)
                 {
                     completed.push(result);
                     continue;
@@ -387,6 +420,107 @@ mod tests {
             Expr::string("missing"),
             Expr::string("a"),
         ]
+    }
+
+    #[test]
+    fn wide_selection_reads_keys_once_across_rows_and_traversal_fallback() {
+        let keys: Vec<_> = (1..=64).map(Expr::small_integer).collect();
+        let row = association(vec![rule("miss", "v".into(), false)]);
+        let rows = list(vec![row.clone(), list(vec![row; 64])]);
+        let empty = association(vec![]);
+        let misses = list(vec![empty.clone(), list(vec![empty; 64])]);
+        for keep in [true, false] {
+            // At 16 keys every miss scans the small slice. At 17 the walk
+            // reads it once, even if depth one restarts after the first row.
+            for (width, depth, reads) in [
+                (16, 16, 65 * 16),
+                (17, 16, 17),
+                (64, 16, 64),
+                (64, 0, 64),
+                (64, 1, 64),
+            ] {
+                SELECTION_KEYS_READ.set(0);
+                let result = keyed_take_drop_result_for_expr_with_front_depth(
+                    &rows,
+                    &keys[..width],
+                    keep,
+                    depth,
+                )
+                .into_value()
+                .unwrap();
+                assert_eq!(&result, if keep { &misses } else { &rows });
+                assert_eq!(
+                    SELECTION_KEYS_READ.get(),
+                    reads,
+                    "keep={keep}, width={width}, depth={depth}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn key_take_drop_thresholds_preserve_request_order_and_last_rule_head() {
+        for width in [16, 17] {
+            let mut keys = vec![Expr::string("b"), Expr::string("a")];
+            keys.extend((3..width).map(Expr::small_integer));
+            keys.push(Expr::string("b"));
+            let spec = list(keys);
+            for row_width in [6, 16, 17] {
+                let mut rules = vec![
+                    rule("a", "old".into(), false),
+                    rule("keep", "old".into(), true),
+                    rule("b", "b".into(), false),
+                ];
+                let rest: Vec<_> = (5..row_width)
+                    .map(|i| rule(&format!("keep{i}"), i.to_string(), false))
+                    .collect();
+                rules.extend(rest.clone());
+                let a = rule("a", "new".into(), true);
+                let keep = rule("keep", "new".into(), false);
+                rules.extend([a.clone(), keep.clone()]);
+                let rows = list(vec![list(rules.clone()), association(rules), list(vec![])]);
+
+                let taken = association(vec![rule("b", "b".into(), false), a]);
+                let dropped = association(std::iter::once(keep).chain(rest).collect());
+                for (take, expected) in [(true, taken), (false, dropped)] {
+                    assert_eq!(
+                        keyed_take_drop_result_for_expr(&rows, &spec, take),
+                        Ok(list(vec![expected.clone(), expected, list(vec![])]))
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn wide_selection_keeps_invalid_row_message_payloads() {
+        let input = invalid_fixture();
+        let keys = list((1..=17).map(Expr::small_integer).collect());
+        let args = SharedArgs::new(vec![input.clone(), keys]);
+        let mut session = Session::new();
+        for name in ["KeyTake", "KeyDrop"] {
+            let head = system_expr(name);
+            let (value, invalid) = if name == "KeyTake" {
+                (eval_key_take(&mut session, &head, &args), input.clone())
+            } else {
+                (
+                    eval_key_drop(&mut session, &head, &args),
+                    Expr::string("first-invalid-leaf"),
+                )
+            };
+            assert_eq!(
+                value.unwrap(),
+                Expr::call_with_shared_args(head, args.clone())
+            );
+            let messages = session.take_messages();
+            assert_eq!(messages.len(), 1);
+            assert_eq!(messages[0].symbol, name);
+            assert_eq!(messages[0].tag, "invru");
+            assert_eq!(
+                messages[0].text,
+                invalid_association_or_rule_list_message(&invalid)
+            );
+        }
     }
 
     fn invalid_fixture() -> Expr {

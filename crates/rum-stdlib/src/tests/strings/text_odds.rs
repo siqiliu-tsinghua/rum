@@ -23,6 +23,34 @@ fn string_pad_right_mirrors_left_padding_subset() {
 }
 
 #[test]
+fn string_padding_cycles_unicode_scalars_and_validates_before_padding() {
+    let mut session = core_session();
+    for (name, expected) in [
+        (
+            "StringPadLeft",
+            r#"List["🙂中🙂中", "🙂中🙂é", "🙂中ab", "wide", "wider"]"#,
+        ),
+        (
+            "StringPadRight",
+            r#"List["🙂中🙂中", "é🙂中🙂", "ab🙂中", "wide", "wider"]"#,
+        ),
+    ] {
+        for pad in [r#""🙂中""#, r#"{"🙂中"}"#, r#"{"🙂", "中"}"#] {
+            let source = format!(r#"{name}[{{"", "é", "ab", "wide", "wider"}}, 4, {pad}]"#);
+            assert_eq!(eval_to_string(&mut session, &source), expected);
+        }
+        for pad in [r#""""#, "List[]", r#"List["a", ""]"#] {
+            let source = format!(r#"{name}["wide", 0, {pad}]"#);
+            assert_eq!(eval_to_string(&mut session, &source), source);
+        }
+        assert_eq!(
+            eval_to_string(&mut session, &format!(r#"{name}["é", 0, "🙂"]"#)),
+            r#""é""#
+        );
+    }
+}
+
+#[test]
 fn string_padding_respects_generated_element_limit_boundaries() {
     for (accepted_source, accepted_value, refused_source) in [
         (
@@ -64,6 +92,19 @@ fn string_padding_respects_generated_element_limit_boundaries() {
         refused.value.to_string(),
         "TerminatedEvaluation[\"GeneratedElementLimit\"]"
     );
+
+    for name in ["StringPadLeft", "StringPadRight"] {
+        let mut session = core_session();
+        session.set_generated_element_limit(4);
+        assert_eq!(
+            eval_to_string(&mut session, &format!(r#"{name}[{{"", ""}}, 2, "🙂é"]"#)),
+            r#"List["🙂é", "🙂é"]"#
+        );
+        assert_eq!(
+            eval_to_string(&mut session, &format!(r#"{name}[{{"", ""}}, 3, "🙂é"]"#)),
+            r#"TerminatedEvaluation["GeneratedElementLimit"]"#
+        );
+    }
 }
 
 #[test]

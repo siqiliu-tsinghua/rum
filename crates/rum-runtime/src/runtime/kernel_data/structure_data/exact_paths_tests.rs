@@ -160,3 +160,100 @@ fn replace_exact_path_forced_front_matches_head_and_child_edges() {
     assert_eq!(front_child, expected_child);
     assert_eq!(tail_child, front_child);
 }
+
+fn nested_buffer(expr: &Expr) -> *const Expr {
+    let Expr::Call { args, .. } = expr else {
+        panic!("expected outer call")
+    };
+    let Expr::Call { args, .. } = &args[0] else {
+        panic!("expected nested call")
+    };
+    // Observe the Vec's backing allocation without adding a SharedArgs owner.
+    args.as_ptr()
+}
+
+fn check_nested_writeback_buffers(front_depth: usize) {
+    let row = Expr::call(
+        Expr::symbol("row"),
+        (0..64).map(Expr::small_integer).collect(),
+    );
+    let original = Expr::call(Expr::symbol("table"), vec![row.clone(), row]);
+    let mut current = original.clone();
+    let mut buffer = nested_buffer(&original);
+    for (step, column) in [1, -1, 1, 32].into_iter().enumerate() {
+        let traversal = replace_exact_path_with_front_depth(
+            current,
+            &[-2, column],
+            Expr::small_integer(100 + step as i64),
+            front_depth,
+        );
+        current = if front_depth < 2 {
+            exhausted(traversal)
+        } else {
+            complete(traversal)
+        };
+        if step == 0 {
+            assert_ne!(nested_buffer(&current), buffer, "shared row must detach");
+            buffer = nested_buffer(&current);
+        } else {
+            assert_eq!(nested_buffer(&current), buffer, "exclusive row was copied");
+        }
+    }
+    assert_eq!(
+        exact_expr_at_path(&current, &[2]),
+        exact_expr_at_path(&original, &[1])
+    );
+    for (column, old, new) in [(1, 0, 102), (32, 31, 103), (-1, 63, 101), (2, 1, 1)] {
+        assert_eq!(
+            exact_expr_at_path(&original, &[1, column]),
+            Some(Expr::small_integer(old))
+        );
+        assert_eq!(
+            exact_expr_at_path(&current, &[1, column]),
+            Some(Expr::small_integer(new))
+        );
+    }
+}
+
+#[test]
+fn nested_writeback_reuses_exclusive_buffer_in_recursive_front() {
+    check_nested_writeback_buffers(16);
+}
+
+#[test]
+fn nested_writeback_reuses_exclusive_buffer_in_iterative_tail() {
+    check_nested_writeback_buffers(0);
+    check_nested_writeback_buffers(1);
+}
+
+#[test]
+fn nested_writeback_restores_ancestors_on_invalid_edges_and_rebuilds_heads() {
+    for depth in [0, 1, 16] {
+        let replace = |expr, path: &[isize], rhs| {
+            replace_exact_path_with_front_depth(expr, path, rhs, depth).into_value()
+        };
+        let mut current = branch_fixture();
+        for path in [&[1, 2][..], &[2, -2], &[2, 1, 1]] {
+            current = replace(current, path, Expr::symbol("unused"));
+            assert_eq!(current, branch_fixture());
+        }
+
+        current = replace(current, &[1, 0], Expr::symbol("newHead"));
+        current = replace(current, &[1, 1, 0], Expr::symbol("atomHead"));
+        let rewritten = Expr::call(
+            Expr::symbol("newHead"),
+            vec![Expr::call(Expr::symbol("atomHead"), vec![])],
+        );
+        assert_eq!(exact_expr_at_path(&current, &[1]), Some(rewritten));
+        current = replace(current, &[1], Expr::string("overwritten"));
+        current = replace(current, &[1, 1], Expr::string("ignored"));
+        assert_eq!(
+            exact_expr_at_path(&current, &[1]),
+            Some(Expr::string("overwritten"))
+        );
+        assert_eq!(
+            exact_expr_at_path(&current, &[2]),
+            exact_expr_at_path(&branch_fixture(), &[2])
+        );
+    }
+}

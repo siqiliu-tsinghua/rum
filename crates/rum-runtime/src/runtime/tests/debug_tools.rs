@@ -361,6 +361,61 @@ fn on_and_off_gate_matching_messages_at_session_scope() {
     );
 }
 
+#[test]
+fn wide_message_switches_distinguish_exact_duplicates_from_coverage_and_restore_order() {
+    let mut session = session_with_test_control_builtins();
+    session.resource_limits.eval_memory_limit = Some(1_000_000_000);
+    session.eval_text("Off[Assert]").unwrap();
+    session.eval_text(r#"Off["x::a", "y"]"#).unwrap();
+    let extra = (0..32).map(|i| format!("z{i}::tag")).collect::<Vec<_>>();
+    let tail: String = extra.iter().map(|s| format!(r#", "{s}""#)).collect();
+    let disabled = |session: &Session| {
+        session
+            .disabled_message_selectors
+            .iter()
+            .map(|selector| match &selector.tag {
+                Some(tag) => format!("{}::{tag}", selector.symbol),
+                None => selector.symbol.clone(),
+            })
+            .collect::<Vec<_>>()
+    };
+    session
+        .eval_text(&format!(
+            r#"Off[{{"x::a", "x", "x::b", "y::a", "w::a", "w::b", "x::b", "Other`w::a"{tail}}}]"#
+        ))
+        .unwrap();
+    let mut expected = vec![
+        "x::a",
+        "y",
+        "x",
+        "x::b",
+        "y::a",
+        "w::a",
+        "w::b",
+        "Other`w::a",
+    ];
+    expected.extend(extra.iter().map(String::as_str));
+    assert_eq!(disabled(&session), expected);
+    let snapshot = session.capture_evaluation_rollback_snapshot();
+
+    session.eval_text("On[Assert]").unwrap();
+    assert!(session.asserts_enabled());
+    session
+        .eval_text(&format!(
+            r#"On[{{"x::a", "y", "w::a", "w::a", "missing"{tail}}}]"#
+        ))
+        .unwrap();
+    assert_eq!(disabled(&session), ["x", "x::b", "w::b", "Other`w::a"]);
+    assert!(!session.message_enabled("x", "a"));
+    assert!(session.message_enabled("y", "a"));
+    assert!(session.message_enabled("w", "a"));
+    assert!(!session.message_enabled("w", "b"));
+    session.restore_evaluation_rollback_snapshot(snapshot);
+    assert_eq!(disabled(&session), expected);
+    assert!(!session.asserts_enabled());
+    assert!(!session.message_enabled("w", "a"));
+}
+
 fn trace_list_nesting_shape(expr: &Expr) -> String {
     let Expr::Call { head, args } = expr else {
         return String::new();

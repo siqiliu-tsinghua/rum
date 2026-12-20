@@ -492,14 +492,40 @@ fn is_path_symbol_expr(expr: &Expr) -> bool {
 }
 
 fn normalize_context_list(contexts: Vec<String>) -> Vec<String> {
+    const INDEX_THRESHOLD: usize = 14;
+    let mut contexts = contexts.into_iter().map(normalize_context_name);
     let mut normalized = Vec::new();
-    for context in contexts {
-        let context = normalize_context_name(context);
-        if !normalized.iter().any(|existing| existing == &context) {
-            normalized.push(context);
+
+    while let Some(context) = contexts.next() {
+        if normalized.contains(&context) {
+            continue;
+        }
+        normalized.push(context);
+        // Repeated names keep the scan cheap, and a short tail cannot repay indexing.
+        if normalized.len() > INDEX_THRESHOLD && contexts.len() > INDEX_THRESHOLD {
+            extend_unique_contexts(&mut normalized, contexts);
+            break;
         }
     }
     normalized
+}
+
+// Keep the set and its temporary buffers out of the linear scan's frame.
+#[inline(never)]
+fn extend_unique_contexts(normalized: &mut Vec<String>, remaining: impl Iterator<Item = String>) {
+    // Borrow names for membership, then move the first occurrences in input order.
+    let remaining: Vec<_> = remaining.collect();
+    let mut seen = std::collections::HashSet::with_capacity(normalized.len() + remaining.len());
+    seen.extend(normalized.iter().map(String::as_str));
+    let fresh: Vec<_> = remaining
+        .iter()
+        .map(|name| seen.insert(name.as_str()))
+        .collect();
+    for (context, first) in remaining.into_iter().zip(fresh) {
+        if first {
+            normalized.push(context);
+        }
+    }
 }
 
 fn list_expr_args(expr: &Expr) -> Option<&[Expr]> {
