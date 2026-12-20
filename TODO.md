@@ -1045,6 +1045,49 @@ release notes are in `CHANGELOG.md`.
   `.temp/vm-perf/cg/pvm31-final-*`, `.temp/vm-perf/pvm31/`,
   `.temp/vm-perf/logs/pvm31-*`.
 
+- 2026-12-20: PVM32 exact-MatchQ cursor-turn joins landed (pi draft; 4
+  source/test files incl. 8 new tests): `exact.rs` adds `stack_limits`,
+  `join_next` and `issue_operand`; Start/Prepare issue subject/pattern after
+  one shared guest poll (plain-head revocation moved to Prepare, `unobserved`
+  rechecked); MatchPrepared returns the Boolean directly only with empty
+  work, exact base slot and unchanged recursion/native stack limits;
+  monitors, repr profile, test turns/observers and changed limits keep
+  ordinary turns; pending work or answer restored before stop. Tests: 5
+  `exact/turns.rs` + 3 integration tests, pi's 9 mutants, director's
+  independent 120 focused + runtime 1,764/0/7 + 22 doc and 3 mutants (poll,
+  stack limits, unobserved) red then restored. Pins: ownership
+  UnknownConstruct 10,084->10,085 (attributes +1, captures 10 coordinate
+  shifts, macros 8); C4 bodies 245->248, RET002 3305->3323; typed-slot/LP01
+  unchanged.
+  Gate PVM32 (1 h 05 min 38 s): format, workspace 4,789/0/67 (74 targets, 9
+  native ZeroMQ, 8 new tests, D3 name review clean, oracle 532/0/0), shape
+  98/0 + slots 11/0/1 + std 67/0 both configs, post_oracle 532/532 both hash
+  configs with LP01 858/858 five modes, warnings empty. Image sha
+  `e63f8ea068c0258129494ab86c4d7738d765025868a235229ec16b4d1a341e36`
+  14,827,832 B (+256 B), `.text`
+  `a765481e7c4cd90f14700557184af541f73f15515edd6a1984bb890c5c43f018`
+  9,661,456 B (+1,104 B), `.rodata`
+  `ced1f91af1e82840ebd6c2c99d228b0aba100c30d1a43359165ee234823bf7f7`
+  393,572 B (+56 B). Paired Callgrind PVM31->PVM32: matcher-single-tiny
+  official 165,683,720->155,857,935 Ir (-5.930%; code -9.688M); matched
+  repeat -5.894% (second -5.566%; code -9.688M both); vs fresh matched
+  walkerbase 159,050,994: -2.041%/-1.749% (PVM31 +4.09%/+4.04%). All 21
+  matched controls code-neutral/negative (largest deterministic savings in
+  Machine::run self: subvalue-guarded -494k, upvalue -452k, default -392k;
+  positive totals allocator-only, max official module-retained +1.323% all
+  alloc). Parent-positive 16-label union paired Ir code <=0 except
+  table-iterator +1,294 (+0.006%); every positive total allocator-only;
+  +1,104 B .text shifts +0x450/+0x210/+0x530. Walker panel all-label medians
+  -26.42/-24.59/-27.20%; target persistent -4.447% (0/12 slower), leaving
+  positive persistent 2: table-iterator-pair-list +3.56% (Ir -4.74% vs
+  walker, layout), module-retained +0.12% (GC/allocator noise). Parent panel
+  target -7.03% (repeat -6.56%; all-label -0.24%/+0.01%). Ledger audit:
+  1,335 rows, 1,303 raw paths, 1,303 intact, 32 historical overwritten, 0
+  missing, 0 mismatch. Records: `.temp/vm-perf/pvm-gate32/`,
+  `.temp/vm-perf/panel/pvm32-r*`, `.temp/vm-perf/panel/pvm32-parent-r*`,
+  `.temp/vm-perf/panel/pvm32-parent2-r*`, `.temp/vm-perf/cg/pvm32-final-*`,
+  `.temp/vm-perf/pvm32/`, `.temp/vm-perf/logs/pvm32-*`.
+
 ## Active line — suspension VM, route B (ruled 2026-12-01)
 
 - Staged plan `docs/dev/suspension-vm-staged-plan-2026-12-02.md`; Layer C and
