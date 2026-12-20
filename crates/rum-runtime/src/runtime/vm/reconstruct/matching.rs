@@ -132,7 +132,8 @@ impl Reconstruction {
                         return Ok(());
                     }
                     if !args.iter().all(|arg| matches!(arg, MatcherArg::Single(_))) {
-                        self.argument(super::arguments::Argument::Ordered(args, parts));
+                        self.work
+                            .push(Work::Match(super::arguments::ordered(args, parts)));
                         self.work
                             .push(Work::Match(Test::Node(*head, candidate_head)));
                         return Ok(());
@@ -201,8 +202,16 @@ pub(super) fn visit_arg(arg: &MatcherArg, v: &mut dyn FrameRootVisitor) {
 }
 
 pub(super) fn visit_args(args: &Vec<MatcherArg>, v: &mut dyn FrameRootVisitor) {
-    v.visit_vm_capacity(args.capacity(), size_of::<MatcherArg>());
-    visit_parts(args.iter().map(Part::Argument).collect(), v);
+    visit_arg_storage(args.iter(), args.capacity(), v);
+}
+
+pub(super) fn visit_arg_storage<'a>(
+    args: impl Iterator<Item = &'a MatcherArg>,
+    capacity: usize,
+    v: &mut dyn FrameRootVisitor,
+) {
+    v.visit_vm_capacity(capacity, size_of::<MatcherArg>());
+    visit_parts(args.map(Part::Argument).collect(), v);
 }
 
 enum Part<'a> {

@@ -11,8 +11,8 @@ enum Phase {
     Prepared,
     Candidate(Expr, usize, usize),
     Matched(Expr, usize, usize),
-    Select(usize, usize),
-    Guard(usize, usize),
+    Select(usize, usize, PathClaims),
+    Guard(usize, usize, PathClaims),
 }
 
 #[derive(rum_derive::FrameRootTrace)]
@@ -107,9 +107,8 @@ impl Part {
                     if !self.guarded {
                         return Ok(Step::Done(self.tree));
                     }
-                    self.targets
-                        .retain(|t| t.state == GuardedReplacePartTargetState::PendingGuard);
-                    self.phase = Phase::Select(self.targets.len(), 0);
+                    let claims = prepare_guarded_selection(&mut self.targets);
+                    self.phase = Phase::Select(self.targets.len(), 0, claims);
                     return Ok(Step::Continue(self));
                 };
                 match rule.position_specs.get(self.spec) {
@@ -212,35 +211,32 @@ impl Part {
                 }
                 self.phase = Phase::Candidate(pattern, i + 1, end);
             }
-            Phase::Select(0, _) => {
+            Phase::Select(0, _, _) => {
                 let plan = build_guarded_replace_plan_from_targets(self.targets, &self.rules);
                 return s.apply_replace_plan_owned(self.tree, plan).map(Step::Done);
             }
-            Phase::Select(remaining, guard) => {
+            Phase::Select(remaining, guard, mut claims) => {
                 let i = remaining - 1;
                 let target = &self.targets[i];
-                if guard == 0
-                    && self.targets[remaining..].iter().any(|t| {
-                        t.state == GuardedReplacePartTargetState::Accepted && t.path == target.path
-                    })
-                {
+                if guard == 0 && path_claimed(&claims, &self.targets, i) {
                     self.targets[i].state = GuardedReplacePartTargetState::Inactive;
-                    self.phase = Phase::Select(i, 0);
+                    self.phase = Phase::Select(i, 0, claims);
                 } else if let Some(expr) = self.rules[target.rule_index].guards.get(guard) {
                     let expr = substitute_bindings(expr, &target.bindings);
-                    self.phase = Phase::Guard(remaining, guard);
+                    self.phase = Phase::Guard(remaining, guard, claims);
                     return Ok(Step::Guard(expr, target.option_scope.clone(), self));
                 } else {
+                    claim_path(&mut claims, i);
                     self.targets[i].state = GuardedReplacePartTargetState::Accepted;
-                    self.phase = Phase::Select(i, 0);
+                    self.phase = Phase::Select(i, 0, claims);
                 }
             }
-            Phase::Guard(rem, i) => {
+            Phase::Guard(rem, i, claims) => {
                 if is_system_symbol_name(&answer.ok_or_else(missing)?, "True") {
-                    self.phase = Phase::Select(rem, i + 1);
+                    self.phase = Phase::Select(rem, i + 1, claims);
                 } else {
                     self.targets[rem - 1].state = GuardedReplacePartTargetState::Inactive;
-                    self.phase = Phase::Select(rem - 1, 0);
+                    self.phase = Phase::Select(rem - 1, 0, claims);
                 }
             }
         }
@@ -250,6 +246,12 @@ impl Part {
     pub(in crate::runtime) fn visit_capacity(&self, v: &mut dyn FrameRootVisitor) {
         v.visit_vm_capacity(1, size_of::<Self>());
         v.visit_vm_capacity(self.rules.capacity(), size_of::<ReplacePartRule>());
+        if let Phase::Select(_, _, Some(claims)) | Phase::Guard(_, _, Some(claims)) = &self.phase {
+            let (slots, claimed) = claims.as_ref();
+            v.visit_vm_capacity(1, std::mem::size_of_val(claims.as_ref()));
+            v.visit_vm_capacity(slots.capacity(), size_of::<usize>());
+            v.visit_vm_capacity(claimed.capacity(), size_of::<bool>());
+        }
         v.visit_vm_capacity(
             self.targets.capacity(),
             size_of::<GuardedReplacePartTarget>(),
@@ -278,3 +280,6 @@ impl Part {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

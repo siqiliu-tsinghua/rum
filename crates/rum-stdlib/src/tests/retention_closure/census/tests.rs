@@ -1037,10 +1037,13 @@ fn vm_reconstruction_and_comparison_retention_edges_are_inventoried() {
     // 2026-12-20: PVM32's exact-match cursor joins add exact.rs stack_limits,
     // join_next and issue_operand and rework advance_turn/start/prepare:
     // body +3, RET002 +18.
-    assert_eq!(bodies, 248);
+    // 2026-12-20: Wave 2's ordered matcher adds arguments.rs::suffix and
+    // matching.rs::visit_arg_storage in vm/reconstruct/ (body +2, RET001 +1,
+    // RET002 +15).
+    assert_eq!(bodies, 250);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 45), (Kind::RET002, 3323), (Kind::RET003, 92)])
+        BTreeMap::from([(Kind::RET001, 46), (Kind::RET002, 3338), (Kind::RET003, 92)])
     );
     // The inherent-method census stops at trait dispatch. Discover the
     // implementations that a saved cursor and its ordered batch plan can call.

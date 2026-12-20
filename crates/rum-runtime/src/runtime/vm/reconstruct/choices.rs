@@ -54,7 +54,10 @@ impl Branches {
                     None
                 };
                 let mut tests = sequence_tests(&plan.spec, &plan.parts[..len]);
-                tests.push(ordered(plan.rest.clone(), &plan.parts[len..]));
+                tests.push(ordered(
+                    plan.rest.clone(),
+                    plan.parts[len..].to_vec().into(),
+                ));
                 Some(tests)
             }
         }
@@ -111,9 +114,10 @@ impl Test {
             Self::Argument(arg) => {
                 v.visit_vm_capacity(1, size_of::<Argument>());
                 match arg.as_ref() {
-                    Argument::Ordered(args, _) | Argument::Attributed(_, args, _) => {
-                        visit_args(args, v)
+                    Argument::Ordered(args, ..) => {
+                        matching::visit_arg_storage(args.iter(), args.capacity(), v)
                     }
+                    Argument::Attributed(_, args, _) => visit_args(args, v),
                     Argument::Keys(entries, candidates) => {
                         v.visit_vm_capacity(
                             entries.capacity(),

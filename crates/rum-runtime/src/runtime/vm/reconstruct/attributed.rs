@@ -15,11 +15,15 @@ pub(super) struct Head {
 
 impl Head {
     pub(super) fn rest(&self, patterns: Vec<MatcherArg>, parts: SharedArgs) -> Test {
-        Test::Argument(Box::new(if self.orderless || self.flat.is_some() {
-            Argument::Attributed(self.clone(), patterns, parts)
+        if self.orderless || self.flat.is_some() {
+            Test::Argument(Box::new(Argument::Attributed(
+                self.clone(),
+                patterns,
+                parts,
+            )))
         } else {
-            Argument::Ordered(patterns, parts)
-        }))
+            super::arguments::ordered(patterns, parts)
+        }
     }
 
     /// Match just the selected values. In particular, an orderless optional

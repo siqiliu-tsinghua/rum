@@ -269,3 +269,143 @@ fn replacepart_suspended_guard_keeps_only_its_own_option_scope() {
         "OptionValue[pick]"
     );
 }
+
+#[test]
+fn replacepart_last_matching_spec_owns_the_binding_and_one_guard_attempt() {
+    let mut s = session_with_test_control_builtins();
+    let result = s
+        .eval_request(
+            r#"log=0; note[x_] := (log=10*log+x; True);
+           {ReplacePart[{a,b,c}, {
+              {i_} :> (early[i] /; note[i]),
+              {{1},{j_},{-1},{2}} :> (late[j] /; (note[9]; MatchQ[j,1]))
+           }],log}"#,
+        )
+        .unwrap();
+    // The pattern supersedes exact 1. Exact -1 and 2 supersede their
+    // pattern matches, so neither of their guards has a binding for j.
+    assert_eq!(
+        result.value.to_string(),
+        "List[List[late[1], early[2], early[3]], 99932]"
+    );
+    assert!(result.messages.is_empty());
+}
+
+#[test]
+fn replacepart_claims_only_equal_paths_before_resolving_parent_conflicts() {
+    let mut s = session_with_test_control_builtins();
+    for (heads, expected) in [
+        ("True", "List[f[parent, p[c]], 4321]"),
+        ("False", "List[f[parent, h[c]], 421]"),
+    ] {
+        let source = r#"log=0; note[x_] := (log=10*log+x; True);
+           {ReplacePart[f[g[a,b],h[c]], {
+              {1,-1} :> (x /; note[1]),
+              {1} :> (parent /; note[2]),
+              {2,0} :> (p /; note[3]),
+              {1,2} :> (bad /; (note[4]; False))}, Heads->MODE],log}"#
+            .replace("MODE", heads);
+        let result = s.eval_request(&source).unwrap();
+        assert_eq!(result.value.to_string(), expected);
+        assert!(result.messages.is_empty());
+    }
+}
+
+#[test]
+fn replacepart_suspended_matches_and_guard_chains_preserve_claims_and_fallback() {
+    check_guard_resume("");
+}
+
+#[test]
+fn indexed_replacepart_contests_preserve_claims_across_resume_and_cancel() {
+    // Eight earlier rules add at least 16 targets. Each position already has
+    // an accepting rule, so no guard in this prefix should ever run.
+    let earlier = r#"Span[All] :> (wrong /; InputString["unexpected"]),"#.repeat(8);
+    check_guard_resume(&earlier);
+    check_guard_cancellation(&earlier);
+}
+
+fn check_guard_resume(earlier: &str) {
+    let mut s = session_with_test_control_builtins();
+    s.resource_limits.eval_memory_limit = Some(usize::MAX);
+    let source = r#"log=0; note[x_] := (log=10*log+x; True);
+           probe[x_] := MatchQ[InputString["position"],"ok"];
+           {ReplacePart[{a,b,c}, {
+             EARLIER
+             {i_} :> (early[i] /; note[i]),
+             {{-1},{j_?probe}} :> Condition[Condition[late[j],note[j]],
+                MatchQ[InputString["guard"],"yes"]]
+           }],log}"#
+        .replace("EARLIER", earlier);
+    let mut result = s.eval_request(&source);
+    for (prompt, answer) in [
+        ("position", "ok"),
+        ("position", "ok"),
+        ("position", "ok"),
+        ("guard", "yes"),
+        ("guard", "no"),
+        ("guard", "yes"),
+    ] {
+        let failure = result.unwrap_err();
+        assert_eq!(
+            failure.error,
+            SessionRequestError::InputRequired {
+                request: RuntimeInputRequest::new(prompt),
+            }
+        );
+        s.assert_maintained_memory_accounting();
+        result = s.resume_eval_request_with_input(answer);
+    }
+    let done = result.unwrap();
+    assert_eq!(
+        done.value.to_string(),
+        "List[List[late[1], early[2], late[3]], 3212]"
+    );
+    assert!(done.messages.is_empty());
+    assert!(s.pending_input_request().is_none());
+    assert_eq!(s.engine.active_bytes(), 0);
+    s.assert_maintained_memory_accounting();
+}
+
+#[test]
+fn cancelling_a_guarded_replacepart_discards_the_partially_claimed_plan() {
+    check_guard_cancellation("");
+}
+
+fn check_guard_cancellation(earlier: &str) {
+    let mut s = session_with_test_control_builtins();
+    s.resource_limits.eval_memory_limit = Some(usize::MAX);
+    s.eval_request("original={a,b}; runs=0; scope=outer")
+        .unwrap();
+    let accepted = s.accept_cancellable_request().unwrap();
+    let cancel = accepted.cancel_handle();
+    let source = r#"Block[{scope=inner}, original=ReplacePart[original,{
+            EARLIER
+            Span[All] :> (fallback /; True),
+            1 :> (x /; (runs=runs+1; MatchQ[InputString["guard"],"yes"])),
+            2 :> (y /; True)}]]"#
+        .replace("EARLIER", earlier);
+    let failure = s.eval_accepted_request(accepted, &source).unwrap_err();
+    assert_eq!(
+        failure.error,
+        SessionRequestError::InputRequired {
+            request: RuntimeInputRequest::new("guard"),
+        }
+    );
+    s.assert_maintained_memory_accounting();
+    cancel.cancel();
+    let stopped = s.resume_eval_request_with_input("yes").unwrap();
+    assert_eq!(stopped.termination, Some(EvalTerminationReason::Cancelled));
+    assert!(s.pending_input_request().is_none());
+    assert_eq!(s.engine.active_bytes(), 0);
+    s.assert_maintained_memory_accounting();
+    // The guard's completed assignment survives. Block unwinds and the
+    // unfinished assignment to original never publishes a partial plan.
+    let next = s
+        .eval_request("{original,runs,scope,ReplacePart[original,Span[All]:>(z /; True)]}")
+        .unwrap();
+    assert_eq!(
+        next.value.to_string(),
+        "List[List[a, b], 1, outer, List[z, z]]"
+    );
+}

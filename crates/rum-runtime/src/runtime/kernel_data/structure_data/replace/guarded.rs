@@ -4,6 +4,7 @@ use resume_frames::*;
 use super::guarded_plan::{
     activate_guarded_replace_part_pattern_target, append_guarded_replace_part_exact_targets,
     append_guarded_replace_part_pattern_candidates, build_guarded_replace_plan_from_targets,
+    claim_path, deduplicate_pending_targets, path_claimed, prepare_guarded_selection,
 };
 use super::plan::{
     replace_part_pattern_includes_heads, replace_part_position_expr,
@@ -57,12 +58,7 @@ impl Session {
     ) -> Result<Expr, EvalError> {
         loop {
             let Some(rule) = rules.get(rule_index) else {
-                targets
-                    .retain(|target| target.state == GuardedReplacePartTargetState::PendingGuard);
-                let remaining = targets.len();
-                return self.select_guarded_replace_part_targets_owned(
-                    expr, rules, targets, remaining, None,
-                );
+                return self.select_guarded_replace_part_targets_owned(expr, rules, targets);
             };
 
             let Some(position_spec) = rule.position_specs.get(position_spec_index).cloned() else {
@@ -94,6 +90,8 @@ impl Session {
                             pattern,
                         ),
                         Err(EvalError::InputRequired { request }) => {
+                            // The frozen overlay continues deduplication incrementally.
+                            deduplicate_pending_targets(&mut targets, |_| {});
                             let state = SuspendedGuardedReplacePartPlanning {
                                 expr,
                                 rules: FrozenReplaceSequence::freeze(rules),
@@ -189,6 +187,7 @@ impl Session {
             match match_result {
                 Ok(outcome) => pending = Some(outcome),
                 Err(EvalError::InputRequired { request }) => {
+                    deduplicate_pending_targets(&mut targets, |_| {});
                     let state = SuspendedGuardedReplacePartPatternMatch {
                         planning: SuspendedGuardedReplacePartPlanning {
                             expr,
@@ -214,9 +213,10 @@ impl Session {
         expr: Expr,
         rules: Vec<ReplacePartRule>,
         mut targets: Vec<GuardedReplacePartTarget>,
-        mut remaining: usize,
-        mut pending: Option<CompiledMatchOutcome>,
     ) -> Result<Expr, EvalError> {
+        let mut claims = prepare_guarded_selection(&mut targets);
+        let mut remaining = targets.len();
+        let mut pending: Option<CompiledMatchOutcome> = None;
         // Later rules have priority at a contested position. Walking the
         // rule-major target vector backward lets an accepting later rule claim
         // the position before any earlier guard at that position is run. A
@@ -227,6 +227,7 @@ impl Session {
             if let Some(outcome) = pending.take() {
                 let index = remaining - 1;
                 targets[index].state = if outcome.matched {
+                    claim_path(&mut claims, index);
                     GuardedReplacePartTargetState::Accepted
                 } else {
                     GuardedReplacePartTargetState::Inactive
@@ -241,11 +242,7 @@ impl Session {
             }
 
             let index = remaining - 1;
-            let claimed_by_later_rule = targets[index + 1..].iter().any(|later| {
-                later.state == GuardedReplacePartTargetState::Accepted
-                    && later.path == targets[index].path
-            });
-            if claimed_by_later_rule {
+            if path_claimed(&claims, &targets, index) {
                 targets[index].state = GuardedReplacePartTargetState::Inactive;
                 remaining -= 1;
                 continue;
@@ -254,6 +251,7 @@ impl Session {
             let target = &targets[index];
             let rule = &rules[target.rule_index];
             if rule.guards.is_empty() {
+                claim_path(&mut claims, index);
                 targets[index].state = GuardedReplacePartTargetState::Accepted;
                 remaining -= 1;
                 continue;

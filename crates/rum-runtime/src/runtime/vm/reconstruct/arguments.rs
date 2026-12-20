@@ -3,10 +3,13 @@
 use super::attributed::Head;
 use super::matching::Test;
 use super::*;
+use std::collections::VecDeque;
 
 #[derive(Clone, FrameRootTrace)]
 pub(super) enum Argument {
-    Ordered(Vec<MatcherArg>, SharedArgs),
+    // Consume one pattern per turn. The input stays shared until the next
+    // branching argument needs a standalone suffix.
+    Ordered(VecDeque<MatcherArg>, SharedArgs, usize),
     Attributed(super::attributed::Head, Vec<MatcherArg>, SharedArgs),
     Keys(
         Vec<(MatcherNode, MatcherNode, bool)>,
@@ -92,27 +95,32 @@ impl Reconstruction {
                 }
                 self.choices(choices);
             }
-            Argument::Ordered(mut patterns, parts) => {
-                if patterns.is_empty() {
-                    self.matched = parts.is_empty();
+            Argument::Ordered(mut patterns, parts, start) => {
+                let Some(first) = patterns.pop_front() else {
+                    self.matched = start == parts.len();
                     return Ok(());
-                }
-                let first = patterns.remove(0);
+                };
                 match first {
                     MatcherArg::Single(node) => {
-                        if let Some((first, rest)) = parts.split_first() {
-                            self.argument(Argument::Ordered(patterns, rest.to_vec().into()));
-                            self.work.push(Work::Match(Test::Node(node, first.clone())));
+                        if let Some(value) = parts.get(start).cloned() {
+                            self.argument(Argument::Ordered(patterns, parts, start + 1));
+                            self.work.push(Work::Match(Test::Node(node, value)));
                         } else {
                             self.matched = false;
                         }
                     }
                     MatcherArg::Optional(optional) => {
-                        self.optional(Head::default(), optional, patterns, parts);
+                        self.optional(
+                            Head::default(),
+                            optional,
+                            patterns.into(),
+                            suffix(parts, start),
+                        );
                     }
                     MatcherArg::Sequence(spec) => {
+                        let patterns = Vec::from(patterns);
                         let remaining = min_required_matcher_arg_count(&patterns);
-                        let max = parts
+                        let max = parts[start..]
                             .len()
                             .checked_sub(remaining)
                             .map(|n| n.min(spec.max_len.unwrap_or(n)));
@@ -120,13 +128,15 @@ impl Reconstruction {
                             self.matched = false;
                             return Ok(());
                         };
-                        let branches = Branches::lengths(spec, patterns, parts, max);
+                        let branches = Branches::lengths(spec, patterns, suffix(parts, start), max);
                         self.try_choice(branches, self.bindings.clone());
                     }
-                    MatcherArg::PatternSequenceGroup(mut group)
-                    | MatcherArg::OrderlessPatternSequenceGroup(mut group) => {
-                        group.extend(patterns);
-                        self.argument(Argument::Ordered(group, parts));
+                    MatcherArg::PatternSequenceGroup(group)
+                    | MatcherArg::OrderlessPatternSequenceGroup(group) => {
+                        for arg in group.into_iter().rev() {
+                            patterns.push_front(arg);
+                        }
+                        self.argument(Argument::Ordered(patterns, parts, start));
                     }
                 }
             }
@@ -140,11 +150,16 @@ impl Reconstruction {
     }
 }
 
-pub(super) fn ordered(patterns: Vec<MatcherArg>, values: &[Expr]) -> Test {
-    Test::Argument(Box::new(Argument::Ordered(
-        patterns,
-        values.to_vec().into(),
-    )))
+fn suffix(parts: SharedArgs, start: usize) -> SharedArgs {
+    if start == 0 {
+        parts
+    } else {
+        parts[start..].to_vec().into()
+    }
+}
+
+pub(super) fn ordered(patterns: Vec<MatcherArg>, parts: SharedArgs) -> Test {
+    Test::Argument(Box::new(Argument::Ordered(patterns.into(), parts, 0)))
 }
 
 pub(super) fn sequence_tests(spec: &CompiledSequencePattern, items: &[Expr]) -> Vec<Test> {
@@ -171,3 +186,6 @@ pub(super) fn sequence_tests(spec: &CompiledSequencePattern, items: &[Expr]) -> 
     }
     actions
 }
+
+#[cfg(test)]
+mod tests;
