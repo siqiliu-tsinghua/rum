@@ -1,5 +1,5 @@
 use super::*;
-use rum_core::SharedArgs;
+use std::borrow::Cow;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum FlattenDepth {
@@ -308,50 +308,85 @@ fn complete_level_groups(mut groups: Vec<Vec<usize>>, depth: usize) -> Vec<Vec<u
 }
 
 fn flatten_by_level_groups(expr: &Expr, target_head: &Expr, groups: Vec<Vec<usize>>) -> Expr {
-    if groups.is_empty() {
-        return expr.clone();
-    }
-
     let Expr::Call { head, .. } = expr else {
         return expr.clone();
     };
-    let depth = groups.iter().flatten().copied().max().unwrap_or(0);
-    let mut records = Vec::new();
-    collect_flatten_level_records(expr, target_head, depth, &mut Vec::new(), &mut records);
-
-    if records.is_empty() {
-        return if is_identity_level_groups(&groups) {
-            expr.clone()
-        } else {
-            Expr::call(head.as_ref().clone(), Vec::new())
-        };
+    if is_identity_level_groups(&groups) {
+        // When no path reaches the requested depth, identity preserves the input.
+        return flatten_identity(expr, groups.len())
+            .unwrap_or(Cow::Borrowed(expr))
+            .into_owned();
     }
 
-    let keyed_records = records
-        .into_iter()
-        .map(|(path, value)| {
-            let keys = groups
-                .iter()
-                .map(|group| group.iter().map(|level| path[*level - 1]).collect())
-                .collect();
-            (keys, value)
-        })
-        .collect::<Vec<_>>();
-
-    build_flatten_group(head.as_ref(), &keyed_records, 0)
+    // Completed groups mention each level exactly once. Write each index in
+    // group order so every grouping key is a slice of one path per leaf.
+    let depth = groups.iter().map(Vec::len).sum();
+    let mut slots = vec![0; depth];
+    for (slot, level) in groups.iter().flatten().enumerate() {
+        slots[level - 1] = slot;
+    }
+    let mut records = Vec::new();
+    collect_flatten_level_records(expr, target_head, &slots, &mut vec![0; depth], &mut records);
+    build_flatten_group(head, records.iter().collect(), &groups, 0)
 }
 
-fn collect_flatten_level_records(
-    expr: &Expr,
-    target_head: &Expr,
-    remaining_depth: usize,
-    path: &mut Vec<usize>,
-    records: &mut Vec<(Vec<usize>, Expr)>,
-) {
-    if remaining_depth == 0 {
-        records.push((path.clone(), expr.clone()));
-        return;
+// The depth check guarantees matching heads down to the last grouped level.
+// Empty calls above the frontier contribute no records. Rebuild only ancestors
+// of those gaps and keep any empty calls at the frontier itself as values.
+fn flatten_identity(expr: &Expr, depth: usize) -> Option<Cow<'_, Expr>> {
+    if depth == 0 {
+        return Some(Cow::Borrowed(expr));
     }
+    let Expr::Call { head, args } = expr else {
+        return None;
+    };
+    if args.is_empty() {
+        return None;
+    }
+    if depth == 1 {
+        return Some(Cow::Borrowed(expr));
+    }
+    let mut rebuilt = None;
+    for (index, arg) in args.iter().enumerate() {
+        let child = flatten_identity(arg, depth - 1);
+        if rebuilt.is_none() && matches!(child, Some(Cow::Borrowed(_))) {
+            continue;
+        }
+        let children = rebuilt.get_or_insert_with(|| args[..index].to_vec());
+        children.extend(child.map(Cow::into_owned));
+    }
+    match rebuilt {
+        None => Some(Cow::Borrowed(expr)),
+        Some(children) if children.is_empty() => None,
+        Some(mut children) => {
+            // ByteCount charges capacity, including any growth past the copied prefix.
+            children.shrink_to_fit();
+            Some(Cow::Owned(Expr::call(head.as_ref().clone(), children)))
+        }
+    }
+}
+
+struct FlattenRecord<'a> {
+    key: Box<[usize]>,
+    value: &'a Expr,
+}
+
+fn collect_flatten_level_records<'a>(
+    expr: &'a Expr,
+    target_head: &Expr,
+    slots: &[usize],
+    path: &mut [usize],
+    records: &mut Vec<FlattenRecord<'a>>,
+) {
+    let Some((&slot, rest)) = slots.split_first() else {
+        #[cfg(test)]
+        tests::copied_indices(path.len());
+        records.push(FlattenRecord {
+            key: path.into(),
+            value: expr,
+        });
+        return;
+    };
 
     let Expr::Call { head, args } = expr else {
         return;
@@ -361,40 +396,49 @@ fn collect_flatten_level_records(
     }
 
     for (index, arg) in args.iter().enumerate() {
-        path.push(index + 1);
-        collect_flatten_level_records(arg, target_head, remaining_depth - 1, path, records);
-        path.pop();
+        path[slot] = index;
+        collect_flatten_level_records(arg, target_head, rest, path, records);
     }
 }
 
 fn build_flatten_group(
     head: &Expr,
-    records: &[(Vec<Vec<usize>>, Expr)],
-    group_index: usize,
+    records: Vec<&FlattenRecord<'_>>,
+    groups: &[Vec<usize>],
+    offset: usize,
 ) -> Expr {
-    if group_index >= records.first().map(|(keys, _)| keys.len()).unwrap_or(0) {
-        return records
-            .first()
-            .map(|(_, value)| value.clone())
-            .unwrap_or_else(|| Expr::call(head.clone(), Vec::new()));
+    let Some((first, others)) = records.split_first() else {
+        return Expr::call(head.clone(), Vec::new());
+    };
+    let Some((group, rest)) = groups.split_first() else {
+        return first.value.clone();
+    };
+
+    let end = offset + group.len();
+    // A single-child shell can pass its whole vector down unchanged.
+    if others
+        .iter()
+        .all(|record| record.key[offset..end] == first.key[offset..end])
+    {
+        return Expr::call(
+            head.clone(),
+            vec![build_flatten_group(head, records, rest, end)],
+        );
     }
 
-    let mut groups: BTreeMap<Vec<usize>, Vec<(Vec<Vec<usize>>, Expr)>> = BTreeMap::new();
-    for (keys, value) in records {
-        let key = keys[group_index].clone();
-        groups
-            .entry(key)
+    let mut buckets = BTreeMap::<_, Vec<_>>::new();
+    for record in records {
+        buckets
+            .entry(&record.key[offset..end])
             .or_default()
-            .push((keys.clone(), value.clone()));
+            .push(record);
     }
 
-    Expr::call(
-        head.clone(),
-        groups
-            .values()
-            .map(|values| build_flatten_group(head, values, group_index + 1))
-            .collect(),
-    )
+    let mut children = Vec::with_capacity(buckets.len());
+    for values in buckets.into_values() {
+        children.push(build_flatten_group(head, values, rest, end));
+    }
+    Expr::call(head.clone(), children)
 }
 
 fn is_identity_level_groups(groups: &[Vec<usize>]) -> bool {
@@ -403,3 +447,6 @@ fn is_identity_level_groups(groups: &[Vec<usize>]) -> bool {
         .enumerate()
         .all(|(index, group)| group.as_slice() == [index + 1])
 }
+
+#[cfg(test)]
+mod tests;

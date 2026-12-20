@@ -97,6 +97,10 @@ pub(in crate::strings::patterns) fn string_match_q(
     patterns: &[StringPattern],
     config: StringPatternMatchConfig,
 ) -> bool {
+    if let Some(result) = super::atoms::match_repeated_atom(haystack, patterns) {
+        return result;
+    }
+
     patterns.iter().any(|pattern| {
         if let Some(literal) = exact_literal_pattern(pattern, config) {
             return haystack == literal;

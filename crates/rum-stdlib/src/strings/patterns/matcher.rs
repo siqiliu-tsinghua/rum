@@ -1,11 +1,15 @@
 use super::*;
 
 mod api;
+mod atoms;
 mod engine;
 mod literal;
 mod reverse;
 mod split_trim;
 mod state_set;
+
+#[cfg(test)]
+mod atom_tests;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct StringPatternMatchState {

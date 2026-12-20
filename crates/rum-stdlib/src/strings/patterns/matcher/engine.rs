@@ -123,6 +123,8 @@ fn pattern_match_end_positions(
     start: usize,
     config: StringPatternMatchConfig,
 ) -> Vec<usize> {
+    #[cfg(test)]
+    super::atom_tests::note_enumeration();
     if start > chars.len() {
         return Vec::new();
     }
@@ -530,7 +532,7 @@ fn word_boundary_match_end_positions(chars: &[char], start: usize) -> Vec<usize>
         .collect()
 }
 
-fn is_string_word_character(ch: char) -> bool {
+pub(super) fn is_string_word_character(ch: char) -> bool {
     ch.is_alphabetic() || ch.is_ascii_digit() || ch == '_'
 }
 

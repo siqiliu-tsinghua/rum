@@ -2163,7 +2163,7 @@ UnknownConstruct	crates/rum-stdlib/src/strings/patterns.rs	160	1	unresolved attr
 UnknownConstruct	crates/rum-stdlib/src/strings/patterns.rs	166	1	unresolved attribute/expansion derive (Clone , Debug , PartialEq , Eq , FrameRootTrace)
 UnknownConstruct	crates/rum-stdlib/src/strings/patterns.rs	172	1	unresolved attribute/expansion derive (Clone , Debug , PartialEq , Eq)
 UnknownConstruct	crates/rum-stdlib/src/strings/patterns.rs	178	1	unresolved attribute/expansion derive (Clone , Debug , PartialEq , Eq)
-UnknownConstruct	crates/rum-stdlib/src/strings/patterns/matcher.rs	10	1	unresolved attribute/expansion derive (Clone , Debug , PartialEq , Eq)
+UnknownConstruct	crates/rum-stdlib/src/strings/patterns/matcher.rs	14	1	unresolved attribute/expansion derive (Clone , Debug , PartialEq , Eq)
 UnknownConstruct	crates/rum-stdlib/src/strings/patterns/parts.rs	4	1	unresolved attribute/expansion derive (Clone , Copy , Debug , PartialEq , Eq)
 UnknownConstruct	crates/rum-stdlib/src/strings/patterns/regex.rs	5	1	unresolved attribute/expansion derive (Clone , Debug , PartialEq , Eq , FrameRootTrace)
 UnknownConstruct	crates/rum-stdlib/src/strings/patterns/regex.rs	10	1	unresolved attribute/expansion derive (Clone , Debug , PartialEq , Eq , FrameRootTrace)

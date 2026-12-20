@@ -173,6 +173,9 @@ pub(super) fn trim_string_patterns(chars: &[char], patterns: &[StringPattern]) -
         if let Some(literal) = exact_literal_pattern(pattern, StringPatternMatchConfig::default()) {
             return trim_literal(chars, literal);
         }
+        if let Some(trimmed) = super::atoms::trim_atom(chars, pattern) {
+            return trimmed.iter().collect();
+        }
     }
 
     if patterns.iter().all(|pattern| {
