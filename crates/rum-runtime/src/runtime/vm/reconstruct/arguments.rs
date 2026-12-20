@@ -11,11 +11,6 @@ pub(super) enum Argument {
     // branching argument needs a standalone suffix.
     Ordered(VecDeque<MatcherArg>, SharedArgs, usize),
     Attributed(super::attributed::Head, Vec<MatcherArg>, SharedArgs),
-    Keys(
-        Vec<(MatcherNode, MatcherNode, bool)>,
-        Vec<AssociationEntryForm>,
-    ),
-
     Retry(Branches, SymbolExprMap),
     Except(MatcherNode, Expr, SymbolExprMap),
     Optional(Head, CompiledOptionalPattern),
@@ -74,27 +69,6 @@ impl Reconstruction {
             }
             _ if !self.matched => (),
             Argument::Attributed(head, patterns, parts) => self.attributed(head, patterns, parts),
-            Argument::Keys(mut entries, candidates) => {
-                if entries.is_empty() {
-                    return Ok(());
-                }
-                let (key, value, delayed) = entries.remove(0);
-                let mut choices = Vec::new();
-                for (i, pair) in candidates
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, e)| e.delayed == delayed)
-                {
-                    let mut rest = candidates.clone();
-                    rest.remove(i);
-                    choices.push(vec![
-                        Test::Node(key.clone(), pair.key.clone()),
-                        Test::Node(value.clone(), pair.value.clone()),
-                        Test::Argument(Box::new(Argument::Keys(entries.clone(), rest))),
-                    ]);
-                }
-                self.choices(choices);
-            }
             Argument::Ordered(mut patterns, parts, start) => {
                 let Some(first) = patterns.pop_front() else {
                     self.matched = start == parts.len();

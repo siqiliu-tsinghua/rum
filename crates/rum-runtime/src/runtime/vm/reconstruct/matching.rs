@@ -1,3 +1,4 @@
+use super::keys::Keys;
 use super::*;
 
 #[derive(Clone, rum_derive::FrameRootTrace)]
@@ -14,6 +15,9 @@ pub(super) enum Test {
     Answer(usize),
     ArityMismatch,
     Argument(Box<super::arguments::Argument>),
+    // Even the empty key suffix consumes one guest turn.
+    Keys(Option<Keys>),
+    KeyRetry(Keys),
 }
 
 impl Reconstruction {
@@ -37,6 +41,9 @@ impl Reconstruction {
     ) -> Result<(), EvalError> {
         match test {
             Test::Argument(arg) => return self.run_argument(s, *arg, values),
+            Test::Keys(Some(keys)) => self.key_entry(keys),
+            Test::Keys(None) => (),
+            Test::KeyRetry(keys) => self.retry_key(keys),
             Test::Restore(saved) => self.bindings = saved,
             _ if !self.matched => return Ok(()),
             Test::Item(matcher, value) => {
@@ -167,9 +174,9 @@ impl Reconstruction {
                 }
                 MatcherNode::KeyValuePattern(entries) => {
                     match keyed_entry_forms_from_expr(&value) {
-                        Some(values) => {
-                            self.argument(super::arguments::Argument::Keys(entries, values))
-                        }
+                        Some(values) => self
+                            .work
+                            .push(Work::Match(Test::Keys(Some(Keys::new(entries, values))))),
                         None => self.matched = false,
                     }
                 }

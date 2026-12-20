@@ -111,6 +111,7 @@ impl Test {
                 scope.explicit().capacity(),
                 size_of::<crate::runtime::options::SymbolOptionEntry>(),
             ),
+            Self::Keys(Some(keys)) | Self::KeyRetry(keys) => keys.visit_capacity(v),
             Self::Argument(arg) => {
                 v.visit_vm_capacity(1, size_of::<Argument>());
                 match arg.as_ref() {
@@ -118,20 +119,6 @@ impl Test {
                         matching::visit_arg_storage(args.iter(), args.capacity(), v)
                     }
                     Argument::Attributed(_, args, _) => visit_args(args, v),
-                    Argument::Keys(entries, candidates) => {
-                        v.visit_vm_capacity(
-                            entries.capacity(),
-                            size_of::<(MatcherNode, MatcherNode, bool)>(),
-                        );
-                        v.visit_vm_capacity(
-                            candidates.capacity(),
-                            size_of::<AssociationEntryForm>(),
-                        );
-                        for (key, value, _) in entries {
-                            visit_capacity(key, v);
-                            visit_capacity(value, v);
-                        }
-                    }
                     Argument::Retry(branches, saved) => {
                         v.visit_vm_capacity(saved.capacity(), size_of::<(Symbol, Expr)>());
                         branches.visit_capacity(v);
@@ -150,7 +137,8 @@ impl Test {
                     }
                 }
             }
-            Self::Bind(_, _)
+            Self::Keys(None)
+            | Self::Bind(_, _)
             | Self::Guard(_)
             | Self::DefaultGuard(_)
             | Self::MatchLimit

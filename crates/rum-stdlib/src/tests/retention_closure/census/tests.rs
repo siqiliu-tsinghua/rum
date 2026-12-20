@@ -1040,10 +1040,14 @@ fn vm_reconstruction_and_comparison_retention_edges_are_inventoried() {
     // 2026-12-20: Wave 2's ordered matcher adds arguments.rs::suffix and
     // matching.rs::visit_arg_storage in vm/reconstruct/ (body +2, RET001 +1,
     // RET002 +15).
-    assert_eq!(bodies, 250);
+    // 2026-12-20: Wave 3's KeyValuePattern cursor adds nine bodies in
+    // vm/reconstruct/keys.rs and two collection helpers in all_matches.rs.
+    // The trail and bitmap replace the eager choices vector and its per-rule
+    // vec! (body +11, RET001 +1, RET002 +96, RET003 -1).
+    assert_eq!(bodies, 261);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 46), (Kind::RET002, 3338), (Kind::RET003, 92)])
+        BTreeMap::from([(Kind::RET001, 47), (Kind::RET002, 3434), (Kind::RET003, 91)])
     );
     // The inherent-method census stops at trait dispatch. Discover the
     // implementations that a saved cursor and its ordered batch plan can call.

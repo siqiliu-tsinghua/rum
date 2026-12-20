@@ -19,6 +19,7 @@ mod choices;
 mod collect;
 mod definitions;
 mod exact;
+mod keys;
 mod matching;
 mod optional;
 mod partitions;
