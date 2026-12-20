@@ -5,6 +5,81 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Pre-1.0,
 minor versions may include breaking changes; the project aims to follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html) once it reaches 1.0.
 
+## [0.4.1] — 2026-12-20
+
+### Highlights
+
+v0.4.1 completes the post-VM performance line (PVM1–PVM32). It closes the
+last targeted regression against the pinned tree walker: the VM ran
+`matcher-single-tiny` faster in all 12 timing pairs.
+
+The three rounds of the final 120-label panel measured median time changes
+of -26.42%, -24.59% and -27.20% against the walker. The median of the
+per-label medians was -26.20%. Only two labels had higher median times
+across rounds: `table-iterator-pair-list` (+3.56%, attributed to code
+layout despite 4.74% fewer instructions) and `module-retained-gensym-gc-batch`
+(+0.12%, allocator and garbage collection noise).
+
+### Performance
+
+- `MatchQ` can answer scalar `Blank` tests and compare plain exact calls
+  directly. PVM32 joins adjacent cursor turns for unobserved exact matches
+  while retaining cancellation polls. On `matcher-single-tiny`, Callgrind
+  instruction counts (Ir) fell from 165,683,720 in PVM31 to 155,857,935 in
+  PVM32 (-5.930%; matched repeats -5.894% and -5.566%).
+- Unary downvalues have fast paths for literal matches, typed blanks and
+  numeric comparison guards. Ownvalue reads can skip a stable `True` guard.
+  Subvalue lookup checks candidates by reference before cloning and reuses
+  compiled bindings for small structural matches.
+- The VM can host canonical `Hold` calls as literals, build single-atom
+  `Hold` results directly and recognize stable `Pattern` and `Blank` forms.
+  `Module` reuses compiled body templates for held and directly evaluated
+  locals while giving each invocation fresh symbols. Simple template calls
+  can finish without rebuilding the source expression.
+- Atom-only `Block` calls can bypass scope setup, and flat `Block` bodies
+  reuse compiled templates. When the body of `Do` is a symbol with an
+  immediate atom value, the VM can read it directly on each iteration.
+  Clean dynamic iterator bindings update in place.
+- On wide inputs, `Cases`, `Count`, `Position`, `MemberQ` and `FreeQ` can
+  check atoms against typed `Blank` patterns inline. Iterative `DeleteCases`
+  handles leaves inline and can return a flat call unchanged if no atom
+  matches.
+- Small canonical associations can run as literals. Association caches use
+  specialized hashing for expression keys. Default `Sort` and `ReverseSort`
+  now sort elements directly in structural order.
+- Literal numeric `Plus` and `Total` calls avoid temporary bytecode. Faster
+  canonical comparisons and reuse of stable `Times` and `Derivative`
+  expressions reduce the work of differentiating nested `Sin` calls.
+- `ReplaceAll` can apply a short rule list named by a symbol directly to an
+  atom. At level `{1}`, `Replace` can skip traversal when an exact symbol
+  rule cannot match any element of a flat list of small integers.
+- `StringReplace` copies unmatched runs in bulk for a single literal and
+  checks case-sensitive literals directly. It validates rules before reading
+  options without splitting guarded right-hand sides twice.
+- Positional `Part` assignment can update directly even with active upvalues.
+  Level-zero `Apply` can replace just the outer head of a non-association
+  call when `Heads -> False`.
+
+### Changed
+
+- The [post-VM performance history](docs/dev/post-vm-performance-line.md)
+  and [route B VM history](docs/dev/suspension-vm-route-b-line.md) moved
+  out of `TODO.md`. The refreshed Rust file-size census and
+  [split plans](docs/dev/code-hygiene-split-plans.md) document the remaining
+  cleanup work (audit F6).
+
+### Fixed
+
+- Following the 2026-12-19 independent audit, the Callgrind tooling now
+  isolates captures and checks the ledger for overwritten, missing or
+  mismatched data. Key benchmark targets were remeasured (F1).
+- Performance reports now distinguish comparisons against the walker from
+  direct comparisons between successive VM builds and include shifts on
+  neighboring benchmarks (F2). The archived results incorporate corrections
+  to timing and instruction counts (F3–F4).
+- A regression test now checks that exact `MatchQ` preserves polling on
+  nested subjects and declines the fast path for unequal arities (F5).
+
 ## [0.4.0] — 2026-12-16
 
 ### Highlights
