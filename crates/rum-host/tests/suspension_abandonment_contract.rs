@@ -1,6 +1,5 @@
 use rum_host::{
     ClosurePrintSink, HostEvalOutcome, HostEvalSuccess, HostSession, HostTerminationReason,
-    HostTyped,
 };
 use std::sync::{
     Arc,
@@ -8,15 +7,9 @@ use std::sync::{
 };
 use std::time::Duration;
 
-// Subject and control run in separate sessions with different histories, so the
-// abandoned run sits a little above the completed one: 260_758 against 259_090,
-// a 1_668-byte skew, identical across five consecutive runs — the structural
-// proxy is deterministic, not sampled. The margin is twice that observed skew,
-// which leaves room for a bookkeeping change on the abandonment path while
-// staying far below the ~64 KB a genuinely retained 2000-element Reap bucket
-// would cost. Derive it from the printed subject/control numbers if it ever
-// needs revisiting; do not round it to a convenient power of two.
-const COMPLETED_REAP_GROWTH_MARGIN_BYTES: i64 = 3_336;
+#[path = "suspension_abandonment_contract/reap_memory.rs"]
+mod reap_memory;
+use reap_memory::SOWN_LIST_LEN;
 
 fn session_with_counting_print(expected: &'static str) -> (HostSession, Arc<AtomicUsize>) {
     let calls = Arc::new(AtomicUsize::new(0));
@@ -74,14 +67,6 @@ fn assert_text(session: &mut HostSession, source: &str, expected: &str) {
     match outcome {
         HostEvalOutcome::Success(success) => assert_eq!(success.value.text, expected),
         other => panic!("expected success for {source:?}, got {other:?}"),
-    }
-}
-
-fn integer_value(session: &mut HostSession, source: &str) -> i64 {
-    let result = success(session, source);
-    match result.value.typed {
-        HostTyped::Integer(value) => value,
-        other => panic!("expected integer for {source:?}, got {other:?}"),
     }
 }
 
@@ -269,30 +254,29 @@ fn public_rollback_matrix_restores_lexical_iterator_attribute_and_option_state()
 
 #[test]
 fn public_monitor_matrix_restores_reap_monitor_trace_constraints_random_and_abort_state() {
-    let (mut session, monitor_refreshes) = session_with_counting_print("monitor-refresh-403");
-    success(&mut session, "abortAfter403 = 0");
-
-    let memory_before = integer_value(&mut session, "MemoryInUse[]");
-    let reap = session.eval("Monitor[Null, Reap[Sow[Range[2000]]; InputString[\"reap\"]]]");
-    record("matrix.reap.monitor", &reap);
-    assert!(matches!(reap, HostEvalOutcome::Success(ref value) if value.value.text == "Null"));
-    let memory_after = integer_value(&mut session, "MemoryInUse[]");
-    let memory_growth = memory_after.saturating_sub(memory_before);
-
-    let (mut completed_reap, _completed_refreshes) =
-        session_with_counting_print("monitor-refresh-403");
-    success(&mut completed_reap, "abortAfter403 = 0");
-    let completed_memory_before = integer_value(&mut completed_reap, "MemoryInUse[]");
-    success(&mut completed_reap, "Reap[Sow[Range[2000]]; 1]");
-    let completed_memory_after = integer_value(&mut completed_reap, "MemoryInUse[]");
-    let completed_memory_growth = completed_memory_after.saturating_sub(completed_memory_before);
-    println!(
-        "matrix.reap.memory=abandoned:before:{memory_before},after:{memory_after},growth:{memory_growth};completed:before:{completed_memory_before},after:{completed_memory_after},growth:{completed_memory_growth};margin:{COMPLETED_REAP_GROWTH_MARGIN_BYTES}"
-    );
-    assert!(
-        memory_growth <= completed_memory_growth.saturating_add(COMPLETED_REAP_GROWTH_MARGIN_BYTES),
-        "abandoned Reap retained {memory_growth} proxy bytes versus completed control {completed_memory_growth} plus {COMPLETED_REAP_GROWTH_MARGIN_BYTES} bytes"
-    );
+    let fresh = || {
+        let (mut session, refreshes) = session_with_counting_print("monitor-refresh-403");
+        success(&mut session, "abortAfter403 = 0");
+        (session, refreshes)
+    };
+    let (mut session, monitor_refreshes) = fresh();
+    let abandoned = reap_memory::growth(&mut session, |session| {
+        let reap = session.eval(format!(
+            r#"Monitor[Null, Reap[Sow[Range[{SOWN_LIST_LEN}]]; InputString["reap"]]]"#
+        ));
+        record("matrix.reap.monitor", &reap);
+        assert!(matches!(reap, HostEvalOutcome::Success(ref value) if value.value.text == "Null"));
+    });
+    // Plain input misses the display's event queue and the True symbol cached
+    // when Sow's default tag matches Reap's blank. MatchQ exercises both without Reap.
+    let without_reap = reap_memory::growth(&mut fresh().0, |session| {
+        assert_text(
+            session,
+            r#"Monitor[Null, MatchQ[None, _]; InputString["reap"]]"#,
+            "Null",
+        );
+    });
+    reap_memory::assert_released("matrix.reap.memory", abandoned, without_reap, fresh().0);
 
     let monitor = session
         .eval("ValueQ[Monitor[InputString[\"inner monitor\"], Print[\"monitor-refresh-403\"]]]");
@@ -483,29 +467,29 @@ fn public_cancelled_suspension_restores_attribute_iterator_and_option_state() {
 
 #[test]
 fn public_cancelled_suspension_restores_reap_monitor_trace_and_constraint_state() {
-    let mut session = HostSession::new();
-    success(&mut session, "cancelSentinel404 = 0");
-
-    let memory_before = integer_value(&mut session, "MemoryInUse[]");
-    cancel_suspended(
-        &mut session,
-        "Reap[Sow[Range[2000]]; InputString[\"reap\"]; cancelSentinel404 = 1]",
-    );
-    let memory_after = integer_value(&mut session, "MemoryInUse[]");
-    let memory_growth = memory_after.saturating_sub(memory_before);
-
-    let mut completed_reap = HostSession::new();
-    success(&mut completed_reap, "cancelSentinel404 = 0");
-    let completed_memory_before = integer_value(&mut completed_reap, "MemoryInUse[]");
-    success(&mut completed_reap, "Reap[Sow[Range[2000]]; 1]");
-    let completed_memory_after = integer_value(&mut completed_reap, "MemoryInUse[]");
-    let completed_memory_growth = completed_memory_after.saturating_sub(completed_memory_before);
-    println!(
-        "cancel.matrix.reap.memory=cancelled:before:{memory_before},after:{memory_after},growth:{memory_growth};completed:before:{completed_memory_before},after:{completed_memory_after},growth:{completed_memory_growth};margin:{COMPLETED_REAP_GROWTH_MARGIN_BYTES}"
-    );
-    assert!(
-        memory_growth <= completed_memory_growth.saturating_add(COMPLETED_REAP_GROWTH_MARGIN_BYTES),
-        "cancelled Reap retained {memory_growth} proxy bytes versus completed control {completed_memory_growth} plus {COMPLETED_REAP_GROWTH_MARGIN_BYTES} bytes"
+    let fresh = || {
+        let mut session = HostSession::new();
+        success(&mut session, "cancelSentinel404 = 0");
+        session
+    };
+    let mut session = fresh();
+    let cancelled = reap_memory::growth(&mut session, |session| {
+        cancel_suspended(
+            session,
+            &format!(
+                r#"Reap[Sow[Range[{SOWN_LIST_LEN}]]; InputString["reap"]; cancelSentinel404 = 1]"#
+            ),
+        );
+    });
+    // Keep the cancellation message and both output logs in the control.
+    let without_reap = reap_memory::growth(&mut fresh(), |session| {
+        cancel_suspended(session, r#"InputString["reap"]; cancelSentinel404 = 1"#);
+    });
+    reap_memory::assert_released(
+        "cancel.matrix.reap.memory",
+        cancelled,
+        without_reap,
+        fresh(),
     );
     assert_text(&mut session, "cancelSentinel404", "0");
 

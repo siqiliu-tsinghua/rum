@@ -32,8 +32,8 @@ stopping point, and on-demand pause/step remains delivered by the VM.
   HIGH; user ruling 2026-09-22). Separate from the revoked Stage E: this is
   the definitions/session image and interner identity, not continuation
   transfer.
-- Remaining audit-adjacent details: the 165 `Incremental` declarations, the
-  call-cache count-vs-bytes bound, and the 1,668 unattributed bytes.
+- Remaining audit-adjacent details: the 165 `Incremental` declarations and
+  the call-cache count-vs-bytes bound.
 
 ### Suspension, retention and profiler follow-ups
 
@@ -68,7 +68,6 @@ grow, and historical discovery ran 1.5-3x planned work.
 
 - Trusted-leaf five-row refresh in `retention_closure/inventory/leaves.tsv`:
   0.05 day; only on a workspace version bump.
-- The 1,668 unattributed bytes: 1-2 days.
 - Call-cache count-vs-bytes bound: 1-3 days.
 - Retention startup (E0 copies plus fingerprint-layer rebuild from git):
   2-4 days.
