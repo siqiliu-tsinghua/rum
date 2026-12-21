@@ -13,12 +13,15 @@ designed and executed at a point in time, and may lag the current code.
 - **[overhaul-plan-2026-11-30.md](./overhaul-plan-2026-11-30.md)** — the v2
   remediation plan the 2026-11-30 overhaul executed; `TODO.md` is the live
   state.
+- **[stage-e-revocation-2026-12-21.md](./stage-e-revocation-2026-12-21.md)**
+  — the user revocation of the Stage E / Layer C durable-suspension goal
+  after the E0 NO-GO; D remains, on-demand pause/step stays delivered.
 - **[suspension-route-decision-2026-12-01.md](./suspension-route-decision-2026-12-01.md)**
   — the v0.4 suspension architecture ruling: route B, an explicit-stack
-  bytecode VM (Layer C and on-demand pause are required features).
+  bytecode VM (Layer C later revoked; on-demand pause remains).
 - **[suspension-vm-staged-plan-2026-12-02.md](./suspension-vm-staged-plan-2026-12-02.md)**
   — the confirmed stage plan for the route-B port: stage 0 guard, B core,
-  C families, D cutover; E (Layer C) is a separate ruling.
+  C families, D cutover; E (Layer C) was separated and then revoked.
 - **[suspension-vm-stage-d-design-2026-12-12.md](./suspension-vm-stage-d-design-2026-12-12.md)**
   — the confirmed stage-D design: cut the default over to the VM and delete
   the walker, with the step-0 compatibility census and its stop rule.

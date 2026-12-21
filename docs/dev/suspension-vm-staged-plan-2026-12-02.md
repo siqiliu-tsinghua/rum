@@ -4,6 +4,10 @@ Route B requires an explicit-stack bytecode VM, on-demand pause/step and later c
 (Layer C). The route ruling sizes the port in months; stage 0's guard was ruled out on 2026-12-02 (see
 Stages). [Route decision](./suspension-route-decision-2026-12-01.md)
 
+**2026-12-21 update:** the user revoked the Layer C / Stage E goal
+([revocation record](./stage-e-revocation-2026-12-21.md)); stages A–D and
+on-demand pause/step remain delivered, and no Stage E work is authorized.
+
 ## What stage A measured
 
 The director reproduced the spike's 13 passing tests. Queued and paused VM runs agreed at all 15

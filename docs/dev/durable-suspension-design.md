@@ -1,7 +1,9 @@
 # Durable suspension — persisting a computation across process restarts
 
-**Status: DEFERRED, by user ruling 2026-09-02.** This document records a design
-discussion, not an active plan. Nothing here is scheduled.
+**Status: REVOKED, by user ruling 2026-12-21** (previously DEFERRED by user
+ruling 2026-09-02). The Stage E / Layer C goal is withdrawn; see
+[stage-e-revocation-2026-12-21.md](./stage-e-revocation-2026-12-21.md). This
+document remains as the historical design discussion only.
 
 **Sequencing ruled by the user:** finish the current correctness line
 (briefs 401-405: the abandonment protocol, its caller migration, the

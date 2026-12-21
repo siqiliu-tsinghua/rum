@@ -1,9 +1,12 @@
 # Suspension route decision — v0.4
 
-**Status: RULED, route B, 2026-12-01. Layer C and on-demand pause/step are
-required product features; route A is ruled out. Implementation is paused
-until the worker queue recovers.** This note is the 1-2 page plan required
-before a cross-crate architectural change.
+**Status: RULED, route B, 2026-12-01; updated 2026-12-21.** The original
+2026-12-01 ruling made Layer C and on-demand pause/step required product
+features and ruled out route A; implementation was paused until the worker
+queue recovered. On 2026-12-21 the user revoked the Layer C product goal
+([stage-e-revocation-2026-12-21.md](./stage-e-revocation-2026-12-21.md));
+route B and on-demand pause/step remain delivered by the VM. This note is the
+1-2 page plan required before a cross-crate architectural change.
 
 ## 1. The decision
 
