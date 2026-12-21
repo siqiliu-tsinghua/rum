@@ -292,10 +292,17 @@ partition, policy object, and dispatch enforcement.
 ## Memory Ceilings And Hard RSS Limits
 
 `HostResourceLimits::eval_memory_limit` installs a modeled-memory ceiling for
-each request. A breach returns `TerminatedEvaluation["MemoryLimit"]`, classifies
-the termination as `MemoryLimit`, emits `General::memlim`, and leaves the
-session usable. Nested `MemoryConstrained` frames use the lower of their local
-limit and the request ceiling while active.
+each request. If a breach reaches the request boundary, the evaluator returns
+`TerminatedEvaluation["MemoryLimit"]`, classifies the termination as
+`MemoryLimit`, emits `General::memlim`, and leaves the session usable.
+
+`MemoryConstrained` uses the lower of its local limit and any enclosing limit.
+The frame consumes a breach that reaches it, even when the request ceiling
+is lower. It restores the enclosing limit and evaluates the fallback or
+returns `$Aborted`. Handling the breach itself emits no
+`General::memlim` and sets no termination reason. The
+[host evaluation tests](../../crates/rum-host/src/tests/eval_contract.rs)
+cover both cases.
 
 While a memory limit is active, every existing per-expression resource
 checkpoint checks the session-plus-expression model against that limit.
@@ -314,13 +321,6 @@ is to monitor process RSS with platform code and trigger a previously obtained
 This keeps `rum-core`, `rum-runtime`, and `rum-host` free of platform-specific
 RSS polling while allowing embedders to combine an in-kernel deterministic
 ceiling with an OS-level hard boundary.
-
-Deliberate contract note: a tripped memory constraint is CONSUMED by
-`MemoryConstrained` itself (it returns its fallback or `$Aborted` with
-`General::memlim`). That local frame does not surface as a top-level
-`TerminatedEvaluation[...]` value because the construct that requested the
-bound is also its handler. A breach of the outer request ceiling does surface
-as `TerminatedEvaluation["MemoryLimit"]`.
 
 ### Occurrence memory model
 

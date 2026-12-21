@@ -207,6 +207,34 @@ fn host_eval_recursion_limit_reports_structured_termination_reason() {
 }
 
 #[test]
+fn host_eval_memory_constrained_consumes_the_lower_limit_without_a_message() {
+    let higher_local = "MemoryConstrained[Length[Table[k, {k, 10000}]], 10000000, 42]";
+    let control = successful_eval(HostSession::new().eval(higher_local));
+    assert_eq!(control.value.text, "10000");
+
+    let mut limits = HostResourceLimits::default();
+    limits.eval_memory_limit = Some(100_000);
+    let mut session = HostSession::builder()
+        .with_config(HostConfig::default().with_resource_limits(limits))
+        .build();
+
+    for (source, expected) in [
+        ("MemoryConstrained[7, 0]", "$Aborted"),
+        ("MemoryConstrained[7, 0, 40 + 2]", "42"),
+        (higher_local, "42"),
+    ] {
+        let success = successful_eval(session.eval(source));
+        assert_eq!(success.value.text, expected, "{source}");
+        assert_eq!(success.termination, None, "{source}");
+        assert!(
+            success.messages.is_empty(),
+            "{source}: {:?}",
+            success.messages
+        );
+    }
+}
+
+#[test]
 fn host_eval_memory_ceiling_reports_structured_termination_and_session_recovers() {
     let mut limits = HostResourceLimits::default();
     limits.eval_memory_limit = Some(100_000);
