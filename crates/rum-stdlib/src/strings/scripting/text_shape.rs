@@ -193,9 +193,11 @@ pub(crate) fn eval_align_columns_with_options(
             );
         }
     };
+    observe_option!(checkpoint(session));
     let Some(options) = parse_align_columns_options(option_exprs)? else {
         return Ok(Expr::call(head.clone(), args.to_vec()));
     };
+    observe_option!(checkpoint(session));
 
     Ok(Expr::string(align_columns(rows, &options.separator)))
 }
@@ -281,7 +283,10 @@ fn parse_align_columns_options(
                 let Some(value) = expr_as_string(value) else {
                     return Ok(None);
                 };
+                // Each replacement has its own live source occurrence, including
+                // while the old and new buffers coexist during assignment.
                 options.separator = value.to_string();
+                observe_option!(copied(Some(value), Some(&options.separator)));
             }
             _ => return Ok(None),
         }

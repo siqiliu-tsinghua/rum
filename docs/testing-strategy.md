@@ -201,7 +201,7 @@ Removal, redirection, stale fingerprints, absent marks, omitted instances and
 changed preconditions, strengths or exclusions reject. Required falsifiers
 exercise raw locals across guest calls, missing/stale/Pending direct marks,
 expired bodies/domains/builds, runtime declaration drift, caller promotion and
-each falsely covered escaping-copy row, followed by restored controls.
+each falsely covered consumer row, followed by restored controls.
 `LeaseProbe538::{probe,start,drive,resume}` must continue to lint clean and earn
 their own marks. The historical traversal and census remain measurements,
 separate from this local verdict.
@@ -218,12 +218,48 @@ and assert its own trust. Such declarations are outside these repository
 certificates. The rest of the N class remains open and P's documented bound is
 unchanged.
 
-All four `inventory/consumer-obligations.tsv` rows remain
-`UnresolvedConsumer`: the predicate and set `SameTest` clones, the
-`AlignColumns` separator `String`, and the URL default-scheme `String`. Their
-escaping copies are excluded in each production row. Promoting C01/C02 cannot
-discharge those copies or promote a caller; a clean callee supplies no evidence
-about raw storage retained by its caller.
+The four D3 rows in `inventory/consumer-obligations.tsv` have independent
+evidence. Both production rows exclude all four decisions. The 14 linked
+declarations keep their broader N obligations pending.
+
+- **Borrowed.** The predicate and set paths select the final `SameTest` RHS
+  from `RetainedOptions`. Five native entry points keep that borrow during
+  comparison. Each guest call takes its own input directly. Only an input
+  stop transfers a shared handle to the original rule slots into a traced
+  frame. Tests check slot identity, both roots, overrides, `Automatic`, and
+  resumption after a delayed option and successive comparisons. The separate
+  VM comparison cursors retain their own traced state.
+- **LiveSourceP.** `AlignColumns` visits each option occurrence once. Even
+  while replacing a separator, the old and new buffers correspond to
+  distinct source occurrences. `UrlParse` validates borrowed slices and
+  copies only the final scheme. `None` clears it. Each copied UTF-8 length
+  is at most the charged capacity of its source string. The fixed two-space
+  default adds constant storage. Neither field survives the consumer or a
+  further guest evaluation. The bound excludes rendering and parsed output.
+
+Under a memory limit the native merge retains the merged rules in R through
+the entire handoff. The VM charges its active machine in S before advancing
+the cursor. Immediate arguments, a resolved prefix and a final delayed
+answer have roots in the call, cursor and operand stack respectively. A
+stored default also has a session owner. Without a limit neither parser
+can arm one between the copy and the end of its use.
+
+`retained_option_consumers::live_source` observes the actual field bytes and
+capacity. It brackets parsing with the live receipt count, retained byte
+total and the first rejected projected byte under a real constraint. The
+tests grow one source at a time and check the exact change in S + R on
+both routes. They exercise delayed answers and earlier delayed rules with
+and without input suspension, immediate rules and stored defaults. The
+resumed native case retains a frozen prefix in S beside its working receipt
+in R. These are runtime falsifiers for the source
+argument above. They establish no general allocator or peak bound.
+
+`retention_closure::consumers` checks every field and source anchor, the
+borrowed selector and its uses, and flat fingerprints of the reviewed
+implementations, accounting paths and observers. On drift, review the
+changed sources, rerun the corresponding negative and restored controls,
+and only then adopt the reviewed fingerprints. C01/C02 marks cannot
+substitute for this evidence.
 
 `inventory/local-contracts.tsv` contains 68 explicitly named records: 62 are
 Discharged with their existing Runtime-enforced or Test-checked strengths;

@@ -34,8 +34,10 @@ mod context;
 mod exact;
 mod modes;
 pub(super) use context::constructor_claims;
-pub(super) use exact::{arguments, exact, fields, substitute, variants};
-pub(super) use modes::{mode_argument, mode_parameter, with_mode};
+pub(super) use exact::{arguments, exact, field, fields, substitute, variants};
+pub(super) use modes::{
+    MODE_DOMAINS, MODES, domain, is_mode, mode_argument, mode_parameter, with_mode,
+};
 
 pub(super) fn ownership(source: &Source, exact: &ExactTy) -> Ty {
     ownership_inner(source, exact, &mut BTreeSet::new())

@@ -970,6 +970,7 @@ pub(super) const DERIVED_FRAME_ROOT_TRACE_TYPES: &[&str] = &[
     "crates/rum-stdlib/src/logic/truth/resume_frames.rs:ResumeSuspendedNorFromIndexSuspensionFrame",
     "crates/rum-stdlib/src/logic/truth/resume_frames.rs:ResumeSuspendedOrFromIndexSuspensionFrame",
     "crates/rum-stdlib/src/option_consumers.rs:OptionConsumer",
+    "crates/rum-stdlib/src/option_consumers/same_test.rs:FrozenSameTest",
     "crates/rum-stdlib/src/predicates/arrays.rs:ArrayLeafTestState",
     "crates/rum-stdlib/src/predicates/arrays.rs:EvalArrayQSuspensionFrame",
     "crates/rum-stdlib/src/predicates/arrays.rs:ResumeArrayLeafTestFromIndexSuspensionFrame",

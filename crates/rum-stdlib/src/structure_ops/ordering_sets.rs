@@ -1,4 +1,7 @@
 use crate::option_consumers::OptionConsumer;
+use crate::option_consumers::same_test::{
+    BorrowedSameTest, FrozenSameTest, effective_same_test, split_same_test_options,
+};
 mod resume_frames;
 use resume_frames::*;
 
@@ -121,9 +124,9 @@ enum SetSameTestPhase {
 }
 
 #[derive(FrameRootTrace)]
-struct SetSameTestState {
+struct SetSameTestState<Test = Expr> {
     expr_head: Expr,
-    same_test: Expr,
+    same_test: Test,
     scan: Vec<Expr>,
     index: usize,
     kept: Vec<Expr>,
@@ -231,7 +234,7 @@ pub(crate) fn eval_union_with_options(
         return Ok(Expr::call(system_expr("List"), Vec::new()));
     }
 
-    let (data_args, explicit_options) = split_same_test_options(args);
+    let (data_args, explicit_options) = split_same_test_options(args, 1);
     let option_exprs = match resolved_options {
         Some(options) => options,
         None => {
@@ -243,7 +246,7 @@ pub(crate) fn eval_union_with_options(
             );
         }
     };
-    let same_test = effective_same_test(option_exprs)?;
+    let same_test = effective_same_test(option_exprs);
     enforce_union_memory_constraint(session, data_args)?;
     let (expr_head, groups) = match same_head_argument_groups(session, "Union", data_args) {
         Ok(groups) => groups,
@@ -324,7 +327,7 @@ pub(crate) fn eval_intersection_with_options(
         ));
     }
 
-    let (data_args, explicit_options) = split_same_test_options(args);
+    let (data_args, explicit_options) = split_same_test_options(args, 1);
     let option_exprs = match resolved_options {
         Some(options) => options,
         None => {
@@ -336,7 +339,7 @@ pub(crate) fn eval_intersection_with_options(
             );
         }
     };
-    let same_test = effective_same_test(option_exprs)?;
+    let same_test = effective_same_test(option_exprs);
     let (expr_head, mut groups) =
         match same_head_argument_groups(session, "Intersection", data_args) {
             Ok(groups) => groups,
@@ -408,7 +411,7 @@ pub(crate) fn eval_complement_with_options(
         ));
     }
 
-    let (data_args, explicit_options) = split_same_test_options(args);
+    let (data_args, explicit_options) = split_same_test_options(args, 1);
     let option_exprs = match resolved_options {
         Some(options) => options,
         None => {
@@ -420,7 +423,7 @@ pub(crate) fn eval_complement_with_options(
             );
         }
     };
-    let same_test = effective_same_test(option_exprs)?;
+    let same_test = effective_same_test(option_exprs);
     let (expr_head, mut groups) = match same_head_argument_groups(session, "Complement", data_args)
     {
         Ok(groups) => groups,
@@ -521,84 +524,9 @@ fn adaptive_membership_index(values: &[Expr]) -> HashSet<&Expr> {
     index
 }
 
-fn split_same_test_options(args: &[Expr]) -> (&[Expr], Vec<Expr>) {
-    let mut option_start = args.len();
-    let mut suffix_groups = Vec::<Vec<Expr>>::new();
-
-    while option_start > 1 {
-        let Some(entries) = same_test_option_entries(&args[option_start - 1]) else {
-            break;
-        };
-        suffix_groups.push(entries);
-        option_start -= 1;
-    }
-
-    suffix_groups.reverse();
-    let explicit_options = suffix_groups.into_iter().flatten().collect();
-    (&args[..option_start], explicit_options)
-}
-
-fn same_test_option_entries(expr: &Expr) -> Option<Vec<Expr>> {
-    if same_test_option_rule_value(expr).is_some() {
-        return Some(vec![expr.clone()]);
-    }
-
-    let Expr::Call { head, args } = expr else {
-        return None;
-    };
-    if !is_system_symbol_name(head, heads::structure::LIST) || args.is_empty() {
-        return None;
-    }
-
-    let mut entries = Vec::new();
-    for arg in args {
-        same_test_option_rule_value(arg)?;
-        entries.push(arg.clone());
-    }
-    Some(entries)
-}
-
-fn same_test_option_rule_value(expr: &Expr) -> Option<&Expr> {
-    let Expr::Call { head, args } = expr else {
-        return None;
-    };
-    if !(is_system_symbol_name(head, "Rule") || is_system_symbol_name(head, "RuleDelayed"))
-        || args.len() != 2
-    {
-        return None;
-    }
-    same_test_option_name(&args[0]).filter(|name| *name == "SameTest")?;
-    Some(&args[1])
-}
-
-fn same_test_option_name(expr: &Expr) -> Option<&str> {
-    if let Some(name) = expr_as_string(expr) {
-        return Some(name);
-    }
-    match expr {
-        Expr::Atom(Atom::Symbol(symbol)) => Some(symbol.name()),
-        _ => None,
-    }
-}
-
-fn effective_same_test(
-    option_exprs: rum_runtime::kernel_api::RetainedOptions<'_>,
-) -> Result<Option<Expr>, EvalError> {
-    let mut same_test = None;
-
-    for expr in option_exprs {
-        let Some(value) = same_test_option_rule_value(&expr) else {
-            return Ok(None);
-        };
-        same_test = Some(value.clone());
-    }
-
-    Ok(same_test.filter(|value| !is_system_symbol_name(value, "Automatic")))
-}
-
 fn resume_set_same_test(
     session: &mut Session,
-    mut state: SetSameTestState,
+    mut state: SetSameTestState<BorrowedSameTest<'_>>,
 ) -> Result<Expr, EvalError> {
     loop {
         match state.phase {
@@ -622,22 +550,26 @@ fn resume_set_same_test(
                     .candidate
                     .as_ref()
                     .expect("deduplication should have a candidate");
-                let value =
-                    match eval_binary_predicate(session, &state.same_test, candidate, existing) {
-                        Ok(value) => value,
-                        Err(EvalError::InputRequired { request }) => {
-                            return rum_runtime::resume_or_suspend!(
-                                session,
-                                Err(EvalError::InputRequired { request }),
-                                ok(value) => Ok(value),
-                                suspend => {
-                            let state = SuspendedSetSameTestState::freeze(state);
-                            ResumeSetSameTestSuspensionFrame1 { state }
+                let value = match eval_binary_predicate(
+                    session,
+                    BorrowedSameTest::value(&state.same_test),
+                    candidate,
+                    existing,
+                ) {
+                    Ok(value) => value,
+                    Err(EvalError::InputRequired { request }) => {
+                        return rum_runtime::resume_or_suspend!(
+                            session,
+                            Err(EvalError::InputRequired { request }),
+                            ok(value) => Ok(value),
+                            suspend => {
+                                let state = SuspendedSetSameTestState::freeze(state);
+                                ResumeSetSameTestSuspensionFrame1 { state }
                             },
-                            );
-                        }
-                        Err(error) => return Err(error),
-                    };
+                        );
+                    }
+                    Err(error) => return Err(error),
+                };
                 advance_set_same_test_after_value(&mut state, &value);
             }
             SetSameTestPhase::Intersection {
@@ -659,8 +591,12 @@ fn resume_set_same_test(
                     .candidate
                     .as_ref()
                     .expect("intersection should have a candidate");
-                let value = match eval_binary_predicate(session, &state.same_test, candidate, item)
-                {
+                let value = match eval_binary_predicate(
+                    session,
+                    BorrowedSameTest::value(&state.same_test),
+                    candidate,
+                    item,
+                ) {
                     Ok(value) => value,
                     Err(EvalError::InputRequired { request }) => {
                         return rum_runtime::resume_or_suspend!(
@@ -668,9 +604,9 @@ fn resume_set_same_test(
                             Err(EvalError::InputRequired { request }),
                             ok(value) => Ok(value),
                             suspend => {
-                        let state = SuspendedSetSameTestState::freeze(state);
-                        ResumeSetSameTestSuspensionFrame2 { state }
-                        },
+                                let state = SuspendedSetSameTestState::freeze(state);
+                                ResumeSetSameTestSuspensionFrame2 { state }
+                            },
                         );
                     }
                     Err(error) => return Err(error),
@@ -689,8 +625,12 @@ fn resume_set_same_test(
                     .candidate
                     .as_ref()
                     .expect("complement should have a candidate");
-                let value = match eval_binary_predicate(session, &state.same_test, candidate, item)
-                {
+                let value = match eval_binary_predicate(
+                    session,
+                    BorrowedSameTest::value(&state.same_test),
+                    candidate,
+                    item,
+                ) {
                     Ok(value) => value,
                     Err(EvalError::InputRequired { request }) => {
                         return rum_runtime::resume_or_suspend!(
@@ -698,9 +638,9 @@ fn resume_set_same_test(
                             Err(EvalError::InputRequired { request }),
                             ok(value) => Ok(value),
                             suspend => {
-                        let state = SuspendedSetSameTestState::freeze(state);
-                        ResumeSetSameTestSuspensionFrame3 { state }
-                        },
+                                let state = SuspendedSetSameTestState::freeze(state);
+                                ResumeSetSameTestSuspensionFrame3 { state }
+                            },
                         );
                     }
                     Err(error) => return Err(error),
@@ -711,7 +651,7 @@ fn resume_set_same_test(
     }
 }
 
-fn begin_set_same_test_membership(state: &mut SetSameTestState) {
+fn begin_set_same_test_membership<Test>(state: &mut SetSameTestState<Test>) {
     match &state.kind {
         SetOperationKind::Union => finish_set_same_test_candidate(state, true),
         SetOperationKind::Intersection { .. } => {
@@ -726,7 +666,7 @@ fn begin_set_same_test_membership(state: &mut SetSameTestState) {
     }
 }
 
-fn advance_set_same_test_after_value(state: &mut SetSameTestState, value: &Expr) {
+fn advance_set_same_test_after_value<Test>(state: &mut SetSameTestState<Test>, value: &Expr) {
     let matched = is_true_expr(value);
     match state.phase {
         SetSameTestPhase::Scan => unreachable!("scan phase does not evaluate SameTest"),
@@ -767,7 +707,7 @@ fn advance_set_same_test_after_value(state: &mut SetSameTestState, value: &Expr)
     }
 }
 
-fn finish_set_same_test_candidate(state: &mut SetSameTestState, keep: bool) {
+fn finish_set_same_test_candidate<Test>(state: &mut SetSameTestState<Test>, keep: bool) {
     let candidate = state
         .candidate
         .take()

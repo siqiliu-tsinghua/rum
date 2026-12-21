@@ -16,7 +16,7 @@ pub(crate) fn start(s: &mut Session, owner: OptionConsumer, args: SharedArgs) ->
             )
         }));
     }
-    let (_, explicit) = split_same_test_options(&args);
+    let (_, explicit) = split_same_test_options(&args, 1);
     options::read(s, owner, args, &explicit)
 }
 
@@ -27,7 +27,7 @@ pub(crate) fn finish_options(
     opts: &[Expr],
 ) -> library::Result {
     let n = owner.symbol_name();
-    let (data, _) = split_same_test_options(&args);
+    let (data, _) = split_same_test_options(&args, 1);
     if owner == OptionConsumer::Union {
         enforce_union_memory_constraint(s, data)?;
     }

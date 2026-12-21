@@ -5,7 +5,7 @@ use rum_runtime::kernel_api::{FrameRootTrace, FrameRootVisitor};
 #[derive(Clone, FrameRootTrace)]
 pub(super) struct SuspendedSetSameTestState {
     expr_head: Expr,
-    same_test: Expr,
+    same_test: FrozenSameTest,
     scan: FrozenStructureSequence<Expr>,
     index: usize,
     kept: PersistentStructureSequence<Expr>,
@@ -15,10 +15,10 @@ pub(super) struct SuspendedSetSameTestState {
 }
 
 impl SuspendedSetSameTestState {
-    pub(super) fn freeze(state: SetSameTestState) -> Self {
+    pub(super) fn freeze(state: SetSameTestState<BorrowedSameTest<'_>>) -> Self {
         Self {
             expr_head: state.expr_head,
-            same_test: state.same_test,
+            same_test: BorrowedSameTest::freeze(state.same_test),
             scan: FrozenStructureSequence::freeze(state.scan),
             index: state.index,
             kept: PersistentStructureSequence::freeze(state.kept),
@@ -55,19 +55,23 @@ fn resume_suspended_set_same_test(
                     .candidate
                     .as_ref()
                     .expect("deduplication should have a candidate");
-                let value =
-                    match eval_binary_predicate(session, &state.same_test, candidate, existing) {
-                        Ok(value) => value,
-                        Err(EvalError::InputRequired { request }) => {
-                            return rum_runtime::resume_or_suspend!(
-                                session,
-                                Err(EvalError::InputRequired { request }),
-                                ok(value) => Ok(value),
-                                suspend => ResumeSuspendedSetSameTestSuspensionFrame1 { state },
-                            );
-                        }
-                        Err(error) => return Err(error),
-                    };
+                let value = match eval_binary_predicate(
+                    session,
+                    FrozenSameTest::value(&state.same_test),
+                    candidate,
+                    existing,
+                ) {
+                    Ok(value) => value,
+                    Err(EvalError::InputRequired { request }) => {
+                        return rum_runtime::resume_or_suspend!(
+                            session,
+                            Err(EvalError::InputRequired { request }),
+                            ok(value) => Ok(value),
+                            suspend => ResumeSuspendedSetSameTestSuspensionFrame1 { state },
+                        );
+                    }
+                    Err(error) => return Err(error),
+                };
                 advance_suspended_set_same_test_after_value(&mut state, &value);
             }
             SetSameTestPhase::Intersection {
@@ -89,8 +93,12 @@ fn resume_suspended_set_same_test(
                     .candidate
                     .as_ref()
                     .expect("intersection should have a candidate");
-                let value = match eval_binary_predicate(session, &state.same_test, candidate, item)
-                {
+                let value = match eval_binary_predicate(
+                    session,
+                    FrozenSameTest::value(&state.same_test),
+                    candidate,
+                    item,
+                ) {
                     Ok(value) => value,
                     Err(EvalError::InputRequired { request }) => {
                         return rum_runtime::resume_or_suspend!(
@@ -116,8 +124,12 @@ fn resume_suspended_set_same_test(
                     .candidate
                     .as_ref()
                     .expect("complement should have a candidate");
-                let value = match eval_binary_predicate(session, &state.same_test, candidate, item)
-                {
+                let value = match eval_binary_predicate(
+                    session,
+                    FrozenSameTest::value(&state.same_test),
+                    candidate,
+                    item,
+                ) {
                     Ok(value) => value,
                     Err(EvalError::InputRequired { request }) => {
                         return rum_runtime::resume_or_suspend!(

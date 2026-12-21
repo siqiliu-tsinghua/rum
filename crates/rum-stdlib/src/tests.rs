@@ -305,3 +305,6 @@ fn stdlib_catalog_specs() -> impl Iterator<Item = &'static rum_runtime::kernel_a
 
 #[path = "tests/options_suspension.rs"]
 mod options_suspension;
+
+#[path = "tests/retained_option_consumers.rs"]
+pub(crate) mod retained_option_consumers;

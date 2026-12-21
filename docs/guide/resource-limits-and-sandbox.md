@@ -496,11 +496,24 @@ option region: the snapshot of default options, the merge loop over delayed
 builtin. The two bodies of that region —
 `Session::merged_option_exprs_for_symbol` and
 `Session::evaluate_runtime_option_expr` — are the first production bodies
-certified by the local retention lint. The certificate is local: it covers
-those two bodies for the declared instances, not their callers, not the whole
-consuming builtin, and not four recorded places where a consumer copies an
-option-derived value out of the collection. Unarmed, the region costs nothing
-measurable over the pre-conversion build.
+certified by the local retention lint. The certificate covers those two
+bodies for the declared instances. Callers and consuming builtins have
+separate obligations. Unarmed, the region costs nothing measurable over the
+pre-conversion build.
+
+During native option re-entry, collection predicates and set operations
+borrow the selected `SameTest` value. If a comparison pauses for input, the
+suspended frame shares the original rule slots and charges both the key and
+value in S. The VM uses its own traced comparison cursor.
+
+Two string fields use bounded local construction. `AlignColumns` can copy
+each separator once, and `UrlParse` can copy the final validated default
+scheme once. The variable bytes in these fields are bounded by the
+corresponding live option bytes already charged in S or R. Neither field
+has a separate retention receipt. The projected-byte check for `UrlParse`
+also includes the scheme copy, even for a URL with an explicit scheme.
+This bound covers the option fields alone. Output construction, including
+repeated separators in the rendered text, has its own costs.
 
 The kernel's option loop invokes only reentry types in the **certified domain**:
 a declaration in `rum-stdlib` drives both the installer and the lint's checked

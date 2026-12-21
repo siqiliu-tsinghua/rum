@@ -3,6 +3,8 @@ use rum_runtime::kernel_api::{
     EvalError, FrameRootTrace, FrameRootVisitor, OptionReentry, Session,
 };
 
+pub(crate) mod same_test;
+
 /// Every merged-option consumer has one typed re-entry. The required inventory
 /// test reconciles this enum, its live arms, and the suspension certificates.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, FrameRootTrace)]

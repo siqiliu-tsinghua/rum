@@ -38,9 +38,9 @@ stopping point, and on-demand pause/step remains delivered by the VM.
 
 - E2 remains open after the route-B VM port; G13's remaining per-frame steps
   (S10–S54, F1–F23, R) are superseded by that port.
-- Retention line: resume at E0, then Q3, Q1/Q2/Q4/Q5; 13 regions / 195
-  declarations. The fingerprint certification layer was removed on
-  2026-11-30; rebuild it from git when the line resumes.
+- Retention line: E0 settled (two SameTest borrows and two live-source P
+  bounds) and the local fingerprint certification layer restored; next Q3,
+  then Q1/Q2/Q4/Q5; 13 regions / 195 declarations.
 
 ### Tooling, hygiene and maintenance
 
@@ -67,8 +67,6 @@ grow, and historical discovery ran 1.5-3x planned work.
 
 - Trusted-leaf five-row refresh in `retention_closure/inventory/leaves.tsv`:
   0.05 day; only on a workspace version bump.
-- Retention startup (E0 copies plus fingerprint-layer rebuild from git):
-  2-4 days.
 - LP/typed-slot meta-layer trim (~7 MiB, keep the E1 oracle core): 3-7 days.
 - E2 typed result boundary: 3-8 days.
 - Q1/Q2/Q4/Q5: 4-8 days.
@@ -92,8 +90,7 @@ grow, and historical discovery ran 1.5-3x planned work.
 
 Baseline measured 2026-12-04 (this host, `RUST_TEST_THREADS=8`, `-j8`):
 **4,297 passed / 0 failed / 67 ignored**. The six `retention_closure` entries
-were excluded from that baseline: two pass directly from a clean tree, and four
-require the pinned `rustc +1.85.0` compiler oracle. Do not chase them unless
-the task is about them. Compare by test name, not by count.
-
-- `rum-stdlib` lib: `tests::retention_closure::census::tests::production_rejection_census_is_complete`, `tests::retention_closure::compiler_oracle::compiler_oracle_agrees_with_resolution_claims`, `tests::retention_closure::compiler_oracle::corpus::census_constructor_resolutions_are_compiler_observed`, `tests::retention_closure::compiler_oracle::exact::exact_types_and_constructor_claims_match_rustc`, `tests::retention_closure::compiler_oracle::methods::inherent_method_claims_match_rustc`, `tests::retention_closure::production_obligations_are_exact`
+excluded from that baseline now pass in the `cleanup-batch5` gate workspace:
+the local fingerprint layer and its pinned `rustc +1.85.0` compiler oracles
+were restored on 2026-12-22. No environment-dependent failure is currently
+known. Compare by test name, not by count.

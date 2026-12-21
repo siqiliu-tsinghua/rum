@@ -1,5 +1,14 @@
 use super::*;
 
+// A cfg on a statement in either consumer makes the retention census lose
+// receiver provenance for the entire body. Keep only the observer conditional.
+macro_rules! observe_option {
+    ($event:ident($($arg:expr),* $(,)?)) => {
+        #[cfg(test)]
+        crate::tests::retained_option_consumers::live_source::$event($($arg),*);
+    };
+}
+
 mod args;
 mod html;
 mod paths;

@@ -1,4 +1,7 @@
 use crate::option_consumers::OptionConsumer;
+use crate::option_consumers::same_test::{
+    BorrowedSameTest, FrozenSameTest, effective_same_test, split_same_test_options,
+};
 mod resume_frames;
 use resume_frames::*;
 
@@ -21,8 +24,8 @@ enum SameTestRelationKind {
 }
 
 #[derive(FrameRootTrace)]
-struct DuplicateFreeSameTestState {
-    same_test: Expr,
+struct DuplicateFreeSameTestState<Test = Expr> {
+    same_test: Test,
     items: Vec<Expr>,
     lhs_index: usize,
     rhs_index: usize,
@@ -30,15 +33,15 @@ struct DuplicateFreeSameTestState {
 
 #[derive(Clone, FrameRootTrace)]
 struct SuspendedDuplicateFreeSameTestState {
-    same_test: Expr,
+    same_test: FrozenSameTest,
     items: FrozenPredicateSequence<Expr>,
     lhs_index: usize,
     rhs_index: usize,
 }
 
 #[derive(FrameRootTrace)]
-struct SameTestMatrixState {
-    same_test: Expr,
+struct SameTestMatrixState<Test = Expr> {
+    same_test: Test,
     lhs: Vec<Expr>,
     rhs: Vec<Expr>,
     lhs_index: usize,
@@ -49,7 +52,7 @@ struct SameTestMatrixState {
 
 #[derive(Clone, FrameRootTrace)]
 struct SuspendedSameTestMatrixState {
-    same_test: Expr,
+    same_test: FrozenSameTest,
     lhs: FrozenPredicateSequence<Expr>,
     rhs: FrozenPredicateSequence<Expr>,
     lhs_index: usize,
@@ -88,7 +91,7 @@ pub(crate) fn eval_duplicate_free_q_with_options(
             );
         }
     };
-    let same_test = effective_same_test(option_exprs)?;
+    let same_test = effective_same_test(option_exprs);
 
     let Some(items) = list_items(expr) else {
         return Ok(Expr::call(head.clone(), args.to_vec()));
@@ -370,7 +373,7 @@ where
             );
         }
     };
-    let same_test = effective_same_test(option_exprs)?;
+    let same_test = effective_same_test(option_exprs);
     let Some((lhs, rhs)) = two_list_args(data_args) else {
         return Ok(if data_args.len() == 2 {
             Expr::call(head.clone(), args.to_vec())
@@ -399,84 +402,9 @@ fn is_contains_operator_kind(kind: SameTestRelationKind) -> bool {
     )
 }
 
-fn split_same_test_options(args: &[Expr], min_data_args: usize) -> (&[Expr], Vec<Expr>) {
-    let mut option_start = args.len();
-    let mut suffix_groups = Vec::<Vec<Expr>>::new();
-
-    while option_start > min_data_args {
-        let Some(entries) = same_test_option_entries(&args[option_start - 1]) else {
-            break;
-        };
-        suffix_groups.push(entries);
-        option_start -= 1;
-    }
-
-    suffix_groups.reverse();
-    let explicit_options = suffix_groups.into_iter().flatten().collect();
-    (&args[..option_start], explicit_options)
-}
-
-fn same_test_option_entries(expr: &Expr) -> Option<Vec<Expr>> {
-    if same_test_option_rule_value(expr).is_some() {
-        return Some(vec![expr.clone()]);
-    }
-
-    let Expr::Call { head, args } = expr else {
-        return None;
-    };
-    if !is_system_symbol_name(head, heads::structure::LIST) || args.is_empty() {
-        return None;
-    }
-
-    let mut entries = Vec::new();
-    for arg in args {
-        same_test_option_rule_value(arg)?;
-        entries.push(arg.clone());
-    }
-    Some(entries)
-}
-
-fn same_test_option_rule_value(expr: &Expr) -> Option<&Expr> {
-    let Expr::Call { head, args } = expr else {
-        return None;
-    };
-    if !(is_system_symbol_name(head, "Rule") || is_system_symbol_name(head, "RuleDelayed"))
-        || args.len() != 2
-    {
-        return None;
-    }
-    same_test_option_name(&args[0]).filter(|name| *name == "SameTest")?;
-    Some(&args[1])
-}
-
-fn same_test_option_name(expr: &Expr) -> Option<&str> {
-    if let Some(name) = expr_as_string(expr) {
-        return Some(name);
-    }
-    match expr {
-        Expr::Atom(Atom::Symbol(symbol)) => Some(symbol.name()),
-        _ => None,
-    }
-}
-
-fn effective_same_test(
-    option_exprs: rum_runtime::kernel_api::RetainedOptions<'_>,
-) -> Result<Option<Expr>, EvalError> {
-    let mut same_test = None;
-
-    for expr in option_exprs {
-        let Some(value) = same_test_option_rule_value(&expr) else {
-            return Ok(None);
-        };
-        same_test = Some(value.clone());
-    }
-
-    Ok(same_test.filter(|value| !is_system_symbol_name(value, "Automatic")))
-}
-
 fn eval_duplicate_free_same_test(
     session: &mut Session,
-    same_test: Expr,
+    same_test: BorrowedSameTest<'_>,
     items: &[Expr],
 ) -> Result<Expr, EvalError> {
     resume_duplicate_free_same_test(
@@ -492,7 +420,7 @@ fn eval_duplicate_free_same_test(
 
 fn resume_duplicate_free_same_test(
     session: &mut Session,
-    mut state: DuplicateFreeSameTestState,
+    mut state: DuplicateFreeSameTestState<BorrowedSameTest<'_>>,
 ) -> Result<Expr, EvalError> {
     loop {
         loop {
@@ -508,7 +436,7 @@ fn resume_duplicate_free_same_test(
 
         let value = match eval_same_test_pair(
             session,
-            &state.same_test,
+            BorrowedSameTest::value(&state.same_test),
             &state.items[state.lhs_index],
             &state.items[state.rhs_index],
         ) {
@@ -519,14 +447,14 @@ fn resume_duplicate_free_same_test(
                     Err(EvalError::InputRequired { request }),
                     ok(value) => Ok(value),
                     suspend => {
-                let state = SuspendedDuplicateFreeSameTestState {
-                                            same_test: state.same_test,
-                                            items: FrozenPredicateSequence::freeze(state.items),
-                                            lhs_index: state.lhs_index,
-                                            rhs_index: state.rhs_index,
-                                        };
-                ResumeDuplicateFreeSameTestSuspensionFrame { state }
-                },
+                        let state = SuspendedDuplicateFreeSameTestState {
+                            same_test: BorrowedSameTest::freeze(state.same_test),
+                            items: FrozenPredicateSequence::freeze(state.items),
+                            lhs_index: state.lhs_index,
+                            rhs_index: state.rhs_index,
+                        };
+                        ResumeDuplicateFreeSameTestSuspensionFrame { state }
+                    },
                 );
             }
             Err(error) => return Err(error),
@@ -556,7 +484,7 @@ fn resume_suspended_duplicate_free_same_test(
         }
         let value = match eval_same_test_pair(
             session,
-            &state.same_test,
+            FrozenSameTest::value(&state.same_test),
             state.items.get(state.lhs_index).expect("lhs should exist"),
             state.items.get(state.rhs_index).expect("rhs should exist"),
         ) {
@@ -592,7 +520,7 @@ fn resume_suspended_duplicate_free_same_test_with_value(
 
 fn eval_same_test_relation(
     session: &mut Session,
-    same_test: Expr,
+    same_test: BorrowedSameTest<'_>,
     lhs: &[Expr],
     rhs: &[Expr],
     kind: SameTestRelationKind,
@@ -613,7 +541,7 @@ fn eval_same_test_relation(
 
 fn resume_same_test_matrix(
     session: &mut Session,
-    mut state: SameTestMatrixState,
+    mut state: SameTestMatrixState<BorrowedSameTest<'_>>,
 ) -> Result<Expr, EvalError> {
     loop {
         loop {
@@ -634,7 +562,7 @@ fn resume_same_test_matrix(
 
         let value = match eval_same_test_pair(
             session,
-            &state.same_test,
+            BorrowedSameTest::value(&state.same_test),
             &state.lhs[state.lhs_index],
             &state.rhs[state.rhs_index],
         ) {
@@ -645,17 +573,17 @@ fn resume_same_test_matrix(
                     Err(EvalError::InputRequired { request }),
                     ok(value) => Ok(value),
                     suspend => {
-                let state = SuspendedSameTestMatrixState {
-                                            same_test: state.same_test,
-                                            lhs: FrozenPredicateSequence::freeze(state.lhs),
-                                            rhs: FrozenPredicateSequence::freeze(state.rhs),
-                                            lhs_index: state.lhs_index,
-                                            rhs_index: state.rhs_index,
-                                            matches: PersistentPredicateMatches::freeze(state.matches),
-                                            kind: state.kind,
-                                        };
-                ResumeSameTestMatrixSuspensionFrame { state }
-                },
+                        let state = SuspendedSameTestMatrixState {
+                            same_test: BorrowedSameTest::freeze(state.same_test),
+                            lhs: FrozenPredicateSequence::freeze(state.lhs),
+                            rhs: FrozenPredicateSequence::freeze(state.rhs),
+                            lhs_index: state.lhs_index,
+                            rhs_index: state.rhs_index,
+                            matches: PersistentPredicateMatches::freeze(state.matches),
+                            kind: state.kind,
+                        };
+                        ResumeSameTestMatrixSuspensionFrame { state }
+                    },
                 );
             }
             Err(error) => return Err(error),
@@ -691,7 +619,7 @@ fn resume_suspended_same_test_matrix(
         }
         let value = match eval_same_test_pair(
             session,
-            &state.same_test,
+            FrozenSameTest::value(&state.same_test),
             state.lhs.get(state.lhs_index).expect("lhs should exist"),
             state.rhs.get(state.rhs_index).expect("rhs should exist"),
         ) {

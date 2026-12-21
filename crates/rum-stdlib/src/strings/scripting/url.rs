@@ -117,9 +117,11 @@ pub(crate) fn eval_url_parse_with_options(
             );
         }
     };
+    observe_option!(checkpoint(session));
     let Some(options) = parse_url_parse_options(session, text, option_exprs)? else {
         return Ok(Expr::call(head.clone(), args.to_vec()));
     };
+    observe_option!(checkpoint(session));
 
     match parse_url(text, &options) {
         Ok(Some(parsed)) => Ok(parsed.into_expr()),
@@ -241,10 +243,13 @@ fn parse_url_parse_options(
     }
 
     enforce_url_parse_memory_constraint(session, text, default_scheme)?;
-    Ok(Some(UrlParseOptions {
+    // Copy only the final validated slice while the option owner is live.
+    let options = UrlParseOptions {
         default_scheme: default_scheme.map(str::to_owned),
         decode_query,
-    }))
+    };
+    observe_option!(copied(default_scheme, options.default_scheme.as_ref()));
+    Ok(Some(options))
 }
 
 #[derive(Debug, PartialEq, Eq)]
