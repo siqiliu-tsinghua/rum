@@ -33,8 +33,7 @@ stopping point, and on-demand pause/step remains delivered by the VM.
   the definitions/session image and interner identity, not continuation
   transfer.
 - Remaining audit-adjacent details: the 165 `Incremental` declarations, the
-  call-cache count-vs-bytes bound, the 1,668 unattributed bytes, and the
-  doc/code inconsistencies.
+  call-cache count-vs-bytes bound, and the 1,668 unattributed bytes.
 
 ### Suspension, retention and profiler follow-ups
 
@@ -43,9 +42,6 @@ stopping point, and on-demand pause/step remains delivered by the VM.
 - Retention line: resume at E0, then Q3, Q1/Q2/Q4/Q5; 13 regions / 195
   declarations. The fingerprint certification layer was removed on
   2026-11-30; rebuild it from git when the line resumes.
-- LP655/LP656: the direct test entries do not start a root logical call; the
-  production host path is covered by lp03–lp05. Re-enable after the profiler
-  root-context fix.
 
 ### Tooling, hygiene and maintenance
 
@@ -72,9 +68,6 @@ grow, and historical discovery ran 1.5-3x planned work.
 
 - Trusted-leaf five-row refresh in `retention_closure/inventory/leaves.tsv`:
   0.05 day; only on a workspace version bump.
-- Doc/code inconsistencies: 0.5-1 day.
-- Phase 2.4 `.temp/` test dependency removal: 0.5-2 days.
-- LP655/LP656 root-context fix: 1-2 days.
 - The 1,668 unattributed bytes: 1-2 days.
 - Call-cache count-vs-bytes bound: 1-3 days.
 - Retention startup (E0 copies plus fingerprint-layer rebuild from git):

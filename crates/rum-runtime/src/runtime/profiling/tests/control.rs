@@ -5,6 +5,9 @@ use crate::runtime::{
 };
 use std::collections::BTreeMap;
 
+#[path = "direct_entries.rs"]
+mod direct_entries;
+
 const WHILE: &[&str] = &[
     "while.test.evaluate",
     "while.test.suspend",
@@ -1104,9 +1107,8 @@ fn lp06_a2_catch_match_error() {
     );
 }
 
-// Disposable brief-655 falsifier: a sessionful start permits a root record.
+// Calibrate the observer before checking direct Catch with no enclosing VM.
 #[test]
-#[ignore = "known logical-profiler root-context gap in the direct test entry; the production host path is covered by lp03-lp05 (TODO.md Later)"]
 fn lp655_root_context_falsifier() {
     let mut session = Session::new();
     let enabled = test_support::enabled();
@@ -1186,9 +1188,8 @@ fn lp655_deferred_enable_context_falsifier() {
     );
 }
 
-// A public, Session-bearing dispatch entry reaches the phase-only Catch starts.
+// The public dispatch entry must also record both Catch phases.
 #[test]
-#[ignore = "known logical-profiler root-context gap in the direct test entry; the production host path is covered by lp03-lp05 (TODO.md Later)"]
 fn lp656_public_root_context_falsifier() {
     let mut session = crate::runtime::test_builtins::session_with_test_control_builtins();
     let _enabled = test_support::enabled();

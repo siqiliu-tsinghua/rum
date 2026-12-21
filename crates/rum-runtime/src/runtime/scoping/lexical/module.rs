@@ -65,7 +65,7 @@ impl Session {
             crate::runtime::debug_tools::resources::MemoryOwner::ModuleActivations,
         );
 
-        let runtime_profile_total = runtime_path_timing_start("module.eval.total");
+        let runtime_profile_total = runtime_path_timing_start_adopted(self, "module.eval.total");
         let result = self.resume_module_initializers(
             items,
             args[1].clone(),
@@ -91,7 +91,8 @@ impl Session {
         mut index: usize,
         mut pending: Option<Result<Expr, EvalError>>,
     ) -> Result<Expr, EvalError> {
-        let runtime_profile_resume = runtime_path_timing_start("module.resume_initializers");
+        let runtime_profile_resume =
+            runtime_path_timing_start_adopted(self, "module.resume_initializers");
         loop {
             if let Some(outcome) = pending.take() {
                 let symbol = items[index].0.clone();
@@ -120,7 +121,8 @@ impl Session {
                 let body = substitute_lexical_bindings(&body, &renames, &BTreeSet::new());
                 record_profile_module_body_substitution(profile_start);
                 record_profile_module_body_substitution_by_source(eval_cache_profile_start);
-                let runtime_profile_body = runtime_path_timing_start("module.body.evaluate");
+                let runtime_profile_body =
+                    runtime_path_timing_start_adopted(self, "module.body.evaluate");
                 let result = self.evaluate(body);
                 self.record_profile_runtime_path_timing_adopted_boundary(
                     runtime_profile_body,
@@ -155,7 +157,8 @@ impl Session {
                 let renamed_init = substitute_lexical_bindings(&init, &renames, &BTreeSet::new());
                 record_profile_module_init_substitution(profile_start);
                 record_profile_module_init_substitution_by_source(eval_cache_profile_start);
-                let runtime_profile_init = runtime_path_timing_start("module.initializer.evaluate");
+                let runtime_profile_init =
+                    runtime_path_timing_start_adopted(self, "module.initializer.evaluate");
                 let init_result = self.evaluate(renamed_init);
                 self.record_profile_runtime_path_timing_adopted_boundary(
                     runtime_profile_init,

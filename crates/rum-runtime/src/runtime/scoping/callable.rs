@@ -59,7 +59,8 @@ impl Session {
             return Ok(None);
         };
 
-        let runtime_profile_evaluate = runtime_path_timing_start("function.apply.evaluate");
+        let runtime_profile_evaluate =
+            runtime_path_timing_start_adopted(self, "function.apply.evaluate");
         let applied_result = self.evaluate(applied);
         self.finish_profile_runtime_path_timing_adopted_boundary(
             &runtime_profile_evaluate,
