@@ -508,6 +508,19 @@ If a single-source request is waiting for input, call the handle and then
 or delivered, the continuation is structurally abandoned, and the returned
 success carries `HostTerminationReason::Cancelled`.
 
+A handle may also be obtained while an earlier unticketed request is already
+waiting. That handle adopts the waiting continuation: once its cancellation is
+accepted, the next resume or evaluation entrypoint retires that wait with its
+cleanups, and the session is reusable. A cancellation accepted during the
+wait's own resume — including inside the reply conversion — retires that wait
+in the same resume and never delivers the reply, and a cancellation that only
+lands after the wait has closed dies with it. Until the cancellation is
+accepted the reservation stays pending — an overlapping evaluation is refused
+without promoting or consuming it, an ordinary wake leaves the wait plain,
+and neither the reservation nor its cancellation can reach a later request
+once the wait it has adopted completes or is retired. A handle held across
+`reset()` is inert for the rebuilt session.
+
 Retiring a suspended request runs the `WithCleanup` cleanups its suspended
 work still owes, inner to outer, before the outcome returns. The cancel that
 retires the request does not stop them. A further `cancel()` on the same
@@ -620,6 +633,18 @@ Call `pause_handle().request_pause()` before or during a request to stop at the 
 instruction. On `HostVmOutcome::Paused`, `step()` executes one instruction and `resume()`
 continues execution. Either can finish the request or reach a guest input wait.
 Answer `HostVmOutcome::Evaluation(HostEvalOutcome::InputRequired(_))` with `resume_with_input`.
+
+A pause trigger belongs to the debugger epoch it was minted in. When a
+parked request is terminally cancelled or retired, its debugger epoch closes
+first: the cleanups the retirement runs owe no debugger stop and take no step
+debit, a pause armed for that parked request dies with it, and clones
+obtained before the close can never pause a later request — call
+`pause_handle()` again to debug the next request. A request cancelled at
+admission before any instruction closes its epoch the same way, so an idle
+pre-arm cannot pause the request after the aborted one. A cancel or deadline
+that interrupts a running request instead leaves an already queued pause in
+place for the next request. A refused overlapping evaluation does not consume
+a pending pause.
 
 Host debugger control works under a pure capability policy. Guest input still requires
 `Capability::Interactive`. Cancellation and the original request deadline apply across both

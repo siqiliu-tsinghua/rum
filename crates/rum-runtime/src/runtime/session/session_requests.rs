@@ -102,7 +102,12 @@ impl Session {
         &mut self,
     ) -> Result<Option<SessionEvalResponse>, SessionRequestFailure> {
         let mut promoted_by_call = None;
-        if self.pending_request.is_some() {
+        // Promote the idle pre-reservation only when its cancel is already
+        // accepted and this call can therefore retire the pending work it
+        // adopts. An uncancelled reservation stays pending, so a refused
+        // overlap or an ordinary wake cannot install it as the session's
+        // active ticket or leave it armed against a later request.
+        if self.pending_request.is_some() && self.pending_accepted_request_is_cancelled() {
             promoted_by_call = self.activate_pending_accepted_request()?;
         }
         if !self.active_accepted_request_is_cancelled()
@@ -430,7 +435,12 @@ impl Session {
         let input = converted.as_deref();
         let outcome = match outcome {
             Err(error @ suspended_request_error!(EvalError)) => {
-                if self.cancels_owned_request(owner) {
+                if self.cancels_owned_request(owner) || self.pending_accepted_request_is_cancelled()
+                {
+                    // The wait re-parked while the reservation that adopted it
+                    // was cancelled: this resume retires it now, promoting
+                    // the reservation in this same call so it can never bind
+                    // or cancel a later request.
                     self.store_pending_request(PendingRequest::Resumable(PendingReport {
                         mark: checkpoint.mark,
                         owner,
@@ -454,6 +464,10 @@ impl Session {
                 if self.finish_report_owner_ticket(owner) {
                     Err(EvalError::Cancelled)
                 } else {
+                    // The wait closed while the reservation that adopted it
+                    // was cancelled: the cancel dies with the wait and must
+                    // never bind or cancel a later request.
+                    self.finish_cancelled_pending_reservation();
                     outcome
                 }
             }
@@ -818,6 +832,11 @@ impl Session {
     ) -> Result<SessionEvalResponse, SessionRequestFailure> {
         let cancellation_won = self.finish_report_owner_ticket(owner);
         debug_assert!(cancellation_won);
+        // Zero guest work was cancelled at admission, so the request's
+        // debugger epoch closes outright: a latch that never met an
+        // instruction — an idle pre-arm bound to this aborted admission —
+        // dies here instead of pausing the following request.
+        self.engine.close_debugger_epoch();
         let response = self.finish_cancelled_eval_response(checkpoint, reported);
         self.package_eval_request_outcome(Ok(response))
     }

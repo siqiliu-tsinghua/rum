@@ -217,9 +217,12 @@ fn baseline(source: &Source) {
     // in suspension/core/abandon.rs. The cold profiled trampoline moves the
     // capture from line 85 to line 92 without changing the operation or kind,
     // and brief-629 shifts the three sites from lines 41, 42 and 92 to 43, 44
-    // and 94. These remain unresolved boundaries; the loader earns no retention
-    // mark.
-    for line in [50, 51, 101] {
+    // and 94; brief-735's rewritten header shifts them to 50, 51 and 101.
+    // 2026-12-21: the D-control debugger-epoch work inserts the drain's
+    // debugger-stop mask/restore pair and the terminal close above the loop, so
+    // the same three operations now sit at 59, 60 and 111. These remain
+    // unresolved boundaries; the loader earns no retention mark.
+    for line in [59, 60, 111] {
         assert!(options.rejected.iter().any(|row| row.kind == Kind::RET002
             && row.site.file.ends_with("suspension/core/abandon.rs")
             && row.site.start.0 == line));
@@ -500,16 +503,26 @@ fn baseline(source: &Source) {
     // collector/reordering helpers and UniqueSymbolCollector's three methods
     // from the option reachable set, moving options and VM frontiers
     // 2331 -> 2291 (RET001 20 -> 19, RET002 2218 -> 2181, RET003 93 -> 91).
+    // 2026-12-21: the D-control debugger-epoch work adds five rejected rows,
+    // every one on a line it introduced: abandon.rs's mask/restore
+    // debugger-stop calls (46, 77), its terminal close_debugger_epoch call
+    // (191) and the matches! gate above it (185), and session_helpers.rs's
+    // seal_debugger_epoch call in finish_report_owner_ticket (127). Nothing
+    // retires; the packed trigger rework and the wake conversion check add no
+    // row here (their calls resolve, and checked_vm_reply stays behind the
+    // handoff's closure boundary). Options and VM frontiers move
+    // 2291 -> 2296 (RET002 2181 -> 2185, RET003 91 -> 92); the /runtime/vm/
+    // population stays 238.
     assert!(options.rejected.iter().any(
         |r| r.site.file.ends_with("kernel_data/association_data.rs")
             && r.site.start == (191, 18)
             && r.site.end == (191, 31)
             && r.kind == Kind::RET002
     ));
-    assert_eq!(options.rejected.len(), 2291);
+    assert_eq!(options.rejected.len(), 2296);
     assert_eq!(
         kinds,
-        BTreeMap::from([(Kind::RET001, 19), (Kind::RET002, 2181), (Kind::RET003, 91)])
+        BTreeMap::from([(Kind::RET001, 19), (Kind::RET002, 2185), (Kind::RET003, 92)])
     );
     // 2026-12-12: the resident Replace domain and its checked turns add four
     // rejection rows under /runtime/vm/ (and two net in the VM frontier);
@@ -537,7 +550,7 @@ fn baseline(source: &Source) {
     // D1 follows vm_monitor_event through its former cfg boundary.
     // Its ten sites replace one rejected call. The root fixed-point call
     // also resolves. Three further method sites change rejection reason.
-    assert_eq!(vm.rejected.len(), 2291);
+    assert_eq!(vm.rejected.len(), 2296);
     assert_eq!(vm.resolved, options.resolved);
 
     // D2 retains the same four sites at the VM handoff.
@@ -887,12 +900,17 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
     // can_finish_held_atom and complete_build plus the run dispatch branch, and
     // moves the scanner's vm_build_spec resolution into complete_build:
     // bodies 574 -> 577, +29 RET002 and +2 RET003 edges.
-    assert_eq!(bodies, 577);
+    // 2026-12-21: the D-control debugger-epoch rework adds four counted
+    // bodies in vm/pause.rs — close_debugger_epoch, seal_debugger_epoch,
+    // mask_debugger_stops and restore_debugger_stops — and their rejected
+    // sites plus the packed single-word trigger's CAS re-checks:
+    // bodies 577 -> 581, +29 RET002 edges; RET001 and RET003 are unchanged.
+    assert_eq!(bodies, 581);
     assert_eq!(
         rejected,
         BTreeMap::from([
             (Kind::RET001, 30),
-            (Kind::RET002, 6022),
+            (Kind::RET002, 6051),
             (Kind::RET003, 198)
         ])
     );

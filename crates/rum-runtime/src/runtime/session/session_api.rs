@@ -233,6 +233,12 @@ impl Session {
     }
 
     /// Returns a qualified handle for the active request, or reserves the next request.
+    ///
+    /// A reserved ticket binds only when a request consumes it: an admitted
+    /// evaluation, or a retirement of a waiting continuation whose accepted
+    /// cancellation this reservation adopts. A refused overlapping evaluation
+    /// leaves the reservation pending and installs nothing, so a later
+    /// request never inherits a stale handle.
     pub fn request_cancel_handle(&self) -> RequestCancelHandle {
         if let Some(active) = self.active_accepted_request.as_ref() {
             return active.cancel_handle();

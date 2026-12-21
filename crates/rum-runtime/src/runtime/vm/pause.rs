@@ -2,18 +2,63 @@
 use super::{Engine, Session};
 use std::sync::{
     Arc,
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicU64, Ordering},
 };
+
+/// The queued-pause bit of a trigger word.
+const PAUSE_LATCHED: u64 = 0b1;
+/// The epoch occupies the bits above the latch, so a trigger word is
+/// `(epoch << PAUSE_EPOCH_SHIFT) | PAUSE_LATCHED`.
+const PAUSE_EPOCH_SHIFT: u32 = 1;
+
+/// The shared state of the pause trigger. Epoch and latch share one word so
+/// a stale clone can never interleave an epoch check with a latch store: the
+/// latch only ever lands on the epoch its handle was minted in.
+#[derive(Debug, Default)]
+struct PauseTrigger {
+    state: AtomicU64,
+}
 
 /// One-shot host breakpoint trigger. A request takes effect at an instruction
 /// boundary in this VM. It grants no guest capability and consumes no input.
+///
+/// A handle belongs to the debugger epoch it was minted in. A terminal
+/// cancellation or retirement closes that epoch, so clones handed out earlier
+/// can never pause a later request; a pause already queued before the close
+/// stays queued for the next request when the interrupt that terminated the
+/// running request answered first. [`Session::vm_pause_handle`] always mints
+/// from the current epoch.
 #[derive(Clone, Debug, Default)]
-pub struct VmPauseHandle(Arc<AtomicBool>);
+pub struct VmPauseHandle {
+    trigger: Arc<PauseTrigger>,
+    epoch: u64,
+}
 
 impl VmPauseHandle {
-    /// Stops at the next instruction boundary.
+    /// Stops at the next instruction boundary of the current debugger epoch.
+    ///
+    /// The latch lands only while this handle's epoch is still current: the
+    /// epoch and the latch share one word, so after the epoch closes, later
+    /// calls on this clone are inert.
     pub fn request_pause(&self) {
-        self.0.store(true, Ordering::Release);
+        let mut current = self.trigger.state.load(Ordering::Acquire);
+        while current >> PAUSE_EPOCH_SHIFT == self.epoch {
+            let latched = current | PAUSE_LATCHED;
+            if latched == current {
+                return;
+            }
+            match self.trigger.state.compare_exchange(
+                current,
+                latched,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => return,
+                Err(witnessed) => current = witnessed,
+            }
+        }
+        // A closed epoch was observed: this clone went stale, and its signal
+        // is dropped instead of pausing a later request.
     }
 }
 
@@ -40,7 +85,7 @@ pub(super) struct DebugControl {
     /// Roots excluded from low-level evaluation during an independent
     /// request, retirement drain or collection at Module exit.
     pub(super) displaced: Option<Box<super::machine::Machine>>,
-    handle: VmPauseHandle,
+    trigger: Arc<PauseTrigger>,
     exported: std::cell::Cell<bool>,
     step: Option<u8>,
     pub(super) active_bytes: usize,
@@ -75,8 +120,86 @@ impl Engine {
         self.debug.active_bytes
     }
 
+    /// Closes the debugger epoch of a request terminally retired through an
+    /// abandonment drain.
+    ///
+    /// The queued pre-arm dies with the aborted request — a pause latched
+    /// while it was parked must neither stop the retirement's cleanups nor
+    /// outlive the request into a later one — together with any remaining
+    /// step and the paused flag, all before the first drain runs. The epoch
+    /// and the latch move in one word, so clones handed out so far can never
+    /// land a signal on the new epoch.
+    pub(in crate::runtime) fn close_debugger_epoch(&mut self) {
+        let debug = &mut self.debug;
+        let current = debug.trigger.state.load(Ordering::Acquire);
+        let closed = ((current >> PAUSE_EPOCH_SHIFT) + 1) << PAUSE_EPOCH_SHIFT;
+        debug.trigger.state.store(closed, Ordering::Release);
+        debug.step = None;
+        debug.paused = false;
+    }
+
+    /// Ends the debugger epoch of a request whose cancellation terminated it
+    /// while it was executing.
+    ///
+    /// Clones handed out so far go inert for later requests, but a pause
+    /// already queued stays queued: the interrupt that terminated the
+    /// running request answered first, and the stop remains owed to the next
+    /// request. The latch keeps its bit through the bump; a racing pause
+    /// that latches concurrently is preserved by the retry.
+    pub(in crate::runtime) fn seal_debugger_epoch(&mut self) {
+        let debug = &mut self.debug;
+        let mut current = debug.trigger.state.load(Ordering::Acquire);
+        loop {
+            let sealed = current + (1 << PAUSE_EPOCH_SHIFT);
+            match debug.trigger.state.compare_exchange(
+                current,
+                sealed,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => return,
+                Err(witnessed) => current = witnessed,
+            }
+        }
+    }
+}
+
+/// The debugger stop state an abandonment drain must not disturb.
+pub(in crate::runtime) struct SavedDebuggerStops {
+    trigger: Arc<PauseTrigger>,
+    step: Option<u8>,
+    paused: bool,
+}
+
+impl Engine {
+    /// Masks debugger stops for an abandonment drain: its guest cleanups must
+    /// not stop at a latch, take a step debit, or park a cleanup VM behind the
+    /// response. The swap keeps every clone signalling the saved trigger, so
+    /// a pause requested during the drain coalesces into the caller's
+    /// pending latch and is owed at its next boundary.
+    pub(in crate::runtime) fn mask_debugger_stops(&mut self) -> SavedDebuggerStops {
+        let debug = &mut self.debug;
+        SavedDebuggerStops {
+            trigger: std::mem::replace(&mut debug.trigger, Arc::new(PauseTrigger::default())),
+            step: debug.step.take(),
+            paused: debug.paused,
+        }
+    }
+
+    /// Restores the state a drain masked. After a terminal close this is the
+    /// closed state itself, so the close stays permanent; a continuing caller
+    /// gets its exact latch, remaining step — `Some(0)` still owes a stop —
+    /// and paused flag back, delivering the owed stop at its next boundary.
+    pub(in crate::runtime) fn restore_debugger_stops(&mut self, saved: SavedDebuggerStops) {
+        let debug = &mut self.debug;
+        debug.trigger = saved.trigger;
+        debug.step = saved.step;
+        debug.paused = saved.paused;
+    }
+
     pub(in crate::runtime) fn memory_bytes(&self) -> usize {
-        // One Arc<AtomicBool> and the monitor's retained event queue.
+        // The pause trigger's shared cell (one packed epoch/latch word) and
+        // the monitor's retained event queue.
         let debug = &self.debug;
         debug
             .active_bytes
@@ -136,9 +259,14 @@ impl Engine {
 
     pub(super) fn pause_before_instruction(&mut self) -> bool {
         let debug = &mut self.debug;
-        if debug.handle.0.load(Ordering::Acquire)
+        if debug.trigger.state.load(Ordering::Acquire) & PAUSE_LATCHED != 0
             && debug.segment != Segment::Native
-            && debug.handle.0.swap(false, Ordering::AcqRel)
+            && debug
+                .trigger
+                .state
+                .fetch_and(!PAUSE_LATCHED, Ordering::AcqRel)
+                & PAUSE_LATCHED
+                != 0
         {
             return true;
         }
@@ -156,7 +284,10 @@ impl Engine {
 
     pub(super) fn debugger_unobserved(&self) -> bool {
         let d = &self.debug;
-        !d.exported.get() && !d.paused && d.step.is_none() && !d.handle.0.load(Ordering::Acquire)
+        !d.exported.get()
+            && !d.paused
+            && d.step.is_none()
+            && d.trigger.state.load(Ordering::Acquire) & PAUSE_LATCHED == 0
     }
 
     /// Return to the checked turn at this unissued PC. Host interruption
@@ -164,7 +295,8 @@ impl Engine {
     pub(super) fn debugger_needs_turn(&self) -> bool {
         let debug = &self.debug;
         debug.segment != Segment::Native
-            && (debug.handle.0.load(Ordering::Acquire) || debug.step.is_some())
+            && (debug.trigger.state.load(Ordering::Acquire) & PAUSE_LATCHED != 0
+                || debug.step.is_some())
     }
 
     pub(in crate::runtime) fn resume_step(&mut self, single: bool) {
@@ -182,9 +314,19 @@ impl Engine {
 
 impl Session {
     /// Returns this session's one-shot debugger trigger.
+    ///
+    /// The handle is minted from the current debugger epoch. A terminal
+    /// cancellation or retirement closes the retiring request's epoch, so a
+    /// handle obtained before that close can never pause a later request;
+    /// call this again to debug the next request. Export is sticky for the
+    /// session's lifetime.
     pub fn vm_pause_handle(&self) -> Option<VmPauseHandle> {
         self.engine.debug.exported.set(true);
-        Some(self.engine.debug.handle.clone())
+        let debug = &self.engine.debug;
+        Some(VmPauseHandle {
+            trigger: Arc::clone(&debug.trigger),
+            epoch: debug.trigger.state.load(Ordering::Relaxed) >> PAUSE_EPOCH_SHIFT,
+        })
     }
 
     /// Whether this session owns a host instruction pause.

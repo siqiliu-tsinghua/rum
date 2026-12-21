@@ -38,8 +38,18 @@ impl HostSessionBuilder {
 
 impl HostVmSession {
     /// A thread-safe, one-shot trigger independent of the guest capability policy.
+    ///
+    /// Each call returns the session's current trigger. A terminal cancellation
+    /// or retirement of a request closes that request's debugger epoch and
+    /// invalidates the clones handed out earlier, so an old clone can never
+    /// pause a later request; obtain the handle again to debug the next
+    /// request. A pinned VM session without its debugger channel returns a
+    /// detached trigger whose signals reach no session.
     pub fn pause_handle(&self) -> VmPauseHandle {
-        self.handle.clone().unwrap_or_default()
+        if self.handle.is_none() {
+            return VmPauseHandle::default();
+        }
+        self.host.session.vm_pause_handle().unwrap_or_default()
     }
 
     /// Begins a VM value request.

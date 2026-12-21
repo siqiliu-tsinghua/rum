@@ -36,6 +36,14 @@ impl Session {
         let _entry = NativeStackEntry::enter();
         let _scope = crate::runtime::profiling::logical::ExecutionScope::enter(self);
         self.begin_ordered_abandonment(reason);
+        // The drain's guest cleanups never take a debugger stop or step
+        // debit: a parked cleanup would strand a suspension owner behind the
+        // response. Terminal reasons closed the epoch above, so this mask
+        // saves and restores that closed state; a continuing caller gets its
+        // exact latch, step and paused flag back and owes its stop at the
+        // next eligible boundary. A pause signalled during the drain
+        // coalesces into the saved trigger.
+        let saved_debugger_stops = self.engine.mask_debugger_stops();
         let previous_guest_form = self.guest_form;
         let saved_stack = self.replace_accounted_evaluation_stack(Vec::new());
         let saved_depth = self.evaluation_depth;
@@ -66,6 +74,7 @@ impl Session {
             self.evaluation_depth.restore(0);
         }
 
+        self.engine.restore_debugger_stops(saved_debugger_stops);
         self.replace_accounted_evaluation_stack(saved_stack);
         self.evaluation_depth = saved_depth;
         self.finish_ordered_abandonment(skipped);
@@ -159,6 +168,11 @@ impl Session {
     /// The retirement ticket stays installed. Its first cancel is consumed
     /// here, before any cleanup, and the masked poll stays armed for a later
     /// cancel or the suspended request's own absolute deadline.
+    ///
+    /// A reason that terminates the request also closes its debugger epoch
+    /// before the first drain: the cleanups owe no debugger stop or step, the
+    /// pending pause latch dies with the request, and stale pause clones go
+    /// inert for later requests.
     fn begin_ordered_abandonment(&mut self, reason: AbandonReason) {
         self.abandonment_active = true;
         if reason == AbandonReason::CancelledRequest {
@@ -167,6 +181,14 @@ impl Session {
             }
             self.interrupt_armed =
                 self.eval_deadline.is_some() || self.active_accepted_request.is_some();
+        }
+        if matches!(
+            reason,
+            AbandonReason::CancelledRequest
+                | AbandonReason::ContinuationSlotMismatch
+                | AbandonReason::FailedSnapshotRestore
+        ) {
+            self.engine.close_debugger_epoch();
         }
     }
 

@@ -177,8 +177,8 @@ UnknownConstruct	crates/rum-runtime/src/runtime/vm/oracle/local_reader.rs	12	19	
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/oracle/local_reader.rs	13	15	rum_runtime::runtime::vm::oracle::local_reader::Reader.ArrayRank.0: unresolved conditional storage: usize
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/oracle/local_reader.rs	13	22	rum_runtime::runtime::vm::oracle::local_reader::Reader.ArrayRank.1: unresolved conditional storage: usize
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/oracle/local_reader.rs	20	43	rum_runtime::runtime::vm::oracle::local_reader::Restore.0: unresolved conditional storage: Option < Reader >
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/pause.rs	11	26	rum_runtime::runtime::vm::pause::VmPauseHandle.0/std::sync::Arc[LastStrongHolder]/arg0: foreign representation std::sync::atomic::AtomicBool: AtomicBool
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/pause.rs	57	27	rum_runtime::runtime::vm::pause::DebugControl.observers: unresolved conditional storage: Vec < super :: oracle :: Observer >
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/pause.rs	19	12	rum_runtime::runtime::vm::pause::PauseTrigger.state: foreign representation std::sync::atomic::AtomicU64: AtomicU64
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/pause.rs	102	27	rum_runtime::runtime::vm::pause::DebugControl.observers: unresolved conditional storage: Vec < super :: oracle :: Observer >
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	155	18	rum_runtime::runtime::vm::scope::Phase.ObserveInput.0: unresolved conditional storage: super :: oracle :: Waiting
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	167	53	rum_runtime::runtime::vm::scope::Phase.Data.4: foreign representation std::time::Instant: Instant
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	196	25	rum_runtime::runtime::vm::scope::Phase.Timing.2: foreign representation std::time::Instant: Instant

@@ -162,6 +162,15 @@ impl Session {
         let value = Expr::string(line.into());
         // Into<String> is host code; it may itself signal a cancellation.
         self.poll_vm_wake()?;
+        // A late reservation adopted this plain wake. Its cancel can land
+        // inside that conversion or from another thread while the wake's own
+        // poll is unarmed, and the reply is still undelivered: refuse it
+        // here so the wait is never published with the host's answer. The
+        // resume retires the wait and finishes the reservation in the same
+        // call.
+        if self.pending_accepted_request_is_cancelled() {
+            return Err(EvalError::Cancelled);
+        }
         self.enforce_active_resource_limits_for_expr(&value)?;
         Ok(value)
     }

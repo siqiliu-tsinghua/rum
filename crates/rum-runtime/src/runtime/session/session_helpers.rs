@@ -82,6 +82,26 @@ impl Session {
         Ok(None)
     }
 
+    /// True when the idle pre-reservation's ticket is already cancelled. The
+    /// reservation is only promoted on such an accepted cancel, so a refused
+    /// overlap or an ordinary wake cannot leak it into the active slot.
+    pub(in crate::runtime) fn pending_accepted_request_is_cancelled(&self) -> bool {
+        self.pending_accepted_request
+            .borrow()
+            .as_ref()
+            .is_some_and(AcceptedRequest::is_cancelled)
+    }
+
+    /// Finishes the idle pre-reservation when the wait it adopted has closed
+    /// with its cancellation already accepted. The cancelled reservation must
+    /// never bind or cancel a later request, so this call consumes it; the
+    /// wait's own outcome stands.
+    pub(in crate::runtime) fn finish_cancelled_pending_reservation(&mut self) {
+        if self.pending_accepted_request_is_cancelled() {
+            self.pending_accepted_request.borrow_mut().take();
+        }
+    }
+
     /// True when `owner` names the session's currently active ticket.
     pub(in crate::runtime) fn accepted_request_owned_by(&self, owner: ReportOwner) -> bool {
         owner.as_generation().is_some_and(|generation| {
@@ -94,11 +114,19 @@ impl Session {
     /// Finishes the active accepted request only when `owner` names it. A
     /// plain owner — a plain driver entry, or a plain nested publisher's
     /// report — never finishes a ticket, borrowed or otherwise.
+    ///
+    /// A finish that observes the ticket's cancel ends that request's
+    /// debugger epoch: clones minted so far go inert for later requests,
+    /// while a pause already queued stays owed to the next request.
     pub(in crate::runtime) fn finish_report_owner_ticket(&mut self, owner: ReportOwner) -> bool {
         if !self.accepted_request_owned_by(owner) {
             return false;
         }
-        self.finish_active_accepted_request()
+        let cancelled = self.finish_active_accepted_request();
+        if cancelled {
+            self.engine.seal_debugger_epoch();
+        }
+        cancelled
     }
 
     /// The active ticket is cancelled and `owner` names it: this driver's own

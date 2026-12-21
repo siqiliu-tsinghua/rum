@@ -135,7 +135,13 @@ pub struct HostSession {
 ///
 /// A handle affects only the request generation that produced it. It is active
 /// from request acceptance through input suspension and resume, and becomes
-/// inert when that request completes or the session is reset.
+/// inert when that request completes or the session is reset. On an idle
+/// session the handle reserves the next evaluation request. A handle obtained
+/// while an earlier unticketed request waits adopts that wait's continuation:
+/// once its cancellation is accepted, the next resume or evaluation entrypoint
+/// retires the wait; until then the reservation stays pending. A refused
+/// overlapping evaluation never promotes or consumes the reservation, and no
+/// reservation or its cancellation survives into a later request's guest work.
 #[derive(Clone, Debug)]
 pub struct HostCancelHandle {
     handle: RequestCancelHandle,
