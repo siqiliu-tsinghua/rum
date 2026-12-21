@@ -35,8 +35,6 @@ stopping point, and on-demand pause/step remains delivered by the VM.
 - Remaining audit-adjacent details: the 165 `Incremental` declarations, the
   call-cache count-vs-bytes bound, the 1,668 unattributed bytes, and the
   doc/code inconsistencies.
-- Phase 2.4: remove the tests' dependency on untracked `.temp/` artifacts
-  (the reproducibility debt behind most baseline reds).
 
 ### Suspension, retention and profiler follow-ups
 
@@ -104,8 +102,8 @@ grow, and historical discovery ran 1.5-3x planned work.
 
 Baseline measured 2026-12-04 (this host, `RUST_TEST_THREADS=8`, `-j8`):
 **4,297 passed / 0 failed / 67 ignored**. The six `retention_closure` entries
-depend on uncommitted `.temp/` artifacts, profiler environment variables, or a
-rustc oracle; do not chase them unless the task is about them. Compare by test
-name, not by count.
+were excluded from that baseline: two pass directly from a clean tree, and four
+require the pinned `rustc +1.85.0` compiler oracle. Do not chase them unless
+the task is about them. Compare by test name, not by count.
 
 - `rum-stdlib` lib: `tests::retention_closure::census::tests::production_rejection_census_is_complete`, `tests::retention_closure::compiler_oracle::compiler_oracle_agrees_with_resolution_claims`, `tests::retention_closure::compiler_oracle::corpus::census_constructor_resolutions_are_compiler_observed`, `tests::retention_closure::compiler_oracle::exact::exact_types_and_constructor_claims_match_rustc`, `tests::retention_closure::compiler_oracle::methods::inherent_method_claims_match_rustc`, `tests::retention_closure::production_obligations_are_exact`

@@ -30,9 +30,7 @@ def refresh_crates(workspace, root):
     """A compiler input snapshot must not retain deleted source modules."""
     workspace, root = workspace.resolve(), root.resolve()
     assert (root.is_relative_to(workspace / 'target/brief-535')
-            or root.is_relative_to(workspace / 'target/brief-540')
-            or root.is_relative_to(workspace / '.temp/brief-542')
-            or root.is_relative_to(workspace / '.temp/brief-543/oracle-reads'))
+            or root.is_relative_to(workspace / 'target/brief-540'))
     destination = root / 'crates'
     assert not destination.is_symlink()
     if destination.exists():

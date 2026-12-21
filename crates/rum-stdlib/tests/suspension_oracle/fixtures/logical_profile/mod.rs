@@ -13,9 +13,7 @@ use std::{collections::BTreeMap, fs, process::Command};
 const REQUIRED: &str = include_str!("../../inventory/logical-profile-required.tsv");
 const BINDINGS: &str = include_str!("../../inventory/logical-profile-bindings.tsv");
 fn scratch() -> std::path::PathBuf {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../.temp/brief-675/lp01-observation");
-    let path = path.join("vm");
+    let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("lp01-observation/vm");
     fs::create_dir_all(&path).unwrap();
     path
 }

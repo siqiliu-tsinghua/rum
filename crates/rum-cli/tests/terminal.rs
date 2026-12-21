@@ -5,14 +5,11 @@ use std::process::Command;
 
 fn run(case: &str) {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let scratch = root
-        .join("../../.temp/brief-554/pty")
-        .join(std::process::id().to_string());
     let output = Command::new("python3")
         .arg(root.join("tests/terminal/driver.py"))
         .arg(env!("CARGO_BIN_EXE_rum-cli"))
         .arg(case)
-        .arg(scratch)
+        .arg(env!("CARGO_TARGET_TMPDIR"))
         .output()
         .expect("python3 is required for real PTY tests");
     assert!(

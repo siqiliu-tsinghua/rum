@@ -7,15 +7,18 @@ import fcntl
 import os
 from pathlib import Path
 import select
+import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import termios
 import time
 
-BINARY, CASE, DIRECTORY = sys.argv[1:]
-DIRECTORY = Path(DIRECTORY)
-DIRECTORY.mkdir(parents=True, exist_ok=True)
+BINARY, CASE, TARGET_TMPDIR = sys.argv[1:]
+parent = Path(TARGET_TMPDIR) / "rum-cli-pty"
+parent.mkdir(parents=True, exist_ok=True)
+DIRECTORY = Path(tempfile.mkdtemp(prefix=CASE + "-", dir=parent))
 SECRET = b"synthetic-secret-554"
 
 
@@ -182,4 +185,6 @@ with Terminal() as terminal:
         "primary_sigint_after_answer": lambda t: signal_outside_wait(t, after=True),
         "evaluation_sigint_after_answer": lambda t: signal_outside_wait(t, after=True, evaluation=True),
     }[CASE](terminal)
+# Preserve failed transcripts for diagnosis.
+shutil.rmtree(DIRECTORY)
 print("PASS:", CASE)

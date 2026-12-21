@@ -1,7 +1,18 @@
 //! Source census and earned typing receipts. G15-C1 deliberately refuses preflip.
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::{fs, process::Command};
+
+fn census_dir() -> PathBuf {
+    Path::new(env!("CARGO_TARGET_TMPDIR")).join("typed-slot-census")
+}
+
+fn save_forced_red(kind: &str, log: &str) {
+    let dir = census_dir().join("forced-red");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join(format!("{}-{kind}.log", feature())), log).unwrap();
+}
 
 /// Owns one directory for its lifetime. There is no constructor from a path,
 /// and dropping it removes the tree.
@@ -10,17 +21,25 @@ struct PrivateScratch {
 }
 
 impl PrivateScratch {
-    fn create() -> Self {
+    fn copy_sources(files: &BTreeMap<String, String>) -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(1);
-        let id = NEXT.fetch_add(1, Ordering::Relaxed);
-        let path = root()
-            .join(".temp/typed-slot-census/private")
-            .join(format!("{}-{id}", std::process::id()));
-        // A leftover tree from a killed run with a recycled pid is removed,
-        // never reused.
-        let _ = fs::remove_dir_all(&path);
-        fs::create_dir_all(&path).unwrap();
-        Self { path }
+        let private = census_dir().join("private");
+        fs::create_dir_all(&private).unwrap();
+        let scratch = loop {
+            let id = NEXT.fetch_add(1, Ordering::Relaxed);
+            let path = private.join(format!("{}-{id}", std::process::id()));
+            match fs::create_dir(&path) {
+                Ok(()) => break Self { path },
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => panic!("create {}: {e}", path.display()),
+            }
+        };
+        for (file, source) in files {
+            let path = scratch.path().join(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, source).unwrap();
+        }
+        scratch
     }
 
     fn path(&self) -> &Path {
@@ -120,7 +139,7 @@ fn source_baseline_matches_earned_receipt() {
 #[test]
 fn every_d2_successor_is_required_by_identity() {
     let (_, facts, report) = production();
-    let mut uses: std::collections::BTreeMap<_, _> = facts
+    let mut uses: BTreeMap<_, _> = facts
         .uses
         .iter()
         .map(|s| (receipts::use_identity(s), s))
@@ -171,12 +190,7 @@ fn forced_red(remove_guard: bool) {
     let root = root();
     let (files, facts, report) = production();
     baseline(&facts, &report).unwrap();
-    let scratch = PrivateScratch::create();
-    for (file, source) in files {
-        let p = scratch.path().join(file);
-        fs::create_dir_all(p.parent().unwrap()).unwrap();
-        fs::write(p, source).unwrap();
-    }
+    let scratch = PrivateScratch::copy_sources(files);
     let site = if remove_guard {
         facts
             .guards
@@ -236,12 +250,7 @@ fn forced_red(remove_guard: bool) {
         String::from_utf8_lossy(&output.stderr)
     );
     let kind = if remove_guard { "guard" } else { "frame" };
-    let log_path = root.join(format!(
-        ".temp/typed-slot-census/forced-red/{}-{kind}.log",
-        feature()
-    ));
-    fs::create_dir_all(log_path.parent().unwrap()).unwrap();
-    fs::write(&log_path, &log).unwrap();
+    save_forced_red(kind, &log);
     let marker = if remove_guard {
         "production frames=447 finalizers=55 implementations=594"
     } else {
@@ -261,9 +270,9 @@ fn forced_red_probe() {
     let scratch = std::env::var(SCRATCH_ENV)
         .unwrap_or_else(|_| panic!("forced_red_probe needs {SCRATCH_ENV}"));
     let path = Path::new(&scratch);
-    let private = root().join(".temp/typed-slot-census/private");
+    let private = census_dir().join("private");
     assert!(
-        path.starts_with(&private) && path != private,
+        path.parent() == Some(private.as_path()),
         "forced_red_probe requires a private scratch path: {scratch}"
     );
     let (_, facts, report) = discover(path);
@@ -286,16 +295,12 @@ fn shadowing_a_witness_in_a_cold_helper_is_red() {
 }
 
 fn forced_red_witness(kind: &str) {
-    let root = root();
     let (files, facts, report) = production();
     baseline(&facts, &report).unwrap();
-    let scratch = root.join(format!(".temp/typed-slot-census/forced-red/{kind}"));
-    for (file, source) in files {
-        let path = scratch.join(file);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, source).unwrap();
-    }
-    let path = scratch.join("crates/rum-runtime/src/runtime/definitions/application/rhs.rs");
+    let scratch = PrivateScratch::copy_sources(files);
+    let path = scratch
+        .path()
+        .join("crates/rum-runtime/src/runtime/definitions/application/rhs.rs");
     let source = fs::read_to_string(&path).unwrap();
     let (before, after) = if kind == "wrong-binding" {
         (
@@ -316,11 +321,11 @@ fn forced_red_witness(kind: &str) {
     };
     assert!(source.contains(before));
     fs::write(&path, source.replacen(before, after, 1)).unwrap();
-    let changed = scan::scan(&scan::files(&scratch));
+    let changed = scan::scan(&scan::files(scratch.path()));
     let error = s5::transitions(&changed, &report).unwrap_err();
     assert_eq!(error, "M0245A: witnessed typed insertion absent");
     let log = format!("FORCED RED {kind}: {error}\n");
-    fs::write(scratch.join(format!("{}.log", feature())), &log).unwrap();
+    save_forced_red(kind, &log);
     print!("{log}");
 }
 
@@ -335,20 +340,14 @@ fn suspend_evaluation_return_with_wrong_request_is_red() {
 }
 
 fn forced_red_evaluation_return(kind: &str) {
-    let root = root();
     let (files, facts, report) = production();
     baseline(&facts, &report).unwrap();
-    let scratch = root.join(format!(
-        ".temp/typed-slot-census/forced-red/evaluation-return-{kind}"
-    ));
-    for (file, source) in files {
-        let path = scratch.join(file);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, source).unwrap();
-    }
+    let scratch = PrivateScratch::copy_sources(files);
     // The same producer/request provenance is now checked at the saved
     // catalog handler's real VM callback. M0607 remains a retirement receipt.
-    let path = scratch.join("crates/rum-stdlib/src/functional_ops/feedback/prepared.rs");
+    let path = scratch
+        .path()
+        .join("crates/rum-stdlib/src/functional_ops/feedback/prepared.rs");
     let source = fs::read_to_string(&path).unwrap();
     let before = "witness.suspend(s, request, FeedbackAnswer::new(self))";
     let after = if kind == "wrong-receiver" {
@@ -359,10 +358,10 @@ fn forced_red_evaluation_return(kind: &str) {
     };
     assert!(source.contains(before));
     fs::write(&path, source.replacen(before, after, 1)).unwrap();
-    let changed = scan::scan(&scan::files(&scratch));
+    let changed = scan::scan(&scan::files(scratch.path()));
     let error = baseline(&changed, &report).unwrap_err();
     assert_eq!(error, "MD2: witnessed typed insertion absent");
     let log = format!("FORCED RED evaluation-return-{kind}: {error}\n");
-    fs::write(scratch.join(format!("{}.log", feature())), &log).unwrap();
+    save_forced_red(&format!("evaluation-return-{kind}"), &log);
     print!("{log}");
 }

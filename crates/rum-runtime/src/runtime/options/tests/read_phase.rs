@@ -72,7 +72,7 @@ fn read_phase_compile_controls_pin_missing_private_and_unrooted_errors() {
         .unwrap()
         .parent()
         .unwrap();
-    let scratch = workspace.join(".temp/brief-579/compile-controls");
+    let scratch = workspace.join("target/brief-579/compile-controls");
     fs::create_dir_all(&scratch).unwrap();
     fs::write(scratch.join("Cargo.toml"), format!(
         "[package]\nname = \"option-read-proof\"\nversion = \"0.0.0\"\nedition = \"2024\"\n[workspace]\n[dependencies]\nrum-runtime = {{ path = {:?} }}\nrum-core = {{ path = {:?} }}\n[[bin]]\nname = \"option-read-proof\"\npath = \"fixture.rs\"\n",

@@ -27,6 +27,7 @@ fn typed_slot_compile_controls() {
         ])
         .arg(root)
         .arg(feature)
+        .arg(env!("CARGO_TARGET_TMPDIR"))
         .output()
         .expect("bounded compiler controls");
     print!("{}", String::from_utf8_lossy(&output.stdout));
@@ -39,17 +40,18 @@ fn typed_slot_compile_controls() {
 
 const HARNESS: &str = r###"
 from pathlib import Path
-import json, os, shutil, subprocess, sys
+import json, os, shutil, subprocess, sys, tempfile
 
 root=Path(sys.argv[1]); feature=sys.argv[2]
-scratch=root/'.temp/typed-slot-compile-controls'; scratch.mkdir(parents=True,exist_ok=True)
-logs=scratch/feature; logs.mkdir(exist_ok=True)
-external=scratch/'external'; (external/'src').mkdir(parents=True,exist_ok=True)
-copy=scratch/'private-workspace'; copy.mkdir(exist_ok=True)
+scratch=Path(sys.argv[3])/'typed-slot-compile-controls'/feature
+logs=scratch/'logs'; logs.mkdir(parents=True,exist_ok=True)
+sources=tempfile.TemporaryDirectory(dir=scratch)
+external=Path(sources.name)/'external'; (external/'src').mkdir(parents=True)
+copy=Path(sources.name)/'private-workspace'; copy.mkdir()
 for name in ['Cargo.toml','Cargo.lock','rust-toolchain.toml']:
     if (root/name).exists(): shutil.copy2(root/name,copy/name)
 for name in ['crates','docs']:
-    shutil.copytree(root/name,copy/name,dirs_exist_ok=True)
+    shutil.copytree(root/name,copy/name)
 for name in ['README.md','ARCHITECTURE.md','DISCLAIMER.md','TODO.md']:
     shutil.copy2(root/name,copy/name)
 (external/'Cargo.toml').write_text('''[package]
@@ -341,5 +343,6 @@ for kind in ['external','private']:
         finally: file.write_text(base[file])
 (logs/'results.json').write_text(json.dumps(report,indent=2)+'\n')
 assert len(report)==36
+sources.cleanup()
 print('COMPILE CONTROLS: 36 positive / 36 intended rejections (22 S1 + 7 S2 + opaque fault + token witness + fallback output + 2 G14 return-event constraints + S7 builtin-selector producer + G15-A session-free classifier); raw Cargo JSON and primary spans retained',flush=True)
 "###;
