@@ -64,6 +64,35 @@ stopping point, and on-demand pause/step remains delivered by the VM.
 - The trusted-leaf fingerprint in `retention_closure/inventory/leaves.tsv`
   includes `Cargo.lock`; a workspace version bump refreshes five rows.
 
+## Work estimates (2026-12-21)
+
+Rough active-day ranges for director plus worker time, excluding quota
+interruptions; overlapping ranges are ordered by midpoint. The historical
+measurements behind the larger lines are in git history at `d676c334`
+(`docs/dev/security-hardening-progress.md`); a line with no design yet may
+grow, and historical discovery ran 1.5-3x planned work.
+
+- Trusted-leaf five-row refresh in `retention_closure/inventory/leaves.tsv`:
+  0.05 day; only on a workspace version bump.
+- Doc/code inconsistencies: 0.5-1 day.
+- Phase 2.4 `.temp/` test dependency removal: 0.5-2 days.
+- LP655/LP656 root-context fix: 1-2 days.
+- The 1,668 unattributed bytes: 1-2 days.
+- Call-cache count-vs-bytes bound: 1-3 days.
+- Retention startup (E0 copies plus fingerprint-layer rebuild from git):
+  2-4 days.
+- LP/typed-slot meta-layer trim (~7 MiB, keep the E1 oracle core): 3-7 days.
+- E2 typed result boundary: 3-8 days.
+- Q1/Q2/Q4/Q5: 4-8 days.
+- The 165 `Incremental` declarations: 5-15 days.
+- Process-level symbol table and binary snapshot format: 8-18 days.
+- Code hygiene immediate splits (seven targets): 10-18 days.
+- Retention main body (H, 101-row disposition, K/A, seven protocol surfaces,
+  13 regions / 195 declarations; Q3 designed alongside): 40-80 planned days,
+  about 80-160 expected after the historical 1.5-3x discovery factor.
+- Incremental compilation: unscoped; 2-4 days for scope and design first,
+  implementation not yet priced.
+
 ## Standing engineering debt
 
 - Deep `Expr` trees constructed directly through the Rust API can overflow the native stack on drop.
