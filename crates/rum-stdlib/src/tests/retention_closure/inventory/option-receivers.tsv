@@ -48,6 +48,7 @@ rum_runtime::runtime::debug_tools::resources::memory::bigint_memory_proxy_bytes	
 rum_runtime::runtime::debug_tools::resources::memory::expr_memory_proxy_bytes	crates/rum-runtime/src/runtime/debug_tools/resources/memory.rs
 rum_runtime::runtime::debug_tools::resources::memory::render_runtime_message_memory_proxy_bytes	crates/rum-runtime/src/runtime/debug_tools/resources/memory.rs
 rum_runtime::runtime::debug_tools::resources::memory::render_trace_event_memory_proxy_bytes	crates/rum-runtime/src/runtime/debug_tools/resources/memory.rs
+rum_runtime::runtime::debug_tools::resources::memory::retained_atom_extra_bytes	crates/rum-runtime/src/runtime/debug_tools/resources/memory.rs
 rum_runtime::runtime::debug_tools::shared::render_echo_fragment	crates/rum-runtime/src/runtime/debug_tools/shared.rs
 rum_runtime::runtime::definitions::definition_analysis_helpers::base_head_symbol_of_nested_call	crates/rum-runtime/src/runtime/definitions/definition_analysis_helpers.rs
 rum_runtime::runtime::definitions::definition_analysis_helpers::upvalue_tag_symbol_at_position	crates/rum-runtime/src/runtime/definitions/definition_analysis_helpers.rs
@@ -59,6 +60,7 @@ rum_runtime::runtime::eval_core::stability::hold_literal_stability_with_bloom	cr
 rum_runtime::runtime::eval_core::stability::symbolic_product_factor_is_quotable	crates/rum-runtime/src/runtime/eval_core/stability.rs
 rum_runtime::runtime::evaluation_cache::profile::evaluation_cache_profile_active_admitted	crates/rum-runtime/src/runtime/evaluation_cache/profile/mod.rs
 rum_runtime::runtime::evaluation_cache::profile::evaluation_cache_profile_configured_admitted	crates/rum-runtime/src/runtime/evaluation_cache/profile/mod.rs
+rum_runtime::runtime::evaluation_cache::profile::evaluation_cache_profile_enabled	crates/rum-runtime/src/runtime/evaluation_cache/profile/mod.rs
 rum_runtime::runtime::evaluation_cache::profile::evaluation_cache_profile_enabled_admitted	crates/rum-runtime/src/runtime/evaluation_cache/profile/mod.rs
 rum_runtime::runtime::evaluation_cache::profile::evaluation_cache_profile_incremental_enabled_admitted	crates/rum-runtime/src/runtime/evaluation_cache/profile/mod.rs
 rum_runtime::runtime::evaluation_cache::profile::initialize_evaluation_cache_profile_active	crates/rum-runtime/src/runtime/evaluation_cache/profile/mod.rs
@@ -85,6 +87,9 @@ rum_runtime::runtime::evaluation_cache::profile::source::record_call_stability_s
 rum_runtime::runtime::evaluation_cache::profile::source::record_call_stability_source_head_timing_enabled	crates/rum-runtime/src/runtime/evaluation_cache/profile/source.rs
 rum_runtime::runtime::evaluation_cache::profile::source::take_call_stability_timing_frame	crates/rum-runtime/src/runtime/evaluation_cache/profile/source.rs
 rum_runtime::runtime::evaluation_cache::profile::symbol_profile_counters	crates/rum-runtime/src/runtime/evaluation_cache/profile/mod.rs
+rum_runtime::runtime::evaluation_cache::stability::admission::record_call_stability_insertion	crates/rum-runtime/src/runtime/evaluation_cache/stability/admission.rs
+rum_runtime::runtime::evaluation_cache::stability::admission::record_call_stability_size_cap_clear	crates/rum-runtime/src/runtime/evaluation_cache/stability/admission.rs
+rum_runtime::runtime::evaluation_cache::stability::admission::trace_call_stability_insertion	crates/rum-runtime/src/runtime/evaluation_cache/stability/admission.rs
 rum_runtime::runtime::evaluation_cache::stability::association_front::association_profile_configured	crates/rum-runtime/src/runtime/evaluation_cache/stability/association_front.rs
 rum_runtime::runtime::evaluation_cache::stability::association_front::initialize_association_profile_configured	crates/rum-runtime/src/runtime/evaluation_cache/stability/association_front.rs
 rum_runtime::runtime::evaluation_cache::stability::association_front::pop_association_call_stability_miss_outcome	crates/rum-runtime/src/runtime/evaluation_cache/stability/association_front.rs
@@ -92,9 +97,7 @@ rum_runtime::runtime::evaluation_cache::stability::association_front::pop_associ
 rum_runtime::runtime::evaluation_cache::stability::association_front::push_association_call_stability_miss_outcome	crates/rum-runtime/src/runtime/evaluation_cache/stability/association_front.rs
 rum_runtime::runtime::evaluation_cache::stability::association_front::push_association_call_stability_miss_outcome_enabled	crates/rum-runtime/src/runtime/evaluation_cache/stability/association_front.rs
 rum_runtime::runtime::evaluation_cache::stability::call_stability_cache_max_entries	crates/rum-runtime/src/runtime/evaluation_cache/stability.rs
-rum_runtime::runtime::evaluation_cache::stability::record_absent_call_stability_miss	crates/rum-runtime/src/runtime/evaluation_cache/stability.rs
-rum_runtime::runtime::evaluation_cache::stability::record_call_stability_hit	crates/rum-runtime/src/runtime/evaluation_cache/stability.rs
-rum_runtime::runtime::evaluation_cache::stability::record_present_call_stability_miss	crates/rum-runtime/src/runtime/evaluation_cache/stability.rs
+rum_runtime::runtime::evaluation_cache::stability::record_call_stability_access	crates/rum-runtime/src/runtime/evaluation_cache/stability.rs
 rum_runtime::runtime::evaluation_cache::stability::symbol_stability_bloom	crates/rum-runtime/src/runtime/evaluation_cache/stability.rs
 rum_runtime::runtime::evaluation_cache::stability::symbol_stability_bloom_bit	crates/rum-runtime/src/runtime/evaluation_cache/stability.rs
 rum_runtime::runtime::evaluation_cache::stability::symbol_uses_generated_stability_bloom	crates/rum-runtime/src/runtime/evaluation_cache/stability.rs
@@ -179,9 +182,12 @@ rum_runtime::runtime::metadata::AttributeSet::empty	crates/rum-runtime/src/runti
 rum_runtime::runtime::metadata::AttributeSet::from_attribute	crates/rum-runtime/src/runtime/metadata.rs
 rum_runtime::runtime::metadata::AttributeSet::from_hold	crates/rum-runtime/src/runtime/metadata.rs
 rum_runtime::runtime::metadata::parse_attribute_set_expr	crates/rum-runtime/src/runtime/metadata.rs
-rum_runtime::runtime::model::cache::CallStabilityCacheKey::new	crates/rum-runtime/src/runtime/model/cache.rs
 rum_runtime::runtime::model::cache::StabilityBloom::generated	crates/rum-runtime/src/runtime/model/cache.rs
+rum_runtime::runtime::model::cache::StabilityBloom::intersects	crates/rum-runtime/src/runtime/model/cache.rs
 rum_runtime::runtime::model::cache::StabilityBloom::regular	crates/rum-runtime/src/runtime/model/cache.rs
+rum_runtime::runtime::model::cache::call_stability::CallStabilityCache::inline_bytes	crates/rum-runtime/src/runtime/model/cache/call_stability.rs
+rum_runtime::runtime::model::cache::call_stability::CallStabilityCache::literal_list_payload_bytes	crates/rum-runtime/src/runtime/model/cache/call_stability.rs
+rum_runtime::runtime::model::cache::call_stability::CallStabilityCacheKey::new	crates/rum-runtime/src/runtime/model/cache/call_stability.rs
 rum_runtime::runtime::model::output_log::OutputStamp::from_clock	crates/rum-runtime/src/runtime/model/output_log.rs
 rum_runtime::runtime::model::session::Session::abandon_frames	crates/rum-runtime/src/runtime/suspension/core/abandon.rs
 rum_runtime::runtime::model::session::Session::abandon_frames_profiled	crates/rum-runtime/src/runtime/suspension/core/abandon.rs
@@ -199,7 +205,7 @@ rum_runtime::runtime::model::session::Session::begin_ordered_abandonment	crates/
 rum_runtime::runtime::model::session::Session::begin_package_context	crates/rum-runtime/src/runtime/session/session_api.rs
 rum_runtime::runtime::model::session::Session::blank_data_stability_with_bloom	crates/rum-runtime/src/runtime/eval_core/stability.rs
 rum_runtime::runtime::model::session::Session::bump_evaluation_epoch	crates/rum-runtime/src/runtime/evaluation_cache/stability.rs
-rum_runtime::runtime::model::session::Session::cache_call_stability_result	crates/rum-runtime/src/runtime/evaluation_cache/stability.rs
+rum_runtime::runtime::model::session::Session::cache_call_stability_result	crates/rum-runtime/src/runtime/evaluation_cache/stability/admission.rs
 rum_runtime::runtime::model::session::Session::cached_attribute_set_for_head	crates/rum-runtime/src/runtime/call_preparation.rs
 rum_runtime::runtime::model::session::Session::cached_attribute_set_for_symbol	crates/rum-runtime/src/runtime/resolution.rs
 rum_runtime::runtime::model::session::Session::cached_builtin_dispatch_spec_for_symbol	crates/rum-runtime/src/runtime/resolution.rs
@@ -212,6 +218,7 @@ rum_runtime::runtime::model::session::Session::call_stability_with_bloom	crates/
 rum_runtime::runtime::model::session::Session::canonical_symbolic_times_stability	crates/rum-runtime/src/runtime/eval_core/stability.rs
 rum_runtime::runtime::model::session::Session::charge_memory_owner	crates/rum-runtime/src/runtime/debug_tools/resources/maintained.rs
 rum_runtime::runtime::model::session::Session::clear_accounted_evaluation_stack	crates/rum-runtime/src/runtime/debug_tools/resources/maintained.rs
+rum_runtime::runtime::model::session::Session::clear_call_stability_cache_for_size_cap	crates/rum-runtime/src/runtime/evaluation_cache/stability/admission.rs
 rum_runtime::runtime::model::session::Session::clear_evaluation_caches	crates/rum-runtime/src/runtime/evaluation_cache/stability.rs
 rum_runtime::runtime::model::session::Session::data_constructor_stability_with_bloom	crates/rum-runtime/src/runtime/eval_core/stability.rs
 rum_runtime::runtime::model::session::Session::data_constructor_stability_with_bloom_association_rooted	crates/rum-runtime/src/runtime/eval_core/stability.rs
@@ -246,10 +253,12 @@ rum_runtime::runtime::model::session::Session::finish_guest_needs	crates/rum-run
 rum_runtime::runtime::model::session::Session::finish_ordered_abandonment	crates/rum-runtime/src/runtime/suspension/core/abandon.rs
 rum_runtime::runtime::model::session::Session::finish_report_owner_ticket	crates/rum-runtime/src/runtime/session/session_helpers.rs
 rum_runtime::runtime::model::session::Session::flush_definition_boundaries	crates/rum-runtime/src/runtime/profiling/logical/completion.rs
+rum_runtime::runtime::model::session::Session::insert_call_stability_result	crates/rum-runtime/src/runtime/evaluation_cache/stability/admission.rs
 rum_runtime::runtime::model::session::Session::insert_vm_boundary	crates/rum-runtime/src/runtime/suspension/core.rs
 rum_runtime::runtime::model::session::Session::invalid_call_with_arg_range	crates/rum-runtime/src/runtime/session/session_helpers.rs
 rum_runtime::runtime::model::session::Session::invalid_call_with_exact_arg_count	crates/rum-runtime/src/runtime/session/session_helpers.rs
 rum_runtime::runtime::model::session::Session::logical_phase_start	crates/rum-runtime/src/runtime/profiling/logical/mod.rs
+rum_runtime::runtime::model::session::Session::lookup_call_stability	crates/rum-runtime/src/runtime/evaluation_cache/stability.rs
 rum_runtime::runtime::model::session::Session::mark_package_loaded	crates/rum-runtime/src/runtime/session/session_api.rs
 rum_runtime::runtime::model::session::Session::merged_option_exprs_for_symbol	crates/rum-runtime/src/runtime/options/core.rs
 rum_runtime::runtime::model::session::Session::next_output_stamp	crates/rum-runtime/src/runtime/model/session.rs
@@ -284,9 +293,10 @@ rum_runtime::runtime::model::session::Session::rule_data_stability_with_bloom	cr
 rum_runtime::runtime::model::session::Session::rule_data_stability_with_bloom_association_rooted	crates/rum-runtime/src/runtime/eval_core/stability.rs
 rum_runtime::runtime::model::session::Session::rule_delayed_data_stability_with_bloom	crates/rum-runtime/src/runtime/eval_core/stability.rs
 rum_runtime::runtime::model::session::Session::rule_delayed_data_stability_with_bloom_association_rooted	crates/rum-runtime/src/runtime/eval_core/stability.rs
+rum_runtime::runtime::model::session::Session::snapshot_cache_profile_enabled	crates/rum-runtime/src/runtime/evaluation_cache/profile/mod.rs
 rum_runtime::runtime::model::session::Session::suspension_access	crates/rum-runtime/src/runtime/suspension/core.rs
 rum_runtime::runtime::model::session::Session::symbol_call_args_have_no_evaluation_effect	crates/rum-runtime/src/runtime/eval_core/stability.rs
-rum_runtime::runtime::model::session::Session::symbol_call_head_has_evaluation_effect	crates/rum-runtime/src/runtime/eval_core/stability.rs
+rum_runtime::runtime::model::session::Session::symbol_call_has_evaluation_effect	crates/rum-runtime/src/runtime/eval_core/stability.rs
 rum_runtime::runtime::model::session::Session::symbol_call_head_has_evaluation_effect_uncached	crates/rum-runtime/src/runtime/eval_core/stability.rs
 rum_runtime::runtime::model::session::Session::symbol_is_atom_evaluation_stable	crates/rum-runtime/src/runtime/eval_core/stability.rs
 rum_runtime::runtime::model::session::Session::take_accounted_pending_suspension_for_abandon	crates/rum-runtime/src/runtime/suspension/core.rs

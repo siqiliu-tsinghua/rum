@@ -68,25 +68,26 @@ impl Session {
     }
 }
 
-pub(in crate::runtime) fn expr_memory_proxy_bytes(expr: &Expr) -> usize {
-    match expr {
-        Expr::Atom(Atom::Integer(value)) => {
-            std::mem::size_of::<Expr>().saturating_add(match value {
-                IntValue::Small(_) => 0,
-                IntValue::Big(value) => {
-                    std::mem::size_of::<BigInt>().saturating_add(bigint_memory_proxy_bytes(value))
-                }
-            })
+/// The surrounding slot (or the expression root) pays for the inline Expr.
+#[inline]
+pub(in crate::runtime) fn retained_atom_extra_bytes(atom: &Atom) -> usize {
+    match atom {
+        Atom::Integer(IntValue::Small(_)) => 0,
+        Atom::Integer(IntValue::Big(value)) => {
+            std::mem::size_of::<BigInt>().saturating_add(bigint_memory_proxy_bytes(value))
         }
-        Expr::Atom(Atom::Rational(value)) => std::mem::size_of::<Expr>()
-            .saturating_add(std::mem::size_of::<Rational>())
+        Atom::Rational(value) => std::mem::size_of::<Rational>()
             .saturating_add(bigint_memory_proxy_bytes(value.numerator()))
             .saturating_add(bigint_memory_proxy_bytes(value.denominator())),
-        Expr::Atom(Atom::String(value)) => {
-            std::mem::size_of::<Expr>().saturating_add(value.capacity())
-        }
-        Expr::Atom(Atom::Symbol(symbol)) => {
-            std::mem::size_of::<Expr>().saturating_add(symbol.context().len() + symbol.name().len())
+        Atom::String(value) => value.capacity(),
+        Atom::Symbol(symbol) => symbol.context().len() + symbol.name().len(),
+    }
+}
+
+pub(in crate::runtime) fn expr_memory_proxy_bytes(expr: &Expr) -> usize {
+    match expr {
+        Expr::Atom(atom) => {
+            std::mem::size_of::<Expr>().saturating_add(retained_atom_extra_bytes(atom))
         }
         Expr::Call { head, args }
             if is_system_symbol_name(head, "ByteArray") && args.len() == 1 =>
@@ -517,8 +518,15 @@ pub(super) fn render_trace_event_memory_proxy_bytes(event: &TraceEvent) -> usize
     }
 }
 
+#[inline(never)]
 fn bigint_memory_proxy_bytes(value: &BigInt) -> usize {
-    value.to_signed_bytes_le().len().max(1)
+    // Length of the minimal signed little-endian representation, without
+    // allocating a second copy on every cache admission. A negative power of
+    // two can use the top bit itself as the sign bit (e.g. -128).
+    let bits = value.bits();
+    let uses_sign_bit =
+        bits % 8 == 0 && value < &BigInt::ZERO && value.trailing_zeros() == Some(bits - 1);
+    usize::try_from(bits / 8 + u64::from(!uses_sign_bit)).unwrap_or(usize::MAX)
 }
 
 fn base64_decoded_len(encoded: &str) -> Option<usize> {

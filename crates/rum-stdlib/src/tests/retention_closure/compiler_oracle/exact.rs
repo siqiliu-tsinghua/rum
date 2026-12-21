@@ -188,13 +188,17 @@ fn exact_types_and_constructor_claims_match_rustc() {
     // 2026-12-18: PVM12's Pattern/Blank stability proof adds four live
     // constructor contexts: 298 (300 with both preserved clone-return
     // contexts).
+    // 2026-12-22: Batch 4 adds five live contexts. `literal_list_payload_bytes`
+    // in model/cache/call_stability.rs adds `None` and `Some`.
+    // `lookup_call_stability` in evaluation_cache/stability.rs adds two `Ok`
+    // and one `Err`.
     assert_eq!(
-        total, 298,
+        total, 303,
         "all live constructor contexts, including the direct unarmed guest entry"
     );
     assert_eq!(
         total + legacy_clone_claims,
-        300,
+        305,
         "all live contexts and both preserved clone-return contexts"
     );
     fs::write(directory.join("production.tsv"), out).unwrap();

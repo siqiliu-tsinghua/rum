@@ -1,10 +1,39 @@
-use super::profile::*;
-use super::stability::call_stability_cache_max_entries;
 use super::*;
+use std::mem::size_of;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::runtime) struct CallStabilityProof {
     pub(in crate::runtime) bloom: StabilityBloom,
+    args_key: usize,
+    // Keep the head and out-of-line argument payload across an in-place edit.
+    // Recompute the argument slots from the final Vec capacity.
+    non_slot_bytes: usize,
+}
+
+impl CallStabilityProof {
+    fn from_entry(entry: &CallStabilityCacheEntry) -> Self {
+        Self {
+            bloom: entry.bloom,
+            args_key: entry.args.ptr_key(),
+            non_slot_bytes: entry.payload_bytes as usize
+                - entry.args.capacity() * size_of::<Expr>(),
+        }
+    }
+
+    #[inline]
+    pub(in crate::runtime) fn update_arg(
+        &mut self,
+        cache: &CallStabilityCache,
+        previous: Option<&Expr>,
+        updated: &Expr,
+    ) {
+        if let Some(old) = previous {
+            self.non_slot_bytes -= cache.extra_bytes(old);
+        }
+        self.non_slot_bytes = self
+            .non_slot_bytes
+            .saturating_add(cache.extra_bytes(updated));
+    }
 }
 
 impl Session {
@@ -26,50 +55,22 @@ impl Session {
         head: &SharedExpr,
         args: &SharedArgs,
     ) -> Option<CallStabilityProof> {
-        let key = CallStabilityCacheKey::new(head, args);
-        let outcome = {
-            let entry = self.call_stability_cache.get(&key)?;
-            if !call_stability_entry_ptr_eq(entry, head, args) {
-                return None;
-            }
-            self.call_stability_entry_outcome(entry, head, args)
-        };
-
-        let entry = self
-            .call_stability_cache
-            .remove(&key)
-            .expect("the pointer-matched call-stability entry must still exist");
-        self.refresh_memory_owner(
-            crate::runtime::debug_tools::resources::MemoryOwner::CallStabilityCache,
-        );
-        if outcome == CallStabilityProfileOutcome::Hit && entry.stable {
-            Some(CallStabilityProof { bloom: entry.bloom })
-        } else {
-            None
-        }
+        self.take_call_stability_proof_for_key(CallStabilityCacheKey::new(head, args))
     }
 
     pub(in crate::runtime) fn take_call_stability_proof_for_key(
         &mut self,
         key: CallStabilityCacheKey,
     ) -> Option<CallStabilityProof> {
-        let outcome = {
-            let entry = self.call_stability_cache.get(&key)?;
-            if CallStabilityCacheKey::new(&entry.head, &entry.args) != key {
-                return None;
-            }
-            self.call_stability_entry_outcome(entry, &entry.head, &entry.args)
-        };
-
-        let entry = self
-            .call_stability_cache
-            .remove(&key)
-            .expect("the validated call-stability entry must still exist");
+        let entry = self.call_stability_cache.remove(key)?;
         self.refresh_memory_owner(
             crate::runtime::debug_tools::resources::MemoryOwner::CallStabilityCache,
         );
-        if outcome == CallStabilityProfileOutcome::Hit && entry.stable {
-            Some(CallStabilityProof { bloom: entry.bloom })
+        if entry.stable
+            && self.call_stability_entry_outcome(&entry, &entry.head, &entry.args)
+                == CallStabilityProfileOutcome::Hit
+        {
+            Some(CallStabilityProof::from_entry(&entry))
         } else {
             None
         }
@@ -77,30 +78,19 @@ impl Session {
 
     pub(in crate::runtime) fn reinsert_call_stability_proof(
         &mut self,
-        head: &SharedExpr,
-        args: &SharedArgs,
+        head: SharedExpr,
+        args: SharedArgs,
         proof: CallStabilityProof,
     ) {
-        if self.call_stability_cache.len() > call_stability_cache_max_entries() {
-            self.clear_call_stability_cache_for_size_cap();
-        }
-
-        record_evaluation_cache_counter(&CALL_STABILITY_INSERT_COUNT, "call_stability_insertions");
-        record_call_stability_source_head_insertion(head.as_ref());
-        self.call_stability_cache.insert(
-            CallStabilityCacheKey::new(head, args),
-            CallStabilityCacheEntry {
-                generation: self.call_stability_generation,
-                head: head.clone(),
-                args: args.clone(),
-                stable: true,
-                bloom: proof.bloom,
-                dirty_snapshot: self.stability_dirty_bloom,
-            },
-        );
-        self.refresh_memory_owner(
-            crate::runtime::debug_tools::resources::MemoryOwner::CallStabilityCache,
-        );
+        let bytes = if proof.args_key == args.ptr_key() {
+            proof
+                .non_slot_bytes
+                .saturating_add(args.capacity() * size_of::<Expr>())
+        } else {
+            // Copy-on-write clones inline strings, which may shed spare capacity.
+            self.call_stability_cache.payload_bytes(&head, &args)
+        };
+        self.insert_call_stability_result(head, args, proof.bloom, bytes);
     }
 
     pub(in crate::runtime) fn evict_call_stability_path(
@@ -108,40 +98,17 @@ impl Session {
         path: &[(&SharedExpr, &SharedArgs)],
     ) {
         for &(head, args) in path {
-            let key = CallStabilityCacheKey::new(head, args);
-            let pointer_matches = self
-                .call_stability_cache
-                .get(&key)
-                .is_some_and(|entry| call_stability_entry_ptr_eq(entry, head, args));
-            if pointer_matches {
-                self.call_stability_cache.remove(&key);
-                self.refresh_memory_owner(
-                    crate::runtime::debug_tools::resources::MemoryOwner::CallStabilityCache,
-                );
-            }
+            self.evict_call_stability_keys(&[CallStabilityCacheKey::new(head, args)]);
         }
     }
 
     pub(in crate::runtime) fn evict_call_stability_keys(&mut self, keys: &[CallStabilityCacheKey]) {
         for key in keys {
-            let pointer_matches = self
-                .call_stability_cache
-                .get(key)
-                .is_some_and(|entry| CallStabilityCacheKey::new(&entry.head, &entry.args) == *key);
-            if pointer_matches {
-                self.call_stability_cache.remove(key);
+            if self.call_stability_cache.remove(*key).is_some() {
                 self.refresh_memory_owner(
                     crate::runtime::debug_tools::resources::MemoryOwner::CallStabilityCache,
                 );
             }
         }
     }
-}
-
-fn call_stability_entry_ptr_eq(
-    entry: &CallStabilityCacheEntry,
-    head: &SharedExpr,
-    args: &SharedArgs,
-) -> bool {
-    SharedExpr::ptr_eq(&entry.head, head) && SharedArgs::ptr_eq(&entry.args, args)
 }

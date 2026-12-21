@@ -180,7 +180,7 @@ fn maintained_evaluation_caches_charge_evict_and_keep_capacity() {
     session
         .enforce_active_memory_limit_for_projected_bytes(0)
         .unwrap();
-    session.reinsert_call_stability_proof(head, args, proof);
+    session.reinsert_call_stability_proof(head.clone(), args.clone(), proof);
     session
         .enforce_active_memory_limit_for_projected_bytes(0)
         .unwrap();

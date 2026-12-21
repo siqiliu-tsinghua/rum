@@ -513,16 +513,20 @@ fn baseline(source: &Source) {
     // handoff's closure boundary). Options and VM frontiers move
     // 2291 -> 2296 (RET002 2181 -> 2185, RET003 91 -> 92); the /runtime/vm/
     // population stays 238.
+    // 2026-12-22: call-stability byte accounting and shared lookup move both
+    // frontiers 2296 -> 2303. The new sizing and admission helpers and the
+    // retired duplicate probes net +9 RET002. The owner check adds one
+    // matches! and the shared probe removes three unreachable! sites (-2 RET003).
     assert!(options.rejected.iter().any(
         |r| r.site.file.ends_with("kernel_data/association_data.rs")
             && r.site.start == (191, 18)
             && r.site.end == (191, 31)
             && r.kind == Kind::RET002
     ));
-    assert_eq!(options.rejected.len(), 2296);
+    assert_eq!(options.rejected.len(), 2303);
     assert_eq!(
         kinds,
-        BTreeMap::from([(Kind::RET001, 19), (Kind::RET002, 2185), (Kind::RET003, 92)])
+        BTreeMap::from([(Kind::RET001, 19), (Kind::RET002, 2194), (Kind::RET003, 90)])
     );
     // 2026-12-12: the resident Replace domain and its checked turns add four
     // rejection rows under /runtime/vm/ (and two net in the VM frontier);
@@ -550,7 +554,7 @@ fn baseline(source: &Source) {
     // D1 follows vm_monitor_event through its former cfg boundary.
     // Its ten sites replace one rejected call. The root fixed-point call
     // also resolves. Three further method sites change rejection reason.
-    assert_eq!(vm.rejected.len(), 2296);
+    assert_eq!(vm.rejected.len(), 2303);
     assert_eq!(vm.resolved, options.resolved);
 
     // D2 retains the same four sites at the VM handoff.
@@ -676,11 +680,13 @@ fn vm_prepared_target_retention_edges_are_inventoried() {
     // and adds a Part-only direct predicate (+2 bodies, rejected unchanged).
     // 2026-12-20: PVM28's generic CallSource completion parameter leaves the
     // prepared/literal.rs finish_call edge rejected (bodies stays 76, +1 RET002).
+    // 2026-12-22: charging the stored item in incremental_append.rs adds two
+    // RET002 sites, updated_args.last() and proof.update_arg(...).
     assert_eq!(bodies, 76);
     assert_eq!(
         rejected,
         // Literal updates retain the resolved operation head through dispatch.
-        BTreeMap::from([(Kind::RET001, 9), (Kind::RET002, 1054), (Kind::RET003, 59)])
+        BTreeMap::from([(Kind::RET001, 9), (Kind::RET002, 1056), (Kind::RET003, 59)])
     );
 }
 

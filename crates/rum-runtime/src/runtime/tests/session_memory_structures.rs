@@ -178,6 +178,7 @@ fn call_cache_roots_are_additional_occurrences_of_retained_values() {
     session.call_stability_cache.insert(
         CallStabilityCacheKey::new(&head, &args),
         CallStabilityCacheEntry {
+            payload_bytes: session.call_stability_cache.payload_bytes(&head, &args) as u32,
             generation: 0,
             head,
             args,

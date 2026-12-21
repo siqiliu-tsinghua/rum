@@ -59,9 +59,9 @@ impl Session {
                 // disabled for good. Rerun the evaluator's own seeding check
                 // on the current value: when the data is still stable this
                 // re-seeds the exact entry, which the second take below then
-                // consumes. A rewritten-dirty Bloom collision is the
-                // conservative exception: stability can succeed without
-                // caching a proof, and the write then falls back.
+                // consumes. A rewritten-dirty Bloom collision or the byte
+                // budget can leave a stable value without a proof. The
+                // write then falls back.
                 let current = self
                     .definitions
                     .get(target)
@@ -99,6 +99,11 @@ impl Session {
                 return Ok(false);
             }
 
+            proof.update_arg(
+                &self.call_stability_cache,
+                plan.position.and_then(|index| args.get(index)),
+                &updated_rule,
+            );
             let entries = args.make_mut();
             if plan.position.is_none() && entries.try_reserve(1).is_err() {
                 return Ok(false);
@@ -143,7 +148,7 @@ impl Session {
 
         self.bump_evaluation_epoch_for_symbol(target);
         proof.bloom.union_assign(rule_bloom);
-        self.reinsert_call_stability_proof(&updated_head, &updated_args, proof);
+        self.reinsert_call_stability_proof(updated_head, updated_args, proof);
         Ok(true)
     }
 

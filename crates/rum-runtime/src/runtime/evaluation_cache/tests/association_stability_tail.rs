@@ -53,6 +53,7 @@ fn fill_cache_past_size_cap(session: &mut Session) {
         session.call_stability_cache.insert(
             CallStabilityCacheKey::new(head, args),
             CallStabilityCacheEntry {
+                payload_bytes: session.call_stability_cache.payload_bytes(head, args) as u32,
                 generation: session.call_stability_generation,
                 head: head.clone(),
                 args: args.clone(),

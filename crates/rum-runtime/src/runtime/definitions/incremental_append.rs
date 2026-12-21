@@ -85,8 +85,11 @@ impl Session {
         };
 
         self.bump_evaluation_epoch_for_symbol(&target);
+        if let Some(appended) = updated_args.last() {
+            proof.update_arg(&self.call_stability_cache, None, appended);
+        }
         proof.bloom.union_assign(item_bloom);
-        self.reinsert_call_stability_proof(&updated_head, &updated_args, proof);
+        self.reinsert_call_stability_proof(updated_head, updated_args, proof);
 
         Ok(Some(updated))
     }

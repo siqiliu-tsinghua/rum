@@ -93,7 +93,11 @@ impl Session {
                 .expect("armed route")
                 .owner_bytes[owner as usize];
             if let Some(prior) = prior {
-                let current = self.walked_memory_owner_bytes(owner);
+                let current = if matches!(owner, MemoryOwner::CallStabilityCache) {
+                    self.call_stability_cache.memory_proxy_bytes()
+                } else {
+                    self.walked_memory_owner_bytes(owner)
+                };
                 self.release_memory_owner(owner, prior);
                 self.charge_memory_owner(owner, current);
             }

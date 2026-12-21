@@ -32,8 +32,7 @@ stopping point, and on-demand pause/step remains delivered by the VM.
   HIGH; user ruling 2026-09-22). Separate from the revoked Stage E: this is
   the definitions/session image and interner identity, not continuation
   transfer.
-- Remaining audit-adjacent details: the 165 `Incremental` declarations and
-  the call-cache count-vs-bytes bound.
+- Remaining audit-adjacent details: the 165 `Incremental` declarations.
 
 ### Suspension, retention and profiler follow-ups
 
@@ -68,7 +67,6 @@ grow, and historical discovery ran 1.5-3x planned work.
 
 - Trusted-leaf five-row refresh in `retention_closure/inventory/leaves.tsv`:
   0.05 day; only on a workspace version bump.
-- Call-cache count-vs-bytes bound: 1-3 days.
 - Retention startup (E0 copies plus fingerprint-layer rebuild from git):
   2-4 days.
 - LP/typed-slot meta-layer trim (~7 MiB, keep the E1 oracle core): 3-7 days.

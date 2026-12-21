@@ -10,16 +10,16 @@ impl Session {
         &mut self,
         head: &SharedExpr,
         args: &SharedArgs,
-    ) -> (bool, StabilityBloom) {
+    ) -> (bool, StabilityBloom, Option<u32>) {
         let (head_stable, mut bloom) = self.cached_expr_stability_with_bloom(head);
         if !head_stable {
-            return (false, bloom);
+            return (false, bloom, None);
         }
 
         if let Some(name) = expr_as_symbol(head) {
             if name.is_system_name("Times") && name.identity().is_none() && args.len() >= 2 {
                 if let Some(stable) = self.canonical_symbolic_times_stability(name, args, bloom) {
-                    return stable;
+                    return (stable.0, stable.1, None);
                 }
             }
         }
@@ -27,35 +27,36 @@ impl Session {
         if let Some((stable, data_bloom)) =
             self.data_constructor_stability_with_bloom(head, args, bloom)
         {
-            return (stable, data_bloom);
-        }
-
-        if self.call_head_has_evaluation_effect(head, args) {
-            return (false, bloom);
+            return (stable, data_bloom, None);
         }
 
         if let Some(name) = expr_as_symbol(head) {
-            if name.is_system_name(heads::structure::LIST)
-                && args.iter().all(|arg| {
-                    matches!(
-                        arg,
-                        Expr::Atom(Atom::Integer(_) | Atom::Rational(_) | Atom::String(_))
-                    )
-                })
-            {
-                return (true, bloom);
+            if name.is_system_name(heads::structure::LIST) {
+                if let Some(bytes) = CallStabilityCache::literal_list_payload_bytes(name, args) {
+                    // No symbol can splice Nothing. We already know the
+                    // complete payload, so admission need not scan it again.
+                    return (
+                        !self.symbol_call_has_evaluation_effect(name, args),
+                        bloom,
+                        Some(bytes),
+                    );
+                }
             }
+        }
+
+        if self.call_head_has_evaluation_effect(head, args) {
+            return (false, bloom, None);
         }
 
         for arg in args.iter() {
             let (arg_stable, arg_bloom) = self.cached_expr_stability_with_bloom(arg);
             bloom.union_assign(arg_bloom);
             if !arg_stable {
-                return (false, bloom);
+                return (false, bloom, None);
             }
         }
 
-        (true, bloom)
+        (true, bloom, None)
     }
 
     pub(in crate::runtime) fn call_stability_uncached_with_bloom_association_rooted(
@@ -636,10 +637,7 @@ impl Session {
                 return true;
             }
 
-            if self.symbol_call_args_have_no_evaluation_effect(symbol, args) {
-                return false;
-            }
-            return self.symbol_call_head_has_evaluation_effect(symbol, args.is_empty());
+            return self.symbol_call_has_evaluation_effect(symbol, args);
         }
 
         if let Some(base) = crate::runtime::base_head_symbol_of_nested_call(head) {
@@ -716,19 +714,22 @@ impl Session {
             })
     }
 
-    fn symbol_call_head_has_evaluation_effect(
-        &mut self,
-        symbol: &Symbol,
-        args_empty: bool,
-    ) -> bool {
+    fn symbol_call_has_evaluation_effect(&mut self, symbol: &Symbol, args: &[Expr]) -> bool {
+        let args_empty = args.is_empty();
         let key = SymbolCallEffectKey {
             symbol: symbol.clone(),
             args_empty,
         };
         if let Some(entry) = self.symbol_call_effect_cache.get(&key) {
             if entry.generation == self.symbol_cache_generation {
-                return entry.has_effect;
+                // A cached inert head needs no further argument-specific
+                // exclusion. An effectful head can still miss every rule.
+                return entry.has_effect
+                    && !self.symbol_call_args_have_no_evaluation_effect(symbol, args);
             }
+        }
+        if self.symbol_call_args_have_no_evaluation_effect(symbol, args) {
+            return false;
         }
 
         let has_effect = self.symbol_call_head_has_evaluation_effect_uncached(symbol, args_empty);

@@ -12,11 +12,7 @@ thread_local! {
 
 pub(in crate::runtime) enum AssociationCallCacheStart {
     Complete((bool, StabilityBloom)),
-    Miss(AssociationCallCacheMiss),
-}
-
-pub(in crate::runtime) struct AssociationCallCacheMiss {
-    key: CallStabilityCacheKey,
+    Miss,
 }
 
 #[inline]
@@ -86,7 +82,7 @@ impl Session {
 
         match self.begin_association_call_cache_visit(expr) {
             AssociationCallCacheStart::Complete(result) => result,
-            AssociationCallCacheStart::Miss(miss) => {
+            AssociationCallCacheStart::Miss => {
                 let Expr::Call { head, args } = expr else {
                     unreachable!("only calls can miss the call-stability cache")
                 };
@@ -95,7 +91,7 @@ impl Session {
                     args,
                     remaining_depth - 1,
                 );
-                self.finish_association_call_cache_miss(miss, head, args, result)
+                self.finish_association_call_cache_miss(head, args, result)
             }
         }
     }
@@ -116,51 +112,17 @@ impl Session {
             });
         };
 
-        call_stability_timing_start();
         let key = CallStabilityCacheKey::new(head, args);
-        let mut miss_outcome = CallStabilityProfileOutcome::MissAbsent;
-        if let Some(entry) = self.call_stability_cache.get(&key) {
-            match self.call_stability_entry_outcome(entry, head, args) {
-                CallStabilityProfileOutcome::Hit => {
-                    record_call_stability_hit(head.as_ref());
-                    return AssociationCallCacheStart::Complete((entry.stable, entry.bloom));
-                }
-                CallStabilityProfileOutcome::MissGeneration => {
-                    miss_outcome = CallStabilityProfileOutcome::MissGeneration;
-                    record_present_call_stability_miss(head.as_ref(), miss_outcome);
-                }
-                CallStabilityProfileOutcome::MissPointer => {
-                    miss_outcome = CallStabilityProfileOutcome::MissPointer;
-                    record_present_call_stability_miss(head.as_ref(), miss_outcome);
-                }
-                CallStabilityProfileOutcome::MissDirty => {
-                    miss_outcome = CallStabilityProfileOutcome::MissDirty;
-                    record_present_call_stability_miss(head.as_ref(), miss_outcome);
-                }
-                CallStabilityProfileOutcome::MissAbsent => {
-                    unreachable!("an existing call-stability entry cannot be absent")
-                }
-            }
-        } else {
-            record_absent_call_stability_miss(head.as_ref());
-        }
-
-        record_evaluation_cache_counter(&CALL_STABILITY_MISS_COUNT, "call_stability_misses");
-        self.stability_native_stack_poll_counter =
-            self.stability_native_stack_poll_counter.wrapping_add(1);
-        if self.stability_native_stack_poll_counter & (STABILITY_NATIVE_STACK_POLL_STRIDE - 1) == 0
-            && self.native_stack_budget_exhausted()
-        {
-            return AssociationCallCacheStart::Complete((false, StabilityBloom::default()));
-        }
-
+        let miss_outcome = match self.lookup_call_stability(key, head, args) {
+            Ok(result) => return AssociationCallCacheStart::Complete(result),
+            Err(outcome) => outcome,
+        };
         push_association_call_stability_miss_outcome(miss_outcome);
-        AssociationCallCacheStart::Miss(AssociationCallCacheMiss { key })
+        AssociationCallCacheStart::Miss
     }
 
     pub(in crate::runtime) fn finish_association_call_cache_miss(
         &mut self,
-        miss: AssociationCallCacheMiss,
         head: &SharedExpr,
         args: &SharedArgs,
         result: (bool, StabilityBloom),
@@ -168,7 +130,9 @@ impl Session {
         let (stable, bloom) = result;
         let miss_outcome = pop_association_call_stability_miss_outcome();
         record_call_stability_source_head_timing(head.as_ref(), miss_outcome);
-        self.cache_call_stability_result(miss.key, head, args, stable, bloom);
+        if stable {
+            self.cache_call_stability_result(head, args, None, bloom);
+        }
         (stable, bloom)
     }
 }

@@ -2,6 +2,7 @@ use super::*;
 
 mod association_lvalue;
 mod association_stability_tail;
+mod byte_budget;
 
 fn session_with_compound_expression() -> Session {
     crate::runtime::test_builtins::session_with_test_compound_expression_builtin()
@@ -439,6 +440,9 @@ fn pointer_mismatched_entry_is_left_untouched() {
     session.call_stability_cache.insert(
         key,
         CallStabilityCacheEntry {
+            payload_bytes: session
+                .call_stability_cache
+                .payload_bytes(mismatched_head, mismatched_args) as u32,
             generation: session.call_stability_generation,
             head: mismatched_head.clone(),
             args: mismatched_args.clone(),
@@ -501,7 +505,7 @@ fn proof_reinsertion_uses_current_generation_dirty_snapshot_and_bloom() {
     let current_generation = session.call_stability_generation;
     let current_dirty_snapshot = session.stability_dirty_bloom;
 
-    session.reinsert_call_stability_proof(head, args, proof);
+    session.reinsert_call_stability_proof(head.clone(), args.clone(), proof);
 
     let entry = session
         .call_stability_cache

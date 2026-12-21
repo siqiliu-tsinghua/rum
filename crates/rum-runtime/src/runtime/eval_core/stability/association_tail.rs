@@ -1,7 +1,5 @@
 use super::*;
-use crate::runtime::evaluation_cache::stability::{
-    AssociationCallCacheMiss, AssociationCallCacheStart,
-};
+use crate::runtime::evaluation_cache::stability::AssociationCallCacheStart;
 use std::collections::HashSet;
 
 #[cfg(test)]
@@ -23,7 +21,6 @@ enum AssociationStabilityTask {
         args: SharedArgs,
     },
     FinishCall {
-        miss: AssociationCallCacheMiss,
         head: SharedExpr,
         args: SharedArgs,
     },
@@ -87,12 +84,11 @@ impl Session {
                         AssociationCallCacheStart::Complete(complete) => {
                             result = Some(complete);
                         }
-                        AssociationCallCacheStart::Miss(miss) => {
+                        AssociationCallCacheStart::Miss => {
                             let Expr::Call { head, args } = expr else {
                                 unreachable!("only calls can miss the call-stability cache")
                             };
                             tasks.push(AssociationStabilityTask::FinishCall {
-                                miss,
                                 head: head.clone(),
                                 args: args.clone(),
                             });
@@ -193,12 +189,11 @@ impl Session {
                         }
                     }
                 }
-                AssociationStabilityTask::FinishCall { miss, head, args } => {
+                AssociationStabilityTask::FinishCall { head, args } => {
                     let uncached = result
                         .take()
                         .expect("an uncached call visit must produce a stability result");
-                    result =
-                        Some(self.finish_association_call_cache_miss(miss, &head, &args, uncached));
+                    result = Some(self.finish_association_call_cache_miss(&head, &args, uncached));
                 }
                 AssociationStabilityTask::VisitArgs(state) => {
                     debug_assert!(result.is_none());

@@ -6,10 +6,9 @@ use std::sync::OnceLock;
 #[cfg(test)]
 use std::cell::RefCell;
 
+mod admission;
 mod association_front;
-pub(in crate::runtime) use association_front::{
-    AssociationCallCacheMiss, AssociationCallCacheStart,
-};
+pub(in crate::runtime) use association_front::AssociationCallCacheStart;
 
 const CALL_STABILITY_CACHE_MAX_ENTRIES_ENV: &str = "RUM_CALL_STABILITY_CACHE_MAX_ENTRIES";
 const STABILITY_DIRTY_BLOOM_MAX_BITS_ENV: &str = "RUM_STABILITY_DIRTY_BLOOM_MAX_BITS";
@@ -288,99 +287,53 @@ impl Session {
         head: &SharedExpr,
         args: &SharedArgs,
     ) -> (bool, StabilityBloom) {
-        call_stability_timing_start();
         let key = CallStabilityCacheKey::new(head, args);
-        let mut miss_outcome = CallStabilityProfileOutcome::MissAbsent;
-        if let Some(entry) = self.call_stability_cache.get(&key) {
-            match self.call_stability_entry_outcome(entry, head, args) {
-                CallStabilityProfileOutcome::Hit => {
-                    record_call_stability_hit(head.as_ref());
-                    return (entry.stable, entry.bloom);
-                }
-                CallStabilityProfileOutcome::MissGeneration => {
-                    miss_outcome = CallStabilityProfileOutcome::MissGeneration;
-                    record_present_call_stability_miss(head.as_ref(), miss_outcome);
-                }
-                CallStabilityProfileOutcome::MissPointer => {
-                    miss_outcome = CallStabilityProfileOutcome::MissPointer;
-                    record_present_call_stability_miss(head.as_ref(), miss_outcome);
-                }
-                CallStabilityProfileOutcome::MissDirty => {
-                    miss_outcome = CallStabilityProfileOutcome::MissDirty;
-                    record_present_call_stability_miss(head.as_ref(), miss_outcome);
-                }
-                CallStabilityProfileOutcome::MissAbsent => {
-                    unreachable!("an existing call-stability entry cannot be absent")
-                }
-            }
-        } else {
-            record_absent_call_stability_miss(head.as_ref());
+        let miss_outcome = match self.lookup_call_stability(key, head, args) {
+            Ok(result) => return result,
+            Err(outcome) => outcome,
+        };
+        let (stable, bloom, bytes) = self.call_stability_uncached_with_bloom(head, args);
+        record_call_stability_source_head_timing(head.as_ref(), miss_outcome);
+        if stable {
+            self.cache_call_stability_result(head, args, bytes, bloom);
         }
+        (stable, bloom)
+    }
 
-        record_evaluation_cache_counter(&CALL_STABILITY_MISS_COUNT, "call_stability_misses");
+    // The ordinary and association-rooted walks share one probe. Keep
+    // payload accounting entirely on the stable miss path.
+    #[inline(always)]
+    fn lookup_call_stability(
+        &mut self,
+        key: CallStabilityCacheKey,
+        head: &SharedExpr,
+        args: &SharedArgs,
+    ) -> Result<(bool, StabilityBloom), CallStabilityProfileOutcome> {
+        call_stability_timing_start();
+        let outcome = if let Some(entry) = self.call_stability_cache.get(&key) {
+            let outcome = self.call_stability_entry_outcome(entry, head, args);
+            if outcome == CallStabilityProfileOutcome::Hit {
+                if Session::snapshot_cache_profile_enabled() {
+                    record_call_stability_access(head, outcome);
+                }
+                record_call_stability_source_head_timing(head, outcome);
+                return Ok((entry.stable, entry.bloom));
+            }
+            outcome
+        } else {
+            CallStabilityProfileOutcome::MissAbsent
+        };
+        if Session::snapshot_cache_profile_enabled() {
+            record_call_stability_access(head, outcome);
+        }
         self.stability_native_stack_poll_counter =
             self.stability_native_stack_poll_counter.wrapping_add(1);
         if self.stability_native_stack_poll_counter & (STABILITY_NATIVE_STACK_POLL_STRIDE - 1) == 0
             && self.native_stack_budget_exhausted()
         {
-            return (false, StabilityBloom::default());
+            return Ok((false, StabilityBloom::default()));
         }
-        let (stable, bloom) = self.call_stability_uncached_with_bloom(head, args);
-        record_call_stability_source_head_timing(head.as_ref(), miss_outcome);
-        self.cache_call_stability_result(key, head, args, stable, bloom);
-        (stable, bloom)
-    }
-
-    #[inline(never)]
-    fn cache_call_stability_result(
-        &mut self,
-        key: CallStabilityCacheKey,
-        head: &SharedExpr,
-        args: &SharedArgs,
-        stable: bool,
-        bloom: StabilityBloom,
-    ) {
-        // Only stable verdicts are worth caching: an unstable expression is
-        // about to be rewritten by evaluation, so its entry would pin a dead
-        // tree and never be asked again, while stable subtrees are re-checked
-        // by their parents for as long as they stay alive.
-        let rewritten_dirty_overlap = bloom.intersects(self.stability_rewritten_dirty_bloom);
-        if stable && !rewritten_dirty_overlap {
-            if self.call_stability_cache.len() > call_stability_cache_max_entries() {
-                self.clear_call_stability_cache_for_size_cap();
-            }
-            let dirty_snapshot = self.stability_dirty_bloom;
-            record_evaluation_cache_counter(
-                &CALL_STABILITY_INSERT_COUNT,
-                "call_stability_insertions",
-            );
-            record_call_stability_source_head_insertion(head.as_ref());
-            #[cfg(test)]
-            record_call_stability_cache_trace(CallStabilityCacheTraceEvent::Insert(Expr::call(
-                head.as_ref().clone(),
-                args.to_vec(),
-            )));
-            self.call_stability_cache.insert(
-                key,
-                CallStabilityCacheEntry {
-                    generation: self.call_stability_generation,
-                    head: head.clone(),
-                    args: args.clone(),
-                    stable,
-                    bloom,
-                    dirty_snapshot,
-                },
-            );
-            self.refresh_memory_owner(
-                crate::runtime::debug_tools::resources::MemoryOwner::CallStabilityCache,
-            );
-        } else if stable {
-            record_evaluation_cache_counter(
-                &CALL_STABILITY_REWRITTEN_DIRTY_SKIP_COUNT,
-                "call_stability_rewritten_dirty_skips",
-            );
-            record_call_stability_source_head_rewritten_dirty_skip(head.as_ref());
-        }
+        Err(outcome)
     }
 
     pub(super) fn call_stability_entry_outcome(
@@ -411,32 +364,17 @@ impl Session {
                 | (self.stability_rewritten_dirty_bloom.generated & entry.dirty_snapshot.generated),
         }
     }
-
-    pub(super) fn clear_call_stability_cache_for_size_cap(&mut self) {
-        record_evaluation_cache_counter(
-            &CALL_STABILITY_SIZE_CAP_CLEAR_COUNT,
-            "call_stability_size_cap_clears",
-        );
-        #[cfg(test)]
-        record_call_stability_cache_trace(CallStabilityCacheTraceEvent::ClearForSizeCap);
-        self.call_stability_cache.clear();
-        self.refresh_memory_owner(
-            crate::runtime::debug_tools::resources::MemoryOwner::CallStabilityCache,
-        );
-    }
-}
-
-#[inline(never)]
-fn record_call_stability_hit(head: &Expr) {
-    record_evaluation_cache_counter(&CALL_STABILITY_HIT_COUNT, "call_stability_hits");
-    record_call_stability_source_head_outcome(head, CallStabilityProfileOutcome::Hit);
-    record_call_stability_source_head_timing(head, CallStabilityProfileOutcome::Hit);
 }
 
 #[cold]
 #[inline(never)]
-fn record_present_call_stability_miss(head: &Expr, outcome: CallStabilityProfileOutcome) {
+fn record_call_stability_access(head: &Expr, outcome: CallStabilityProfileOutcome) {
     let (counter, name) = match outcome {
+        CallStabilityProfileOutcome::Hit => (&CALL_STABILITY_HIT_COUNT, "call_stability_hits"),
+        CallStabilityProfileOutcome::MissAbsent => (
+            &CALL_STABILITY_MISS_ABSENT_COUNT,
+            "call_stability_miss_absent",
+        ),
         CallStabilityProfileOutcome::MissGeneration => (
             &CALL_STABILITY_MISS_GENERATION_COUNT,
             "call_stability_miss_generation",
@@ -449,21 +387,12 @@ fn record_present_call_stability_miss(head: &Expr, outcome: CallStabilityProfile
             &CALL_STABILITY_MISS_POINTER_COUNT,
             "call_stability_miss_pointer",
         ),
-        CallStabilityProfileOutcome::Hit | CallStabilityProfileOutcome::MissAbsent => {
-            unreachable!("a present call-stability miss must classify its invalidation")
-        }
     };
     record_evaluation_cache_counter(counter, name);
     record_call_stability_source_head_outcome(head, outcome);
-}
-
-#[inline(never)]
-fn record_absent_call_stability_miss(head: &Expr) {
-    record_evaluation_cache_counter(
-        &CALL_STABILITY_MISS_ABSENT_COUNT,
-        "call_stability_miss_absent",
-    );
-    record_call_stability_source_head_outcome(head, CallStabilityProfileOutcome::MissAbsent);
+    if outcome != CallStabilityProfileOutcome::Hit {
+        record_evaluation_cache_counter(&CALL_STABILITY_MISS_COUNT, "call_stability_misses");
+    }
 }
 
 #[inline]

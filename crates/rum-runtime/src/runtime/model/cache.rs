@@ -1,6 +1,6 @@
 use super::*;
 
-use std::hash::{BuildHasher, BuildHasherDefault, Hash, Hasher};
+use std::hash::{BuildHasher, BuildHasherDefault, Hasher};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::runtime) struct SymbolStabilityCacheEntry {
@@ -145,8 +145,10 @@ pub(in crate::runtime) type ExprIndexMap =
 pub(in crate::runtime) type ExprSet =
     std::collections::HashSet<Expr, BuildHasherDefault<ExprCacheHasher>>;
 
-pub(in crate::runtime) type CallStabilityCache =
-    HashMap<CallStabilityCacheKey, CallStabilityCacheEntry, BuildHasherDefault<RuntimeCacheHasher>>;
+mod call_stability;
+pub(in crate::runtime) use call_stability::{
+    CallStabilityCache, CallStabilityCacheEntry, CallStabilityCacheKey,
+};
 
 pub(in crate::runtime) const ASSOCIATION_LOOKUP_INDEX_THRESHOLD: usize = 16;
 // Bound retained side data independently of the number of Associations a
@@ -544,39 +546,6 @@ pub(in crate::runtime) struct AssociationLookupWork {
     pub(in crate::runtime) indexed_comparisons: usize,
     pub(in crate::runtime) index_builds: usize,
     pub(in crate::runtime) indexed_keys: usize,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::runtime) struct CallStabilityCacheKey {
-    head: usize,
-    args: usize,
-}
-
-impl Hash for CallStabilityCacheKey {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        let head = self.head as u64;
-        let args = self.args as u64;
-        state.write_u64(head.rotate_left(17) ^ args.wrapping_mul(0x9e3779b97f4a7c15));
-    }
-}
-
-impl CallStabilityCacheKey {
-    pub(in crate::runtime) fn new(head: &SharedExpr, args: &SharedArgs) -> Self {
-        Self {
-            head: head.ptr_key(),
-            args: args.ptr_key(),
-        }
-    }
-}
-
-#[derive(Clone, Debug)]
-pub(in crate::runtime) struct CallStabilityCacheEntry {
-    pub(in crate::runtime) generation: u64,
-    pub(in crate::runtime) head: SharedExpr,
-    pub(in crate::runtime) args: SharedArgs,
-    pub(in crate::runtime) stable: bool,
-    pub(in crate::runtime) bloom: StabilityBloom,
-    pub(in crate::runtime) dirty_snapshot: StabilityBloom,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

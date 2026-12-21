@@ -4,8 +4,10 @@ mod constraints;
 mod maintained;
 mod memory;
 pub(in crate::runtime) use maintained::MemoryOwner;
-pub(in crate::runtime) use memory::expr_memory_proxy_bytes as retained_expr_bytes;
 pub(in crate::runtime) use memory::vm_payload_bytes;
+pub(in crate::runtime) use memory::{
+    expr_memory_proxy_bytes as retained_expr_bytes, retained_atom_extra_bytes,
+};
 
 #[cfg(test)]
 pub(in crate::runtime) mod occurrence;
