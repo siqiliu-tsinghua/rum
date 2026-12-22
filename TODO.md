@@ -36,8 +36,6 @@ stopping point, and on-demand pause/step remains delivered by the VM.
 
 ### Suspension, retention and profiler follow-ups
 
-- E2 remains open after the route-B VM port; G13's remaining per-frame steps
-  (S10–S54, F1–F23, R) are superseded by that port.
 - Retention line: E0 settled (two SameTest borrows and two live-source P
   bounds) and the local fingerprint certification layer restored; next Q3,
   then Q1/Q2/Q4/Q5; 13 regions / 195 declarations.
@@ -64,7 +62,6 @@ grow, and historical discovery ran 1.5-3x planned work.
 
 - Trusted-leaf five-row refresh in `retention_closure/inventory/leaves.tsv`:
   0.05 day; only on a workspace version bump.
-- E2 typed result boundary: 3-8 days.
 - Q1/Q2/Q4/Q5: 4-8 days.
 - The 165 `Incremental` declarations: 5-15 days.
 - Process-level symbol table and binary snapshot format: 8-18 days.

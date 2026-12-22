@@ -98,7 +98,7 @@ fn fingerprint(parts: &[&str]) -> String {
     format!("fnv1a64:{hash:016x}")
 }
 
-fn key(f: &Fixture) -> String {
+pub(super) fn key(f: &Fixture) -> String {
     let setup = format!(
         "{:?}",
         (

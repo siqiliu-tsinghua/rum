@@ -1,0 +1,99 @@
+//! A named cut has no authority to reclassify a native Rust result. On
+//! the way in, installation and live grants choose between native_call,
+//! the VM's own PC/cursor, or refusal. On the way out the native owner
+//! validates the borrowed child before accepting a forwarded input.
+use super::Group;
+
+pub(super) const GROUPS: &[Group] = &[
+    ("Install", "S/lib.rs", "install_specs install_core"),
+    ("Install", "R/builtin_catalog.rs",
+        "core_builtin_specs default_builtin_dispatch_spec default_builtin_dispatch_spec_for_symbol"),
+    ("Install", "R/metadata.rs",
+        "BuiltinDispatch BuiltinFn BuiltinSpec BuiltinSpec::new BuiltinSpec::ordinary
+         BuiltinSpec::ordinary_with_hold BuiltinSpec::ordinary_with_attributes
+         BuiltinSpec::with_fallback_dispatch"),
+    ("Install", "R/session/session_state.rs",
+        "Session::empty Session::default SuspendedBuiltinSpec SuspendedBuiltinSpec::from"),
+    ("Install", "R/session/session_api.rs",
+        "Session::new Session::with_config Session::register_builtin Session::registered_builtin_specs"),
+    ("Install", "R/vm/mod.rs",
+        "BUILTINS Engine Session::registering_builtin Session::bind_core_vm_builtins
+         Session::install_vm_feedback_driver Session::vm_witness_admitted error"),
+    ("Grant", "R/vm/routes.rs", "*"),
+    ("Grant", "R/vm/bytecode/guards.rs", "*"),
+    ("Grant", "R/vm/bytecode/reads.rs", "*"),
+    ("Grant", "R/resolution.rs",
+        "Session::builtin_dispatch_spec_for_symbol Session::cached_builtin_dispatch_spec_for_symbol"),
+    ("Grant", "R/vm/dispatch.rs",
+        "Session::vm_build_target Session::vm_build_spec admitted admitted_symbol
+         canonical_eager_handler admit_route attributes_match Session::extension_spec
+         Session::vm_metadata_head Session::vm_unregistered_head
+         Machine::extension Session::invoke_vm_handler Session::invoke_vm_body dispatch"),
+    // Explicit and inherited grants cannot use any of these direct native
+    // sites as an alternative to Machine::extension.
+    ("Dispatch", "R/vm/guest/build.rs",
+        "Code::resolve_build Code::redirect_build Machine::build Machine::complete_build
+         Session::finish_build"),
+    ("Dispatch", "R/vm/guest/arithmetic.rs", "Machine::eager_primitive Machine::literal_numeric_call"),
+    ("Dispatch", "R/vm/scope/control.rs", "start resume"),
+    ("Dispatch", "R/vm/reconstruct/library/options.rs", "validated start Session::vm_option_step"),
+    ("Dispatch", "R/vm/profile/ranges.rs", "Session::profile_leaf"),
+    ("Dispatch", "R/eval_dispatch/mod.rs",
+        "Session::run_builtin_handler Session::run_call_dispatch_stage Session::try_dispatch_builtin_call
+         Session::finish_builtin_dispatch CallBuiltinSpec BuiltinSpec::handler SuspendedBuiltinSpec::handler
+         RunCallDispatchStageSuspensionFrame RunCallDispatchStageSuspensionFrame::unchecked_builtin
+         RunCallDispatchStageSuspensionFrame::builtin RunCallDispatchStageSuspensionFrame::resume"),
+    // The legacy ordinary pointer remains distinct from the companion.
+    ("Ordinary", "S/control_flow.rs", "dispatch eval_compound_expression"),
+    ("Ordinary", "R/kernel_data/control_data/mod.rs", "Session::eval_control_data_builtin"),
+    ("Ordinary", "R/kernel_data/control_data/branching_loops.rs",
+        "Session::eval_compound_expression Session::resume_compound_expression_from_index
+         Session::resume_compound_expression_after_item"),
+    ("Ordinary", "R/kernel_data/control_data/branching_loops/resume_frames.rs",
+        "ResumeCompoundExpressionFromIndexSuspensionFrame
+         ResumeCompoundExpressionFromIndexSuspensionFrame::resume"),
+    ("Arm", "R/accounting_mode/mod.rs", "*"),
+    ("Arm", "R/vm/machine/meter.rs", "*"),
+    ("Arm", "R/vm/scope/observe.rs", "*"),
+    ("Schedule", "R/vm/scope/mod.rs",
+        "Next Scope Phase Retirement Retirement::output_boundary Retirement::restore
+         Phase::retirement Phase::resume Phase::resume_inner Machine::scope_step Machine::raise
+         Scope::armed_cleanup Scope::pending_literal Scope::has_pending_literal
+         Scope::parked_literal_delivery"),
+    ("Retire", "R/debug_tools/monitor/vm.rs",
+        "Monitor Monitor::retires_input Monitor::retirement Monitor::resume"),
+    ("Sequence", "R/accounting_mode/continuation.rs", "*"),
+    ("Saved", "S/functional_ops/feedback/prepared.rs", "*"),
+    ("Schedule", "S/functional_ops/feedback/mod.rs", "Transition Start advance"),
+    ("Schedule", "R/vm/feedback.rs", "FAMILY Driver Step Cursor Fold Phase Feedback Feedback::advance"),
+    ("Schedule", "R/vm/frames.rs", "Frame Code Callback Each Each::prepared_fold Each::advance Code::new Code::check_compact_pass Each::new"),
+    ("Schedule", "R/vm/bytecode.rs", "Program::compile Compiler<'_,'_>::child Compiler<'_,'_>::emit Compiler<'_,'_>::emit_inner"),
+    ("Schedule", "R/vm/bytecode/feedback.rs", "Compiler<'_,'_>::extended Compiler<'_,'_>::input_arguments"),
+    ("Schedule", "R/vm/bytecode/branches.rs", "Compiler<'_,'_>::compound_items Program::prepared_control"),
+    ("Schedule", "R/vm/guest/mod.rs",
+        "Machine::push_expression Machine::push_expression_compiled Machine::parse_reply
+         Machine::dispatch_prepared Machine::push_call_stage Machine::finish_call
+         Code::literal_fold Code::feedback Code::prepare_arguments
+         admit_system_name dispatch_arguments"),
+    ("Schedule", "R/vm/machine/instructions.rs", "Code::issue Code::issue_cold operand_fault Code::each"),
+    ("Schedule", "R/vm/machine/run.rs", "Machine::run"),
+    // A shared E1 receiver. A direct miss can enter the ordinary scan,
+    // so neither the miss nor the optional output is a value tail.
+    ("Fallback", "R/definitions/application/down_values.rs",
+        "Session::try_apply_down_values Session::try_apply_down_values_fallback"),
+    ("Fallback", "R/definitions/application/down_values/default_fallback.rs", "*"),
+    ("Fallback", "R/definitions/application/default_values.rs", "*"),
+    ("ValidateNative", "R/vm/machine/native.rs", "*"),
+    ("Input", "R/model/messages.rs",
+        "RuntimeInputKind RuntimeInputRequest RuntimeInputRequest::new RuntimeInputRequest::input
+         RuntimeInputRequest::input_string RuntimeInputRequest::password"),
+    ("Input", "R/builtin_adapters.rs", "builtin_input builtin_input_string"),
+    ("Input", "R/builtins_input.rs",
+        "InputOptionsError Session::compile_input_request Session::parse_input_options
+         Session::invalid_input_options_call split_input_prompt_and_options
+         is_input_option_start_expr collect_input_option_expr input_option_name render_print_fragment
+         Session::eval_input_string Session::vm_input_text Session::eval_input
+         Session::drive_input_request Session::resume_input_after_text
+         EvalInputSuspensionFrame EvalInputSuspensionFrame::resume
+         ResumeInputAfterTextSuspensionFrame ResumeInputAfterTextSuspensionFrame::resume"),
+];

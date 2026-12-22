@@ -5,7 +5,51 @@ use super::{
 use rum_runtime::{
     ClosurePrintSink, EvalTerminationReason, RuntimeInputRequest, Session, SessionRequestError,
 };
-use std::sync::{Arc, Mutex};
+use std::{
+    cell::RefCell,
+    sync::{Arc, Mutex},
+};
+
+/// Record successful stops only while a caller is checking the lifecycle.
+/// This support module also runs in integration tests outside the oracle.
+#[derive(Debug, PartialEq)]
+pub(crate) struct Event {
+    pub(crate) buffered: bool,
+    pub(crate) stop: usize,
+    pub(crate) reset: bool,
+    pub(crate) plan: (RuntimeInputRequest, String),
+}
+
+thread_local! {
+    static EVENTS: RefCell<Option<Vec<Event>>> = const { RefCell::new(None) };
+}
+
+pub(crate) fn capture(run: impl FnOnce() -> usize) -> (usize, Vec<Event>) {
+    assert!(EVENTS.replace(Some(Vec::new())).is_none());
+    (run(), EVENTS.take().unwrap())
+}
+
+pub(crate) fn record(
+    buffered: bool,
+    stop: usize,
+    reset: bool,
+    error: &SessionRequestError,
+    answer: &str,
+) {
+    EVENTS.with_borrow_mut(|slot| {
+        if let Some(events) = slot {
+            let SessionRequestError::InputRequired { request } = error else {
+                panic!("lifecycle stop {stop}: {error:?}")
+            };
+            events.push(Event {
+                buffered,
+                stop,
+                reset,
+                plan: (request.clone(), answer.to_owned()),
+            });
+        }
+    });
+}
 
 // Checks a continuation owner at either of its two planned pauses. The caller
 // supplies the same session configuration as its completion descriptor.
@@ -129,6 +173,7 @@ pub fn exercise_observed_at(
             verify(&mut s, owner_pause, reset);
             session::fresh(&mut s).unwrap();
             session::empty_queue(&mut s).unwrap();
+            record(false, stop, reset, &out.unwrap_err().error, &plans[stop].1);
         }
     }
     // Cancellation, reset, pending rejection at both pauses; completion is

@@ -91,6 +91,7 @@ fn installed_catalog_and_descriptor_coverage_are_exact() {
     let mut descriptors = BTreeSet::new();
     let mut boundary = 0;
     let registry = super::fixtures::primary::descriptors();
+    super::coverage::result_boundary::require_roles(&all, &entries, &registry);
     assert_eq!(
         registry.len(),
         registry.iter().map(|d| d.id).collect::<BTreeSet<_>>().len(),

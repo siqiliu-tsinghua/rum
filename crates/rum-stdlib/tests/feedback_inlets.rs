@@ -45,6 +45,7 @@ fn cases() -> Vec<(&'static str, String, &'static str)> {
         ("NestWhile",format!("{unary},0,Function[True],1,2"),"2"),
         ("NestWhileList",format!("{unary},0,Function[True],1,2"),"{0,1,2}"),
         ("NestWhile",format!("Function[x,x+1],0,{test}"),"1"),
+        ("NestWhileList",format!("Function[x,x+1],0,{test}"),"{0,1}"),
         ("FoldPair",r#"Function[{a,b},{a+b,a+b}],0,{1,2},Function[x,(ticks=ticks+1;InputString["step"];x)]"#.into(),"{3,3}"),
         ("FoldPair",r#"Function[{a,b},(ticks=ticks+1;InputString["step"];{a+b,a+b})],0,{1},Function[x,(ticks=ticks+1;InputString["step"];x)]"#.into(),"{1,1}"),
         ("FoldWhile",r#"Plus,0,{1,2},Function[x,(ticks=ticks+1;InputString["step"];True)]"#.into(),"3"),

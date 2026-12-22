@@ -370,6 +370,32 @@ pub(super) fn check_local_phase(mut f: Fixture) {
 /// Buffered lifecycle coverage checks the same exact pause observations as
 /// completion; the streaming counterpart separately verifies sink exclusivity.
 pub fn exercise_fixture(f: &Fixture, verify: impl Fn(&mut Session, usize, bool)) -> usize {
+    let buffered = exercise_buffered(f, &verify);
+    let plans = f
+        .pauses
+        .iter()
+        .map(|p| {
+            (
+                RuntimeInputRequest {
+                    kind: p.kind,
+                    prompt: p.prompt.clone(),
+                    password: false,
+                },
+                p.answer.clone(),
+            )
+        })
+        .collect::<Vec<_>>();
+    buffered
+        + lifecycle::exercise_observed_at(
+            || f.session(),
+            &f.source,
+            &plans,
+            f.lifecycle_pauses,
+            verify,
+        )
+}
+
+pub(super) fn exercise_buffered(f: &Fixture, verify: impl Fn(&mut Session, usize, bool)) -> usize {
     let source = format!(
         "WithCleanup[({});Print[\"oracle suffix\"],Print[\"oracle cleanup\"]]",
         f.source
@@ -424,27 +450,14 @@ pub fn exercise_fixture(f: &Fixture, verify: impl Fn(&mut Session, usize, bool))
             verify(&mut s, owner_pause, reset);
             session::fresh(&mut s).unwrap();
             session::empty_queue(&mut s).unwrap();
+            lifecycle::record(
+                true,
+                stop,
+                reset,
+                &out.unwrap_err().error,
+                &f.pauses[stop].answer,
+            );
         }
     }
-    let plans = f
-        .pauses
-        .iter()
-        .map(|p| {
-            (
-                RuntimeInputRequest {
-                    kind: p.kind,
-                    prompt: p.prompt.clone(),
-                    password: false,
-                },
-                p.answer.clone(),
-            )
-        })
-        .collect::<Vec<_>>();
-    6 + lifecycle::exercise_observed_at(
-        || f.session(),
-        &f.source,
-        &plans,
-        f.lifecycle_pauses,
-        verify,
-    )
+    6
 }

@@ -1,0 +1,357 @@
+//! Change the actual policy source at one unique site per check. The
+//! group and the expected denial are supplied separately from its pins.
+use super::super::{items, source::read};
+use super::{Unit, groups, signature};
+use std::collections::BTreeMap;
+
+fn reject(policy: &str, file: &str, changes: &[(&str, &str, &str)]) {
+    let (_, _, names) = groups()
+        .find(|&(p, f, _)| p == policy && f == file)
+        .unwrap();
+    let key = format!("{policy}\t{file}");
+    let expected = include_str!("policies.tsv")
+        .lines()
+        .find(|row| row.rsplit_once('\t').is_some_and(|(k, _)| k == key))
+        .unwrap();
+    let check = |source: &str| {
+        let pin = signature(&Unit::parse(source), names)?;
+        items::compare(&BTreeMap::from([(key.clone(), pin)]), expected)
+    };
+    let legal = read(file);
+    check(&legal).unwrap();
+    for &(name, old, new) in changes {
+        assert_eq!(legal.matches(old).count(), 1, "site {name}");
+        let reason = check(&legal.replace(old, new)).expect_err(name);
+        assert_eq!(
+            reason,
+            format!("syntax, scope or target changed {key}"),
+            "{name}"
+        );
+        println!("E2 rejected {name} -> {reason}");
+    }
+    check(&legal).unwrap();
+}
+
+#[test]
+fn installation_and_preparation_are_not_interchangeable() {
+    reject(
+        "Install",
+        "S/lib.rs",
+        &[
+            (
+                "missing companion",
+                r#"spec.name == "CompoundExpression""#,
+                "false",
+            ),
+            (
+                "lost VM driver",
+                "session.install_vm_feedback_driver(functional_ops::feedback::advance);",
+                "",
+            ),
+            (
+                "feature detour",
+                r#"#[cfg(feature = "hash")]"#,
+                r#"#[cfg(not(feature = "hash"))]"#,
+            ),
+        ],
+    );
+    reject(
+        "Grant",
+        "R/vm/routes.rs",
+        &[
+            ("grant inherited", "slot.grant != Grant::Inherited", "true"),
+            (
+                "stale binding",
+                "slot.generation > since",
+                "slot.generation >= since",
+            ),
+        ],
+    );
+    reject(
+        "Schedule",
+        "R/vm/feedback.rs",
+        &[
+            (
+                "advance without waiting",
+                "self.awaiting_answer = matches!(step, Step::Evaluate(_));",
+                "self.awaiting_answer = false;",
+            ),
+            (
+                "wrong arity",
+                "Some(usize::from(self.awaiting_answer))",
+                "Some(0)",
+            ),
+        ],
+    );
+    reject(
+        "Schedule",
+        "S/functional_ops/feedback/mod.rs",
+        &[(
+            "wrong cursor",
+            "iteration::start(s, name, args)?",
+            "folds::start(s, name, args, None)?",
+        )],
+    );
+    reject(
+        "Sequence",
+        "R/accounting_mode/continuation.rs",
+        &[(
+            "inactive alias",
+            "use super::*;",
+            "#[cfg(any())] use super::AccountingContext as Forward; use super::*;",
+        )],
+    );
+    reject(
+        "Enqueue",
+        "R/suspension/core.rs",
+        &[(
+            "changed macro expansion",
+            "{{ $session.insert_suspension_frame($frame) }}",
+            "{{ drop($frame) }}",
+        )],
+    );
+}
+
+#[test]
+fn a_matching_wait_kind_does_not_grant_a_slot() {
+    reject(
+        "ValidateNative",
+        "R/vm/machine/native.rs",
+        &[
+            ("old generation", "Some(*at) != owner", "true"),
+            (
+                "wrong prompt",
+                "s.pending_input_request() == Some(request)",
+                "true",
+            ),
+            (
+                "borrowed wrong child",
+                "old == new && n < m",
+                "old != new || n == m",
+            ),
+            (
+                "unconsumed operand",
+                "len.checked_sub(self.base) != Some(1)",
+                "len < self.base",
+            ),
+            (
+                "pause as input",
+                "Err(EvalError::InputRequired { .. } | EvalError::VmPaused) =>",
+                "Err(EvalError::VmPaused) => Ok(()), Err(EvalError::InputRequired { .. }) =>",
+            ),
+        ],
+    );
+    reject(
+        "Transfer",
+        "R/vm/machine/handoff.rs",
+        &[(
+            "reserve foreign generation",
+            "slot.child == self.vm_input_slot()",
+            "slot.child != self.vm_input_slot()",
+        )],
+    );
+    reject(
+        "Park",
+        "R/vm/boundary.rs",
+        &[
+            (
+                "wrong wake base",
+                "if machine.values.len() != *base",
+                "if machine.values.len() < *base",
+            ),
+            (
+                "double push",
+                "machine.values.push(value);",
+                "machine.values.push(value.clone()); machine.values.push(value);",
+            ),
+            (
+                "debugger operand",
+                "if input.is_some() {",
+                "if input.is_none() {",
+            ),
+        ],
+    );
+    reject(
+        "Wake",
+        "R/suspension/core/vm_wake.rs",
+        &[(
+            "wrong channel",
+            "(None, None) => None,",
+            "(_, None) => None,",
+        )],
+    );
+    reject(
+        "Wake",
+        "R/suspension/core/vm_resume.rs",
+        &[
+            ("late receiver", "install(&mut owner.frames, context);", ""),
+            (
+                "wrong queue end",
+                "frames.push_front_typed(context, next);",
+                "frames.push_back_typed(context, next);",
+            ),
+            (
+                "wrong enclosing decode",
+                "decode_completion::<O>(outcome)",
+                "decode_completion::<Expr>(outcome)",
+            ),
+        ],
+    );
+    reject(
+        "Codec",
+        "R/suspension/typed/adapter.rs",
+        &[(
+            "generic target swap",
+            "decode::<F::Input>(slot, CodecKey::new())",
+            "decode::<F::Output>(slot, CodecKey::new())",
+        )],
+    );
+}
+
+#[test]
+fn publication_and_retirement_are_owner_specific() {
+    reject(
+        "Park",
+        "R/suspension/core.rs",
+        &[
+            ("lose caller suffix", "nested.append(&mut suffix);", ""),
+            (
+                "reuse generation",
+                "let generation = SuspensionGeneration(self.next_generation);",
+                "let generation = SuspensionGeneration(0);",
+            ),
+        ],
+    );
+    reject(
+        "Publish",
+        "R/session/session_requests.rs",
+        &[
+            (
+                "retire other request",
+                "let owner = pending.owner;",
+                "let owner = ReportOwner::plain();",
+            ),
+            (
+                "mask debugger stop",
+                "session if session.vm_paused()",
+                "session if false",
+            ),
+        ],
+    );
+    reject(
+        "RawRefusal",
+        "R/session/session_eval.rs",
+        &[("leave nested wait", "self.discard_nested_input();", "")],
+    );
+    reject(
+        "Restore",
+        "R/session/session_api.rs",
+        &[(
+            "retain failed restore",
+            "self.abandon_pending_suspension(AbandonReason::FailedSnapshotRestore);",
+            "",
+        )],
+    );
+    reject(
+        "Abandon",
+        "R/suspension/core/abandon.rs",
+        &[
+            (
+                "skip rollback",
+                "self.rollback_capture_output(frame.output_boundary());",
+                "",
+            ),
+            (
+                "skip nested retirement",
+                "self.abandonment_worklist.push(nested);",
+                "",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn program_counter_and_request_epochs_are_bound() {
+    reject(
+        "Schedule",
+        "R/vm/machine/instructions.rs",
+        &[("skip pending instruction", "self.pc += 1;", "self.pc += 2;")],
+    );
+    reject(
+        "Interrupt",
+        "R/vm/pause.rs",
+        &[(
+            "reuse pause epoch",
+            "debug.trigger.state.store(closed, Ordering::Release);",
+            "debug.trigger.state.store(current, Ordering::Release);",
+        )],
+    );
+    reject(
+        "Publish",
+        "R/model/request_cancellation.rs",
+        &[(
+            "foreign cancellation handle",
+            "Arc::ptr_eq(&self.control, control)",
+            "true",
+        )],
+    );
+    reject(
+        "Publish",
+        "R/model/requests.rs",
+        &[(
+            "detach report generation",
+            "Self(Some(generation))",
+            "Self(None)",
+        )],
+    );
+}
+
+#[test]
+fn shared_receivers_require_their_actual_request_and_slot() {
+    reject(
+        "Publish",
+        "R/session/session_api.rs",
+        &[("reuse identity", "generation.get() + 1", "generation.get()")],
+    );
+    reject(
+        "Input",
+        "R/builtins_input.rs",
+        &[(
+            "wrong input kind",
+            "RuntimeInputRequest::new(prompt).input(),",
+            "RuntimeInputRequest::new(prompt).input_string(),",
+        )],
+    );
+    reject(
+        "Profile",
+        "R/vm/profile/live.rs",
+        &[(
+            "sample input wait",
+            "let sample = !input && self.clock.is_some();",
+            "let sample = input && self.clock.is_some();",
+        )],
+    );
+    reject(
+        "Arm",
+        "R/vm/scope/observe.rs",
+        &[("skip arm", "s.note_accounting_arm();", "")],
+    );
+    reject(
+        "Fallback",
+        "R/definitions/application/down_values/default_fallback.rs",
+        &[(
+            "false fallback output",
+            "type Output = Option<Expr>;",
+            "type Output = Expr;",
+        )],
+    );
+    reject(
+        "Codec",
+        "R/suspension/typed/resume_token.rs",
+        &[(
+            "skip repeated receiver",
+            "session.insert_typed_suspension_frame(fresh);",
+            "",
+        )],
+    );
+}
