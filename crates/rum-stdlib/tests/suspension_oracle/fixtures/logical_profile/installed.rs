@@ -9,12 +9,12 @@ mod pauses;
 
 #[test]
 fn installed_vm_control_and_diagnostics() {
-    if let Ok(mode) = std::env::var("RUM_LP01_CHILD") {
+    if let Ok(mode) = std::env::var(super::CHILD_MODE) {
         run(&mode);
         return;
     }
     let executable = std::env::current_exe().unwrap();
-    for mode in ["disabled", "lexical", "timing", "cache", "all"] {
+    for mode in super::MODES {
         let output = super::command(
             &executable,
             mode,

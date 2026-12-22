@@ -44,9 +44,6 @@ stopping point, and on-demand pause/step remains delivered by the VM.
 
 ### Tooling, hygiene and maintenance
 
-- LP/typed-slot meta-layer (~7 MiB): user ruling 2026-12-01 — keep until after
-  v0.4.0; the trim is now due (v0.4.0 and v0.4.1 have shipped), keeping the E1
-  oracle core.
 - Incremental compilation: carried as next-tag work; no scope or design note
   is recorded yet.
 - Code hygiene (2026-12-20): 1,774 `.rs` files / 453,712 lines; 547 ≥10k,
@@ -67,7 +64,6 @@ grow, and historical discovery ran 1.5-3x planned work.
 
 - Trusted-leaf five-row refresh in `retention_closure/inventory/leaves.tsv`:
   0.05 day; only on a workspace version bump.
-- LP/typed-slot meta-layer trim (~7 MiB, keep the E1 oracle core): 3-7 days.
 - E2 typed result boundary: 3-8 days.
 - Q1/Q2/Q4/Q5: 4-8 days.
 - The 165 `Incremental` declarations: 5-15 days.

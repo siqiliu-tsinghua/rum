@@ -1,4 +1,4 @@
-//! S4 argument and traversal resolution, with harness frame attribution.
+//! S4 argument and traversal resolution across pauses.
 use super::super::descriptors::{Checks, accept};
 
 fn equality(id: &str, source: &str, pauses: &[(&str, &str, &str)], expected: &str) {
@@ -7,15 +7,11 @@ fn equality(id: &str, source: &str, pauses: &[(&str, &str, &str)], expected: &st
     super::super::support::faults::assert_all();
     let accepted = result.unwrap_or_else(|error| panic!("{id}: {error:?}"));
     println!(
-        "{} {id} strict equality PASS: {:?}; log={}",
-        super::typed_slots::TYPING_RECEIPT,
-        accepted.observation,
-        accepted.log
+        "{id} strict equality PASS: {:?}; log={}",
+        accepted.observation, accepted.log
     );
 }
 
-// harness-frame-census-final.log: F0247 and F0248 each resume once per iteration;
-// F0568 finishes after the second pause and proves accumulator uniqueness.
 #[test]
 fn s4_argument_twice() {
     equality(
@@ -26,7 +22,6 @@ fn s4_argument_twice() {
     );
 }
 
-// harness-frame-census-final.log: F0250 and F0251 each resume once.
 #[test]
 fn s4_rewrite_exprs() {
     equality(
@@ -37,7 +32,6 @@ fn s4_rewrite_exprs() {
     );
 }
 
-// harness-frame-census-final.log: F0253 resumes once.
 #[test]
 fn s4_rewrite_compiled() {
     equality(
@@ -48,7 +42,6 @@ fn s4_rewrite_compiled() {
     );
 }
 
-// harness-frame-census-final.log: F0249 resumes once.
 #[test]
 fn s4_cases_spec() {
     equality(
@@ -59,7 +52,6 @@ fn s4_cases_spec() {
     );
 }
 
-// harness-frame-census-final.log: F0247 resumes once, F0254 resumes once, F0568 finishes.
 #[test]
 fn s4_cases_traversal() {
     equality(
@@ -70,7 +62,6 @@ fn s4_cases_traversal() {
     );
 }
 
-// harness-frame-census-final.log: F0247 resumes once, F0255 resumes once, F0568 finishes.
 #[test]
 fn s4_position_traversal() {
     equality(
@@ -81,7 +72,6 @@ fn s4_position_traversal() {
     );
 }
 
-// harness-frame-census-final.log: F0247 resumes once, F0256 resumes once, F0568 finishes.
 #[test]
 fn s4_count_traversal() {
     equality(
@@ -92,8 +82,6 @@ fn s4_count_traversal() {
     );
 }
 
-// harness-frame-census-final.log: F0249/F0247/F0254 each resume once per iteration;
-// this is the shared-from M0249/M0257 route, and F0568 finishes after the level pause.
 #[test]
 fn s4_cases_shared() {
     equality(

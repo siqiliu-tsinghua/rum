@@ -1,7 +1,10 @@
 //! The VM reference is a fresh, directly answered execution of the same subject.
-use super::{Checks, control, descriptors, plans};
-use crate::oracle::support::{faults, session};
-use descriptors::{Fixture, NativeRows};
+use super::{MODES, control};
+use crate::oracle::{
+    descriptors::{self, Checks, Fixture, NativeRows},
+    frozen::digest,
+    support::{faults, session},
+};
 use std::panic::{UnwindSafe, catch_unwind};
 
 fn compare(direct: &NativeRows, paused: &NativeRows, enabled: bool) -> Result<(), String> {
@@ -48,15 +51,16 @@ fn pin(
     queued: &rum_runtime::LogicalProfileSnapshot,
     paused: &rum_runtime::LogicalProfileSnapshot,
 ) -> Result<(), String> {
-    use super::lineage::digest;
     use std::{collections::BTreeMap, sync::OnceLock};
     static RECORDS: OnceLock<BTreeMap<&str, &str>> = OnceLock::new();
     let records = RECORDS.get_or_init(|| {
-        let rows = include_str!("../../inventory/d1-logical-profiles.tsv")
+        let text = include_str!("../../inventory/d1-logical-profiles.tsv");
+        let rows = text
             .lines()
             .map(|row| row.rsplit_once('\t').unwrap())
             .collect::<BTreeMap<_, _>>();
-        assert_eq!(rows.len(), 858 * 5);
+        assert_eq!(rows.len(), text.lines().count(), "duplicate D1 profile key");
+        assert_eq!(rows.len(), 62 * MODES.len());
         rows
     });
     let key = format!("{mode}\t{}\t{}", f.id, f.profile_trace);
@@ -93,25 +97,18 @@ fn native(f: &Fixture, mode: &str) -> Result<usize, String> {
     let ((direct, q), (paused, r)) = (direct?, paused?);
     let enabled = mode != "disabled";
     compare(&direct, &paused, enabled)?;
-    pin(mode, f, &direct, &q, &r)?;
-
-    // Print both measured vectors for the two loss witnesses and their two
-    // catalog bindings. The assertion above compares every row of every plan.
-    if matches!(
-        f.id.as_str(),
-        "624.min.P0256"
-            | "624.min.P0413"
-            | "E1.1190.phase_observation.trace"
-            | "E1L.2361.return_boundary.last-pause-return"
-    ) {
-        for ((key, expected), (_, actual)) in direct.iter().zip(&paused) {
-            println!(
-                "LP01 VM ROW {} {mode} {key} direct={expected:?} paused={actual:?}",
-                f.id
-            );
+    if !enabled {
+        for (delivery, snapshot) in [("queued", &q), ("resumed", &r)] {
+            if snapshot.maps.is_empty() || snapshot.maps.values().any(|&size| size != 0) {
+                return Err(format!("disabled {delivery} storage: {:?}", snapshot.maps));
+            }
         }
     }
-    if enabled && f.id == "624.min.P0256" {
+    pin(mode, f, &direct, &q, &r)?;
+
+    // This control runs a user definition, so even lexical-only rows carry
+    // the symbol identity that must survive interner-offset normalization.
+    if enabled && f.id == "lp06.status.projection_return" {
         let mut changed = paused.clone();
         changed[0].1[1] += 1;
         // Two agreeing deliveries can still share the same wrong counters.
@@ -125,10 +122,18 @@ fn native(f: &Fixture, mode: &str) -> Result<usize, String> {
             .iter_mut()
             .map(|(key, _)| key)
             .find(|key| key.contains("SymbolText {"))
-            .unwrap();
+            .ok_or("control lacks a symbol-bearing row")?;
         *key = key.replacen("name: ", "name: changed", 1);
         assert!(pin(mode, f, &renamed, &q, &r).is_err());
-        println!("LP01 VM CONTROL changed-outcome RED dropped-row RED changed-symbol RED");
+        let mut dropped = q.clone();
+        assert!(dropped.logical.pop_first().is_some());
+        assert!(pin(mode, f, &direct, &dropped, &r).is_err());
+        let mut dropped = r.clone();
+        assert!(dropped.logical.pop_first().is_some());
+        assert!(pin(mode, f, &direct, &q, &dropped).is_err());
+        println!(
+            "LP06 VM CONTROL changed-outcome RED dropped-row RED changed-symbol RED dropped-key RED"
+        );
     }
     Ok(direct.len())
 }
@@ -156,7 +161,7 @@ impl Results {
         self.cases += 1;
         self.language += usize::from(language_ok);
         println!(
-            "LP01 VM CASE {} {mode} trace={} profile={result} language={}",
+            "LP06 VM CASE {} {mode} trace={} profile={result} language={}",
             f.id,
             f.profile_trace,
             if language_ok { "PASS" } else { "FAILED" }
@@ -175,18 +180,13 @@ pub(super) fn run(mode: &str) {
             });
         }
     }
-    for p in plans::plans() {
-        results.check(&p.fixture, mode, || {
-            plans::run_semantics(&p, mode);
-        });
-    }
     faults::assert_all();
     let Results {
         cases,
         profiles,
         language,
     } = results;
-    println!("LP01 VM {mode} profiles_equal={profiles}/{cases} language_equal={language}/{cases}");
-    assert_eq!(cases, 858);
+    println!("LP06 VM {mode} profiles_equal={profiles}/{cases} language_equal={language}/{cases}");
+    assert_eq!(cases, 62);
     assert_eq!((profiles, language), (cases, cases), "VM {mode}");
 }

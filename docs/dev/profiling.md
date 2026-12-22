@@ -1,9 +1,8 @@
 # Logical profiling across suspension
 
-This is the **target contract**, approved in brief-624 and its director review
-of 2026-10-20. LP01 freezes the contract and a test-only counter oracle; it
-changes no production counting. The staged losses below remain defects owned
-by LP02–LP08. The developer profiler does not extend the guest language or the
+The developer profiler counts a logical operation across suspension and
+resumption. A pause closes the current execution interval and leaves the
+operation open. The profiler does not extend the guest language or the
 public embedding API.
 
 ## Logical operations and keys
@@ -12,7 +11,7 @@ One logical phase is one invocation of the operation at its instrumentation
 site, for its actual input or cursor, through its continuation. Native reentry
 continues that invocation. Recursive invocations, different arguments or loop
 iterations, and later dispatch stages remain distinct operations. A phase key
-aggregates operations; it is never an operation's identity. The target record
+aggregates operations; it is never an operation's identity. The record
 identity is `(epoch, owner, record)`, independent of addresses and aggregate keys.
 
 The existing aggregate dimensions remain:
@@ -42,8 +41,8 @@ respective error subsets.
 Sampling boundaries retain their meanings. `definition.rhs.finish` and
 `function.apply.finish` observe Return before absorbing it.
 `catch.resume_after_body` observes its incoming Throw, even when a handler later
-succeeds. P0817/P0818 already have correct incoming-Throw sampling; ancestor
-losses do not justify changing it.
+succeeds. The same sampling rule applies when cleanup replaces a pending
+Throw with another Throw.
 
 ## Lifecycle and epochs
 
@@ -250,69 +249,35 @@ the captured receipt. Temporary copies and text are bounded by the retained
 epoch's storage and are not charged to its 16 MiB diagnostic budget a second
 time. Publication adds no public builtin, host type or guest evaluation.
 
-LP01's hidden native observer is available only in tests or with the existing
-`test-continuation-slots` feature. It reads all storage maps and flags, including
-empty maps, preserving the current field shapes. Its logical table excludes
-pause and duration fields; durations and raw physical storage are retained
-separately. It does not implement schema v2, manufacture open records, repair
-counters or evaluate a guest projection. Reset is native after setup, and the
-snapshot is taken immediately after the subject, before queue sentinels,
-log/state projections or fresh-request probes.
+The native test observer is available in tests and with the existing
+`test-continuation-slots` feature. It reads the storage maps and flags,
+including empty maps. Its logical table excludes pauses and durations.
+The observer keeps durations and physical storage separate and does no
+guest evaluation. When comparing native rows, the runner resets profiling
+after setup and samples immediately after the subject, before any guest
+state probes.
 
-## Frozen oracle and staged losses
+## Suspension checks
 
-The suspension oracle retains 1,115 original tuples without changing their
-original columns. There are 875 executable bindings: the original 813 over
-650 programs plus all 62 previously unbound non-encoding tuples. The 240
-encoding-owned tuples retain their original disposition and explicit G13
-ownership; LP01 executes none of them. Sixteen minimized witnesses and 48
-correctness programs are separate fixtures. The 62 new bindings use 82 programs
-because every cycle tuple has distinct matching and nonmatching controls.
+The [installed-catalog gate](../testing-strategy.md#installed-catalog-suspension-gate)
+runs the logical controls in fresh processes with profiling disabled,
+lexical profiling alone, timing families, evaluation-cache profiling and
+all detail/source flags. In each mode, 31 control-flow, builtin and Catch
+cases run with tracing off and on. Direct and resumed executions must agree
+on the complete native rows. Each case also has a D1 digest covering those
+rows and both legacy logical views. This catches a counter error shared by
+both executions. Only process-local symbol offsets are masked for that
+digest. The live comparison uses the original rows. With profiling
+disabled, both deliveries must leave every observed storage map empty.
 
-Required tuples, bindings and actual executed receipts are independently frozen.
-Exact fixture fingerprints cover setup, subject, requests, projections, timing
-paths, files and trace selection. Producer fingerprints cover the owning source
-bytes. The manifest also freezes all original requirement columns. Sharing
-execution preserves every original tuple identity, route and variant. Both
-library builds run disabled, lexical-only, timing-family, evaluation-cache and
-all-detail/source modes independently. Semantic values, effects, ordered traces,
-request plans, prefixes, pending ownership, queue exhaustion, fresh requests and
-zero continuation-fault deltas remain gates. Missing a planned second pause is
-invalid, including when an early Throw prevented it.
+Separate installed-catalog tests check phase and family admission, diagnostic
+permissions, invalid arity, snapshot labels and output order, stepping, reset,
+cancellation and drop. Runtime and host tests exercise record lifetimes,
+source scopes, abandonment, evaluator and definition phases, assignment
+pauses and schema-v2 publication. `RumProfileSnapshot` still returns `Null`
+and preserves the legacy diagnostics.
 
-The indexed `logical-profile-losses.json` under the oracle inventory freezes
-the surviving 76,460 counter-difference cells across the five flag modes
-(88,795 records including 1,592 keys and 875 receipts per mode), together
-with schema keys and independently executed receipts. Strings and integer vectors
-are interned to avoid duplicating long routes; records retain multiplicity one.
-Tag 0 is `(mode, program, delivery, source fingerprint, key vector)`, tag 1 is
-`(mode, program, key, producer, consumer route, phase, phase sites/routes, owner,
-resumed vector, queued vector)`, and tag 2 is the executed tuple receipt
-`(mode, row, consumer route, variant, context, source fingerprints)`. Each
-record's string fields index `strings`; vector fields index `vectors`. A vector
-of schema keys contains string indices. The build identity is recorded in each
-native execution artifact; the same frozen expectations are checked separately
-in both builds. Counts are per mode and tuple attribution, not distinct kernel
-sites or unique logical invocations. No duration or pause field enters a loss.
-
-| Owner | Staged responsibility |
-| --- | --- |
-| LP02 | Enabled record/segment engine, exact queue boundaries, identity, epoch and lifecycle machinery; diagnostic cap and isolation |
-| LP03 | Evaluator/fixed-point/head/dispatch/argument completions and resumed synchronous equality, stability and trace observations |
-| LP04 | Definition RHS, all rule timing arms, matching/default phases, source aliases and dispatch decisions |
-| LP05 | Assignment RHS, forwarded suspension, finish and LHS/list/association boundaries |
-| LP06 | Builtin handler, control and callable completions, retaining incoming-outcome sampling |
-| LP07 | Module total/body/initializers, native initializer reentry and remaining source/entry aggregation |
-| LP08 | Public diagnostic schema v2 and final non-encoding counter-manifest promotion |
-
-The staged adoptions are complete. LP01 pinned the exact initial resumed/queued
-vectors with phase sites, source/consumer route and owner; LP02–LP08 removed
-exactly their owned cells, each proved SAME per cell. `InputRequired` now
-closes an executing interval and leaves its record open instead of publishing a
-terminal error, and resumed ancestor completions, source context and Module
-native reentry are recorded logically. Every surviving cell is still red on a
-changed loss, unexpected key/vector, missing execution or duplicate.
-
-The public schema-v2 snapshot publishes the epoch-wide union described above;
-`RumProfileSnapshot` still returns `Null` and retains the legacy diagnostics.
-The counter promotion and its frozen oracle remain independent of publication.
+The staged loss ledger, producer bindings and replay plans were evidence for
+the suspension architecture decision. They were retired after the explicit-stack
+VM shipped. The standing checks above exercise the current profiler without
+reconstructing the earlier implementation's loss counts.

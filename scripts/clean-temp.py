@@ -96,8 +96,10 @@ LIVE_TOP = {"probe", "logs"}
 DIRECTOR_LIVE = {"gate-state"}
 
 # Closed-line working roots: only their Cargo caches are deleted.
+# Keep the two historical typed-slot roots explicit. The stage census is
+# retired and the live compile controls use CARGO_TARGET_TMPDIR.
 SCRATCH_TOP_RE = re.compile(
-    r"^(probe-\d.*|typed-slot-.+|stage0-guard|director-gate-.+"
+    r"^(probe-\d.*|typed-slot-(?:census|compile-controls)|stage0-guard|director-gate-.+"
     r"|suspension-oracle|hygiene|worker-fence|qcn-probe|vibe-probe"
     r"|report-selftest|perf-panel-smoke.*)$")
 

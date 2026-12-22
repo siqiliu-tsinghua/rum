@@ -9,9 +9,8 @@
 use rum_host::{HostEvalOutcome, HostSession};
 use rum_runtime::kernel_api::Session;
 
-/// Every case reaches each listed `set.*` phase at HEAD with the legacy
-/// recorders (`phase-sites.tsv`); the pause cases additionally prove the
-/// operation observes the stated number of `InputRequired` outcomes.
+/// Each program reaches the listed assignment phases. Pausing cases also
+/// check the number of input requests observed by the same operation.
 const CASES: &[Case] = &[
     Case {
         program: "x = 1; x",

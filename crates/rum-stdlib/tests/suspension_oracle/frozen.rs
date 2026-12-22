@@ -87,6 +87,17 @@ impl Transcript {
     }
 }
 
+fn fingerprint(parts: &[&str]) -> String {
+    let mut hash = 0xcbf29ce484222325u64;
+    for bytes in parts.iter().map(|p| p.as_bytes()) {
+        for byte in (bytes.len() as u64).to_le_bytes().iter().chain(bytes) {
+            hash ^= u64::from(*byte);
+            hash = hash.wrapping_mul(0x100000001b3);
+        }
+    }
+    format!("fnv1a64:{hash:016x}")
+}
+
 fn key(f: &Fixture) -> String {
     let setup = format!(
         "{:?}",
@@ -104,7 +115,7 @@ fn key(f: &Fixture) -> String {
     format!(
         "{}\t{}\t{}",
         f.id,
-        super::support::logical_profile::fingerprint(&[&setup]),
+        fingerprint(&[&setup]),
         if f.trace_replay { "T" } else { "" }
     )
 }
@@ -139,7 +150,7 @@ fn expected(key: &str) -> &'static str {
                 );
             }
         }
-        assert_eq!((pool.len(), pins.len()), (7107, 14537));
+        assert_eq!((pool.len(), pins.len()), (6306, 12945));
         pins
     });
     pins.get(key)
@@ -147,7 +158,7 @@ fn expected(key: &str) -> &'static str {
         .unwrap_or_else(|| panic!("missing D1 observation {key}"))
 }
 
-fn digest(data: &str) -> String {
+pub(super) fn digest(data: &str) -> String {
     format!("{:x}", Sha256::digest(data.as_bytes()))
 }
 
@@ -186,7 +197,6 @@ pub(super) fn negative_controls(f: &Fixture, v: &ResultView) {
             observation: v.observation.clone(),
             projections: v.projections.clone(),
             log: v.log.clone(),
-            profile: None,
         };
         match field {
             "answer" => changed.observation.value = None,
@@ -263,7 +273,7 @@ pub fn installed(
     pin(
         &format!(
             "installed\t{}\t{:?}-{}",
-            super::support::logical_profile::fingerprint(&[source]),
+            fingerprint(&[source]),
             cancel,
             waits.len()
         ),

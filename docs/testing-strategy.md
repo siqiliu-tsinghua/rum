@@ -104,6 +104,21 @@ discovery, and passing the gate does not claim that arbitrary guest
 programs or external Rust handlers are proven safe.
 A default-only workspace run does not satisfy the two-feature obligation.
 
+The E1 manifest and executable descriptors remain the source of the coverage
+obligation. In addition to comparing live deliveries, `frozen.rs` checks D1
+observations by fixture ID, setup fingerprint and delivery. The oracle rejects
+an early `Throw` that skips a planned second pause. Independent
+[logical profile controls](dev/profiling.md#suspension-checks) compare native
+rows and check the five-mode profile digests in `d1-logical-profiles.tsv`.
+
+The historical profile loss plans and typed-slot stage census have been
+retired. The paired compile controls still check the live typed-slot API.
+When removing a fixture, review the complete keys against their callers
+before filtering any D1 inventory. Preserve shared digests. If the
+`d1-observations.tsv` pool is compacted, verify that every surviving key
+resolves to exactly its previous digest and update the exact counts.
+Never derive a replacement expectation from the result under test.
+
 ## Performance Gates
 
 - `scripts/core-language-microbench.sh` is the timing baseline: a labeled

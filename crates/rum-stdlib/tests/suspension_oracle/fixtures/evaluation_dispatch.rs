@@ -1,7 +1,4 @@
-//! S3 builtin completion: If selects a held branch that pauses.
-//! InputString -> CompoundExpression continuation (Expr) -> F0278 (Some)
-//! -> dispatch consumer -> fixed point -> F0278 for If -> dispatch consumer.
-//! Both builtin maps belong to S3; no Function frame is involved.
+//! Dispatch resumes the selected held branch and completes the enclosing If.
 use super::super::descriptors::{Checks, accept, run};
 
 fn divergence(id: &str, source: &str, expected: &str) {
@@ -21,10 +18,8 @@ fn divergence(id: &str, source: &str, expected: &str) {
     super::super::support::faults::assert_all();
     let accepted = result.unwrap_or_else(|error| panic!("{id}: {error:?}"));
     println!(
-        "{} {id} strict equality PASS: {:?}; log={}",
-        super::typed_slots::TYPING_RECEIPT,
-        accepted.observation,
-        accepted.log
+        "{id} strict equality PASS: {:?}; log={}",
+        accepted.observation, accepted.log
     );
 }
 

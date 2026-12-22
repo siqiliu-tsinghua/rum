@@ -1,6 +1,7 @@
-//! Additive LP06 A1 receipts, independent of the frozen LP01 loss ledger.
-use super::{descriptors, lp};
-use descriptors::{Checks, Fixture, Pause};
+//! Independent control-flow, builtin and Catch counter checks.
+mod keys;
+
+use crate::oracle::descriptors::{self, Checks, Fixture, Pause};
 use rum_runtime::{RuntimeInputKind, Session};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -9,81 +10,6 @@ const ERROR: [u64; 10] = [1, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const RETURN: [u64; 10] = [1, 0, 1, 0, 0, 1, 0, 0, 0, 0];
 const OPEN: [u64; 10] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 1];
 const THROW: [u64; 10] = [1, 0, 1, 0, 0, 0, 1, 0, 0, 0];
-
-/// LP07 observes the frozen subject again before any guest state projection.
-pub(super) fn module_counts(
-    fixture: &Fixture,
-    queued: bool,
-    mode: &str,
-) -> BTreeMap<String, [u64; 10]> {
-    const PHASES: [&str; 4] = [
-        "module.eval.total",
-        "module.resume_initializers",
-        "module.initializer.evaluate",
-        "module.body.evaluate",
-    ];
-    let lease = Session::logical_profile_test_acquire();
-    let mut session = fixture.session();
-    session.set_eval_timeout(Some(std::time::Duration::from_secs(2)));
-    session.enable_tracing(fixture.profile_trace);
-    rum_runtime::test_logical_profile_reset(&lease);
-    let answers = fixture
-        .pauses
-        .iter()
-        .map(|p| p.answer.as_str())
-        .collect::<Vec<_>>();
-    let requests = fixture
-        .pauses
-        .iter()
-        .map(|p| (p.kind, p.prompt.clone()))
-        .collect::<Vec<_>>();
-    let run = super::super::super::support::drive::execute_planned(
-        &mut session,
-        &fixture.source,
-        &answers,
-        queued,
-        Some(&requests),
-    )
-    .unwrap_or_else(|e| panic!("{} LP07 queued={queued}: {e:?}", fixture.id));
-    assert_eq!(run.requests.len(), if queued { 0 } else { requests.len() });
-    let rows = Session::logical_profile_test_rows()
-        .into_iter()
-        .filter(|(key, _)| {
-            PHASES
-                .iter()
-                .any(|p| key.contains(&format!("phase: {p:?}")))
-        })
-        .collect::<BTreeMap<_, _>>();
-    let legacy = rum_runtime::test_logical_profile_snapshot();
-    assert_eq!(
-        rows.keys().cloned().collect::<BTreeSet<_>>(),
-        lp::control_legacy_keys(&legacy, &PHASES)
-    );
-    if mode == "disabled" {
-        assert!(rows.is_empty());
-    } else {
-        for phase in [PHASES[0], PHASES[1], PHASES[3]] {
-            assert!(
-                rows.keys()
-                    .any(|key| key.contains(&format!("phase: {phase:?}"))),
-                "{} missing {phase}",
-                fixture.id
-            );
-        }
-    }
-    for (key, row) in &rows {
-        assert_eq!(row[0], row[1] + row[2], "{} {key}", fixture.id);
-        assert_eq!(
-            (row[3], row[4], row[7], row[8], row[9]),
-            (0, 0, 0, 0, 0),
-            "{} {key}",
-            fixture.id
-        );
-    }
-    Session::logical_profile_test_assert_quiescent();
-    assert_eq!(Session::logical_profile_test_leases(), 0);
-    rows
-}
 
 struct A2Cell {
     fixture: Fixture,
@@ -106,7 +32,7 @@ fn a2_cell(
         source,
         prompts,
         value.unwrap_or(""),
-        &lp::CATCH_PHASES,
+        &keys::CATCH_PHASES,
         expected,
     )
     .fixture;
@@ -169,7 +95,7 @@ fn a2_counts(cell: &A2Cell, queued: bool, mode: &str) -> BTreeMap<String, [u64; 
             "Builtin {{ symbol: {:?}, source: None, arity: {arity} }}",
             rum_core::Symbol::new("System`", name)
         )],
-        None => lp::CATCH_PHASES
+        None => keys::CATCH_PHASES
             .iter()
             .map(|phase| format!("Runtime {{ phase: {phase:?}, source: None }}"))
             .collect(),
@@ -182,7 +108,7 @@ fn a2_counts(cell: &A2Cell, queued: bool, mode: &str) -> BTreeMap<String, [u64; 
                 "Builtin {{ symbol: {:?},",
                 rum_core::Symbol::new("System`", name)
             )),
-            None => lp::CATCH_PHASES
+            None => keys::CATCH_PHASES
                 .iter()
                 .any(|phase| key.contains(&format!("phase: {phase:?}"))),
         })
@@ -209,7 +135,7 @@ fn a2_counts(cell: &A2Cell, queued: bool, mode: &str) -> BTreeMap<String, [u64; 
     }
     if mode == "disabled" {
         assert!(all_rows.iter().all(|(key, _)| {
-            !lp::CATCH_PHASES
+            !keys::CATCH_PHASES
                 .iter()
                 .any(|p| key.contains(&format!("phase: {p:?}")))
         }));
@@ -217,9 +143,9 @@ fn a2_counts(cell: &A2Cell, queued: bool, mode: &str) -> BTreeMap<String, [u64; 
     if cell.builtin.is_none() {
         assert_eq!(
             rows.keys().cloned().collect::<BTreeSet<_>>(),
-            lp::control_legacy_keys(
+            keys::control_legacy_keys(
                 &rum_runtime::test_logical_profile_snapshot(),
-                &lp::CATCH_PHASES
+                &keys::CATCH_PHASES
             ),
             "{}: legacy source dimensions",
             fixture.id
@@ -346,7 +272,7 @@ fn counts(cell: &Cell, queued: bool, enabled: bool) -> BTreeMap<String, [u64; 10
         .collect::<BTreeMap<_, _>>();
     if !enabled {
         assert!(
-            all_rows.iter().all(|(key, _)| !lp::CONTROL_PHASES
+            all_rows.iter().all(|(key, _)| !keys::CONTROL_PHASES
                 .iter()
                 .any(|p| key.contains(&format!("phase: \"{p}\"")))),
             "{} disabled control rows: {all_rows:?}",
@@ -355,7 +281,7 @@ fn counts(cell: &Cell, queued: bool, enabled: bool) -> BTreeMap<String, [u64; 10
     }
     assert_eq!(
         rows.keys().cloned().collect::<BTreeSet<_>>(),
-        lp::control_legacy_keys(&legacy, cell.phases),
+        keys::control_legacy_keys(&legacy, cell.phases),
         "{}: full selected phase/source keys differ from legacy",
         fixture.id
     );
@@ -452,10 +378,13 @@ pub(super) fn run(mode: &str) {
             );
         }
     }
-    println!("LP06 A1 {mode}: SAME cells=13 trace_receipts=26; separate from 875 legacy receipts");
+    println!("LP06 A1 {mode}: SAME cells=13 trace_receipts=26");
 }
 
 fn cases() -> Vec<Cell> {
+    let ids = keys::CONTROL_CELLS;
+    assert_eq!(ids.len(), 13);
+    assert_eq!(ids.into_iter().collect::<BTreeSet<_>>().len(), 13);
     let cases = vec![
         cell(
             "lp06.while.test.once",
@@ -463,7 +392,7 @@ fn cases() -> Vec<Cell> {
             r#"While[(InputString["test"];False),Null]"#,
             &["test"],
             "Null",
-            &lp::CONTROL_PHASES[..4],
+            &keys::CONTROL_PHASES[..4],
             &[OK, OK, [0; 10], [0; 10]],
         ),
         cell(
@@ -472,7 +401,7 @@ fn cases() -> Vec<Cell> {
             r#"While[(InputString["test1"];InputString["test2"];False),Null]"#,
             &["test1", "test2"],
             "Null",
-            &lp::CONTROL_PHASES[..4],
+            &keys::CONTROL_PHASES[..4],
             &[OK, OK, [0; 10], [0; 10]],
         ),
         cell(
@@ -481,7 +410,7 @@ fn cases() -> Vec<Cell> {
             r#"While[True,(InputString["body"];Break[])]"#,
             &["body"],
             "Null",
-            &lp::CONTROL_PHASES[..4],
+            &keys::CONTROL_PHASES[..4],
             &[OK, OK, ERROR, ERROR],
         ),
         cell(
@@ -490,7 +419,7 @@ fn cases() -> Vec<Cell> {
             r#"While[n<2,(n++;InputString["body"];Continue[])]"#,
             &["body", "body"],
             "Null",
-            &lp::CONTROL_PHASES[..4],
+            &keys::CONTROL_PHASES[..4],
             &[
                 [3, 3, 0, 0, 0, 0, 0, 0, 0, 0],
                 [3, 3, 0, 0, 0, 0, 0, 0, 0, 0],
@@ -504,7 +433,7 @@ fn cases() -> Vec<Cell> {
             r#"InputString["first"];InputString["second"]"#,
             &["first", "second"],
             "\"b\"",
-            &lp::CONTROL_PHASES[4..6],
+            &keys::CONTROL_PHASES[4..6],
             &[
                 [2, 2, 0, 0, 0, 0, 0, 0, 0, 0],
                 [2, 2, 0, 0, 0, 0, 0, 0, 0, 0],
@@ -516,7 +445,7 @@ fn cases() -> Vec<Cell> {
             r#"Catch[(InputString["first"];Throw[7])]"#,
             &["first"],
             "7",
-            &lp::CONTROL_PHASES[4..6],
+            &keys::CONTROL_PHASES[4..6],
             &[
                 [2, 1, 1, 0, 0, 0, 1, 0, 0, 0],
                 [2, 1, 1, 0, 0, 0, 1, 0, 0, 0],
@@ -528,7 +457,7 @@ fn cases() -> Vec<Cell> {
             r#"Function[{},(InputString["one"];InputString["two"];Return[7])][]"#,
             &["one", "two"],
             "7",
-            &lp::CONTROL_PHASES[6..],
+            &keys::CONTROL_PHASES[6..],
             &[RETURN],
         ),
         cell(
@@ -537,7 +466,7 @@ fn cases() -> Vec<Cell> {
             r#"Function[{},(InputString["value"];19)][]"#,
             &["value"],
             "19",
-            &lp::CONTROL_PHASES[6..],
+            &keys::CONTROL_PHASES[6..],
             &[OK],
         ),
         cell(
@@ -546,7 +475,7 @@ fn cases() -> Vec<Cell> {
             r#"Failure["t",<|"MessageTemplate":>(InputString["value"];19),"MessageParameters":>(InputString["projection"];{})|>]["Message"]"#,
             &["projection", "value"],
             "19",
-            &lp::CONTROL_PHASES[6..],
+            &keys::CONTROL_PHASES[6..],
             &[OK],
         ),
         cell(
@@ -555,7 +484,7 @@ fn cases() -> Vec<Cell> {
             r#"f[]"#,
             &["w"],
             "3",
-            &lp::CONTROL_PHASES[6..],
+            &keys::CONTROL_PHASES[6..],
             &[[0; 10]],
         ),
         cell(
@@ -564,7 +493,7 @@ fn cases() -> Vec<Cell> {
             r#"f[]:=(Failure["t",<|"MessageTemplate":>(InputString["value"];Return[3]),"MessageParameters":>(InputString["projection"];{})|>]["Message"];7);f[]"#,
             &["projection", "value"],
             "7",
-            &lp::CONTROL_PHASES[6..],
+            &keys::CONTROL_PHASES[6..],
             &[RETURN],
         ),
         cell(
@@ -573,7 +502,7 @@ fn cases() -> Vec<Cell> {
             r#"Failure["t",<|"x":>(InputString["value"];17)|>]["x"]"#,
             &["value"],
             "17",
-            &lp::CONTROL_PHASES[6..],
+            &keys::CONTROL_PHASES[6..],
             &[OK],
         ),
         cell(
@@ -582,7 +511,7 @@ fn cases() -> Vec<Cell> {
             r#"Success["t",<|"x":>(InputString["value"];17)|>]["x"]"#,
             &["value"],
             "17",
-            &lp::CONTROL_PHASES[6..],
+            &keys::CONTROL_PHASES[6..],
             &[OK],
         ),
     ];
@@ -591,12 +520,15 @@ fn cases() -> Vec<Cell> {
             .iter()
             .map(|c| c.fixture.id.as_str())
             .collect::<Vec<_>>(),
-        lp::CONTROL_CELLS
+        ids
     );
     cases
 }
 
 fn a2_cases() -> Vec<A2Cell> {
+    let ids = keys::BUILTIN_CATCH_CELLS;
+    assert_eq!(ids.len(), 19);
+    assert_eq!(ids.into_iter().collect::<BTreeSet<_>>().len(), 19);
     let cases = vec![
         a2_cell(
             "lp06.builtin.ok",
@@ -806,8 +738,7 @@ fn a2_cases() -> Vec<A2Cell> {
             .iter()
             .map(|c| c.fixture.id.as_str())
             .collect::<Vec<_>>(),
-        lp::BUILTIN_CATCH_CELLS
-            .into_iter()
+        ids.into_iter()
             .filter(|id| *id != "lp06.builtin.no_handler")
             .collect::<Vec<_>>()
     );

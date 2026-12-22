@@ -38,7 +38,6 @@ mod shared_completion;
 mod status_function;
 mod strings;
 mod strings_roles;
-mod typed_slots;
 
 fn make(
     id: &str,

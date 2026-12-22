@@ -191,7 +191,7 @@ director_shape!(
     "2"
 );
 
-// F0266 resumes once and inserts F0267; the guard's bindings remain available.
+// The right-hand guard must see the bindings recovered after the left-hand pause.
 #[test]
 fn cross_type_twice() {
     equality(
@@ -204,7 +204,7 @@ fn cross_type_twice() {
     );
 }
 
-// The first target pauses in F0267 twice; the second resumes F0268 twice.
+// Each target pauses in both guards with its own index binding.
 #[test]
 fn readonly_token_twice() {
     equality(
@@ -217,7 +217,7 @@ fn readonly_token_twice() {
     );
 }
 
-// F0269 maps each resumed CompiledMatchOutcome to bool for StringReplace.
+// StringReplace uses the resumed match result as a boolean for each character.
 #[test]
 fn string_route_twice() {
     equality(

@@ -2,7 +2,7 @@ mod capture_output;
 mod driver;
 use super::{
     catalog::{self, CatalogError},
-    descriptors::{Checks, Fixture, Pause, accept},
+    descriptors::{Checks, Fixture, Pause, accept, run},
     support::observe::Rejection,
 };
 use rum_runtime::RuntimeInputKind;
@@ -100,6 +100,31 @@ fn non_suspending_fixture() {
     println!("STRICT non_suspending_fixture: {actual:?}");
     accept(&good, Checks::ALL).unwrap();
     println!("CONTROL non_suspending_fixture: PASS");
+}
+
+#[test]
+fn throw_before_second_pause_is_rejected() {
+    // Retain the original fixture ID for its frozen D1 rejection.
+    let mut f = Fixture::new(
+        "LP01.missing-second",
+        "InputString[\"one\"];Throw[0];InputString[\"two\"]",
+    );
+    f.pauses = ["one", "two"]
+        .into_iter()
+        .map(|prompt| Pause {
+            prompt: prompt.into(),
+            kind: RuntimeInputKind::InputString,
+            answer: "x".into(),
+        })
+        .collect();
+    assert!(matches!(
+        run(&f, false, Checks::ALL),
+        Err(Rejection::PauseCount {
+            expected: 2,
+            actual: 1
+        })
+    ));
+    println!("CONTROL missing-second-pause RED");
 }
 
 #[test]

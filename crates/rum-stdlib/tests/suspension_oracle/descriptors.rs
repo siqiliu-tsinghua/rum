@@ -187,7 +187,6 @@ pub struct ResultView {
     pub observation: Observation,
     pub log: Expr,
     pub projections: Vec<Expr>,
-    pub profile: Option<rum_runtime::LogicalProfileSnapshot>,
 }
 
 #[derive(Clone, Copy)]
@@ -221,10 +220,6 @@ fn run_subject(f: &Fixture, queued: bool, checks: Checks) -> Result<ResultView, 
         f.start_profile(&mut s, lease);
     }
     let r = f.drive(&mut s, queued, checks.transcript)?;
-    // Native read immediately after the subject, before sentinels or projections.
-    let profile = f
-        .logical_profile
-        .then(rum_runtime::test_logical_profile_snapshot);
     if !queued && checks.transcript {
         if r.requests.len() != f.pauses.len() {
             return Err(Rejection::PauseCount {
@@ -252,13 +247,6 @@ fn run_subject(f: &Fixture, queued: bool, checks: Checks) -> Result<ResultView, 
             *value = super::support::normalize::duration(value, path);
         }
     }
-    if f.logical_profile {
-        super::support::observe::normalize_profile_durations(
-            &mut observation,
-            &f.duration_paths,
-            f.source.contains("TestReport["),
-        );
-    }
     // Check before any guest-state projection could consume a spare answer.
     if checks.queue {
         session::empty_queue(&mut s)?;
@@ -275,7 +263,6 @@ fn run_subject(f: &Fixture, queued: bool, checks: Checks) -> Result<ResultView, 
         observation,
         log,
         projections,
-        profile,
     })
 }
 

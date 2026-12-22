@@ -59,8 +59,8 @@ table or loop together rather than cutting it at 10k.
   arrows below mean “depends on”.
 - Compare test lists before and after (`cargo test -- --list` for the affected
   packages, identical names modulo module prefixes). Pair moved source sites
-  with their original ownership, retention, typed-slot and profiler evidence;
-  a path change must not take a body out of coverage.
+  with their ownership, retention, typed-slot API and profiler checks.
+  A path change must not take a body out of coverage.
 - Gate hot-path moves with a base/candidate `scripts/core-language-microbench.sh`
   A/B, comparing every `timings.tsv` label, including same-tier neighbors.
   Check stack depth, pause/resume and observer behavior independently of timing.
@@ -100,7 +100,7 @@ an in-place extraction separately: preserve the distinction between continuing
 a simple run, starting a checked turn, pushing a frame and returning to the
 caller. Only then move those helpers verbatim. Keep both `finish_levels` calls in `run.rs`
 (the source-order check in `resume_evaluation_context.rs`) and verify the
-bounded run, poll count and typed-slot successors. The driver calls the
+bounded run, poll count and typed continuation delivery. The driver calls the
 handlers; handlers must not recursively enter `run`.
 
 | Target | Responsibility | Approx. |
@@ -132,10 +132,10 @@ inventoried path. Issue → arguments; issue and completion → expression entry
 
 ### [profiling/logical/mod.rs](../../crates/rum-runtime/src/runtime/profiling/logical/mod.rs) — 50,353 chars / 1,532 lines
 
-**Temporary exception through the LP/typed-slot trim review or next phase
-change, whichever comes first.** The established phase catalog shares a
-file with feature-gated probes and hot entry gates. Separate retained code
-from probes before adding phases; don't delete evidence as part of a move.
+**Split due.** The temporary exception expired with the profile and
+typed-slot inventory review. The phase catalog shares a file with
+feature-gated probes and hot entry gates. Separate the probes before
+adding phases and retain their checks through the move.
 Use one `lifecycle/` subtree (already 19 children under `logical/`). The stack
 uses the key table and timing adapters; timing → results → call → boundary.
 Keep the `resume_profile_configured` gate shape and remeasure `drive_input_request`.
@@ -194,7 +194,7 @@ machine unwinder have different reasons to change. Keep `Retirement` and
 its exhaustive `restore` together in `mod.rs`: `frame_root_trace/vm_protocol.rs`
 reads both there. Unwind → resume and entry; resume → ownership. Keep
 `scope_step` and `start_load` together because each can call the other.
-Trace the LP01 producer rows to the new `profile_child` site.
+Check child profile keys at the new `profile_child` site on both deliveries.
 
 | Target | Responsibility | Approx. |
 | --- | --- | ---: |
@@ -212,7 +212,7 @@ sort keys and scanning a `SameTest` candidate have separate continuations.
 Keep the existing `vm.rs`, `vm_set.rs` and `suspended.rs` consumers. Sort and
 sets → common input/order helpers; sets → SameTest scan. Put the frozen
 SortBy loops with the frames that call them, not back in the fresh driver.
-Check the seven `resume_or_suspend!` sites (M0192–M0198) after the move.
+Check the seven `resume_or_suspend!` sites after the move.
 
 | Target | Responsibility | Approx. |
 | --- | --- | ---: |
