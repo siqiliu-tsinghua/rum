@@ -62,7 +62,8 @@ grow, and historical discovery ran 1.5-3x planned work.
 
 - Trusted-leaf five-row refresh in `retention_closure/inventory/leaves.tsv`:
   0.05 day; only on a workspace version bump.
-- Q1/Q2/Q4/Q5: 4-8 days.
+- Q1/Q2/Q4/Q5 (design approved 2026-12-22; order Q2 prototype → Q4 → Q5 →
+  Q1 → joint review): 10-17 days.
 - The 165 `Incremental` declarations: 5-15 days.
 - Process-level symbol table and binary snapshot format: 8-18 days.
 - Code hygiene immediate splits (seven targets): 10-18 days.
