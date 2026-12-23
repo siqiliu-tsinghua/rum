@@ -479,7 +479,7 @@ fn releasehold_releases_supported_hold_wrappers() {
             .unwrap()
             .value
             .to_string(),
-        "g[Hold[Plus[1, 1]]]"
+        "g[2]"
     );
     assert_eq!(
         session
@@ -487,7 +487,7 @@ fn releasehold_releases_supported_hold_wrappers() {
             .unwrap()
             .value
             .to_string(),
-        "List[Hold[Plus[1, 1]]]"
+        "List[2]"
     );
 }
 

@@ -42,6 +42,7 @@ UnknownConstruct	crates/rum-runtime/src/runtime/evaluation_cache/profile/mod.rs	
 UnknownConstruct	crates/rum-runtime/src/runtime/evaluation_cache/profile/source.rs	8	1	module brief713_timing_cleanup has 0 source candidates
 UnknownConstruct	crates/rum-runtime/src/runtime/evaluation_cache/profile/source.rs	21	12	rum_runtime::runtime::evaluation_cache::profile::source::CallStabilityTimingFrame.start: foreign representation std::time::Instant: Instant
 UnknownConstruct	crates/rum-runtime/src/runtime/file_io.rs	36	24	rum_runtime::runtime::file_io::FileProbe.resolved_path/std::option::Option[Own]/arg0: foreign representation std::path::PathBuf: PathBuf
+UnknownConstruct	crates/rum-runtime/src/runtime/hold_thread/release.rs	44	12	rum_runtime::runtime::hold_thread::release::Finished.index/std::collections::HashMap[Own]/arg2: foreign default hasher representation std::collections::hash_map::RandomState
 UnknownConstruct	crates/rum-runtime/src/runtime/kernel_data/rewrite_data/replace/once/depth.rs	64	13	rum_runtime::runtime::kernel_data::rewrite_data::replace::once::depth::ReplaceDepthStack.inline/array[unresolved length]: unresolved array length: [Option < ReplaceDepthFrame > ; INLINE_REPLACE_DEPTH_FRAMES]
 UnknownConstruct	crates/rum-runtime/src/runtime/model/cache.rs	196	19	rum_runtime::runtime::model::cache::AssociationKeyIndex.hash_builder: foreign representation std::collections::hash_map::RandomState: std :: collections :: hash_map :: RandomState
 UnknownConstruct	crates/rum-runtime/src/runtime/model/cache.rs	197	14	rum_runtime::runtime::model::cache::AssociationKeyIndex.buckets/std::collections::HashMap[Own]/arg2: foreign default hasher representation std::collections::hash_map::RandomState
@@ -182,12 +183,12 @@ UnknownConstruct	crates/rum-runtime/src/runtime/vm/oracle/local_reader.rs	13	22	
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/oracle/local_reader.rs	20	43	rum_runtime::runtime::vm::oracle::local_reader::Restore.0: unresolved conditional storage: Option < Reader >
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/pause.rs	19	12	rum_runtime::runtime::vm::pause::PauseTrigger.state: foreign representation std::sync::atomic::AtomicU64: AtomicU64
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/pause.rs	102	27	rum_runtime::runtime::vm::pause::DebugControl.observers: unresolved conditional storage: Vec < super :: oracle :: Observer >
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	155	18	rum_runtime::runtime::vm::scope::Phase.ObserveInput.0: unresolved conditional storage: super :: oracle :: Waiting
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	167	53	rum_runtime::runtime::vm::scope::Phase.Data.4: foreign representation std::time::Instant: Instant
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	196	25	rum_runtime::runtime::vm::scope::Phase.Timing.2: foreign representation std::time::Instant: Instant
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	196	34	rum_runtime::runtime::vm::scope::Phase.Timing.3/std::option::Option[Own]/arg0: foreign representation std::time::Duration: Duration
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	198	10	rum_runtime::runtime::vm::scope::Phase.Time.0/std::option::Option[Own]/arg0: foreign representation std::time::Instant: Instant
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	226	10	rum_runtime::runtime::vm::scope::Retirement.Time.0/std::option::Option[Own]/arg0: foreign representation std::time::Instant: Instant
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	153	18	rum_runtime::runtime::vm::scope::Phase.ObserveInput.0: unresolved conditional storage: super :: oracle :: Waiting
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	165	53	rum_runtime::runtime::vm::scope::Phase.Data.4: foreign representation std::time::Instant: Instant
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	194	25	rum_runtime::runtime::vm::scope::Phase.Timing.2: foreign representation std::time::Instant: Instant
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	194	34	rum_runtime::runtime::vm::scope::Phase.Timing.3/std::option::Option[Own]/arg0: foreign representation std::time::Duration: Duration
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	196	10	rum_runtime::runtime::vm::scope::Phase.Time.0/std::option::Option[Own]/arg0: foreign representation std::time::Instant: Instant
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	224	10	rum_runtime::runtime::vm::scope::Retirement.Time.0/std::option::Option[Own]/arg0: foreign representation std::time::Instant: Instant
 UnknownConstruct	crates/rum-stdlib/src/adaptive_set.rs	8	13	rum_stdlib::adaptive_set::AdaptiveSet.Indexed.0/std::collections::HashSet[Own]/arg1: foreign default hasher representation std::collections::hash_map::RandomState
 UnknownConstruct	crates/rum-stdlib/src/adaptive_set.rs	41	13	rum_stdlib::adaptive_set::StringFingerprintIndex.hashes/std::collections::HashSet[Own]/arg1: foreign default hasher representation std::collections::hash_map::RandomState
 UnknownConstruct	crates/rum-stdlib/src/adaptive_set.rs	42	19	rum_stdlib::adaptive_set::StringFingerprintIndex.hash_builder: foreign representation std::collections::hash_map::RandomState: RandomState

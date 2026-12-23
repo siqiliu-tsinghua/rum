@@ -49,7 +49,12 @@ fn control_child(
 /// Sources are in postorder. Starting at the parent instruction, step
 /// backwards by whole child ranges or single held and atomic operands.
 /// A literal must wait for its owner to decide if it will ever be run.
-fn locate(block: &Block, depth: usize, path: &[usize]) -> Option<Place> {
+fn locate(
+    block: &Block,
+    depth: usize,
+    path: &[usize],
+    redirect: Option<(usize, usize)>,
+) -> Option<Place> {
     use Instruction::*;
     let mut at = None;
     let mut next = block.sources.len();
@@ -98,6 +103,13 @@ fn locate(block: &Block, depth: usize, path: &[usize]) -> Option<Place> {
                 continue;
             }
             return Some(Place::Held(depth, pc.checked_sub(1)?, path.len()));
+        }
+        // Live attributes can bypass this application's speculative Apply.
+        // Keep only the suffix inside its arguments, including the slot.
+        if let Some((resolve, stop)) = redirect {
+            if pc + 1 == stop && matches!(block.get(pc)?, Guest(Op::Apply(_))) {
+                return Some(Place::Held(depth, resolve, path.len()));
+            }
         }
         let count = match block.get(pc)? {
             Each(..) => args.len(),
@@ -239,12 +251,46 @@ impl Machine {
                 m.place = Place::Pending(depth);
                 return true;
             };
-            let Some(place) = locate(block, depth, &m.path) else {
+            let Some(place) = locate(block, depth, &m.path, None) else {
                 return false;
             };
             m.place = place;
             true
         });
+    }
+}
+
+/// An application can skip its inlined arguments after resolving the head.
+/// Rehome only occurrences owned by the skipped interval. The prepared
+/// cursor visits these children separately using the existing held path.
+pub(in crate::runtime::vm) fn redirect(
+    state: &mut Option<Box<State>>,
+    depth: usize,
+    block: &Block,
+    pc: usize,
+    end: usize,
+) {
+    if pc + 1 >= end {
+        return;
+    }
+    let Some(records) = marks(state) else { return };
+    for m in records {
+        let inside = match m.place {
+            Place::Source(d, at) if d == depth => {
+                range(block, at).is_some_and(|(a, b, _)| pc < a && b <= end)
+            }
+            Place::Held(d, at, _) if d == depth => pc < at && at < end,
+            _ => false,
+        };
+        if !inside {
+            continue;
+        }
+        if let Some(target @ Place::Held(_, at, _)) = locate(block, depth, &m.path, Some((pc, end)))
+        {
+            if at == pc {
+                m.place = target;
+            }
+        }
     }
 }
 

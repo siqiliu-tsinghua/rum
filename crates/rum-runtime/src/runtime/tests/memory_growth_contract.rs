@@ -134,7 +134,7 @@ core_builtin_memory_growth_inventory! {
     "Quiet" => Delegated,
     "Reap" => Incremental,
     "RegularExpression" => NonAmplifying,
-    "ReleaseHold" => Delegated,
+    "ReleaseHold" => Incremental,
     "Remove" => NonAmplifying,
     "Repeated" => NonAmplifying,
     "RepeatedNull" => NonAmplifying,

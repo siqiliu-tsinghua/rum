@@ -302,6 +302,9 @@ fn direct_positional_part_assignment_plan(
     })
 }
 
+// Inline the two plan checks so each caller can reuse the path and cache
+// key lengths it already holds during a positional write.
+#[inline(always)]
 fn direct_positional_part_assignment_value_matches_plan(
     root: &Expr,
     plan: &DirectPositionalPartAssignmentPlan,

@@ -61,6 +61,9 @@ impl Rewrite {
     /// over a flat list of small integers, so no level-one leaf can match.
     /// In an unobserved session the root visit completes unchanged without
     /// staging a leaf visit and scan for every element.
+    // Every child visits this guard. Keep the level check inline so
+    // a leaf can reject the shortcut without a call.
+    #[inline(always)]
     pub(in crate::runtime::vm::reconstruct) fn finish_resident_unchanged(
         &self,
         s: &Session,

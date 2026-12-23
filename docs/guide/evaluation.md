@@ -65,7 +65,8 @@ sees them.
 
 `Hold` has `HoldAll`, so it holds its argument unevaluated.
 
-`ReleaseHold` then evaluates the held expression.
+`ReleaseHold` has only `Protected`. It prepares its argument normally, so it
+can release a hold stored in a variable or returned by a function.
 
 `Abs` is `Listable`, so it threads over lists.
 
@@ -79,6 +80,34 @@ The held expression keeps `x` as a symbol.
 The released expression evaluates `x + 1` to `4`.
 
 The listable call maps `Abs` over each list element.
+
+### Releasing one layer
+
+`ReleaseHold` now looks below the root, including in compound heads, held
+arguments and delayed rule bodies. On each branch it removes the first
+`System` wrapper named `Hold`, `HoldForm`, `HoldComplete`, `HoldPattern`,
+`HoldFirst`, `HoldRest`, `HoldAll` or `HoldAllComplete`. A wrapper with one
+child exposes that child. Zero or multiple children produce `Sequence`.
+The walk stops at each removed wrapper and leaves opaque `LazyList`
+descriptors intact.
+
+`ReleaseHold` evaluates the rebuilt expression as a whole. Each parent still
+controls evaluation and sequence splicing. The walk itself runs no code,
+and a hold produced during this final evaluation stays in place.
+
+```text
+s = Hold[1+1]; ReleaseHold[s]                 (* 2 *)
+ReleaseHold[f[Hold[1+2]]]                   (* f[3] *)
+ReleaseHold[Hold[Plus][1,2]]                (* 3 *)
+ReleaseHold[Hold[f[Hold[1+1]]]]             (* f[Hold[Plus[1, 1]]] *)
+SetAttributes[h, HoldAll];
+ReleaseHold[h[Hold[1+1]]]                   (* h[Plus[1, 1]] *)
+```
+
+Ordinary preparation applies `Evaluate`, `Unevaluated`, `Sequence` and
+upvalue lookup before release. Exactly one prepared argument is required.
+Otherwise the call returns with its prepared arguments and emits
+`ReleaseHold::argx` once. Effects of preparation remain visible.
 
 ## Attribute Families
 

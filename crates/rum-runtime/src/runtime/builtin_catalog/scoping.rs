@@ -188,12 +188,11 @@ pub(super) const SCOPING_BUILTINS: &[BuiltinSpec] = &[
         builtin_hold_literal,
         MemoryGrowthContract::NonAmplifying,
     ).protected(),
-    BuiltinSpec::ordinary_with_hold(
+    BuiltinSpec::ordinary(
         "ReleaseHold",
-        "Removes one outer layer of Hold, HoldForm, HoldComplete, HoldPattern, HoldFirst, HoldRest, HoldAll, or HoldAllComplete, then resumes evaluation.",
-        HoldAttribute::HoldAll,
+        "Evaluates its argument, removes one layer of Hold, HoldForm, HoldComplete, HoldPattern, HoldFirst, HoldRest, HoldAll, or HoldAllComplete on each branch, then evaluates the whole result.",
         builtin_release_hold,
-        MemoryGrowthContract::Delegated,
+        MemoryGrowthContract::Incremental,
     )
     .with_messages(&[
         ARGX_EXACT,

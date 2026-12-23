@@ -919,7 +919,6 @@ pub(in crate::runtime) fn builtin_release_hold(
     _head: &Expr,
     args: &SharedArgs,
 ) -> Result<Expr, EvalError> {
-    let args = args.as_ref();
     session.eval_release_hold(args)
 }
 

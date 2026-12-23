@@ -1115,6 +1115,13 @@ impl Machine {
                                 let head = pop(values, base)?;
                                 let call = code.redirect_build(source, *end, head)?;
                                 if TRACKED {
+                                    settled::redirect(
+                                        &mut self.state,
+                                        depth,
+                                        block,
+                                        code.last_pc,
+                                        *end,
+                                    );
                                     settled::held(
                                         &mut self.state,
                                         depth,
@@ -1151,6 +1158,13 @@ impl Machine {
                                 profile.application_arguments(session, depth + 1);
                             }
                             if TRACKED && prepared.is_some() {
+                                settled::redirect(
+                                    &mut self.state,
+                                    depth,
+                                    block,
+                                    code.last_pc,
+                                    *end,
+                                );
                                 settled::prepare(
                                     &mut self.state,
                                     depth,
@@ -1235,7 +1249,15 @@ impl Machine {
                             let args = take(values, base, slots.len())?;
                             let out = values.len();
                             if TRACKED {
-                                settled::build(&mut self.state, depth, out, *name, &args);
+                                settled::build(
+                                    &mut self.state,
+                                    depth,
+                                    out,
+                                    *name,
+                                    &args,
+                                    slots,
+                                    attrs.sequence_hold(),
+                                );
                             }
                             if matches!(slots.as_slice(), [(CallArgumentMode::Hold, true)])
                                 && self.can_finish_held_atom(session, *name, *attrs, &args)

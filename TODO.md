@@ -38,7 +38,8 @@ stopping point, and on-demand pause/step remains delivered by the VM.
 
 - Retention line: E0 settled (two SameTest borrows and two live-source P
   bounds) and the local fingerprint certification layer restored; Q2 settled
-  2026-12-23; next Q3, then Q4/Q5/Q1; 13 regions / 195 declarations.
+  2026-12-23, Q4 settled 2026-12-24; next Q5, then Q1 (Q3 stays with the
+  retention main body); 13 regions / 195 declarations.
 
 ### Tooling, hygiene and maintenance
 
@@ -62,8 +63,8 @@ grow, and historical discovery ran 1.5-3x planned work.
 
 - Trusted-leaf five-row refresh in `retention_closure/inventory/leaves.tsv`:
   0.05 day; only on a workspace version bump.
-- Q1/Q4/Q5 (Q2 settled 2026-12-23; order Q4 → Q5 → Q1 → joint review):
-  7-12 days.
+- Q1/Q5 (Q2 settled 2026-12-23, Q4 settled 2026-12-24; order Q5 → Q1 →
+  joint review): 6-10 days.
 - The 165 `Incremental` declarations: 5-15 days.
 - Process-level symbol table and binary snapshot format: 8-18 days.
 - Code hygiene immediate splits (seven targets): 10-18 days.

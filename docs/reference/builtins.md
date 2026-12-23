@@ -4246,9 +4246,9 @@ Represents the current regular-expression string-pattern wrapper.
 
 ### ReleaseHold
 
-Removes one outer layer of Hold, HoldForm, HoldComplete, HoldPattern, HoldFirst, HoldRest, HoldAll, or HoldAllComplete, then resumes evaluation.
+Evaluates its argument, removes one layer of Hold, HoldForm, HoldComplete, HoldPattern, HoldFirst, HoldRest, HoldAll, or HoldAllComplete on each branch, then evaluates the whole result.
 
-- Attributes: `HoldAll`, `Protected`
+- Attributes: `Protected`
 - Capability: `Pure`
 - Messages:
   - ReleaseHold::argx — expected exactly `1` argument(s), got `2`

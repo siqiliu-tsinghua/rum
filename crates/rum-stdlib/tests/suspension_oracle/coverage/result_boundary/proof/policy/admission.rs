@@ -33,9 +33,17 @@ pub(super) const GROUPS: &[Group] = &[
     // sites as an alternative to Machine::extension.
     ("Dispatch", "R/vm/guest/build.rs",
         "Code::resolve_build Code::redirect_build Machine::build Machine::complete_build
-         Built Session::finish_build Session::finish_part Session::invoke_build"),
+         Built Session::finish_build Session::finish_release Session::finish_part Session::invoke_build"),
     ("Dispatch", "R/vm/guest/arithmetic.rs", "Machine::eager_primitive Machine::literal_numeric_call"),
     ("Dispatch", "R/vm/scope/control.rs", "start resume"),
+    // The ordinary ReleaseHold handler and the VM tail share a guest-free
+    // walk. Include its scratch owner and the native suspension boundary.
+    ("Dispatch", "R/builtin_adapters.rs", "builtin_release_hold"),
+    ("Dispatch", "R/hold_thread.rs",
+        "Session::release_arity_error Session::eval_release_hold
+         EvalReleaseHoldSuspensionFrame EvalReleaseHoldSuspensionFrame::resume"),
+    ("Dispatch", "R/hold_thread/release.rs", "*"),
+    ("Dispatch", "R/hold_thread/release/budget.rs", "*"),
     ("Dispatch", "R/vm/reconstruct/library/options.rs", "validated start Session::vm_option_step"),
     ("Dispatch", "R/vm/profile/ranges.rs", "Session::profile_leaf"),
     ("Dispatch", "R/eval_dispatch/mod.rs",
@@ -56,7 +64,7 @@ pub(super) const GROUPS: &[Group] = &[
     ("Arm", "R/vm/machine/meter.rs", "*"),
     ("Arm", "R/vm/scope/observe.rs", "*"),
     ("Schedule", "R/vm/scope/mod.rs",
-        "Next Scope Phase Retirement Retirement::output_boundary Retirement::restore
+        "SUPPORT Next Scope Phase Retirement Retirement::output_boundary Retirement::restore
          Phase::retirement Phase::resume Phase::resume_inner Machine::scope_step Machine::raise
          Scope::armed_cleanup Scope::pending_literal Scope::has_pending_literal
          Scope::parked_literal_delivery"),

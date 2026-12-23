@@ -1,4 +1,4 @@
-# declaration	disposition	evidence (transcribed from brief-525; no coverage or trusted permission)
+# declaration	disposition	evidence (brief-525 and ReleaseHold; no coverage or trusted permission)
 $ContextPath	ProjectablePending	crates/rum-runtime/src/runtime/eval_core/symbol.rs:15; context owner rendering peak
 $MessageList	ProjectablePending	crates/rum-runtime/src/runtime/eval_core/symbol.rs:49; message owner rendering peak
 $Packages	ProjectablePending	crates/rum-runtime/src/runtime/eval_core/symbol.rs:24; package owner rendering peak
@@ -11,6 +11,7 @@ OwnValues	ProjectablePending	crates/rum-runtime/src/runtime/definitions/definiti
 PackageScope	ProjectablePending	crates/rum-runtime/src/runtime/builtin_adapters.rs:437; charged argument clone and wrapper
 Print	ProjectablePending	crates/rum-runtime/src/runtime/builtins_input.rs:105,108; charged print fragment rendering
 Public	ProjectablePending	crates/rum-runtime/src/runtime/builtin_adapters.rs:428; charged argument clone and wrapper
+ReleaseHold	ProjectablePending	crates/rum-runtime/src/runtime/hold_thread/release/budget.rs:34; charged walk stack, allocation index, rebuilt slots and owned atom payloads
 SubValues	ProjectablePending	crates/rum-runtime/src/runtime/definitions/definition_catalog/entries.rs:147; charged definition catalog rendering
 ToExpression	ProjectablePending	crates/rum-stdlib/src/strings/text/builtins.rs:460; crates/rum-syntax/src/parser/helpers.rs:66; charged source string projection
 UpValues	ProjectablePending	crates/rum-runtime/src/runtime/definitions/definition_catalog/entries.rs:136; charged definition catalog rendering

@@ -404,6 +404,11 @@ impl Reconstruction {
                     Step::Return(value)
                 }
                 Built::Evaluate(expr) => Step::Evaluate(expr),
+                Built::Release(args) => {
+                    return super::super::machine::settled::release::resume(
+                        state, s, depth, self.base, args,
+                    );
+                }
                 Built::Library(owner, args) => {
                     // The guard already consumed the prepared operands.
                     // Start the driver here, without preparing them again.

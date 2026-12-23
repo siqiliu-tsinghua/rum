@@ -97,8 +97,32 @@ pub(in crate::runtime::vm) fn build(
     from: usize,
     name: Symbol,
     args: &[Expr],
+    slots: &[(crate::runtime::CallArgumentMode, bool)],
+    sequence_hold: bool,
 ) {
     let Some(records) = marks(state) else { return };
+    if name.is_system_name("ReleaseHold") && name.identity().is_none() {
+        release::stage(
+            records,
+            Place::Arguments(depth + 1),
+            from,
+            args,
+            slots,
+            sequence_hold,
+        );
+        return;
+    }
+    if crate::runtime::release_wrapper(&name) {
+        release::stage(
+            records,
+            Place::Operand(from),
+            from,
+            args,
+            slots,
+            sequence_hold,
+        );
+        return;
+    }
     if name.is_system_name("Part") {
         for i in 0..records.len() {
             let Place::Operand(slot) = records[i].place else {
@@ -127,14 +151,7 @@ pub(in crate::runtime::vm) fn build(
         } else if !name.is_system()
             || matches!(
                 name.name(),
-                "Sequence"
-                    | "List"
-                    | "Condition"
-                    | "Hold"
-                    | "HoldForm"
-                    | "HoldComplete"
-                    | "Unevaluated"
-                    | "Association"
+                "Sequence" | "List" | "Condition" | "Unevaluated" | "Association"
             )
         {
             m.path.push(index);
@@ -174,13 +191,6 @@ pub(in crate::runtime::vm) fn dispatch(
             }
             "Sow" if args.len() <= 2 => m.place = Place::Sown(depth + 1, index),
             "Return" if index == 0 && args.len() == 1 => m.place = Place::Transfer(0),
-            "ReleaseHold" if index == 0 && args.len() == 1 => {
-                if let Expr::Call { args: inner, .. } = &args[0] {
-                    if inner.len() == 1 && crate::runtime::release_hold_once(&args[0]).is_some() {
-                        return m.path.pop() == Some(0);
-                    }
-                }
-            }
             "First" if args.len() > 2 => {
                 m.path.push(index);
                 m.place = Place::SelectionInputs(depth + 1);

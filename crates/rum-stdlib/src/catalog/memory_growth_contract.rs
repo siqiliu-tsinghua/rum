@@ -461,7 +461,7 @@ installed_builtin_memory_growth_inventory! {
     "Reap" => Incremental,
     "RegisterExceptionType" => Incremental,
     "RegularExpression" => NonAmplifying,
-    "ReleaseHold" => Delegated,
+    "ReleaseHold" => Incremental,
     "Remove" => NonAmplifying,
     "RemoveDiacritics" => Preflight,
     "Repeated" => NonAmplifying,

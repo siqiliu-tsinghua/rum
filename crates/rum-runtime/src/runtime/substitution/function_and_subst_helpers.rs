@@ -30,36 +30,6 @@ pub(in crate::runtime) fn strip_hold_pattern(mut expr: &Expr) -> &Expr {
     expr
 }
 
-pub(in crate::runtime) fn release_hold_once(expr: &Expr) -> Option<Expr> {
-    let Expr::Call { head, args } = expr else {
-        return None;
-    };
-
-    if expr_as_symbol(head)
-        .filter(|symbol| symbol.context() == SYSTEM_CONTEXT)
-        .is_some_and(|symbol| {
-            matches!(
-                symbol.name(),
-                "Hold"
-                    | "HoldForm"
-                    | "HoldFirst"
-                    | "HoldRest"
-                    | "HoldAll"
-                    | "HoldAllComplete"
-                    | "HoldComplete"
-                    | "HoldPattern"
-            )
-        })
-    {
-        return Some(match args.as_slice() {
-            [single] => single.clone(),
-            _ => sequence_expr(args.to_vec()),
-        });
-    }
-
-    None
-}
-
 pub(in crate::runtime) fn splice_sequence_argument(args: &mut Vec<Expr>, expr: Expr) {
     if let Some(items) = sequence_items(&expr) {
         args.extend(items.iter().cloned());

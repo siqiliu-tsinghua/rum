@@ -13,6 +13,9 @@ pub(super) enum Owner {
     Structural,
     Feedback,
     Prepared,
+    /// Kernel escapes that issue a guest tail after ordinary Build.
+    Release,
+    Evaluate,
     Scope,
     Reconstruct,
     Library,
@@ -67,6 +70,8 @@ const GROUPS: &[(Owner, &[&str])] = &[
     (Owner::Prepared, super::prepared::FAMILY),
     (Owner::Scope, super::scope::FAMILY),
     (Owner::Scope, super::scope::SUPPORT),
+    (Owner::Evaluate, &["Evaluate"]),
+    (Owner::Release, &["ReleaseHold"]),
     (Owner::Reconstruct, super::reconstruct::FAMILY),
     (Owner::Library, super::comparison::FAMILY),
     (Owner::Library, BUILD_LIBRARY),
@@ -148,7 +153,7 @@ impl Descriptor {
         // Existing support names keep their single slot. The preparation
         // plan does not confer a handler ABI on absent or metadata heads.
         let build = match owner {
-            Owner::Leaf => true,
+            Owner::Leaf | Owner::Evaluate | Owner::Release => true,
             Owner::Library => BUILD_LIBRARY.contains(&name) || OPTION_LIBRARY.contains(&name),
             Owner::Structural => !SYNTAX.contains(&name),
             Owner::Instruction => name == "Sequence",
@@ -169,7 +174,6 @@ impl Descriptor {
                     | "OptionsPattern"
                     | "Hold"
                     | "HoldComplete"
-                    | "Evaluate"
                     | "Style"
                     | "File"
             ),
@@ -247,7 +251,7 @@ impl Descriptor {
         self.scoped()
             || self.primitive()
             || matches!(self.opcode, Some("Function" | "Input" | "InputString"))
-            || self.owner == Owner::Prepared
+            || matches!(self.owner, Owner::Prepared | Owner::Release)
     }
 
     pub fn scoped(self) -> bool {

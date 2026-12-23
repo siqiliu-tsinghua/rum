@@ -86,8 +86,6 @@ pub(super) const SUPPORT: &[&str] = &[
     "File",
     "End",
     "EndPackage",
-    "Evaluate",
-    "ReleaseHold",
     "MapIndexed",
     "MapAll",
     "MapThread",

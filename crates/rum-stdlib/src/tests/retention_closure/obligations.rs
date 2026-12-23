@@ -108,9 +108,9 @@ pub(super) fn census(source: &Source) -> BTreeMap<String, String> {
             "{class}"
         );
     }
-    // The fifteen previously distinguished projectable rows are dispositions,
-    // not covered retention regions. Preserve them to catch new Incremental
-    // declarations instead of silently excluding an expanding residual set.
+    // Keep the fifteen original dispositions and the ReleaseHold walk explicit.
+    // Its scratch owner drops before evaluation resumes. None of these rows
+    // grants retention coverage or permission to extend the residual set.
     let mut projectable = BTreeSet::new();
     for line in include_str!("inventory/projectable.tsv")
         .lines()
@@ -123,7 +123,8 @@ pub(super) fn census(source: &Source) -> BTreeMap<String, String> {
         assert!(!classes.contains_key(row[0]));
         assert!(projectable.insert(row[0].to_string()));
     }
-    assert_eq!(projectable.len(), 15);
+    assert!(projectable.contains("ReleaseHold"));
+    assert_eq!(projectable.len(), 16);
     let residual: BTreeSet<_> = declarations
         .iter()
         .filter(|(name, (growth, _))| growth == "Incremental" && !classes.contains_key(*name))

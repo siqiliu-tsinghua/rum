@@ -24,6 +24,7 @@ mod scope;
 pub(super) use scope::Delivery;
 mod calculation;
 mod projection;
+pub(in crate::runtime::vm) mod release;
 mod structural;
 pub(in crate::runtime::vm) use projection::first_step;
 pub(super) use projection::{build, dispatch, logical, select};
@@ -40,7 +41,7 @@ pub(in crate::runtime::vm) use application::{
 pub(in crate::runtime::vm) use binding::restore_arguments;
 pub(super) use binding::{held, matched};
 use dependencies::Proof;
-pub(super) use replay::{forwarded, skip};
+pub(super) use replay::{forwarded, redirect, skip};
 
 // A head is distinct from every valid zero-based argument index.
 const HEAD: usize = usize::MAX;

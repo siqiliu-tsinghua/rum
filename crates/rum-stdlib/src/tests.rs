@@ -181,6 +181,8 @@ mod predicates_part2;
 mod preflight_memory;
 #[path = "tests/random.rs"]
 mod random;
+#[path = "tests/release_hold.rs"]
+mod release_hold;
 #[path = "tests/resumable_traversal_regression.rs"]
 mod resumable_traversal_regression;
 #[path = "tests/retention_closure/mod.rs"]

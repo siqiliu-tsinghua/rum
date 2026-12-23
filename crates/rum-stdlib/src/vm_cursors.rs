@@ -8,64 +8,77 @@ pub(crate) mod options;
 
 pub(crate) fn start(s: &mut Session, name: Symbol, args: SharedArgs) -> library::Result {
     use crate::option_consumers::OptionConsumer;
-    match name.name() {
-        "Array" | "Outer" | "ArrayReduce" | "ArrayFilter" => {
+    // Byte patterns dispatch on length first. This keeps late names from
+    // paying for a chain of string comparisons across codegen units.
+    match name.name().as_bytes() {
+        b"Array" | b"Outer" | b"ArrayReduce" | b"ArrayFilter" => {
             crate::functional_ops::vm_array(s, name, args)
         }
-        "StringApply" | "ToExpression" | "Uncompress" => crate::strings::vm::start(s, name, args),
-        "BlockMap" => block_map::start(s, args),
-        "Association" | "AssociationMap" | "Counts" | "CountsBy" | "Catenate" | "Merge"
-        | "KeyGroupBy" | "KeySelect" | "KeyUnion" => crate::associations::vm::start(s, name, args),
-        "MaxBy" | "MinBy" | "MaximalBy" | "MinimalBy" | "TakeLargestBy" | "TakeSmallestBy"
-        | "ReverseSortBy" | "GatherBy" | "DeleteDuplicatesBy" => {
-            crate::structure_ops::vm_keys(s, name, args)
+        b"StringApply" | b"ToExpression" | b"Uncompress" => {
+            crate::strings::vm::start(s, name, args)
         }
-        "First" | "Normal" | "Take" | "LazyTable" => crate::lazy::vm::start(s, name, args),
-        "DeleteDuplicates" | "Tally" => crate::structure_ops::vm_count::start(s, name, args),
-        "Union" => {
+        b"BlockMap" => block_map::start(s, args),
+        b"Association" | b"AssociationMap" | b"Counts" | b"CountsBy" | b"Catenate" | b"Merge"
+        | b"KeyGroupBy" | b"KeySelect" | b"KeyUnion" => {
+            crate::associations::vm::start(s, name, args)
+        }
+        b"MaxBy"
+        | b"MinBy"
+        | b"MaximalBy"
+        | b"MinimalBy"
+        | b"TakeLargestBy"
+        | b"TakeSmallestBy"
+        | b"ReverseSortBy"
+        | b"GatherBy"
+        | b"DeleteDuplicatesBy" => crate::structure_ops::vm_keys(s, name, args),
+        b"First" | b"Normal" | b"Take" | b"LazyTable" => crate::lazy::vm::start(s, name, args),
+        b"DeleteDuplicates" | b"Tally" => crate::structure_ops::vm_count::start(s, name, args),
+        b"Union" => {
             crate::structure_ops::ordering_sets::vm_set::start(s, OptionConsumer::Union, args)
         }
-        "Intersection" => crate::structure_ops::ordering_sets::vm_set::start(
+        b"Intersection" => crate::structure_ops::ordering_sets::vm_set::start(
             s,
             OptionConsumer::Intersection,
             args,
         ),
-        "Complement" => {
+        b"Complement" => {
             crate::structure_ops::ordering_sets::vm_set::start(s, OptionConsumer::Complement, args)
         }
-        "LexicographicOrder" | "OrderedQ" => crate::predicates::ordering::vm::start(s, name, args),
-        "ContainsAll" => {
+        b"LexicographicOrder" | b"OrderedQ" => {
+            crate::predicates::ordering::vm::start(s, name, args)
+        }
+        b"ContainsAll" => {
             crate::predicates::collections::vm::start(s, OptionConsumer::ContainsAll, args)
         }
-        "ContainsAny" => {
+        b"ContainsAny" => {
             crate::predicates::collections::vm::start(s, OptionConsumer::ContainsAny, args)
         }
-        "ContainsExactly" => {
+        b"ContainsExactly" => {
             crate::predicates::collections::vm::start(s, OptionConsumer::ContainsExactly, args)
         }
-        "ContainsNone" => {
+        b"ContainsNone" => {
             crate::predicates::collections::vm::start(s, OptionConsumer::ContainsNone, args)
         }
-        "ContainsOnly" => {
+        b"ContainsOnly" => {
             crate::predicates::collections::vm::start(s, OptionConsumer::ContainsOnly, args)
         }
-        "DisjointQ" => {
+        b"DisjointQ" => {
             crate::predicates::collections::vm::start(s, OptionConsumer::DisjointQ, args)
         }
-        "DuplicateFreeQ" => {
+        b"DuplicateFreeQ" => {
             crate::predicates::collections::vm::start(s, OptionConsumer::DuplicateFreeQ, args)
         }
-        "IntersectingQ" => {
+        b"IntersectingQ" => {
             crate::predicates::collections::vm::start(s, OptionConsumer::IntersectingQ, args)
         }
-        "SubsetQ" => crate::predicates::collections::vm::start(s, OptionConsumer::SubsetQ, args),
-        "ConformSchema" | "SchemaErrors" => crate::schema::vm::start(s, name, args),
-        "KeySort" | "KeySortBy" | "Sort" | "SortBy" | "ReverseSort" => {
+        b"SubsetQ" => crate::predicates::collections::vm::start(s, OptionConsumer::SubsetQ, args),
+        b"ConformSchema" | b"SchemaErrors" => crate::schema::vm::start(s, name, args),
+        b"KeySort" | b"KeySortBy" | b"Sort" | b"SortBy" | b"ReverseSort" => {
             crate::structure_ops::ordering_sets::vm::start(s, name, args)
         }
-        "GroupBy" | "MergeNested" => crate::associations::grouping::vm::start(s, name, args),
-        "StringCases" | "StringReplace" => crate::strings::patterns::vm::start(s, name, args),
-        "MapAt" | "SubsetMap" => crate::functional_ops::targeted_map::vm::start(s, name, args),
+        b"GroupBy" | b"MergeNested" => crate::associations::grouping::vm::start(s, name, args),
+        b"StringCases" | b"StringReplace" => crate::strings::patterns::vm::start(s, name, args),
+        b"MapAt" | b"SubsetMap" => crate::functional_ops::targeted_map::vm::start(s, name, args),
         _ => crate::vm_local::start(s, name, args),
     }
 }

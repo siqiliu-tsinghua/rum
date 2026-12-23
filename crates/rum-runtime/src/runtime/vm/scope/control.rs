@@ -32,15 +32,11 @@ pub(super) fn start(
         ("Message", [target, ..]) => s.vm_message(target, &args),
         ("SetOptions", [_, _, ..]) => s.vm_set_options(&args),
         ("SetAttributes" | "ClearAttributes", _) => s.vm_update_attributes(name, args),
-        ("ReleaseHold", [body]) => Ok(Next::Eval(
-            release_hold_once(body).unwrap_or_else(|| body.clone()),
-            Phase::Tail,
-        )),
         // These native handlers either validate the call or construct its result.
         // FinishCall evaluates any generated callback on the current machine.
         (
-            "ReleaseHold" | "Map" | "MapIndexed" | "MapAll" | "MapThread" | "KeyMap"
-            | "KeyValueMap" | "Values" | "Attributes" | "Failure",
+            "Map" | "MapIndexed" | "MapAll" | "MapThread" | "KeyMap" | "KeyValueMap" | "Values"
+            | "Attributes" | "Failure",
             _,
         ) => s.invoke_vm_body(handler, name, &args).map(Next::Return),
         (

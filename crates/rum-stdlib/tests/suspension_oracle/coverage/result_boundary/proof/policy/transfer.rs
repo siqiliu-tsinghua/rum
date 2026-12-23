@@ -24,6 +24,7 @@ pub(super) const GROUPS: &[Group] = &[
     ("Segment", "R/vm/machine/settled/predicate.rs", "*"),
     ("Segment", "R/vm/machine/settled/producer.rs", "*"),
     ("Segment", "R/vm/machine/settled/projection.rs", "*"),
+    ("Segment", "R/vm/machine/settled/release.rs", "*"),
     ("Segment", "R/vm/machine/settled/replacement.rs", "*"),
     ("Segment", "R/vm/machine/settled/replay.rs", "*"),
     ("Segment", "R/vm/machine/settled/scope.rs", "*"),

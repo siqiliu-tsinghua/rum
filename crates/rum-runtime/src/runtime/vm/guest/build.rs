@@ -5,12 +5,14 @@ use super::*;
 #[cfg(test)]
 mod tests;
 use crate::runtime::vm::bytecode::{Block, Instruction};
+use crate::runtime::vm::machine::settled::release;
 use crate::runtime::vm::{reconstruct::library::LibraryCall, routes::Owner};
 
 pub(in crate::runtime::vm) enum Built {
     Return(Expr),
     Failed(Expr),
     Evaluate(Expr),
+    Release(SharedArgs),
     Library(Symbol, SharedArgs),
 }
 use crate::runtime::{
@@ -45,6 +47,7 @@ pub(in crate::runtime::vm) fn plan_argument(
     }
 }
 
+#[inline]
 pub(in crate::runtime::vm) fn append_argument(
     prepared: &mut Vec<Expr>,
     value: Expr,
@@ -275,6 +278,7 @@ impl Machine {
                 self.values.push(value);
             }
             Built::Evaluate(expr) => return self.push_expression(s, expr, false),
+            Built::Release(args) => return release::complete(self, s, args),
             Built::Library(owner, args) => self.push_frame(Frame::Library(Box::new(
                 LibraryCall::new(owner, args, self.values.len()),
             ))),
@@ -304,7 +308,10 @@ impl Session {
             if owner == Owner::Library {
                 return Ok(Built::Library(name, args));
             }
-            if name.is_system_name("Evaluate") {
+            if matches!(owner, Owner::Evaluate | Owner::Release) {
+                if name.is_system_name("ReleaseHold") {
+                    return self.finish_release(name, args);
+                }
                 if let [body] = args.as_ref() {
                     return Ok(Built::Evaluate(body.clone()));
                 }
@@ -321,6 +328,19 @@ impl Session {
             Expr::Atom(Atom::Symbol(name)),
             restore.unwrap_or(args),
         )))
+    }
+
+    // Keep the ReleaseHold-only attribute check out of ordinary Build.
+    #[inline(never)]
+    fn finish_release(&self, name: Symbol, args: SharedArgs) -> Result<Built, EvalError> {
+        use crate::runtime::vm::{dispatch::attributes_match, routes::descriptor};
+        if !self
+            .builtin_dispatch_spec_for_symbol(&name)
+            .is_some_and(|spec| attributes_match(self, name, descriptor(&name), spec))
+        {
+            return Err(error("unsupported handler or attributes for ReleaseHold"));
+        }
+        Ok(Built::Release(args))
     }
 
     #[inline(never)]

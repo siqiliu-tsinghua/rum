@@ -920,13 +920,16 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
     // VM changes add 14 bodies, 1 RET001 and 38 RET002, and remove 1 RET003.
     // Two shared bytecode emitters remove six duplicate RET002 sites.
     // Returning the operand interval adds one length read in argument_range.
-    assert_eq!(bodies, 739);
+    // ReleaseHold adds finish_release, release_arity and the six VM helpers
+    // stage, project, prepare, complete, resume and redirect.
+    // Including their callers, the net change is +1 RET001, +79 RET002 and +3 RET003.
+    assert_eq!(bodies, 747);
     assert_eq!(
         rejected,
         BTreeMap::from([
-            (Kind::RET001, 47),
-            (Kind::RET002, 7930),
-            (Kind::RET003, 247)
+            (Kind::RET001, 48),
+            (Kind::RET002, 8009),
+            (Kind::RET003, 250)
         ])
     );
 }
@@ -1083,12 +1086,13 @@ fn vm_reconstruction_and_comparison_retention_edges_are_inventoried() {
     // counter contribute +10, -6 and +3 RET002 respectively.
     // Selection cursors and binding positions add 17 bodies, 2 RET001, 191 RET002 and 9 RET003.
     // Building the optional pattern list in one pass adds two RET002 and removes one RET003.
+    // Matching the borrowed name bytes in vm_cursors::start adds one RET002 for as_bytes.
     assert_eq!(bodies, 285);
     assert_eq!(
         rejected,
         BTreeMap::from([
             (Kind::RET001, 48),
-            (Kind::RET002, 3699),
+            (Kind::RET002, 3700),
             (Kind::RET003, 101)
         ])
     );

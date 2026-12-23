@@ -580,9 +580,13 @@ pub use logical_contract::LogicalProfileSnapshot;
 #[cfg(any(test, feature = "test-continuation-slots"))]
 pub(crate) use logical_contract::snapshot as logical_profile_snapshot;
 
+// MatchQ reads both flags on its exact path. Keep the same inline
+// boundary as config even when the VM lands in another codegen unit.
+#[inline]
 pub(in crate::runtime) fn vm_definition_timing_enabled() -> bool {
     definition_rule_timing_enabled()
 }
+#[inline]
 pub(in crate::runtime) fn vm_builtin_timing_enabled() -> bool {
     builtin_timing_enabled()
 }

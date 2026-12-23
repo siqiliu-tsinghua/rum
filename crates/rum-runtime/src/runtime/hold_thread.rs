@@ -1,5 +1,8 @@
 use super::*;
+
+mod release;
 use crate::runtime::suspension::trace::{FrameRootTrace, FrameRootVisitor};
+pub(super) use release::release_wrapper;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct ThreadCallConfig {
@@ -15,13 +18,24 @@ enum ThreadCallNormalizationError {
 }
 
 impl Session {
-    pub(super) fn eval_release_hold(&mut self, args: &[Expr]) -> Result<Expr, EvalError> {
-        if args.len() != 1 {
-            return Ok(self.invalid_call_with_exact_arg_count("ReleaseHold", args, 1));
-        }
+    pub(super) fn release_arity_error(&mut self, args: &SharedArgs) -> Expr {
+        // The invalid call retains the prepared slots, including any raw
+        // Unevaluated payload. Do not clone a wide vector to report arity.
+        self.push_message(
+            "ReleaseHold",
+            "argx",
+            format!("expected exactly 1 argument(s), got {}", args.len()),
+        );
+        Expr::call_with_shared_args(system_expr("ReleaseHold"), args.clone())
+    }
 
-        let released = release_hold_once(&args[0]).unwrap_or_else(|| args[0].clone());
-
+    pub(super) fn eval_release_hold(&mut self, args: &SharedArgs) -> Result<Expr, EvalError> {
+        let [body] = args.as_slice() else {
+            return Ok(self.release_arity_error(args));
+        };
+        let Some(released) = self.release_hold_once(body)? else {
+            return Ok(body.clone());
+        };
         let released_result = self.evaluate(released);
         crate::resume_typed_or_suspend!(
             self,

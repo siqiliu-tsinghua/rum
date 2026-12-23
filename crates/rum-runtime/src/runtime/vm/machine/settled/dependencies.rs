@@ -118,6 +118,7 @@ impl Snapshot {
         // Revisit only the definition tables used at this call position. For
         // example a downvalue on a bare selector cannot turn it into an index.
         let (facts, prepared) = Self::literal(s, value)
+            .or_else(|| Self::release_arity(s, value))
             .map(|facts| (facts, true))
             .unwrap_or_else(|| inputs::collect(s, value, checking));
         let (mut producer, arity) = Self::site(value);
@@ -131,6 +132,23 @@ impl Snapshot {
             stamp: Stamp::new(s),
             facts,
         }
+    }
+
+    // Invalid ReleaseHold consumes a prepared argument count, never the
+    // values in those slots. A direct Unevaluated payload may intentionally
+    // still have an own value. Revalidate the actual lookup, not its children.
+    fn release_arity(s: &Session, value: &Expr) -> Option<Vec<Fact>> {
+        let Expr::Call { head, args } = value else {
+            return None;
+        };
+        let n = expr_as_symbol(head)?;
+        if args.len() == 1 || n.identity().is_some() || !n.is_system_name("ReleaseHold") {
+            return None;
+        }
+        let mut facts = Vec::new();
+        Self::lookup(&mut facts, s, head);
+        Self::lookup(&mut facts, s, value);
+        Some(facts)
     }
 
     // A scalar list with literal indices has just two names. Keep the

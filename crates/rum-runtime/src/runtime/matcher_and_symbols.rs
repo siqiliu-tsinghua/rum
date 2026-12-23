@@ -588,6 +588,9 @@ pub(super) fn pattern_blank_head(expr: &Expr) -> Option<Option<&Expr>> {
     }
 }
 
+// The prepared atom scan always supplies a constraint. Let the loop
+// discard the optional case even across codegen units.
+#[inline]
 pub(super) fn match_blank(head_constraint: Option<&Expr>, value: &Expr) -> bool {
     match head_constraint {
         None => true,
