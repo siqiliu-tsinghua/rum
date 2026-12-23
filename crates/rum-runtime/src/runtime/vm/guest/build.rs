@@ -9,6 +9,7 @@ use crate::runtime::vm::{reconstruct::library::LibraryCall, routes::Owner};
 
 pub(in crate::runtime::vm) enum Built {
     Return(Expr),
+    Failed(Expr),
     Evaluate(Expr),
     Library(Symbol, SharedArgs),
 }
@@ -269,6 +270,10 @@ impl Machine {
         }
         match result? {
             Built::Return(value) => self.values.push(value),
+            Built::Failed(value) => {
+                self.record_failure(s, &value);
+                self.values.push(value);
+            }
             Built::Evaluate(expr) => return self.push_expression(s, expr, false),
             Built::Library(owner, args) => self.push_frame(Frame::Library(Box::new(
                 LibraryCall::new(owner, args, self.values.len()),
@@ -307,31 +312,54 @@ impl Session {
                 // Evaluate handler: its unary arm enters guest evaluation.
             } else {
                 if name.is_system_name("Part") {
-                    if let Some(tail) = crate::runtime::vm::lazy::part_tail(&args) {
-                        return Ok(Built::Evaluate(tail));
-                    }
+                    return self.finish_part(&name, &args, spec.handler, spec.memory_growth);
                 }
-                let handler = spec
-                    .handler
-                    .ok_or_else(|| error("missing VM build handler"))?;
-                let projection = self.builtin_memory_projection_count.get();
-                let result = self.invoke_vm_handler(handler, name, &args);
-                if crate::runtime::eval_dispatch::builtin_memory_growth_test_enabled() {
-                    self.validate_builtin_memory_growth_slow(
-                        spec.name,
-                        spec.memory_growth,
-                        &args,
-                        projection,
-                        &result,
-                    );
-                }
-                return result.map(Built::Return);
+                return self.invoke_build(name, &args, spec.handler, spec.name, spec.memory_growth);
             }
         }
         Ok(Built::Return(Expr::call_with_shared_args(
             Expr::Atom(Atom::Symbol(name)),
             restore.unwrap_or(args),
         )))
+    }
+
+    #[inline(never)]
+    fn finish_part(
+        &mut self,
+        name: &Symbol,
+        args: &SharedArgs,
+        handler: Option<BuiltinFn>,
+        growth: crate::runtime::MemoryGrowthContract,
+    ) -> Result<Built, EvalError> {
+        if let Some(tail) = crate::runtime::vm::lazy::part_tail(args) {
+            return Ok(Built::Evaluate(tail));
+        }
+        let (result, failed) =
+            self.selection_result(|s| s.invoke_build(*name, args, handler, "Part", growth));
+        match (result, failed) {
+            (Ok(Built::Return(value)), super::super::machine::settled::Selection::Failed) => {
+                Ok(Built::Failed(value))
+            }
+            (result, _) => result,
+        }
+    }
+
+    #[inline(always)]
+    fn invoke_build(
+        &mut self,
+        name: Symbol,
+        args: &SharedArgs,
+        handler: Option<BuiltinFn>,
+        label: &'static str,
+        growth: crate::runtime::MemoryGrowthContract,
+    ) -> Result<Built, EvalError> {
+        let handler = handler.ok_or_else(|| error("missing VM build handler"))?;
+        let projection = self.builtin_memory_projection_count.get();
+        let result = self.invoke_vm_handler(handler, name, args);
+        if crate::runtime::eval_dispatch::builtin_memory_growth_test_enabled() {
+            self.validate_builtin_memory_growth_slow(label, growth, args, projection, &result);
+        }
+        result.map(Built::Return)
     }
 }
 

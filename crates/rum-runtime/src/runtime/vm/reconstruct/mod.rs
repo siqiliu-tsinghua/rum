@@ -20,6 +20,7 @@ mod collect;
 mod definitions;
 mod exact;
 mod keys;
+mod match_positions;
 mod matching;
 mod optional;
 mod partitions;
@@ -87,6 +88,7 @@ enum Work {
     Part(Box<part::Part>, bool),
     Library(Box<dyn library::Cursor>, bool),
     Eval(Expr),
+    EvalGuard(Expr),
     Prepare(Expr),
     PrepareChild(Expr),
     Build(usize),
@@ -237,14 +239,16 @@ impl Reconstruction {
         values: &mut Vec<Expr>,
         program: &super::bytecode::Program,
     ) -> Result<Step, EvalError> {
-        self.advance_turn(s, values, program, None)
+        self.advance_turn::<false>(s, values, &mut None, &mut [], program, None)
     }
 
     #[inline(always)]
-    pub(super) fn advance_turn(
+    pub(super) fn advance_turn<const TRACKED: bool>(
         &mut self,
         s: &mut Session,
         values: &mut Vec<Expr>,
+        state: &mut Option<Box<super::machine::State>>,
+        parents: &mut [super::frames::Frame],
         program: &super::bytecode::Program,
         profile: Option<super::profile::Turn<'_>>,
     ) -> Result<Step, EvalError> {
@@ -306,7 +310,7 @@ impl Reconstruction {
             Some(InPlace::Walking) => {
                 #[cfg(test)]
                 probe::note_resident_collect();
-                self.walk_collect(s, values, program)?;
+                self.walk_collect::<TRACKED>(s, values, program, state, parents.len() + 1)?;
                 return Ok(Step::Continue);
             }
             None => {}
@@ -318,8 +322,13 @@ impl Reconstruction {
             return Ok(Step::Return(pop(values, self.base)?));
         };
         match work {
-            Work::Scan(scan) => return self.scan(s, scan, values, program, profile),
-            Work::Matched(matched) => return self.matched_definition(s, *matched, values, profile),
+            Work::Scan(scan) => {
+                return self.scan(s, scan, state, parents.len() + 1, values, program, profile);
+            }
+            Work::Matched(matched) => {
+                return self
+                    .matched_definition(s, *matched, values, state, parents, program, profile);
+            }
             Work::DefinitionResult => {
                 if let Some(p) = profile {
                     p.finish_definition()
@@ -384,6 +393,12 @@ impl Reconstruction {
             Work::Collect(c) => self.collect(s, *c, values)?,
             Work::Start(name, args) => return self.start(s, name, args, values, program),
             Work::Eval(expr) => return Ok(Step::Evaluate(expr)),
+            Work::EvalGuard(expr) => {
+                if program.may_select {
+                    self.observe_condition(state, parents, program, &expr);
+                }
+                return Ok(Step::Evaluate(expr));
+            }
             // Only an outer HoldPattern is a transparent pattern inlet.
             // Nested pattern syntax is selected on the raw child, before
             // ordinary head evaluation can replace names inside its binder.

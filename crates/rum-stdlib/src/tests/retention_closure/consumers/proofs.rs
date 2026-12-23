@@ -125,7 +125,7 @@ const STDLIB: &[(&str, &str)] = &[
         "predicates/collections/resume_frames",
         "fnv1a64:507951f7af5b162c",
     ),
-    ("structure_ops/mod", "fnv1a64:ed580104aaf0fa1c"),
+    ("structure_ops/mod", "fnv1a64:b2ea6f0e7be6ee45"),
     ("structure_ops/ordering_sets", "fnv1a64:c13c1268b6e13a79"),
     (
         "structure_ops/ordering_sets/suspended",
@@ -166,10 +166,10 @@ const RUNTIME: &[(&str, &str)] = &[
         "accounting_mode/options/terminal",
         "fnv1a64:0e9ec1e76390f3be",
     ),
-    ("vm/reconstruct/library", "fnv1a64:4b58aca92bb6a21e"),
+    ("vm/reconstruct/library", "fnv1a64:04f91f8675260aa8"),
     ("vm/reconstruct/library/options", "fnv1a64:9bc1f8ccd4d0d994"),
-    ("vm/machine/run", "fnv1a64:e4c76ca9c2284066"),
-    ("vm/resources", "fnv1a64:5c6b2d3295d89694"),
+    ("vm/machine/run", "fnv1a64:58240a6efb1f33e8"),
+    ("vm/resources", "fnv1a64:5461ab071797a15e"),
     // Per-occurrence capacity, session options and projected admission.
     (
         "debug_tools/resources/occurrence/expr",

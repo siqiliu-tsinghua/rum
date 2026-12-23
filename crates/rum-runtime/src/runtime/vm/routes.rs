@@ -123,6 +123,7 @@ pub(super) enum Issue {
     LazyConstructor,
     Association,
     PreparedControl,
+    First,
 }
 
 #[derive(Clone, Copy)]
@@ -183,6 +184,7 @@ impl Descriptor {
             (Owner::Reconstruct, "Inner") => Some(Issue::Feedback),
             (Owner::Reconstruct, _) => Some(Issue::Reconstruct),
             (Owner::Library, _) => Some(Issue::Library),
+            (Owner::Lazy, "First") => Some(Issue::First),
             (Owner::Lazy, n) if super::lazy::needs_cursor(n) => Some(Issue::Library),
             (Owner::Lazy, _) => Some(Issue::LazyConstructor),
             (Owner::Native, _) => Some(Issue::Native),
@@ -271,7 +273,7 @@ fn driver_dependencies(owner: Owner, issue: Option<Issue>, name: &str) -> u8 {
     if owner == Owner::Feedback || matches!(issue, Some(Issue::Feedback | Issue::Association)) {
         bits |= DriverKind::Feedback.bit();
     }
-    if matches!(issue, Some(Issue::Library))
+    if matches!(issue, Some(Issue::Library | Issue::First))
         || matches!(owner, Owner::Library | Owner::Reconstruct)
         || name == "Map"
     {
@@ -304,6 +306,7 @@ const COUNT: usize = {
 };
 
 impl Index {
+    #[inline(never)]
     fn new(groups: &[(Owner, &[&'static str])]) -> Self {
         let mut index = Self {
             dense: vec![None; COUNT * 8].into_boxed_slice(),
@@ -312,17 +315,24 @@ impl Index {
         let mut slot = 0;
         for &(owner, names) in groups {
             for &name in names {
-                let id = Symbol::system(name).interned_id();
-                let d = Descriptor::new(slot, owner, name);
-                let old = match index.dense.get_mut(id as usize) {
-                    Some(cell) => cell.replace(d),
-                    None => index.sparse.insert(id, d),
-                };
-                assert!(old.is_none(), "duplicate VM route owner: {name}");
+                index.install(slot, owner, name);
                 slot += 1;
             }
         }
         index
+    }
+
+    // Route construction is a one-time operation. Keep interning and
+    // duplicate checking out of the enclosing table builder.
+    #[inline(never)]
+    fn install(&mut self, slot: usize, owner: Owner, name: &'static str) {
+        let id = Symbol::system(name).interned_id();
+        let d = Descriptor::new(slot, owner, name);
+        let old = match self.dense.get_mut(id as usize) {
+            Some(cell) => cell.replace(d),
+            None => self.sparse.insert(id, d),
+        };
+        assert!(old.is_none(), "duplicate VM route owner: {name}");
     }
 }
 

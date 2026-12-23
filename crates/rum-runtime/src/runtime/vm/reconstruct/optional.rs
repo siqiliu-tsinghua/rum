@@ -17,8 +17,10 @@ impl Reconstruction {
     ) {
         let mut choices = Vec::new();
         if !parts.is_empty() {
-            let mut present = vec![*optional.inner.clone()];
-            present.extend(rest.iter().cloned());
+            let present = std::iter::once(optional.inner.as_ref())
+                .chain(&rest)
+                .cloned()
+                .collect();
             choices.push(vec![head.rest(present, parts.clone())]);
         }
         choices.push(vec![

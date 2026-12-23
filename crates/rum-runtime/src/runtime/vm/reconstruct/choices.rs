@@ -16,7 +16,7 @@ pub(super) struct Lengths {
     spec: CompiledSequencePattern,
     rest: Vec<MatcherArg>,
     parts: SharedArgs,
-    next: Option<usize>,
+    pub(super) next: Option<usize>,
     end: usize,
 }
 

@@ -149,6 +149,15 @@ fn bounded_realizers_pull_lazy_ranges() {
         "List[]"
     );
     assert_eq!(eval_text(&mut session, "First[LazyRange[7, 2]]"), "7");
+    let empty = session.eval_text("First[LazyTake[LazyRange[],0]]").unwrap();
+    assert_eq!(empty.value.to_string(), "First[List[]]");
+    assert_eq!(empty.messages.len(), 1);
+    assert_eq!(empty.messages[0].tag, "nofirst");
+    let quiet = session
+        .eval_text("Quiet[First[LazyTake[LazyRange[],0]]]")
+        .unwrap();
+    assert_eq!(quiet.value, empty.value);
+    assert!(quiet.messages.is_empty());
 }
 
 #[test]
@@ -530,6 +539,7 @@ fn positive_integer_part_redispatches_through_lazy_realizers() {
         .eval_text("LazyTake[LazyRange[1, 1], 2][[3]]")
         .unwrap();
     assert_eq!(out_of_range.value.to_string(), "First[List[]]");
+    assert_eq!(out_of_range.messages.len(), 1);
     assert!(
         out_of_range
             .messages

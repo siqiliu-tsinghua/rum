@@ -2,6 +2,7 @@
 use super::instructions::operand_fault;
 #[cfg(test)]
 use super::probe;
+use super::settled;
 use super::{Machine, operand_start, pop, take};
 use crate::runtime::arithmetic::parts::total_tail;
 use crate::runtime::vm::bytecode::Instruction;
@@ -17,6 +18,7 @@ use crate::runtime::{
     EvalError, Session, expr_as_symbol, is_system_symbol_name, system_expr, truthiness_symbol,
 };
 use rum_core::{Atom, Expr, Symbol};
+use std::ops::ControlFlow::{self, Break, Continue};
 
 impl Machine {
     fn literal_stable(s: &mut Session, value: &Expr) -> bool {
@@ -26,12 +28,47 @@ impl Machine {
             Expr::Call { .. } => guest::hostable_call_is_stable(s, value),
         }
     }
+
+    // Change interpreters only between turns. Leaving a failed demand does
+    // not retain a native interpreter frame or consume another guest poll.
+    #[inline(always)]
     pub(super) fn run(
         &mut self,
         session: &mut Session,
         active: usize,
         profile: &mut profile::Active,
     ) -> Result<Expr, EvalError> {
+        loop {
+            let interval = match self.turns::<false>(session, active, profile, false)? {
+                Break(value) => return Ok(value),
+                Continue(interval) => interval,
+            };
+            if let Break(value) = self.turns::<true>(session, active, profile, interval)? {
+                return Ok(value);
+            }
+        }
+    }
+
+    #[inline(always)]
+    fn poll_turn(&mut self, session: &mut Session) -> Result<bool, EvalError> {
+        #[cfg(test)]
+        {
+            probe::record(probe::Event::Turn);
+            probe::observe_turn(self, session)?;
+        }
+        let output_interval = poll_guest(session)?;
+        session.enforce_active_time_limit()?;
+        Ok(output_interval)
+    }
+
+    fn turns<const TRACKED: bool>(
+        &mut self,
+        session: &mut Session,
+        active: usize,
+        profile: &mut profile::Active,
+        interval: bool,
+    ) -> Result<ControlFlow<Expr, bool>, EvalError> {
+        let mut already_polled = TRACKED.then_some(interval);
         if session.has_up_value_definitions && !guest::supported_upvalues(session) {
             return Err(error("unsupported session upvalues"));
         }
@@ -42,14 +79,18 @@ impl Machine {
         let mut native_frames =
             super::super::resources::native_frames_limit(native_stack_limit, stack_enclosing);
         'turn: while !self.frames.is_empty() {
-            #[cfg(test)]
-            {
-                probe::record(probe::Event::Turn);
-                probe::observe_turn(self, session)?;
-            }
-            let output_interval = poll_guest(session)?;
-            session.enforce_active_time_limit()?;
-            if self.state.is_some() {
+            let output_interval = if let Some(previous) = already_polled.take() {
+                previous
+            } else {
+                if TRACKED && self.release_spent() {
+                    return Ok(Continue(false));
+                }
+                self.poll_turn(session)?
+            };
+            if let Some(state) = &self.state {
+                if !TRACKED && state.settled.is_some() && !self.release_spent() {
+                    return Ok(Continue(output_interval));
+                }
                 self.finish_levels(session)?;
             }
             if session.resource_limits.native_stack_limit != native_stack_limit {
@@ -67,6 +108,16 @@ impl Machine {
             }
             if let Some(Frame::Literal(slot)) = self.frames.last_mut() {
                 if let Some((name, head, args)) = guest::take_user_operand(slot) {
+                    if TRACKED {
+                        settled::guards::requested(
+                            &mut self.state,
+                            self.frames.len(),
+                            &Expr::Call {
+                                head: head.clone(),
+                                args: args.clone(),
+                            },
+                        );
+                    }
                     if self.issue_operand15(session, name, &args, profile)? {
                         continue;
                     }
@@ -78,7 +129,11 @@ impl Machine {
             }
             if session.current_memory_limit.is_some() {
                 self.charge_active(session, active)?;
-            } else if self.state.as_mut().and_then(|st| st.meter.take()).is_some() {
+            } else if self
+                .state
+                .as_mut()
+                .is_some_and(|st| st.meter.take().is_some())
+            {
                 session.set_vm_active_bytes(active);
             }
             if self.program.tracing && self.dispatch_monitor_event(session)? {
@@ -98,6 +153,10 @@ impl Machine {
                         return Err(EvalError::VmPaused);
                     }
                     if let Some(value) = slot.take() {
+                        if TRACKED {
+                            settled::guards::evaluating(&mut self.state, depth, &value);
+                            settled::pending(&mut self.state, depth, self.values.len());
+                        }
                         // A symbol's or inert datum's stability was adjudged
                         // when the frame was pushed; a host API (install an own
                         // value, set a context symbol) can reverse it while the
@@ -106,6 +165,9 @@ impl Machine {
                             // Re-enter the normal path; the empty literal frame
                             // still yields its return boundary behind the result.
                             self.push_expression(session, value, false)?;
+                            if TRACKED {
+                                self.settle_operands();
+                            }
                             continue;
                         }
                         self.values.push(value);
@@ -118,8 +180,29 @@ impl Machine {
                     if let Some(code) =
                         each.advance(session, &mut self.values, &mut self.program, parents.last())?
                     {
+                        if TRACKED {
+                            settled::callback(
+                                &mut self.state,
+                                depth,
+                                each,
+                                self.values.len(),
+                                true,
+                            );
+                        }
                         self.push_frame(Frame::Code(code));
+                        if TRACKED {
+                            self.settle_operands();
+                        }
                     } else {
+                        if TRACKED {
+                            settled::callback(
+                                &mut self.state,
+                                depth,
+                                each,
+                                self.values.len(),
+                                false,
+                            );
+                        }
                         self.pop_frame();
                     }
                     continue;
@@ -127,7 +210,10 @@ impl Machine {
                 Frame::NativeReturn(slot) => {
                     slot.check_operand(self.values.len())?;
                     if slot.stops_child() {
-                        return pop(&mut self.values, slot.base);
+                        if TRACKED && slot.calling() {
+                            settled::discard(&mut self.state, slot.base);
+                        }
+                        return pop(&mut self.values, slot.base).map(Break);
                     }
                     let result = pop(&mut self.values, slot.base)?;
                     let result = slot.finish(session, result)?;
@@ -141,7 +227,13 @@ impl Machine {
                     }
                     #[cfg(test)]
                     let listener = session.vm_event_key(f.name);
+                    if TRACKED {
+                        settled::reply(&mut self.state, depth, f, &self.values);
+                    }
                     let step = f.advance(session, &mut self.values)?;
+                    if TRACKED {
+                        settled::feedback(&mut self.state, depth, f, &step);
+                    }
                     match Self::after_advance(
                         session,
                         step,
@@ -152,7 +244,15 @@ impl Machine {
                         listener,
                     )? {
                         Step::Continue => (),
-                        Step::Evaluate(expr) => self.push_expression(session, expr, false)?,
+                        Step::Evaluate(expr) => {
+                            if TRACKED {
+                                settled::guards::evaluating(&mut self.state, depth, &expr);
+                            }
+                            self.push_expression(session, expr, false)?;
+                            if TRACKED {
+                                self.settle_operands();
+                            }
+                        }
                         Step::Return(value) => {
                             self.pop_frame();
                             self.values.push(value);
@@ -163,6 +263,9 @@ impl Machine {
                 Frame::Prepared(f) => {
                     if session.engine.pause_before_instruction() {
                         return Err(EvalError::VmPaused);
+                    }
+                    if TRACKED {
+                        f.forward(&mut self.state, depth, &self.values);
                     }
                     let step = f.advance(
                         session,
@@ -180,10 +283,16 @@ impl Machine {
                     )? {
                         Step::Continue => (),
                         Step::Evaluate(expr) => {
+                            if TRACKED {
+                                settled::guards::evaluating(&mut self.state, depth, &expr);
+                            }
                             if let Some(plan) = f.take_read() {
                                 self.resume_prepared(session, expr, Some(plan), active, profile)?;
                             } else {
                                 self.push_expression(session, expr, false)?;
+                            }
+                            if TRACKED {
+                                self.settle_operands();
                             }
                         }
                         Step::Return(value) => {
@@ -194,9 +303,13 @@ impl Machine {
                                 profile.returned(depth, None);
                             }
                             if let Some(app) = apply {
+                                let origin = TRACKED.then(|| (self.values.len(), value.clone()));
                                 self.prepared_application(session, app, value, profile)?;
+                                if let Some((slot, call)) = origin {
+                                    self.forward_application(depth, slot, call);
+                                }
                             } else if let Some(call) = original {
-                                self.finish_prepared_call(session, &call, value)?;
+                                self.finish_prepared_call::<TRACKED>(session, &call, value)?;
                             } else {
                                 self.values.push(value);
                             }
@@ -224,9 +337,23 @@ impl Machine {
                     } else {
                         (cursor, parents)
                     };
-                    let step = cursor.advance_turn(
+                    if TRACKED {
+                        cursor.rewrite_origins(&mut self.state, session, depth, &self.values);
+                        if let Some((rhs, bindings, slot)) = cursor.selected_binding(&self.values) {
+                            settled::guards::selected(&mut self.state, depth);
+                            settled::matched(&mut self.state, depth, slot, rhs, bindings);
+                        }
+                    }
+                    let schedule = if TRACKED {
+                        cursor.match_turn(session, &mut self.state, depth, self.values.len())
+                    } else {
+                        None
+                    };
+                    let step = cursor.advance_turn::<TRACKED>(
                         session,
                         &mut self.values,
+                        &mut self.state,
+                        parents,
                         &self.program,
                         self.program.profile.as_ref().map(|_| profile.turn(depth)),
                     );
@@ -234,6 +361,9 @@ impl Machine {
                         session.set_vm_active_bytes(active);
                     }
                     let step = step?;
+                    if let Some(schedule) = schedule {
+                        cursor.matched_turn(&mut self.state, depth, schedule);
+                    }
                     match Self::after_advance(
                         session,
                         step,
@@ -245,6 +375,9 @@ impl Machine {
                     )? {
                         Step::Continue => (),
                         Step::Evaluate(expr) => {
+                            if TRACKED {
+                                settled::guards::evaluating(&mut self.state, depth, &expr);
+                            }
                             if cursor.resuming_prepared_call() {
                                 self.resume_prepared(session, expr, None, active, profile)?;
                             } else if let Some(scope) = cursor.option_scope.take() {
@@ -257,8 +390,25 @@ impl Machine {
                             } else {
                                 self.push_expression(session, expr, false)?;
                             }
+                            if TRACKED {
+                                self.settle_operands();
+                            }
                         }
                         Step::Return(value) => {
+                            if TRACKED {
+                                settled::guards::declined(
+                                    &mut self.state,
+                                    session,
+                                    depth,
+                                    self.values.len(),
+                                    &value,
+                                );
+                                settled::restore_arguments(
+                                    &mut self.state,
+                                    depth,
+                                    self.values.len(),
+                                );
+                            }
                             if self.program.profile.is_some() {
                                 profile.returned(depth, None);
                             }
@@ -267,7 +417,11 @@ impl Machine {
                             self.pop_frame();
                             self.active_evaluations.leave(self.frames.len());
                             if let Some(app) = application {
+                                let origin = TRACKED.then(|| (self.values.len(), value.clone()));
                                 self.apply_callable(session, *app, value)?;
+                                if let Some((slot, call)) = origin {
+                                    self.forward_application(depth, slot, call);
+                                }
                             } else if let Some(next) = next {
                                 self.scope_step(session, next?)?;
                             } else {
@@ -283,7 +437,15 @@ impl Machine {
                     }
                     #[cfg(test)]
                     let listener = session.vm_event_key(cursor.origin);
-                    let step = cursor.advance(session, &mut self.values)?;
+                    if TRACKED {
+                        if let Some(slot) = cursor.consumes_reply() {
+                            settled::discard(&mut self.state, slot);
+                        }
+                    }
+                    let step = cursor.advance(session, &mut self.values, &mut self.state, depth)?;
+                    if TRACKED && matches!(step, Step::Evaluate(_)) {
+                        settled::scan(&mut self.state, depth, self.values.len());
+                    }
                     match Self::after_advance(
                         session,
                         step,
@@ -294,8 +456,19 @@ impl Machine {
                         listener,
                     )? {
                         Step::Continue => (),
-                        Step::Evaluate(expr) => self.push_expression(session, expr, false)?,
+                        Step::Evaluate(expr) => {
+                            if TRACKED {
+                                settled::guards::evaluating(&mut self.state, depth, &expr);
+                            }
+                            self.push_expression(session, expr, false)?;
+                            if TRACKED {
+                                self.settle_operands();
+                            }
+                        }
                         Step::Return(value) => {
+                            if TRACKED {
+                                settled::select(&mut self.state, depth, self.values.len());
+                            }
                             self.pop_frame();
                             self.values.push(value);
                         }
@@ -304,16 +477,18 @@ impl Machine {
                 }
                 Frame::Scope(scope) => {
                     // Leave the scope and its literal intact across an instruction pause.
-                    if scope.pending.is_some() && session.engine.pause_before_instruction() {
-                        return Err(EvalError::VmPaused);
-                    }
-                    let hosted = scope.pending.is_some();
-                    let mut own_value_symbol = None;
-                    #[cfg(test)]
-                    let mut noted = false;
-                    let value = if let Some(expr) = scope.pending.take() {
+                    let value = if let Some(expr) = scope.pending.as_ref() {
+                        if session.engine.pause_before_instruction() {
+                            return Err(EvalError::VmPaused);
+                        }
+                        #[cfg(test)]
+                        let mut noted = false;
+                        if TRACKED {
+                            settled::guards::evaluating(&mut self.state, depth, expr);
+                            settled::pending(&mut self.state, depth, self.values.len());
+                        }
                         let mut own_value = None;
-                        if let Expr::Atom(Atom::Symbol(name)) = &expr {
+                        if let Expr::Atom(Atom::Symbol(name)) = expr {
                             if !name.is_system()
                                 && matches!(&scope.phase, scope::Phase::Iterator(iter) if iter.hosts_symbol_body(*name))
                             {
@@ -322,13 +497,13 @@ impl Machine {
                             }
                         }
                         let initial_stable =
-                            own_value.is_none() && Self::literal_stable(session, &expr);
+                            own_value.is_none() && Self::literal_stable(session, expr);
                         #[cfg(test)]
                         let stable = if initial_stable {
                             noted = session.vm_hosted_entry(scope)?;
                             if noted {
                                 Self::check_waiting(parents, &self.program.blocks, session)?;
-                                Self::literal_stable(session, &expr)
+                                Self::literal_stable(session, expr)
                             } else {
                                 initial_stable
                             }
@@ -342,7 +517,7 @@ impl Machine {
                             noted = session.vm_hosted_entry(scope)?;
                             if noted {
                                 Self::check_waiting(parents, &self.program.blocks, session)?;
-                                own_value = if let Expr::Atom(Atom::Symbol(name)) = &expr {
+                                own_value = if let Expr::Atom(Atom::Symbol(name)) = expr {
                                     if !name.is_system()
                                         && matches!(&scope.phase, scope::Phase::Iterator(iter) if iter.hosts_symbol_body(*name))
                                     {
@@ -355,13 +530,14 @@ impl Machine {
                                 };
                             }
                         }
-                        if let Some(value) = own_value {
-                            if let Expr::Atom(Atom::Symbol(name)) = &expr {
-                                own_value_symbol = Some(*name);
-                            }
-                            value
-                        } else if !stable {
+                        if own_value.is_none() && !stable {
+                            let Some(expr) = scope.pending.take() else {
+                                return Err(error("missing scope delivery"));
+                            };
                             self.push_scope_code(session, expr)?;
+                            if TRACKED {
+                                self.settle_operands();
+                            }
                             #[cfg(test)]
                             if noted {
                                 if let Some(Frame::Code(code)) = self.frames.last_mut() {
@@ -369,133 +545,70 @@ impl Machine {
                                 }
                             }
                             continue;
-                        } else {
-                            expr
                         }
-                    } else {
-                        pop(&mut self.values, scope.base)?
-                    };
-                    if self.values.len() != scope.base {
-                        return Err(error("invalid scope return slot"));
-                    }
-                    #[cfg(test)]
-                    if hosted
-                        && matches!(&scope.phase, scope::Phase::Iterator(iter) if iter.awaiting_body())
-                    {
-                        self.program.body_deliveries += 1;
-                    }
-                    // Keep the hosted List, not its stability verdict. Each trip
-                    // still gets a checked delivery under its own real binding.
-                    if hosted && matches!(value, Expr::Call { .. }) {
+                        if self.values.len() != scope.base {
+                            return Err(error("invalid scope return slot"));
+                        }
+                        // Borrow the resident body until a real transition takes
+                        // it. An interior Do still rechecks stability, admission
+                        // and (for a named iterator) the binding on every trip.
                         if let scope::Phase::Iterator(iter) = &mut scope.phase {
-                            if guest::unobserved(&self.program, session)
-                                && iter.named_list_due(&value)
-                                && Self::literal_rearm_admitted(&mut self.program, session)
-                                && iter.rearm_known_named(session)
-                            {
-                                #[cfg(test)]
-                                {
-                                    self.program.interior_advances += 1;
-                                }
-                                scope.pending = Some(value);
-                                continue;
-                            }
-                        }
-                    }
-                    // An interior `Do` trip that delivered the stored body
-                    // atom advances in place: the scope keeps its box and
-                    // frame slot and the delivered atom stays pending, so the
-                    // next checked turn revalidates it as an ordinary
-                    // delivery. A named trip additionally performs the real
-                    // rebinding here. Bounds, the last trip, stale symbols,
-                    // compiled bodies and errors keep the ordinary transitions
-                    // below.
-                    enum Interior {
-                        None,
-                        Counted,
-                        Named,
-                        CountedOwn(Symbol),
-                        NamedOwn(Symbol),
-                    }
-                    let mut delivered = Some(value);
-                    let interior = if hosted && matches!(delivered, Some(Expr::Atom(_))) {
-                        match &scope.phase {
-                            scope::Phase::Iterator(iter) => {
-                                if let Some(symbol) = own_value_symbol {
-                                    if iter.counted_symbol_trip_due(symbol) {
-                                        Interior::CountedOwn(symbol)
-                                    } else if iter.named_symbol_trip_due(symbol) {
-                                        Interior::NamedOwn(symbol)
-                                    } else {
-                                        Interior::None
-                                    }
-                                } else {
-                                    let Some(value) = delivered.as_ref() else {
-                                        return Err(error("missing scope delivery"));
-                                    };
-                                    if iter.interior_trip_due(value) {
-                                        Interior::Counted
-                                    } else if iter.named_trip_due(value) {
-                                        Interior::Named
-                                    } else {
-                                        Interior::None
-                                    }
-                                }
-                            }
-                            _ => Interior::None,
-                        }
-                    } else {
-                        Interior::None
-                    };
-                    if !matches!(interior, Interior::None)
-                        && Self::literal_rearm_admitted(&mut self.program, session)
-                    {
-                        let mut next_pending = None;
-                        let advanced = if let scope::Phase::Iterator(iter) = &mut scope.phase {
-                            match interior {
-                                Interior::Counted => {
-                                    iter.advance_interior();
-                                    next_pending = delivered.take();
-                                    true
-                                }
-                                Interior::Named => {
-                                    let advanced = match delivered.as_ref() {
-                                        Some(value) => iter.rearm_named(session, value),
-                                        None => false,
-                                    };
-                                    if advanced {
-                                        next_pending = delivered.take();
-                                    }
-                                    advanced
-                                }
-                                Interior::CountedOwn(symbol) => {
-                                    iter.advance_interior();
-                                    next_pending = Some(Expr::Atom(Atom::Symbol(symbol)));
-                                    true
-                                }
-                                Interior::NamedOwn(symbol) => {
-                                    let advanced = iter.rearm_symbol_named(session, symbol);
-                                    if advanced {
-                                        next_pending = Some(Expr::Atom(Atom::Symbol(symbol)));
-                                    }
-                                    advanced
-                                }
-                                Interior::None => false,
-                            }
-                        } else {
-                            false
-                        };
-                        if advanced {
                             #[cfg(test)]
-                            {
-                                self.program.interior_advances += 1;
+                            if iter.awaiting_body() {
+                                self.program.body_deliveries += 1;
                             }
-                            scope.pending = next_pending;
-                            continue;
+                            enum Trip {
+                                Counted,
+                                Named,
+                            }
+                            let trip = match expr {
+                                Expr::Call { .. } => (guest::unobserved(&self.program, session)
+                                    && iter.named_list_due(expr))
+                                .then_some(Trip::Named),
+                                Expr::Atom(Atom::Symbol(name)) if own_value.is_some() => {
+                                    if iter.counted_symbol_trip_due(*name) {
+                                        Some(Trip::Counted)
+                                    } else {
+                                        iter.named_symbol_trip_due(*name).then_some(Trip::Named)
+                                    }
+                                }
+                                Expr::Atom(_) => {
+                                    if iter.interior_trip_due(expr) {
+                                        Some(Trip::Counted)
+                                    } else {
+                                        iter.named_trip_due(expr).then_some(Trip::Named)
+                                    }
+                                }
+                            };
+                            if let Some(trip) = trip {
+                                let advanced =
+                                    Self::literal_rearm_admitted(&mut self.program, session)
+                                        && match trip {
+                                            Trip::Counted => {
+                                                iter.advance_interior();
+                                                true
+                                            }
+                                            Trip::Named => iter.rearm_known_named(session),
+                                        };
+                                if advanced {
+                                    #[cfg(test)]
+                                    {
+                                        self.program.interior_advances += 1;
+                                    }
+                                    continue;
+                                }
+                            }
                         }
-                    }
-                    let Some(value) = delivered else {
-                        return Err(error("missing scope delivery"));
+                        let Some(body) = scope.pending.take() else {
+                            return Err(error("missing scope delivery"));
+                        };
+                        own_value.unwrap_or(body)
+                    } else {
+                        let value = pop(&mut self.values, scope.base)?;
+                        if self.values.len() != scope.base {
+                            return Err(error("invalid scope return slot"));
+                        }
+                        value
                     };
                     let Some(Frame::Scope(mut scope)) = self.pop_frame() else {
                         return Err(error("missing scope frame"));
@@ -507,8 +620,51 @@ impl Machine {
                     if self.program.profile.is_some() && matches!(phase, scope::Phase::PopOptions) {
                         profile.turn(depth).finish_definition();
                     }
+                    let delivery = TRACKED.then(|| settled::Delivery::from_phase(&phase));
+                    if let Some(d) = &delivery {
+                        d.before(&mut self.state, depth, self.values.len(), &phase);
+                    }
+                    let harvest = if TRACKED && matches!(phase, scope::Phase::Sow(_)) {
+                        self.before_sow(session, depth)
+                    } else {
+                        None
+                    };
+                    let declined = TRACKED
+                        && matches!(
+                            phase,
+                            scope::Phase::OwnGuard(..) | scope::Phase::ScalarGuard(..)
+                        )
+                        && !is_system_symbol_name(&value, "True");
+                    if TRACKED && matches!(phase, scope::Phase::Bound(_)) {
+                        settled::guards::close_scope(&mut self.state, session, depth);
+                    }
                     let step = phase.resume(session, Ok(value), self)?;
+                    if let Some(delivery) = delivery {
+                        if let scope::Next::Eval(expr, _) = &step {
+                            settled::guards::evaluating(&mut self.state, depth, expr);
+                        }
+                        delivery.resume(&mut self.state, depth, self.values.len(), &step);
+                        if declined {
+                            if let scope::Next::Return(value) = &step {
+                                settled::guards::declined(
+                                    &mut self.state,
+                                    session,
+                                    depth,
+                                    self.values.len(),
+                                    value,
+                                );
+                            }
+                        }
+                        if matches!(step, scope::Next::Return(_)) {
+                            if let Some(h) = harvest {
+                                h.finish(&mut self.state, session, depth, self.values.len());
+                            }
+                        }
+                    }
                     self.scope_step(session, step)?;
+                    if TRACKED && self.frames.len() >= depth {
+                        self.settle_scope(depth);
+                    }
                     continue;
                 }
                 Frame::GuardedScalar(_) if !self.program.scalar_observed(session) => {
@@ -547,7 +703,7 @@ impl Machine {
                         {
                             let source = source.instantiate(&code.locals);
                             let value = pop(&mut self.values, code.base)?;
-                            self.finish_call(session, &source, value)?;
+                            self.finish_call::<TRACKED>(session, &source, value)?;
                         } else if code.pc == block.len()
                             && code.next_completion == block.completions.len()
                             && session.current_memory_limit.is_none()
@@ -560,6 +716,9 @@ impl Machine {
                             // There is no outer completion or instruction left,
                             // and this unmetered stable answer cannot revisit.
                             let (base, block) = (code.base, code.block);
+                            if TRACKED {
+                                self.forget_frame(depth);
+                            }
                             self.return_block(base, block, profile)?;
                         }
                     }
@@ -572,6 +731,9 @@ impl Machine {
             }
             if code.pc >= block.len() {
                 let (base, block) = (code.base, code.block);
+                if TRACKED {
+                    self.forget_frame(depth);
+                }
                 self.return_block(base, block, profile)?;
                 continue;
             }
@@ -593,13 +755,18 @@ impl Machine {
                         *entries += usize::from(block.root.as_ref() == Some(watched));
                     }
                 }
-                let redirect = if let Some(plan) = &mut self.program.profile {
+                let forwarded = if TRACKED {
+                    settled::forwarded(&mut self.state, session, depth, block, code.pc)
+                } else {
+                    None
+                };
+                let redirect = if let Some(plan) = &self.program.profile {
                     if code.pc == 0 {
                         if let Some(Frame::Scope(scope)) = parents.last() {
                             profile.scope_child(session, depth, &scope.phase);
                         }
                     }
-                    profile.instruction(session, plan, code, block, depth)?
+                    profile.instruction(session, plan, code, block, depth, forwarded)?
                 } else {
                     block.check_issue_at(session, code.pc, stamp)?
                 };
@@ -625,10 +792,28 @@ impl Machine {
                     self.push_expression_compiled(session, call, false)?;
                     continue 'turn;
                 }
+                if forwarded.is_some() && settled::skip(&mut self.state, depth, block, code, values)
+                {
+                    continue 'turn;
+                }
                 let instruction = &block[code.pc];
+                if TRACKED {
+                    settled::guards::issuing(
+                        &mut self.state,
+                        session,
+                        parents,
+                        &self.program,
+                        code,
+                        instruction,
+                        values,
+                    );
+                }
                 match instruction {
                     Instruction::Guest(op) => match op {
                         Op::Literal(held) => {
+                            if TRACKED {
+                                settled::held(&mut self.state, depth, code.pc, held, values.len());
+                            }
                             if code.locals.is_empty() {
                                 code.issue();
                                 values.push(held.expr.clone());
@@ -666,7 +851,7 @@ impl Machine {
                                     ) {
                                         #[cfg(test)]
                                         crate::runtime::vm::control::tests::note_proof(&proof);
-                                        self.finish_call(session, proof, result)?;
+                                        self.finish_call::<TRACKED>(session, proof, result)?;
                                         continue 'turn;
                                     }
                                 }
@@ -674,10 +859,10 @@ impl Machine {
                                 // Once compared, only tracing needs the actual source.
                                 if code.locals.is_empty() && !self.program.tracing {
                                     let proof = CallComparison::compare(&held.expr, &result);
-                                    self.finish_call(session, proof, result)?;
+                                    self.finish_call::<TRACKED>(session, proof, result)?;
                                 } else {
                                     let before = held.instantiate(&code.locals);
-                                    self.finish_call(session, &before, result)?;
+                                    self.finish_call::<TRACKED>(session, &before, result)?;
                                 }
                                 continue 'turn;
                             }
@@ -692,11 +877,32 @@ impl Machine {
                                 if matches!(block.get(code.pc), Some(Instruction::TracePass(_))) {
                                     code.pc += 1;
                                 }
+                                if TRACKED {
+                                    settled::held(
+                                        &mut self.state,
+                                        depth,
+                                        code.last_pc,
+                                        held,
+                                        values.len(),
+                                    );
+                                }
                                 self.push_expression_compiled(session, call, false)?;
+                                if TRACKED {
+                                    self.settle_operands();
+                                }
                                 continue 'turn;
                             }
                             let result = match admitted_symbol(session, name)? {
                                 Ok(_) => {
+                                    if TRACKED {
+                                        settled::held(
+                                            &mut self.state,
+                                            depth,
+                                            code.last_pc,
+                                            held,
+                                            values.len(),
+                                        );
+                                    }
                                     if self.program.profile.is_some() {
                                         if let Expr::Call { args, .. } = &held.expr {
                                             profile.admitted(
@@ -727,7 +933,8 @@ impl Machine {
                         }
                         Op::Feedback(name, n, body) => {
                             code.issue_cold(session, offset)?;
-                            break code.feedback(
+                            let out = values.len().saturating_sub(*n);
+                            let result = code.feedback(
                                 session,
                                 *name,
                                 *n,
@@ -735,10 +942,29 @@ impl Machine {
                                 values,
                                 self.program.profile.as_ref().map(|_| profile.turn(depth)),
                             )?;
+                            if TRACKED {
+                                settled::feedback_arguments(
+                                    &mut self.state,
+                                    depth + 1,
+                                    out,
+                                    *n,
+                                    result.as_ref(),
+                                );
+                            }
+                            break result;
                         }
                         Op::Prepared(held) => {
                             code.issue_cold(session, offset)?;
                             let call = held.instantiate(&code.locals);
+                            if TRACKED {
+                                settled::prepare(
+                                    &mut self.state,
+                                    depth,
+                                    code.last_pc,
+                                    held,
+                                    values.len(),
+                                );
+                            }
                             self.prepared_call(
                                 session,
                                 call,
@@ -748,8 +974,22 @@ impl Machine {
                         }
                         Op::UserCall(name, n) => {
                             code.issue_cold(session, offset)?;
-                            let args = guest::user_arguments(take(values, base, *n)?);
-                            self.user_call(session, *name, args, profile)?;
+                            let args = take(values, base, *n)?;
+                            let out = values.len();
+                            if TRACKED {
+                                let head = Expr::Atom(Atom::Symbol(*name));
+                                settled::inline_arguments(
+                                    &mut self.state,
+                                    session,
+                                    out,
+                                    &head,
+                                    &args,
+                                );
+                            }
+                            self.user_call(session, *name, guest::user_arguments(args), profile)?;
+                            if TRACKED {
+                                self.bind_result(depth, out, out);
+                            }
                             continue 'turn;
                         }
                         Op::Stack => {
@@ -775,6 +1015,10 @@ impl Machine {
                         Op::Defaults(n) => {
                             code.issue_cold(session, offset)?;
                             let args = guest::user_arguments(take(values, base, *n)?);
+                            if TRACKED {
+                                settled::pack(&mut self.state, values.len(), &args, false, false);
+                                settled::to_scan(&mut self.state, depth + 1, values.len());
+                            }
                             self.scan_definitions(session, system_expr("Default"), args)?;
                             continue 'turn;
                         }
@@ -786,6 +1030,9 @@ impl Machine {
                             {
                                 let start = operand_start(values.len(), base, *n)
                                     .ok_or_else(|| error("missing operands"))?;
+                                if TRACKED {
+                                    settled::discard(&mut self.state, start);
+                                }
                                 values.truncate(start);
                                 let args = args.clone();
                                 self.publish_output_caller(session, *name);
@@ -794,6 +1041,33 @@ impl Machine {
                                 continue 'turn;
                             }
                             let args = take(values, base, *n)?;
+                            if TRACKED && matches!(name.name(), "Plus" | "Times" | "Power") {
+                                self.calculation(session, *name, args, profile)?;
+                                continue 'turn;
+                            }
+                            if TRACKED {
+                                if name.is_system_name("Throw") && matches!(args.len(), 1 | 2) {
+                                    settled::transfer(&mut self.state, values.len());
+                                } else if name.is_system_name("Identity") && args.len() == 1 {
+                                    // The sole argument is the answer.
+                                } else if name.is_system_name("Association") {
+                                    settled::pack(
+                                        &mut self.state,
+                                        values.len(),
+                                        &args,
+                                        false,
+                                        false,
+                                    );
+                                } else {
+                                    settled::dispatch(
+                                        &mut self.state,
+                                        depth,
+                                        values.len(),
+                                        *name,
+                                        &args,
+                                    );
+                                }
+                            }
                             if !block.guards.current(session)
                                 && name.is_system_name("Print")
                                 && block.guards.needs_replan(session, name)
@@ -815,7 +1089,20 @@ impl Machine {
                             code.issue_cold(session, offset)?;
                             let args = take(values, base, *n)?;
                             let function = pop(values, base)?;
+                            let out = values.len();
+                            if TRACKED {
+                                settled::inline_arguments(
+                                    &mut self.state,
+                                    session,
+                                    out + 1,
+                                    &function,
+                                    &args,
+                                );
+                            }
                             self.apply_inline(session, function, args, profile)?;
+                            if TRACKED {
+                                self.bind_result(depth, out + 1, out);
+                            }
                             continue 'turn;
                         }
                         Op::PrepareArguments(source, end) => {
@@ -827,7 +1114,19 @@ impl Machine {
                             {
                                 let head = pop(values, base)?;
                                 let call = code.redirect_build(source, *end, head)?;
+                                if TRACKED {
+                                    settled::held(
+                                        &mut self.state,
+                                        depth,
+                                        code.last_pc,
+                                        source,
+                                        values.len(),
+                                    );
+                                }
                                 self.push_call_stage(session, call)?;
+                                if TRACKED {
+                                    self.settle_operands();
+                                }
                                 continue 'turn;
                             }
                             #[cfg(test)]
@@ -851,6 +1150,15 @@ impl Machine {
                             {
                                 profile.application_arguments(session, depth + 1);
                             }
+                            if TRACKED && prepared.is_some() {
+                                settled::prepare(
+                                    &mut self.state,
+                                    depth,
+                                    code.last_pc,
+                                    source,
+                                    values.len(),
+                                );
+                            }
                             break prepared;
                         }
                         Op::Input(n) => {
@@ -859,6 +1167,9 @@ impl Machine {
                                 poll_interrupt(session)?;
                             }
                             let args = guest::user_arguments(take(values, base, *n)?);
+                            if TRACKED {
+                                settled::discard(&mut self.state, values.len());
+                            }
                             let value = match admitted(session, "Input")? {
                                 Ok(_) => {
                                     if self.program.profile.is_some() {
@@ -882,6 +1193,9 @@ impl Machine {
                         Op::RuleAtKey(key) => {
                             code.issue_cold(session, offset)?;
                             let value = pop(values, base)?;
+                            if TRACKED {
+                                settled::child(&mut self.state, values.len(), 1);
+                            }
                             values.push(Expr::call(system_expr("Rule"), vec![key.clone(), value]));
                             continue 'turn;
                         }
@@ -895,7 +1209,23 @@ impl Machine {
                             code.issue_cold(session, offset)?;
                             let head = pop(values, base)?;
                             if let Some(expr) = code.resolve_build(session, block, *end, head)? {
+                                if TRACKED {
+                                    if let Some(Instruction::Guest(Op::FinishCall(source))) =
+                                        block.get(end + 1)
+                                    {
+                                        settled::held(
+                                            &mut self.state,
+                                            depth,
+                                            code.last_pc,
+                                            source,
+                                            values.len(),
+                                        );
+                                    }
+                                }
                                 self.push_call_stage(session, expr)?;
+                                if TRACKED {
+                                    self.settle_operands();
+                                }
                             }
                             continue 'turn;
                         }
@@ -903,6 +1233,10 @@ impl Machine {
                             use crate::runtime::CallArgumentMode;
                             code.issue_cold(session, offset)?;
                             let args = take(values, base, slots.len())?;
+                            let out = values.len();
+                            if TRACKED {
+                                settled::build(&mut self.state, depth, out, *name, &args);
+                            }
                             if matches!(slots.as_slice(), [(CallArgumentMode::Hold, true)])
                                 && self.can_finish_held_atom(session, *name, *attrs, &args)
                             {
@@ -912,14 +1246,50 @@ impl Machine {
                                     session.build_arguments(*name, *attrs, args, slots)?;
                                 self.build(session, *name, *attrs, args, restore, profile)?;
                             }
+                            if TRACKED {
+                                if self.frames.len() == depth {
+                                    settled::select(&mut self.state, depth + 1, out);
+                                } else {
+                                    self.settle_operands();
+                                }
+                            }
                             continue 'turn;
                         }
                         Op::DispatchPrepared(name, splice, ordinary) => {
                             code.issue_cold(session, offset)?;
                             let args = take(values, base, splice.len())?;
+                            if TRACKED {
+                                settled::dispatch(
+                                    &mut self.state,
+                                    depth,
+                                    values.len(),
+                                    *name,
+                                    &args,
+                                );
+                            }
                             let args =
                                 guest::dispatch_arguments(session, *name, args, splice, *ordinary);
-                            self.dispatch_prepared(session, *name, args, active, profile)?;
+                            let sow = TRACKED && name.is_system_name("Sow");
+                            let name = *name;
+                            let harvest = if sow {
+                                self.before_sow(session, depth + 1)
+                            } else {
+                                None
+                            };
+                            self.dispatch_prepared(session, name, args, active, profile)?;
+                            if TRACKED && self.frames.len() == depth {
+                                if let Some(h) = harvest {
+                                    h.finish(
+                                        &mut self.state,
+                                        session,
+                                        depth + 1,
+                                        self.values.len() - 1,
+                                    );
+                                }
+                            }
+                            if TRACKED && self.frames.len() > depth {
+                                self.settle_scope(depth + 1);
+                            }
                             continue 'turn;
                         }
                     },
@@ -948,6 +1318,9 @@ impl Machine {
                         let value = code.locals.get(*slot).ok_or_else(|| {
                             operand_fault(session, offset, "unbound lexical slot")
                         })?;
+                        if TRACKED {
+                            settled::local(&mut self.state, depth, *slot, values.len());
+                        }
                         values.push(value.clone());
                     }
                     Instruction::LocalEval(slot) => {
@@ -962,7 +1335,13 @@ impl Machine {
                                 self.push_unstable_symbol(session, name)?;
                             }
                         } else {
+                            if TRACKED {
+                                settled::local(&mut self.state, depth, *slot, values.len());
+                            }
                             self.push_expression(session, local, false)?;
+                            if TRACKED {
+                                self.settle_operands();
+                            }
                         }
                         continue 'turn;
                     }
@@ -972,6 +1351,9 @@ impl Machine {
                             return Err(operand_fault(session, offset, "missing operand"));
                         }
                         values.pop();
+                        if TRACKED {
+                            settled::discard(&mut self.state, values.len());
+                        }
                     }
                     Instruction::Jump(dest) => {
                         code.issue();
@@ -994,6 +1376,9 @@ impl Machine {
                         match truthiness_symbol(condition) {
                             Some(truth) => {
                                 values.pop();
+                                if TRACKED {
+                                    settled::discard(&mut self.state, values.len());
+                                }
                                 if !truth {
                                     code.pc = branch.when_false;
                                 }
@@ -1011,6 +1396,9 @@ impl Machine {
                                 operand_start(values.len(), base, index + 1).ok_or_else(|| {
                                     operand_fault(session, offset, "missing operands")
                                 })?;
+                            if TRACKED {
+                                settled::discard(&mut self.state, start);
+                            }
                             values.truncate(start);
                             values.push(answer);
                             code.pc = *end;
@@ -1019,6 +1407,9 @@ impl Machine {
                     Instruction::List(name, n, splice) => {
                         code.issue_cold(session, offset)?;
                         let args = take(values, base, *n)?;
+                        if TRACKED {
+                            settled::pack(&mut self.state, values.len(), &args, true, *splice);
+                        }
                         let args = if *splice {
                             guest::list_arguments(args)
                         } else {
@@ -1039,6 +1430,9 @@ impl Machine {
                                 .get(name)
                                 .is_some_and(|d| !d.down_values.is_empty())
                         {
+                            if TRACKED {
+                                settled::to_scan(&mut self.state, depth + 1, values.len());
+                            }
                             self.scan_definitions(session, head, args)?;
                         } else {
                             values.push(Expr::call_with_shared_args(head, args));
@@ -1048,7 +1442,11 @@ impl Machine {
                     Instruction::Plus(name, n) => {
                         code.issue_cold(session, offset)?;
                         let args = take(values, base, *n)?;
-                        self.eager_primitive(session, *name, args, profile)?;
+                        if TRACKED {
+                            self.calculation(session, *name, args, profile)?;
+                        } else {
+                            self.eager_primitive(session, *name, args, profile)?;
+                        }
                         continue 'turn;
                     }
                     Instruction::Define(id) => {
@@ -1064,7 +1462,11 @@ impl Machine {
                         code.issue_cold(session, offset)?;
                         let name = *name;
                         let arg = pop(values, base)?;
+                        let out = values.len();
                         self.call_unary(session, name, arg, profile)?;
+                        if TRACKED {
+                            self.bind_result(depth, out, out);
+                        }
                         continue 'turn;
                     }
                     Instruction::Each(mode, body, path) => {
@@ -1075,7 +1477,17 @@ impl Machine {
                             .as_ref()
                             .and_then(|p| p.guard_arity(code.block, code.last_pc))
                             .map(|arity| (profile.turn(depth), arity));
-                        break code.each(session, *mode, *body, path, values, admitted)?;
+                        let result = code.each(session, *mode, *body, path, values, admitted)?;
+                        if TRACKED {
+                            settled::begin_each(
+                                &mut self.state,
+                                depth + 1,
+                                values.len(),
+                                code.last_pc,
+                                result.is_some(),
+                            );
+                        }
+                        break result;
                     }
                     Instruction::InputString(n) => {
                         code.issue_cold(session, offset)?;
@@ -1085,6 +1497,9 @@ impl Machine {
                             poll_interrupt(session)?;
                         }
                         let args = guest::user_arguments(take(values, base, *n)?);
+                        if TRACKED {
+                            settled::discard(&mut self.state, values.len());
+                        }
                         let profiled = self.program.profile.is_some();
                         let value = self.with_input(session, |s| {
                             let name = Symbol::system("InputString");
@@ -1124,6 +1539,9 @@ impl Machine {
                             Err(denied) => {
                                 if name.is_system_name("If") {
                                     pop(values, base)?;
+                                    if TRACKED {
+                                        settled::discard(&mut self.state, values.len());
+                                    }
                                 }
                                 values.push(denied);
                                 code.pc = *end;
@@ -1145,6 +1563,9 @@ impl Machine {
                         let Expr::Call { head, args } = &source else {
                             return Err(error("invalid held conditional"));
                         };
+                        if TRACKED {
+                            settled::child(&mut self.state, values.len(), *index);
+                        }
                         if args[*index] == condition {
                             values.push(source);
                         } else {
@@ -1156,14 +1577,23 @@ impl Machine {
                                 code.pc += 1; // the residual's next pass has its own trace
                             }
                             self.push_expression(session, residual, true)?;
+                            if TRACKED {
+                                self.settle_operands();
+                            }
                         }
                         continue 'turn;
                     }
                     Instruction::EvaluateHeld(held, top) => {
                         code.issue_cold(session, offset)?;
                         let expr = held.instantiate(&code.locals);
+                        if TRACKED {
+                            settled::held(&mut self.state, depth, code.last_pc, held, values.len());
+                        }
                         let top = *top;
                         self.push_expression(session, expr, top)?;
+                        if TRACKED {
+                            self.settle_operands();
+                        }
                         continue 'turn;
                     }
                     Instruction::InvalidConditional(name, held) => {
@@ -1175,6 +1605,9 @@ impl Machine {
                         let mut args = args.to_vec();
                         if name.is_system_name("If") && !args.is_empty() {
                             args[0] = pop(values, base)?;
+                            if TRACKED {
+                                settled::child(&mut self.state, values.len(), 0);
+                            }
                         }
                         // These arities only publish the canonical diagnostic. The
                         // native handler never visits a held operand on this path.
@@ -1187,6 +1620,9 @@ impl Machine {
                                 code.pc += 1;
                             }
                             self.push_expression(session, value, true)?;
+                            if TRACKED {
+                                self.settle_operands();
+                            }
                         } else {
                             values.push(value);
                         }
@@ -1195,12 +1631,18 @@ impl Machine {
                     Instruction::LogicResult(logic, count) => {
                         code.issue_cold(session, offset)?;
                         let operands = take(values, base, *count)?;
+                        if TRACKED {
+                            settled::logical(&mut self.state, values.len(), &operands, *logic);
+                        }
                         values.push(logic.finish(operands));
                         continue 'turn;
                     }
                     Instruction::Total(count) => {
                         code.issue_cold(session, offset)?;
                         let args = take(values, base, *count)?;
+                        if TRACKED {
+                            settled::discard(&mut self.state, values.len());
+                        }
                         if let Err(denied) = admitted(session, "Total")? {
                             values.push(denied);
                         } else {
@@ -1298,6 +1740,11 @@ impl Machine {
             }
         }
         self.finish_levels(session)?;
-        pop(&mut self.values, 0)
+        if TRACKED {
+            if let Some(state) = self.state.as_mut() {
+                state.settled = None;
+            }
+        }
+        pop(&mut self.values, 0).map(Break)
     }
 }

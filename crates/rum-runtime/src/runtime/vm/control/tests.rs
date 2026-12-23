@@ -90,24 +90,25 @@ fn ordinary_completion_keeps_only_the_stored_list_proof_and_reissues_unstable_an
             let before = s.lower_text(source).unwrap();
             assert!(!s.call_stability_cache.contains_key(&key));
             if borrowed {
-                m.finish_call(
+                m.finish_call::<false>(
                     &mut s,
                     CallComparison::compare(&before, &list),
                     list.clone(),
                 )
                 .unwrap();
             } else {
-                m.finish_call(&mut s, &before, list.clone()).unwrap();
+                m.finish_call::<false>(&mut s, &before, list.clone())
+                    .unwrap();
             }
             assert_eq!(m.values.pop().as_ref(), Some(&list));
         }
         assert!(s.call_stability_cache[&key].stable);
         let symbol = Expr::symbol("later");
         if borrowed {
-            m.finish_call(&mut s, CallComparison::compare(&list, &symbol), symbol)
+            m.finish_call::<false>(&mut s, CallComparison::compare(&list, &symbol), symbol)
                 .unwrap();
         } else {
-            m.finish_call(&mut s, &list, symbol).unwrap();
+            m.finish_call::<false>(&mut s, &list, symbol).unwrap();
         }
         assert!(matches!(m.frames.last(), Some(Frame::Code(code)) if code.passes == 2));
         assert_eq!(m.run_until_input(&mut s).unwrap(), Expr::small_integer(8));
@@ -240,10 +241,63 @@ fn template_comparison_preserves_set_proof_and_reissues_unstable_results() {
     let key = CallStabilityCacheKey::new(head, args);
     assert!(!s.call_stability_cache.contains_key(&key));
     let mut m = Machine::default();
-    m.finish_call(&mut s, changed, list.clone()).unwrap();
+    m.finish_call::<false>(&mut s, changed, list.clone())
+        .unwrap();
     assert_eq!(m.values.pop(), Some(list));
     assert!(s.call_stability_cache[&key].stable);
-    m.finish_call(&mut s, reissue, symbol).unwrap();
+    m.finish_call::<false>(&mut s, reissue, symbol).unwrap();
     assert!(matches!(m.frames.last(), Some(Frame::Code(code)) if code.passes == 2));
     assert_eq!(m.run_until_input(&mut s).unwrap(), Expr::small_integer(8));
+}
+
+#[test]
+fn settled_selection_charges_changed_pass_without_publishing_stability() {
+    use crate::runtime::vm::{bytecode::Instruction, guest::Op, machine::settled};
+    let _entry = NativeStackEntry::enter();
+    for trace in [false, true] {
+        for limit in [1, 2] {
+            let mut s = Session::new();
+            s.enable_tracing(trace);
+            s.set_evaluation_pass_limit(limit);
+            let before = s.lower_text("Quiet[Part[{1},3]]").unwrap();
+            let after = s.lower_text("Part[{1},3]").unwrap();
+            let mut m = Machine::new(&s, before.clone()).unwrap();
+            let Some(Frame::Code(code)) = m.frames.last_mut() else {
+                panic!()
+            };
+            let block = &m.program.blocks[code.block];
+            assert!(matches!(
+                block.last(),
+                Some(Instruction::Guest(Op::FinishCall(_)))
+            ));
+            code.pc = block.len() - 1;
+            code.passes = 1;
+            settled::record(&mut m.state, &s, 1, 0, &after);
+            m.values.push(after.clone());
+            let result = m.run_until_input(&mut s);
+            if limit == 1 {
+                assert!(matches!(
+                    result,
+                    Err(EvalError::EvaluationPassLimitExceeded { limit: 1 })
+                ));
+            } else {
+                assert_eq!(result.unwrap(), after);
+                assert!(s.messages.is_empty());
+            }
+            let Expr::Call { head, args } = &after else {
+                panic!()
+            };
+            assert!(
+                !s.call_stability_cache
+                    .get(&CallStabilityCacheKey::new(head, args))
+                    .is_some_and(|v| v.stable)
+            );
+            let events = s.take_trace();
+            if trace {
+                assert_eq!(events, [TraceEvent::EvaluationPass { before, after }]);
+            } else {
+                assert!(events.is_empty());
+            }
+        }
+    }
 }

@@ -243,6 +243,10 @@ impl Logic {
         }
     }
 
+    pub(super) fn residual_shape(self) -> (Symbol, bool) {
+        (self.head, self.negate)
+    }
+
     pub fn short_circuit(self, operand: &Expr) -> Option<Expr> {
         (truthiness_symbol(operand) == Some(self.stop)).then(|| boolean(self.stop ^ self.negate))
     }

@@ -60,9 +60,15 @@ pub(super) fn cursor_answer(
 #[derive(rum_derive::FrameRootTrace)]
 enum Phase {
     Start(Symbol, SharedArgs),
-    Cursor(Box<dyn Cursor>, bool),
+    Cursor(CursorSlot, bool),
+    FirstStart(Symbol, SharedArgs),
+    FirstCursor(CursorSlot, bool),
     Tail,
 }
+
+// Both callback routes use the same owned cursor slot and reply check.
+#[derive(rum_derive::FrameRootTrace)]
+struct CursorSlot(Box<dyn Cursor>);
 
 #[derive(rum_derive::FrameRootTrace)]
 pub(in crate::runtime) struct LibraryCall {
@@ -82,12 +88,32 @@ impl LibraryCall {
         }
     }
 
+    pub(in crate::runtime::vm) fn first(name: Symbol, args: SharedArgs, base: usize) -> Self {
+        Self {
+            base,
+            phase: Phase::FirstStart(name, args),
+            #[cfg(test)]
+            origin: name,
+        }
+    }
+
+    /// An ordinary cursor callback consumes its answer. Tail and First
+    /// have their own explicit delivery rules.
+    pub(in crate::runtime::vm) fn consumes_reply(&self) -> Option<usize> {
+        matches!(self.phase, Phase::Cursor(_, true)).then_some(self.base)
+    }
+
     pub(in crate::runtime::vm) fn advance(
         &mut self,
         s: &mut Session,
         values: &mut Vec<Expr>,
+        state: &mut Option<Box<super::super::machine::State>>,
+        depth: usize,
     ) -> std::result::Result<Step, EvalError> {
-        let waiting = matches!(self.phase, Phase::Cursor(_, true) | Phase::Tail);
+        let waiting = matches!(
+            self.phase,
+            Phase::Cursor(_, true) | Phase::FirstCursor(_, true) | Phase::Tail
+        );
         let answer = cursor_answer(values, self.base, waiting)?;
         let next = match std::mem::replace(&mut self.phase, Phase::Tail) {
             Phase::Start(name, args) => {
@@ -96,10 +122,17 @@ impl LibraryCall {
                 s.vm_issue_event(name, super::super::oracle::Event::DriverCallback)?;
                 start(s, name, args)?
             }
-            Phase::Cursor(c, _) => {
+            Phase::Cursor(CursorSlot(c), _) => {
                 #[cfg(test)]
                 s.vm_issue_event(self.origin, super::super::oracle::Event::DriverCallback)?;
                 c.advance(s, answer)?
+            }
+            Phase::FirstStart(name, args) => {
+                let start = driver(s, name).ok_or_else(|| error("missing stdlib cursor driver"))?;
+                return self.advance_first(s, state, depth, |s| start(s, name, args));
+            }
+            Phase::FirstCursor(CursorSlot(c), _) => {
+                return self.advance_first(s, state, depth, |s| c.advance(s, answer));
             }
             Phase::Tail => {
                 return answer
@@ -107,23 +140,52 @@ impl LibraryCall {
                     .ok_or_else(|| error("missing library cursor return"));
             }
         };
-        Ok(match next {
+        Ok(self.receive(next, Phase::Cursor))
+    }
+
+    #[inline(never)]
+    fn advance_first(
+        &mut self,
+        s: &mut Session,
+        state: &mut Option<Box<super::super::machine::State>>,
+        depth: usize,
+        advance: impl FnOnce(&mut Session) -> Result,
+    ) -> std::result::Result<Step, EvalError> {
+        #[cfg(test)]
+        s.vm_issue_event(self.origin, super::super::oracle::Event::DriverCallback)?;
+        use super::super::machine::settled;
+        let (result, source) = s.selection_result(advance);
+        let next = result?;
+        if state.is_some() {
+            settled::first_step(state, depth, self.base, source, &next);
+        }
+        if source == settled::Selection::Failed {
+            if let Next::Done(value) = &next {
+                settled::record(state, s, depth, self.base, value);
+            }
+        }
+        Ok(self.receive(next, Phase::FirstCursor))
+    }
+
+    fn receive(&mut self, next: Next, cursor: impl FnOnce(CursorSlot, bool) -> Phase) -> Step {
+        match next {
             Next::Done(value) => Step::Return(value),
             Next::Tail(call) => Step::Evaluate(call),
             Next::Run(c) => {
-                self.phase = Phase::Cursor(c, false);
+                self.phase = cursor(CursorSlot(c), false);
                 Step::Continue
             }
             Next::Call(call, c) => {
-                self.phase = Phase::Cursor(c, true);
+                self.phase = cursor(CursorSlot(c), true);
                 Step::Evaluate(call)
             }
-        })
+        }
     }
 
     pub(in crate::runtime::vm) fn visit_capacity(&self, v: &mut dyn FrameRootVisitor) {
         v.visit_vm_capacity(1, size_of::<Self>());
-        if let Phase::Cursor(c, _) = &self.phase {
+        if let Phase::Cursor(CursorSlot(c), _) | Phase::FirstCursor(CursorSlot(c), _) = &self.phase
+        {
             visit(c.as_ref(), v);
         }
     }

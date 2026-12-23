@@ -16,6 +16,49 @@ use selectors::{
     select_positioned_parts_for_span,
 };
 
+/// The result positions of one incoming child, before descending to the
+/// next selector. A scalar consumes one level. Group selectors rebuild it
+/// and may repeat the same input at multiple distinct output positions.
+pub(in crate::runtime) enum PartProjection {
+    Scalar,
+    Group(Vec<usize>),
+}
+
+pub(in crate::runtime) fn part_projection(
+    target: &Expr,
+    selector: &Expr,
+    component: isize,
+) -> Option<PartProjection> {
+    let matches = |spec: &PartSelector| match spec {
+        PartSelector::Single(AtomicPartSpec::Index(i)) => {
+            exact_part_component(target, *i) == Some(component)
+        }
+        PartSelector::Key(key) => association_position_and_value_by_key(target, key)
+            .is_some_and(|(index, _)| index == component),
+        _ => false,
+    };
+    let selectors = parse_part_selectors_for_part(std::slice::from_ref(selector))?;
+    match selectors.first()? {
+        PartSelector::Single(AtomicPartSpec::All) if component > 0 => {
+            Some(PartProjection::Group(vec![component as usize - 1]))
+        }
+        PartSelector::Single(AtomicPartSpec::Span(span)) => {
+            let parts = select_positioned_parts_for_span(target, *span)?;
+            let index = parts.iter().position(|(i, _)| *i == component)?;
+            Some(PartProjection::Group(vec![index]))
+        }
+        PartSelector::Multi(specs) => {
+            let slots: Vec<_> = specs
+                .iter()
+                .enumerate()
+                .filter_map(|(i, spec)| matches(spec).then_some(i))
+                .collect();
+            (!slots.is_empty()).then_some(PartProjection::Group(slots))
+        }
+        spec => matches(spec).then_some(PartProjection::Scalar),
+    }
+}
+
 pub fn exact_position_paths_from_expr(expr: &Expr, spec_expr: &Expr) -> Option<Vec<Vec<isize>>> {
     exact_paths::exact_position_paths_from_expr(expr, spec_expr)
 }

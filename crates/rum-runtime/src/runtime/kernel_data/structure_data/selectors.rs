@@ -102,12 +102,13 @@ impl Session {
         args: &SharedArgs,
     ) -> Result<Expr, EvalError> {
         if args.is_empty() {
-            return Ok(self.invalid_call_with_message(
+            let invalid = self.invalid_call_with_message(
                 "Part",
                 args,
                 "argm",
                 "Part called with 0 arguments; 1 or more arguments are expected.",
-            ));
+            );
+            return Ok(self.failed_selection(invalid));
         }
 
         if let [
@@ -152,7 +153,7 @@ impl Session {
                     );
                 }
             }
-            return Ok(Expr::call(head.clone(), args.to_vec()));
+            return Ok(self.failed_selection(Expr::call(head.clone(), args.to_vec())));
         };
         if selectors.iter().any(selector_mixes_key_and_non_key)
             && self.association_entry_cursor(&args[0]).is_some()
@@ -162,7 +163,7 @@ impl Session {
                 "pmix",
                 "Integer and Key specifications cannot be mixed in the same part specification.",
             );
-            return Ok(Expr::call(head.clone(), args.to_vec()));
+            return Ok(self.failed_selection(Expr::call(head.clone(), args.to_vec())));
         }
 
         let original = Expr::call(head.clone(), args.to_vec());
@@ -170,7 +171,7 @@ impl Session {
             if let Some(failure) = diagnose_part_selection_failure(self, &args[0], &selectors) {
                 self.push_part_selection_failure("Part", failure, &original);
             }
-            return Ok(original);
+            return Ok(self.failed_selection(original));
         };
 
         Ok(value)

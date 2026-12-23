@@ -254,13 +254,13 @@ impl Sow {
             self.pattern += 1;
         }
         while let Some(scope) = s.reap_scopes.get(self.scope) {
-            if let Some(p) = scope.patterns.get(self.pattern).cloned() {
-                if self.trivial_blank && trivial_blank(&p) {
+            if let Some(p) = scope.patterns.get(self.pattern) {
+                if self.trivial_blank && trivial_blank(p) {
                     self.matched.push((self.scope, self.pattern));
                     self.pattern += 1;
                     continue;
                 }
-                let (test, _) = pattern(s, &p, &self.tag)?;
+                let (test, _) = pattern(s, &p.clone(), &self.tag)?;
                 return Ok(Next::Eval(test, Phase::Sow(Box::new(self))));
             }
             self.scope += 1;

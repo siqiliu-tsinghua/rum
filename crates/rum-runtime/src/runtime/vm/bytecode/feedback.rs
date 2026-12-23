@@ -45,6 +45,8 @@ impl Compiler<'_, '_> {
         Ok(())
     }
 
+    // A nested direct build must reach held_child without a frame here.
+    #[inline(always)]
     fn active_operand(
         &mut self,
         attrs: AttributeSet,
@@ -60,6 +62,20 @@ impl Compiler<'_, '_> {
         } else {
             self.argument(expr, i)
         }
+    }
+
+    fn finish_call(&mut self, expr: &Expr) {
+        self.code.push(Instruction::Guest(Op::FinishCall(Held::new(
+            expr,
+            self.locals,
+        ))));
+    }
+
+    fn literal_operand(&mut self, expr: &Expr) {
+        self.code.push(Instruction::Guest(Op::Literal(Held::new(
+            expr,
+            self.locals,
+        ))));
     }
 
     /// A scalar ownvalue has no attributes, definitions or handler. No stage
@@ -80,20 +96,14 @@ impl Compiler<'_, '_> {
                 } else {
                     raw
                 };
-                self.code.push(Instruction::Guest(Op::Literal(Held::new(
-                    value,
-                    self.locals,
-                ))));
+                self.literal_operand(value);
             } else {
                 self.argument(raw, i)?;
             }
         }
         self.record_range(start, super::super::profile::Site::Arguments);
         self.code.push(Instruction::Guest(Op::Apply(args.len())));
-        self.code.push(Instruction::Guest(Op::FinishCall(Held::new(
-            expr,
-            self.locals,
-        ))));
+        self.finish_call(expr);
         Ok(())
     }
 
@@ -120,8 +130,7 @@ impl Compiler<'_, '_> {
             } else {
                 // Keep the original wrapper until we know whether a Sequence
                 // spliced, or lookup/dispatch consumed the unwrapped argument.
-                self.code
-                    .push(Instruction::Guest(Op::Literal(Held::new(raw, self.locals))));
+                self.literal_operand(raw);
             }
             slots.push((plan.mode, plan.allow_sequence_splice));
         }
@@ -133,10 +142,7 @@ impl Compiler<'_, '_> {
         self.code
             .push(Instruction::Guest(Op::Build(name, attrs, slots)));
         self.record_range(resolve, super::super::profile::Site::Dispatch);
-        self.code.push(Instruction::Guest(Op::FinishCall(Held::new(
-            expr,
-            self.locals,
-        ))));
+        self.finish_call(expr);
         Ok(())
     }
 
@@ -197,6 +203,9 @@ impl Compiler<'_, '_> {
         args: &[Expr],
     ) -> Result<bool, EvalError> {
         let n = name.name();
+        if matches!(n, "Part" | "First") {
+            self.program.may_select = true;
+        }
         let opcode = route.and_then(|d| d.opcode).unwrap_or("");
         if route.is_some_and(|d| d.build)
             || route.is_none() && {

@@ -40,17 +40,6 @@ impl Binding {
             }
         }
     }
-
-    fn rebind_clean(&mut self, s: &mut Session, symbol: Symbol, value: Expr) -> bool {
-        match self {
-            Self::Dynamic(bound, depth)
-                if *bound == symbol && s.dynamic_scope_symbol_state_is_clean(&symbol) =>
-            {
-                s.replace_dynamic_own_value_binding(symbol, *depth, value)
-            }
-            _ => false,
-        }
-    }
 }
 
 #[derive(FrameRootTrace)]
@@ -163,6 +152,17 @@ impl Iteration {
         self.name
     }
 
+    /// Position of this reply in Table's list or in the call built
+    /// for the final Sum/Product pass. Do never retains a body result.
+    pub(in crate::runtime) fn collected_position(&self) -> Option<usize> {
+        match &self.pending {
+            Pending::Body { collected, .. } if !self.name.is_system_name("Do") => {
+                Some(collected.len())
+            }
+            _ => None,
+        }
+    }
+
     pub(in crate::runtime) fn awaiting_body(&self) -> bool {
         matches!(self.pending, Pending::Body { .. })
     }
@@ -262,10 +262,6 @@ impl Iteration {
             && child == body
     }
 
-    pub(in crate::runtime) fn rearm_named(&mut self, s: &mut Session, child: &Expr) -> bool {
-        self.named_trip_due(child) && self.rearm_known_named(s)
-    }
-
     fn stored_symbol_body(&self, symbol: Symbol) -> bool {
         matches!(
             &self.pending,
@@ -323,93 +319,37 @@ impl Iteration {
         *iterator != symbol && *next < values.len() && self.stored_symbol_body(symbol)
     }
 
-    pub(in crate::runtime) fn rearm_symbol_named(
-        &mut self,
-        s: &mut Session,
-        symbol: Symbol,
-    ) -> bool {
-        if !self.named_symbol_trip_due(symbol) {
-            return false;
-        }
-        let (iterator, value) = {
-            let Pending::Body {
-                spec:
-                    DoSpec::Iterator {
-                        symbol: iterator,
-                        values,
-                    },
-                next,
-                ..
-            } = &self.pending
-            else {
-                return false;
-            };
-            let Some(value) = values.get(*next).cloned() else {
-                return false;
-            };
-            (*iterator, value)
-        };
-        if let Some(binding) = self.binding.as_mut() {
-            if binding.rebind_clean(s, iterator, value) {
-                if let Pending::Body { next, .. } = &mut self.pending {
-                    *next += 1;
-                }
-                return true;
-            }
-        }
-        self.rearm_known_named(s)
-    }
-
     /// A clean dynamic binding is updated in place; otherwise leave the
     /// delivered trip's binding and enter the next one. A failed check must
     /// not mutate the session or consume an iterator value.
     pub(in crate::runtime) fn rearm_known_named(&mut self, s: &mut Session) -> bool {
-        let (symbol, next, depth) = {
-            let Pending::Body { next, spec, .. } = &self.pending else {
-                return false;
-            };
-            let DoSpec::Iterator { symbol, values } = spec else {
-                return false;
-            };
-            if values.get(*next).is_none() {
-                return false;
-            }
-            let symbol = *symbol;
-            let depth = match &self.binding {
-                Some(Binding::Dynamic(bound, depth)) if *bound == symbol => Some(*depth),
-                _ => None,
-            };
-            (symbol, *next, depth)
-        };
-        let clean_depth = depth.filter(|_| s.dynamic_scope_symbol_state_is_clean(&symbol));
-        let pending_value = |pending: &Pending, index: usize| match pending {
-            Pending::Body {
-                spec: DoSpec::Iterator { values, .. },
-                ..
-            } => values.get(index).cloned(),
-            _ => None,
-        };
-        if let Some(depth) = clean_depth {
-            if let Some(value) = pending_value(&self.pending, next) {
-                if s.replace_dynamic_own_value_binding(symbol, depth, value) {
-                    if let Pending::Body { next: slot, .. } = &mut self.pending {
-                        *slot = next + 1;
-                    }
-                    return true;
-                }
-            }
-        }
-        let Some(value) = pending_value(&self.pending, next) else {
+        let Pending::Body {
+            spec: DoSpec::Iterator { symbol, values },
+            next,
+            ..
+        } = &mut self.pending
+        else {
             return false;
         };
+        let Some(value) = values.get(*next) else {
+            return false;
+        };
+        if let Some(Binding::Dynamic(bound, depth)) = &self.binding {
+            if *bound == *symbol
+                && s.dynamic_scope_symbol_state_is_clean(symbol)
+                && s.replace_dynamic_own_value_binding(*symbol, *depth, value.clone())
+            {
+                *next += 1;
+                return true;
+            }
+        }
         let Some(binding) = self.binding.take() else {
             return false;
         };
+        let value = value.clone();
         binding.leave(s);
-        self.binding = Some(Binding::enter(s, symbol, value));
-        if let Pending::Body { next: slot, .. } = &mut self.pending {
-            *slot = next + 1;
-        }
+        self.binding = Some(Binding::enter(s, *symbol, value));
+        *next += 1;
         true
     }
 

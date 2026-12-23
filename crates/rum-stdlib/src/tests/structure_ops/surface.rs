@@ -38,6 +38,7 @@ fn first_last_rest_and_most_emit_expected_messages_for_invalid_inputs() {
 
     let outcome = session.eval_text("First[f[]]").unwrap();
     assert_eq!(outcome.value.to_string(), "First[f[]]");
+    assert_eq!(outcome.messages.len(), 1);
     assert!(
         outcome
             .messages
@@ -56,6 +57,7 @@ fn first_last_rest_and_most_emit_expected_messages_for_invalid_inputs() {
 
     let outcome = session.eval_text("First[5]").unwrap();
     assert_eq!(outcome.value.to_string(), "First[5]");
+    assert_eq!(outcome.messages.len(), 1);
     assert!(
         outcome
             .messages

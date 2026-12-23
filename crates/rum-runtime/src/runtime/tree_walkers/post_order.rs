@@ -275,6 +275,34 @@ impl PostOrderPathTraversal {
         None
     }
 
+    /// Inside-out argument positions of a visited node. A head is None.
+    /// For an association the public path uses Key, but its value is the
+    /// second argument of a rule. All siblings are scheduled in reverse,
+    /// contiguously, before descending into any child.
+    pub(in crate::runtime) fn argument_path(
+        &self,
+        mut path: Option<usize>,
+    ) -> Option<Vec<Option<usize>>> {
+        let mut positions = Vec::new();
+        while let Some(i) = path {
+            let entry = self.paths.get(i)?;
+            path = entry.parent;
+            if let Expr::Call { .. } = entry.component {
+                let index = self.paths[i + 1..]
+                    .iter()
+                    .take_while(|e| e.parent == path && matches!(e.component, Expr::Call { .. }))
+                    .count();
+                positions.extend([Some(1), Some(index)]);
+            } else {
+                let position =
+                    usize::try_from(crate::runtime::expr_as_exact_integer(&entry.component)?)
+                        .ok()?;
+                positions.push(position.checked_sub(1));
+            }
+        }
+        Some(positions)
+    }
+
     pub(in crate::runtime) fn position_expr(&self, mut path: Option<usize>) -> Expr {
         let mut components = Vec::new();
         while let Some(index) = path {

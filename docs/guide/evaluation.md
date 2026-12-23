@@ -230,6 +230,39 @@ fallback
 `Quiet` suppresses selected message output. If a message is quieted, `Check`
 does not treat it as a visible message for fallback selection.
 
+### Failed selections
+
+When `First` or `Part` cannot select a value, it can return a call as its
+result. That occurrence has already run. Returning it through a wrapper,
+putting it in a list, or copying an evaluated argument through a binding
+preserves the result and the messages of that execution. A single call can
+still produce several diagnostics. Suppressing or capturing those messages
+does not make the call run again.
+
+For example, `Check[Quiet[{1}[[3]]], fallback]` returns `Part[List[1], 3]`
+without a message. In `Quiet[Check[{1}[[3]], fallback]]`, the inner `Check`
+sees the message and selects `fallback` before the outer `Quiet` suppresses it.
+
+Other parts of the expression continue to evaluate. A change that affects
+the selection can give it a new result. Start with an unassigned `idx`.
+
+```text
+$ cargo run -q -p rum-cli -- --eval '{Quiet[{1}[[idx]]], idx = 1}'
+List[1, 1]
+```
+
+An assignment to an unrelated symbol leaves the failed selection alone.
+A later argument of the same call can also change an earlier operand.
+For example, with a fresh `idx`, `Part[{{1}}, idx, (idx = 1; 1)]` first
+reports `Part::pkspec1` for the unresolved index. The next pass uses the
+new value of `idx` and returns `1`. Enclosing this expression in `Quiet`
+suppresses that message and still returns `1`.
+
+Two explicit selections run independently, even when they are equal. A
+new call built by a rule, a newly forced delayed right-hand side, and each
+later read of a stored value start fresh evaluations. For example,
+`x = Quiet[{1}[[3]]]; x; x` issues two visible `Part::partw` messages.
+
 ## Limits As Values
 
 Several evaluator limits are converted into

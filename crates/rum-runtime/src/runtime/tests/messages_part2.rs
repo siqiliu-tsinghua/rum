@@ -332,3 +332,46 @@ fn quiet_suppresses_cycle_termination_messages_without_masking_value() {
     );
     assert!(session.take_messages().is_empty());
 }
+
+#[test]
+fn settled_selection_visibility_is_independent_of_handler_count() {
+    use crate::runtime::vm::oracle::events::{Event, Hooks};
+    use std::cell::Cell;
+    thread_local! { static HANDLERS: Cell<usize> = const { Cell::new(0) }; }
+    for trace in [false, true] {
+        for (source, calls, visible) in [
+            ("Part[{1},1+2]", 1, 1),
+            ("Quiet[{1}[[3]]]", 1, 0),
+            ("Quiet[{1}[[3]],Part::partd]", 1, 1),
+            ("Off[Part::partw];{Part[{1},3]}", 1, 0),
+            ("{Quiet[{1}[[3]]],{1}[[3]]}", 2, 1),
+            ("x={1}[[3]];5", 1, 1),
+            ("x=Quiet[{1}[[3]]];x;x;5", 3, 2),
+        ] {
+            let mut s = session_with_test_control_builtins();
+            s.enable_tracing(trace);
+            HANDLERS.take();
+            let done = s
+                .with_vm_events(
+                    rum_core::Symbol::system("Part"),
+                    Hooks {
+                        inspect: |_, _, event| {
+                            if matches!(event, Event::NativeHandler) {
+                                HANDLERS.set(HANDLERS.get() + 1);
+                            }
+                        },
+                        issue: None,
+                    },
+                    |s| s.eval_request(source),
+                )
+                .unwrap();
+            assert_eq!(HANDLERS.take(), calls, "{source} trace={trace}");
+            assert_eq!(done.messages.len(), visible, "{source} trace={trace}");
+            assert!(
+                done.messages
+                    .iter()
+                    .all(|m| m.symbol == "Part" && m.tag == "partw")
+            );
+        }
+    }
+}

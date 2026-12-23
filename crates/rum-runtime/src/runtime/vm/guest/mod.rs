@@ -682,6 +682,12 @@ impl Machine {
             profile.admitted(s, self.frames.len(), name, args.len(), true);
         }
         let value = match issue {
+            Some(Issue::First) => {
+                self.push_frame(Frame::Library(Box::new(
+                    super::reconstruct::library::LibraryCall::first(name, args, self.values.len()),
+                )));
+                return Ok(());
+            }
             Some(Issue::Library) => {
                 self.push_frame(Frame::Library(Box::new(
                     super::reconstruct::library::LibraryCall::new(name, args, self.values.len()),
@@ -820,7 +826,7 @@ impl Machine {
 
     // Specialize on the source, not a wrapper forwarding the owned result
     // through a second call for every ordinary completion.
-    pub(in crate::runtime::vm) fn finish_call<'a>(
+    pub(in crate::runtime::vm) fn finish_call<'a, const TRACKED: bool>(
         &mut self,
         s: &mut Session,
         source: impl Into<CallSource<'a>>,
@@ -858,7 +864,14 @@ impl Machine {
             if !hostable_call_is_stable(s, &result) && !Self::flat_scalar_data(s, &result) {
                 // The next pass is an evaluation root. In particular, a
                 // re-headed scalar user call must keep its own completion.
+                if TRACKED && self.settled_root(s, &result) {
+                    self.values.push(result);
+                    return Ok(());
+                }
                 self.push_expression(s, result, true)?;
+                if TRACKED {
+                    self.settle_operands();
+                }
                 if let Some(Frame::Code(code)) = self.frames.last_mut() {
                     code.passes = passes + 1;
                 }
@@ -1032,8 +1045,8 @@ impl Code {
         } else if self.pc < end && self.locals.is_empty() {
             // Only the actual resolved base can authorize the inline plan.
             // A changed base or SubValuesHoldAll selects live preparation.
-            if let Some(owner) = data_owner(head) {
-                if matches!(&source.expr, Expr::Call {head: raw, ..} if data_owner(raw) == Some(owner))
+            if let (Some(owner), Expr::Call { head: raw, .. }) = (data_owner(head), &source.expr) {
+                if data_owner(raw) == Some(owner)
                     && s.call_preparation_metadata(head).attributes().is_empty()
                 {
                     return Ok(None);

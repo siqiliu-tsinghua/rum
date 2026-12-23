@@ -80,6 +80,35 @@ Capability policy is checked at registered-builtin dispatch. This keeps policy
 enforcement effective for dynamically constructed calls and keeps protocol or
 source-text scanning out of the security boundary.
 
+### Settled selections within one evaluation
+
+A failed `First` or `Part` can complete with an ordinary residual. The native
+handler or the library cursor identifies this outcome within its invocation.
+[The VM](../crates/rum-runtime/src/runtime/vm/machine/settled/mod.rs) records
+the returning operand, relative child positions and relevant definition
+inputs only while such a result is live. The optional state belongs to the
+machine, including when parked. Definitions store only the value.
+
+On a changed pass the evaluator still observes the call result, charges the
+pass, visits other operands and tries applicable rules. A position forwarded
+through a binding or rebuilt container can reuse its completion if its inputs
+still agree. New syntax has its own evaluation. Held syntax still follows
+the enclosing attributes. Diagnostic selection, capture and suppression
+operate on the messages emitted by the original invocation. The independent
+span and `UpTo` policies still apply.
+
+A failed match in a selection operand can depend on a condition whose
+inputs are absent from the residual. The VM records the lookups issued
+by that condition. It preserves the inputs to a decision before a later
+arm or operand can change them and checks again when the candidate
+declines. A discarded effect can acquire a new definition later, but
+incrementing its own counter does not force a replay. Bindings local to
+the guard expire with their scope. These checks also distinguish an
+existing rejected definition from one installed by a later argument.
+A new active binding, a changed condition input or a call exposed by
+stripping `Unevaluated` can require the next pass.
+Checking a completion never evaluates a held arm or runs a guard.
+
 ## Matching, Replacement, And Traversal
 
 The compiled matcher supports the pattern forms documented in the reference,

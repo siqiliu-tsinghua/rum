@@ -461,7 +461,9 @@ fn baseline(source: &Source) {
     // fields shift the profile-plan anchor by four lines (145 -> 149).
     // 2026-12-18: PVM13's LocalEval instruction variant and comment shift
     // the anchor by two lines (149 -> 151).
-    for (file, line) in [("/vm/machine.rs", 24), ("/vm/bytecode.rs", 151)] {
+    // The settled module declaration shifts evaluate's interrupt poll by one line.
+    // The selector flag moves the profile plan in Program::compile by three lines.
+    for (file, line) in [("/vm/machine.rs", 25), ("/vm/bytecode.rs", 154)] {
         assert!(vm.rejected.iter().any(|r| r.site.file.ends_with(file)
             && r.site.start.0 == line
             && r.kind == Kind::RET002));
@@ -523,10 +525,11 @@ fn baseline(source: &Source) {
             && r.site.end == (191, 31)
             && r.kind == Kind::RET002
     ));
-    assert_eq!(options.rejected.len(), 2303);
+    // VM retirement and completion accessors add nine unresolved RET002 sites to both frontiers.
+    assert_eq!(options.rejected.len(), 2312);
     assert_eq!(
         kinds,
-        BTreeMap::from([(Kind::RET001, 19), (Kind::RET002, 2194), (Kind::RET003, 90)])
+        BTreeMap::from([(Kind::RET001, 19), (Kind::RET002, 2203), (Kind::RET003, 90)])
     );
     // 2026-12-12: the resident Replace domain and its checked turns add four
     // rejection rows under /runtime/vm/ (and two net in the VM frontier);
@@ -539,7 +542,7 @@ fn baseline(source: &Source) {
             .iter()
             .filter(|row| row.site.file.contains("/runtime/vm/"))
             .count(),
-        238
+        247
     );
     // C3b puts lexical restoration on the frame stack. Machine.scopes is gone.
     assert_eq!(
@@ -554,7 +557,7 @@ fn baseline(source: &Source) {
     // D1 follows vm_monitor_event through its former cfg boundary.
     // Its ten sites replace one rejected call. The root fixed-point call
     // also resolves. Three further method sites change rejection reason.
-    assert_eq!(vm.rejected.len(), 2303);
+    assert_eq!(vm.rejected.len(), 2312);
     assert_eq!(vm.resolved, options.resolved);
 
     // D2 retains the same four sites at the VM handoff.
@@ -683,11 +686,12 @@ fn vm_prepared_target_retention_edges_are_inventoried() {
     // prepared/literal.rs finish_call edge rejected (bodies stays 76, +1 RET002).
     // 2026-12-22: charging the stored item in incremental_append.rs adds two
     // RET002 sites, updated_args.last() and proof.update_arg(...).
-    assert_eq!(bodies, 76);
+    // Settled prepared returns add one body, 20 RET002 sites and one RET003.
+    assert_eq!(bodies, 77);
     assert_eq!(
         rejected,
         // Literal updates retain the resolved operation head through dispatch.
-        BTreeMap::from([(Kind::RET001, 9), (Kind::RET002, 1056), (Kind::RET003, 59)])
+        BTreeMap::from([(Kind::RET001, 9), (Kind::RET002, 1076), (Kind::RET003, 60)])
     );
 }
 
@@ -912,13 +916,17 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
     // mask_debugger_stops and restore_debugger_stops — and their rejected
     // sites plus the packed single-word trigger's CAS re-checks:
     // bodies 577 -> 581, +29 RET002 edges; RET001 and RET003 are unchanged.
-    assert_eq!(bodies, 581);
+    // The split VM turns and settled operands add 142 bodies, 16 RET001, 1846 RET002 and 50 RET003.
+    // VM changes add 14 bodies, 1 RET001 and 38 RET002, and remove 1 RET003.
+    // Two shared bytecode emitters remove six duplicate RET002 sites.
+    // Returning the operand interval adds one length read in argument_range.
+    assert_eq!(bodies, 739);
     assert_eq!(
         rejected,
         BTreeMap::from([
-            (Kind::RET001, 30),
-            (Kind::RET002, 6051),
-            (Kind::RET003, 198)
+            (Kind::RET001, 47),
+            (Kind::RET002, 7930),
+            (Kind::RET003, 247)
         ])
     );
 }
@@ -1073,10 +1081,16 @@ fn vm_reconstruction_and_comparison_retention_edges_are_inventoried() {
     // (RET002 +65, RET003 +2). Plan::Linear replaces a Vec constructor
     // (RET001 -1). The rewrite step, capacity walk and vm_replace_depth
     // counter contribute +10, -6 and +3 RET002 respectively.
-    assert_eq!(bodies, 268);
+    // Selection cursors and binding positions add 17 bodies, 2 RET001, 191 RET002 and 9 RET003.
+    // Building the optional pattern list in one pass adds two RET002 and removes one RET003.
+    assert_eq!(bodies, 285);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 46), (Kind::RET002, 3506), (Kind::RET003, 93)])
+        BTreeMap::from([
+            (Kind::RET001, 48),
+            (Kind::RET002, 3699),
+            (Kind::RET003, 101)
+        ])
     );
     // The inherent-method census stops at trait dispatch. Discover the
     // implementations that a saved cursor and its ordered batch plan can call.
@@ -1257,10 +1271,14 @@ fn vm_loop_and_lazy_retention_edges_are_inventoried() {
     // 2026-12-19: PVM19 adds literal comparison completion in
     // vm/guest/arithmetic.rs and logic/comparison.rs: bodies 180 -> 181,
     // +9 RET002 and +1 RET003 edges; RET001 stays 22.
+    // Iteration positions and lazy selection add three bodies. RET002 drops by two and RET003 gains one.
+    // Shared iterator reentry removes three helpers. The loop and compiler edits remove 15 RET002 overall.
+    // The operand interval removes an addition and moves one length read.
+    // Explicit error propagation in argument removes one implicit Try site.
     assert_eq!(bodies, 181);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET001, 22), (Kind::RET002, 1655), (Kind::RET003, 66)])
+        BTreeMap::from([(Kind::RET001, 22), (Kind::RET002, 1636), (Kind::RET003, 67)])
     );
 }
 
@@ -1322,9 +1340,11 @@ fn vm_package_and_retirement_edges_are_inventoried() {
     // the frame-bound and literal stability fast paths net -2 RET002.
     // 2026-12-17: PVM11's release_block template return and template capacity
     // walk add +5 rejected RET002 edges; bodies stays 63.
+    // Retiring completed operands and frame positions adds four RET002 sites.
+    // Swapping a borrowed module block back into its slot removes one RET002.
     assert_eq!(bodies, 63);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET002, 492), (Kind::RET003, 9)])
+        BTreeMap::from([(Kind::RET002, 495), (Kind::RET003, 9)])
     );
 }

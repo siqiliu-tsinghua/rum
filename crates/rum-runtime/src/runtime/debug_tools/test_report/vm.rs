@@ -144,6 +144,13 @@ impl Report {
 }
 
 impl ReportPhase {
+    pub(in crate::runtime) fn input_index(&self) -> Option<usize> {
+        match self {
+            Self::Input(report, ..) => Some(report.rendered.len()),
+            _ => None,
+        }
+    }
+
     pub(in crate::runtime) fn mark(&self) -> Option<OutputMark> {
         if let Self::Input(_, _, _, _, mark) = self {
             Some(*mark)

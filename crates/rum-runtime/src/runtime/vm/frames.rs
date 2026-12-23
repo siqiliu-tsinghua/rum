@@ -39,9 +39,49 @@ pub(in crate::runtime) struct Code {
     pub(super) base: usize,
     pub(super) locals: Vec<Expr>,
     pub(super) trace_source: Option<Box<Expr>>,
-    /// Number of tracked sources outside this block, computed on its first
-    /// traced turn. Those callers cannot advance until the block returns.
-    pub(super) trace_prefix: Option<usize>,
+    /// Callers cannot advance until this block returns. Only a traced turn
+    /// or a guard in a program with selectors computes either observation.
+    pub(super) callers: CallerPrefix,
+}
+
+/// Share the existing trace prefix slot. Neither observation includes
+/// this block's own PC, which can move on to a different operand.
+#[derive(Clone, Copy, rum_derive::FrameRootTrace)]
+pub(super) enum CallerPrefix {
+    Unobserved,
+    Clear,
+    Selecting,
+    Traced(usize),
+    TracedClear(usize),
+    TracedSelecting(usize),
+}
+
+impl CallerPrefix {
+    pub(super) fn new(depth: Option<usize>, selector: Option<bool>) -> Self {
+        match (depth, selector) {
+            (None, None) => Self::Unobserved,
+            (None, Some(false)) => Self::Clear,
+            (None, Some(true)) => Self::Selecting,
+            (Some(n), None) => Self::Traced(n),
+            (Some(n), Some(false)) => Self::TracedClear(n),
+            (Some(n), Some(true)) => Self::TracedSelecting(n),
+        }
+    }
+
+    pub(super) fn depth(self) -> Option<usize> {
+        match self {
+            Self::Traced(n) | Self::TracedClear(n) | Self::TracedSelecting(n) => Some(n),
+            _ => None,
+        }
+    }
+
+    pub(super) fn selector(self) -> Option<bool> {
+        match self {
+            Self::Unobserved | Self::Traced(_) => None,
+            Self::Clear | Self::TracedClear(_) => Some(false),
+            Self::Selecting | Self::TracedSelecting(_) => Some(true),
+        }
+    }
 }
 
 impl Code {
@@ -99,7 +139,7 @@ impl Code {
             base,
             locals,
             trace_source: trace_source.map(Box::new),
-            trace_prefix: None,
+            callers: CallerPrefix::Unobserved,
         }
     }
 }
@@ -127,6 +167,11 @@ pub(in crate::runtime) struct Each {
 }
 
 impl Each {
+    /// Input element and output positions after the most recent advance.
+    pub(super) fn positions(&self) -> (Traversal, usize, usize, bool) {
+        (self.mode, self.base, self.next, self.applied)
+    }
+
     pub(super) fn new(
         mode: Traversal,
         body: usize,

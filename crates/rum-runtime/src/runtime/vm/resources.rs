@@ -97,6 +97,9 @@ impl Machine {
         if let Some(state) = &self.state {
             visitor.visit_vm_capacity(1, size_of_val(state.as_ref()));
             vector(&state.returns, visitor);
+            if let Some(settled) = &state.settled {
+                settled.visit_capacity(visitor);
+            }
             if let Some(meter) = &state.meter {
                 meter.visit_capacity(visitor);
             }

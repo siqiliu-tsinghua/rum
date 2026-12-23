@@ -310,6 +310,29 @@ pub(super) struct Matched {
 }
 
 impl Reconstruction {
+    // Only Subvalue::deliver reaches Boolean without scheduling tests.
+    // Its admission proves two call nodes with positional single leaves.
+    pub(super) fn compact_pattern(&self) -> Option<&Expr> {
+        match self.work.as_slice() {
+            [.., Work::Matched(rule), Work::Boolean] => Some(&rule.lhs),
+            _ => None,
+        }
+    }
+
+    pub(in crate::runtime::vm) fn selected_binding(
+        &self,
+        values: &[Expr],
+    ) -> Option<(&Expr, &SymbolExprMap, usize)> {
+        let Work::Matched(rule) = self.work.last()? else {
+            return None;
+        };
+        is_system_symbol_name(values.last()?, "True").then_some((
+            &rule.rhs,
+            &self.bindings,
+            self.base,
+        ))
+    }
+
     pub(in crate::runtime::vm) fn observes_memory(&self) -> bool {
         matches!(self.work.last(), Some(Work::Scan(scan))
             if matches!(scan.build, Some((name,_)) if super::super::guest::observes_memory(name)))
@@ -329,6 +352,8 @@ impl Reconstruction {
         &mut self,
         s: &mut Session,
         mut scan: Box<Scan>,
+        state: &mut Option<Box<super::super::machine::State>>,
+        depth: usize,
         values: &mut Vec<Expr>,
         program: &Program,
         mut profile: Option<Turn<'_>>,
@@ -374,6 +399,10 @@ impl Reconstruction {
             use super::super::guest::Built;
             return Ok(match s.finish_build(name, args, restore)? {
                 Built::Return(value) => Step::Return(value),
+                Built::Failed(value) => {
+                    super::super::machine::settled::record(state, s, depth, self.base, &value);
+                    Step::Return(value)
+                }
                 Built::Evaluate(expr) => Step::Evaluate(expr),
                 Built::Library(owner, args) => {
                     // The guard already consumed the prepared operands.
@@ -391,11 +420,17 @@ impl Reconstruction {
         Ok(Step::Continue)
     }
 
+    // Keep the pending guard's lookup context out of the selected rule's
+    // substitution and trace frame.
+    #[inline(always)]
     pub(super) fn matched_definition(
         &mut self,
         s: &mut Session,
         matched: Matched,
         values: &mut Vec<Expr>,
+        state: &mut Option<Box<super::super::machine::State>>,
+        parents: &mut [super::super::frames::Frame],
+        program: &Program,
         mut profile: Option<Turn<'_>>,
     ) -> Result<Step, EvalError> {
         let hit = is_system_symbol_name(&pop(values, self.base)?, "True");
@@ -403,9 +438,22 @@ impl Reconstruction {
             p.matched(matched.source, matched.identity, hit);
         }
         if !hit {
+            if program.may_select {
+                super::super::machine::settled::guards::missed(state, parents, program);
+            }
             self.work.push(Work::Scan(matched.scan));
             return Ok(Step::Continue);
         }
+        Ok(self.apply_matched_definition(s, matched, profile))
+    }
+
+    #[inline(never)]
+    fn apply_matched_definition(
+        &mut self,
+        s: &mut Session,
+        matched: Matched,
+        mut profile: Option<Turn<'_>>,
+    ) -> Step {
         // A selected definition consumes the prepared operands. Never
         // apply the original callable to its RHS or restore wrappers on it.
         self.application = None;
@@ -429,7 +477,22 @@ impl Reconstruction {
                 self.option_scope.is_some() || !expr_is_self_evaluating_atom(&rhs),
             );
         }
-        Ok(Step::Evaluate(rhs))
+        Step::Evaluate(rhs)
+    }
+
+    pub(super) fn observe_condition(
+        &self,
+        state: &mut Option<Box<super::super::machine::State>>,
+        parents: &mut [super::super::frames::Frame],
+        program: &Program,
+        expr: &Expr,
+    ) {
+        for work in self.work.iter().rev() {
+            if let Work::Matched(_) = work {
+                super::super::machine::settled::guards::begin(state, parents, program, expr);
+                break;
+            }
+        }
     }
 
     pub(in crate::runtime::vm) fn return_slot(&self) -> Option<usize> {

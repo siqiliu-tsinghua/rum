@@ -405,6 +405,9 @@ rum_runtime::runtime::vm::machine::Machine::new	crates/rum-runtime/src/runtime/v
 rum_runtime::runtime::vm::machine::Machine::queue_segment	crates/rum-runtime/src/runtime/vm/machine/handoff.rs
 rum_runtime::runtime::vm::machine::Machine::retire_child	crates/rum-runtime/src/runtime/vm/retirement.rs
 rum_runtime::runtime::vm::machine::evaluate	crates/rum-runtime/src/runtime/vm/machine.rs
+rum_runtime::runtime::vm::machine::settled::discard	crates/rum-runtime/src/runtime/vm/machine/settled/mod.rs
+rum_runtime::runtime::vm::machine::settled::discard_operands	crates/rum-runtime/src/runtime/vm/machine/settled/mod.rs
+rum_runtime::runtime::vm::machine::settled::marks	crates/rum-runtime/src/runtime/vm/machine/settled/mod.rs
 rum_runtime::runtime::vm::resources::poll_interrupt	crates/rum-runtime/src/runtime/vm/resources.rs
 rum_runtime::runtime::vm::scope::Retirement::output_boundary	crates/rum-runtime/src/runtime/vm/scope/mod.rs
 rum_runtime::runtime::vm::scope::Retirement::restore	crates/rum-runtime/src/runtime/vm/scope/mod.rs

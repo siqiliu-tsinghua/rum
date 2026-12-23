@@ -61,7 +61,7 @@ impl Reconstruction {
             Test::ArityMismatch => self.matched = false,
             Test::DefaultGuard(expr) => {
                 self.work.push(Work::Match(Test::Answer(values.len())));
-                self.work.push(Work::Eval(expr));
+                self.work.push(Work::EvalGuard(expr));
             }
             Test::Answer(base) => {
                 self.matched = is_system_symbol_name(&answer(values, base)?, "True")
@@ -73,7 +73,7 @@ impl Reconstruction {
             Test::ScopedGuard(expr, scope) => self.guard(expr, Some(scope), values.len()),
             Test::Predicate(f, v) => {
                 self.work.push(Work::Match(Test::Answer(values.len())));
-                self.work.push(Work::Eval(Expr::call(f, vec![v])));
+                self.work.push(Work::EvalGuard(Expr::call(f, vec![v])));
             }
             Test::Node(node, value) => match node {
                 MatcherNode::Exact(pattern) => self.matched = pattern == value,
@@ -189,7 +189,7 @@ impl Reconstruction {
         self.work.push(Work::Match(Test::Answer(base)));
         self.option_scope = scope;
         self.work
-            .push(Work::Eval(substitute_bindings(&expr, &self.bindings)));
+            .push(Work::EvalGuard(substitute_bindings(&expr, &self.bindings)));
     }
 }
 
@@ -297,6 +297,7 @@ pub(super) fn compile_prepared_pattern(s: &Session, pattern: &Expr) -> MatcherNo
     prepared_blank_matcher(s, pattern).unwrap_or_else(|| s.compile_matcher_for_expr(pattern))
 }
 
+#[inline]
 fn prepared_blank_matcher(s: &Session, pattern: &Expr) -> Option<MatcherNode> {
     let constraint = prepared_blank_constraint(s, pattern)?;
     Some(MatcherNode::Blank {

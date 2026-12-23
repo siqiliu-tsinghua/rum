@@ -171,6 +171,7 @@ impl Turn<'_> {
             .admitted_until(s, self.depth, end, symbol, arity, true);
     }
 
+    #[inline]
     pub(in crate::runtime::vm) fn rhs(&mut self, s: &Session, end: End) {
         self.phase(s, end, Phase::SetRhsEvaluate);
         self.phase(s, end, Phase::SetRhsSuspend);

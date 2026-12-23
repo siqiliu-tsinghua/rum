@@ -85,7 +85,7 @@ pub(crate) fn eval_first(
             Err(error) => lazy_completion::capture(session, error, args)?,
         };
         let Some(realized) = realized else {
-            return Ok(Expr::call(system_expr("First"), args.to_vec()));
+            return Ok(session.failed_selection(Expr::call(system_expr("First"), args.to_vec())));
         };
         return Ok(resolve_first_like(
             session,
@@ -97,19 +97,20 @@ pub(crate) fn eval_first(
         ));
     }
 
+    Ok(first_ready(session, args))
+}
+
+/// Both entry points have already ruled out a pending lazy pull. Keep
+/// invalid calls and held defaults on the same return path.
+pub(crate) fn first_ready(session: &mut Session, args: &[Expr]) -> Expr {
     match args {
-        [expr] => Ok(resolve_first_like(
-            session, expr, None, "First", "nofirst", true,
-        )),
-        [expr, default] => Ok(resolve_first_like(
-            session,
-            expr,
-            Some(default),
-            "First",
-            "nofirst",
-            true,
-        )),
-        _ => Ok(session.invalid_call_with_arg_range("First", args, 1, 2)),
+        [expr] | [expr, _] => {
+            resolve_first_like(session, expr, args.get(1), "First", "nofirst", true)
+        }
+        _ => {
+            let invalid = session.invalid_call_with_arg_range("First", args, 1, 2);
+            session.failed_selection(invalid)
+        }
     }
 }
 
@@ -389,7 +390,15 @@ fn resolve_first_like(
         Expr::Call { .. } => {
             invalid_empty_structural_selection_call(session, symbol, empty_tag, expr)
         }
-        Expr::Atom(_) => invalid_surface_normal_expression_call(session, symbol, &[expr.clone()]),
+        Expr::Atom(_) => {
+            let invalid =
+                invalid_surface_normal_expression_call(session, symbol, std::slice::from_ref(expr));
+            if take_first {
+                session.failed_selection(invalid)
+            } else {
+                invalid
+            }
+        }
     }
 }
 
@@ -424,7 +433,12 @@ fn invalid_empty_structural_selection_call(
             selection_name(symbol)
         ),
     );
-    Expr::call(system_expr(symbol), vec![expr.clone()])
+    let value = Expr::call(system_expr(symbol), vec![expr.clone()]);
+    if symbol == "First" {
+        session.failed_selection(value)
+    } else {
+        value
+    }
 }
 
 fn invalid_empty_sequence_selection_call(

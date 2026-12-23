@@ -112,6 +112,7 @@ impl Rewrite {
         };
     }
 
+    #[inline(always)]
     pub(super) fn first_rule(
         &mut self,
         s: &Session,

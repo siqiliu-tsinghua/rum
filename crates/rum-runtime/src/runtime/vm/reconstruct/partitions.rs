@@ -62,6 +62,10 @@ impl Partitions {
         cursor
     }
 
+    pub(super) fn selection(&self) -> (&MatcherArg, &[usize], bool) {
+        (&self.arg, &self.indices, self.wrapped)
+    }
+
     fn reverse(&self) -> bool {
         matches!(self.arg, MatcherArg::PatternSequenceGroup(_))
     }

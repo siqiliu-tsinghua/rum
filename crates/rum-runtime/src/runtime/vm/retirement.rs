@@ -160,6 +160,8 @@ impl Machine {
         };
         self.active_evaluations.leave(self.frames.len());
         self.values.truncate(scope.base);
+        self.forget_frame(self.frames.len() + 1);
+        super::machine::settled::discard(&mut self.state, scope.base);
         // ValueQ restores its policy and sink before its rollback drains cleanup.
         if reason != AbandonReason::CheckpointRollbackDiscard {
             self.with_caller_roots(s, |s| s.abandon_pending_suspension(reason))?;
@@ -213,6 +215,7 @@ impl Machine {
         }
         self.active_evaluations.leave(floor);
         self.discard_levels(floor);
+        self.forget_frame(floor + 1);
     }
 }
 

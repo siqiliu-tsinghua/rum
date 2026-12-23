@@ -86,9 +86,11 @@ impl Machine {
         if self.program.scalar_observed(s) || !Program::catches_own_return(s, name) {
             return self.push_own_value(s, name, value);
         }
-        let source = Expr::Atom(Atom::Symbol(name));
-        self.active_evaluations
-            .enter(self.frames.len() + 1, s.evaluation_epoch, source.clone())?;
+        self.active_evaluations.enter(
+            self.frames.len() + 1,
+            s.evaluation_epoch,
+            Expr::Atom(Atom::Symbol(name)),
+        )?;
         let base = self.values.len();
         let bytes = native_stack_headroom(s.resource_limits.native_stack_limit);
         let needed = self.program.scalar_headroom;
@@ -98,10 +100,11 @@ impl Machine {
             self.program.temporaries.push((block, block, definitions));
             self.push_frame(Frame::GuardedScalar(GuardedScalar {
                 value,
-                source,
+                source: Expr::Atom(Atom::Symbol(name)),
                 base,
                 block,
-                catch_return: Program::catches_own_return(s, name),
+                // No guest step or change to the definitions since admission.
+                catch_return: true,
                 phase: Phase::Unissued,
             }));
         } else {
@@ -172,7 +175,7 @@ impl Machine {
                     let source = rhs.source.clone();
                     let value = pop(&mut self.values, rhs.base)?;
                     self.materialize_guarded_scalar();
-                    self.finish_call(s, &source, value)?;
+                    self.finish_call::<false>(s, &source, value)?;
                 }
             }
             Phase::Completed => {

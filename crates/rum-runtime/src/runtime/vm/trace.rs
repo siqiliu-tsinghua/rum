@@ -160,7 +160,7 @@ impl super::machine::Machine {
     /// paths. This read-only view never advances a return or changes a limit.
     pub(super) fn trace_depth(&mut self, s: &Session) -> usize {
         use super::control::Held;
-        use super::frames::Frame;
+        use super::frames::{CallerPrefix, Frame};
         let (first, mut depth) = self
             .frames
             .iter()
@@ -170,7 +170,7 @@ impl super::machine::Machine {
                 let Frame::Code(code) = frame else {
                     return None;
                 };
-                code.trace_prefix.map(|depth| (i, depth))
+                code.callers.depth().map(|depth| (i, depth))
             })
             .unwrap_or_else(|| (0, self.outer_prefix().min(s.evaluation_stack.len())));
         for index in first..self.frames.len() {
@@ -188,7 +188,7 @@ impl super::machine::Machine {
                 }
                 _ => continue,
             };
-            code.trace_prefix = Some(depth);
+            code.callers = CallerPrefix::new(Some(depth), code.callers.selector());
             let block = &self.program.blocks[code.block];
             let child = after.first();
             // A waiting caller owns its issued operand until the child

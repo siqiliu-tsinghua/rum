@@ -19,6 +19,7 @@ pub(in crate::runtime::vm) mod native;
 #[cfg(test)]
 pub(in crate::runtime) mod probe;
 mod run;
+pub(in crate::runtime::vm) mod settled;
 
 pub(in crate::runtime) fn evaluate(session: &mut Session, expr: Expr) -> Result<Expr, EvalError> {
     poll_interrupt(session)?;
@@ -59,6 +60,7 @@ pub(super) struct State {
     pub(super) meter: Option<meter::Meter>,
     pub(super) returns: Vec<levels::Return>,
     pub(super) profile: Option<Box<super::profile::Parked>>,
+    pub(super) settled: Option<Box<settled::Settled>>,
 }
 
 impl Machine {
@@ -122,6 +124,7 @@ impl Machine {
     }
 
     pub(in crate::runtime::vm) fn truncate_frames(&mut self, len: usize) {
+        self.forget_frame(len + 1);
         while self.frames.len() > len {
             if self.frames.pop().is_some() {
                 let weight = self.frame_weights.pop().unwrap_or(0);
@@ -292,33 +295,25 @@ impl Machine {
         active: usize,
         floor: usize,
     ) -> Result<Expr, EvalError> {
-        let mut result = self.run(session, active, profile);
-        while let Err(err) = result {
-            if let EvalError::InputRequired { request } = &err {
+        let result = 'run: loop {
+            let mut err = match self.run(session, active, profile) {
+                Ok(value) => break Ok(value),
+                Err(err) => err,
+            };
+            while let EvalError::InputRequired { request } = &err {
                 match self.retire_child(session, request, profile, floor) {
-                    Ok(true) => {
-                        result = self.run(session, active, profile);
-                        continue;
-                    }
-                    Err(e) => {
-                        result = Err(e);
-                        continue;
-                    }
-                    Ok(false) => (),
+                    Ok(true) => continue 'run,
+                    Err(e) => err = e,
+                    Ok(false) => break,
                 }
             }
             if matches!(err, crate::suspended_request_error!(EvalError)) {
-                result = Err(err);
-                break;
+                break Err(err);
             }
-            match self.raise(session, err, profile) {
-                Ok(()) => result = self.run(session, active, profile),
-                Err(err) => {
-                    result = Err(err);
-                    break;
-                }
+            if let Err(err) = self.raise(session, err, profile) {
+                break Err(err);
             }
-        }
+        };
         session.set_vm_active_bytes(active);
         result
     }

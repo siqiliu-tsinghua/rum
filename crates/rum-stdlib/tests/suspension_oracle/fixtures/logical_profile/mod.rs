@@ -1,6 +1,7 @@
 //! Logical control counters and installed diagnostics run in isolated flag modes.
 mod control;
 mod installed;
+mod settled;
 mod vm;
 
 use crate::oracle::support::{faults, session};

@@ -192,6 +192,53 @@ impl Prepared {
 
     /// Only a store awaiting its read consumes the plan before frame return.
     /// A nested active operand in this same frame is still raw guest work.
+    pub(super) fn forward(
+        &self,
+        state: &mut Option<Box<super::machine::State>>,
+        depth: usize,
+        values: &[Expr],
+    ) {
+        use super::machine::settled;
+        match self.work.as_slice() {
+            [
+                Work::Normalize(..),
+                ..,
+                Work::Visit(_, Visit::Eval | Visit::Literal),
+            ] if self.apply.is_some() => {
+                settled::visit(state, depth, values.len() - self.base, values.len());
+            }
+            [
+                ..,
+                Work::Set(_) | Work::RuleValue(_),
+                Work::Visit(_, Visit::Eval),
+            ] => {
+                settled::visit(state, depth, 1, values.len());
+            }
+            [Work::Normalize(_, _, attrs, _)] if self.apply.is_some() => {
+                settled::pack(
+                    state,
+                    self.base,
+                    &values[self.base..],
+                    false,
+                    !attrs.sequence_hold(),
+                );
+            }
+            [.., Work::RuleValue(_)] => settled::child(state, self.base, 1),
+            [.., Work::Discard | Work::FinishRule(..)] => settled::discard(state, self.base),
+            [Work::Set(lhs)]
+                if expr_as_symbol(lhs).is_none() && matches!(lhs, Expr::Call { .. }) =>
+            {
+                settled::save_result(state, depth, self.base);
+            }
+            [Work::SetPart(..)] => settled::discard(state, self.base),
+            // The RHS can outlive selector evaluation, a destructuring
+            // walk or the preparation and commit of a definition's LHS.
+            // Transfer it only on the final delivery, never to the store.
+            [] => settled::take_result(state, depth, self.base),
+            _ => (),
+        }
+    }
+
     pub(super) fn take_read(&mut self) -> Option<Box<Application>> {
         if matches!(self.work.last(), Some(Work::StoreAssociation(..))) {
             self.apply.take()

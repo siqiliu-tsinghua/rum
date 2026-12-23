@@ -204,6 +204,34 @@ impl Restore {
     }
 }
 impl Bindings {
+    pub(in crate::runtime::vm) fn initializer(&self) -> Option<usize> {
+        self.cursor.checked_sub(1)
+    }
+
+    /// With substitutes a result into later initializers and the body.
+    /// Module and Block store it. Each explicit read is a fresh demand.
+    pub(in crate::runtime::vm) fn substitutions(
+        &self,
+        mut visit: impl FnMut(Symbol, Option<usize>, &Expr),
+    ) {
+        if !matches!(self.restore, Restore::Lexical) {
+            return;
+        }
+        let Some(current) = self.initializer() else {
+            return;
+        };
+        let name = self.items[current].0;
+        for (i, (next, init)) in self.items.iter().enumerate().skip(self.cursor) {
+            if let Some(init) = init {
+                visit(name, Some(i), init);
+            }
+            if *next == name {
+                return;
+            }
+        }
+        visit(name, None, &self.body);
+    }
+
     pub(super) fn advance(
         mut self: Box<Self>,
         s: &mut Session,

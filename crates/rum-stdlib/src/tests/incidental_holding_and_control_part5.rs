@@ -121,4 +121,9 @@ fn confirm_quiet_catches_and_quiets_matching_messages() {
 
     assert_eq!(outcome.value.to_string(), "Hold[First::nofirst]");
     assert!(outcome.messages.is_empty());
+    let inner = session
+        .eval_text(r#"Enclose[ConfirmQuiet[Quiet[First[f[]]]],"HeldMessage"]"#)
+        .unwrap();
+    assert_eq!(inner.value.to_string(), "First[f[]]");
+    assert!(inner.messages.is_empty());
 }

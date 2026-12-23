@@ -139,6 +139,9 @@ pub(in crate::runtime) struct Program {
     pub(super) max_inline_depth: usize,
     pub(super) source_depth: u16,
     pub(super) tracing: bool,
+    /// Negative filter for guarded definitions. Compilation can discard or
+    /// cache a block, so a positive answer still requires the live PCs.
+    pub(super) may_select: bool,
     /// Headroom at a successful ordinary guarded integer emission (zero until sampled).
     pub(super) scalar_headroom: u32,
     pub(super) profile: Option<Box<super::profile::Plan>>,
@@ -161,10 +164,14 @@ impl Program {
         if let Some(&(entry, blocks, definitions)) = self.temporaries.last() {
             if entry == block {
                 self.temporaries.pop();
-                if let Some(slot) = self.blocks.get(block).and_then(|block| block.template_tag) {
-                    let released = self.blocks.remove(block);
-                    if let Some(template) = self.module_templates.get_mut(slot) {
-                        template.block = released;
+                if let Some(released) = self.blocks.get_mut(block) {
+                    if let Some(template) = released
+                        .template_tag
+                        .and_then(|slot| self.module_templates.get_mut(slot))
+                    {
+                        // A borrowed template owns the slot at its watermark.
+                        // Swap it back before truncation drops the placeholder.
+                        std::mem::swap(&mut template.block, released);
                         template.active = false;
                     }
                 }
@@ -406,13 +413,16 @@ struct Compiler<'a, 's> {
 }
 
 impl Compiler<'_, '_> {
-    fn argument_range(&mut self, args: &[Expr]) -> Result<(), EvalError> {
+    // Return the exact operand interval for the build guard. Keep this
+    // loop in application's frame on the recursive held_child path.
+    #[inline]
+    fn argument_range(&mut self, args: &[Expr]) -> Result<(usize, usize), EvalError> {
         let start = self.code.len();
         for (i, arg) in args.iter().enumerate() {
             self.argument(arg, i)?;
         }
         self.record_range(start, super::profile::Site::Arguments);
-        Ok(())
+        Ok((start, self.code.len()))
     }
 
     // Plus and Total propagate emission errors directly. Keep their
@@ -435,9 +445,16 @@ impl Compiler<'_, '_> {
         }
     }
 
+    #[inline(always)]
     fn argument(&mut self, expr: &Expr, i: usize) -> Result<(), EvalError> {
         let start = self.code.len();
-        self.held_child(expr, i, false)?;
+        #[expect(
+            clippy::question_mark,
+            reason = "explicit propagation preserves the measured release layout on Rust 1.85"
+        )]
+        if let Err(error) = self.held_child(expr, i, false) {
+            return Err(error);
+        }
         self.record_range(start, super::profile::Site::Argument);
         Ok(())
     }
@@ -461,9 +478,8 @@ impl Compiler<'_, '_> {
         let resolve = self.code.len();
         self.code.push(Instruction::Jump(0));
         if let Some(args) = inline {
-            self.argument_range(args)?;
-            let apply = self.code.len();
-            self.code.guards.builds.push((resolve + 1, apply));
+            let operands = self.argument_range(args)?;
+            self.code.guards.builds.push(operands);
             self.code.push(Instruction::Guest(Op::Apply(args.len())));
             self.has_inline_arguments = true;
         }

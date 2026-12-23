@@ -33,7 +33,7 @@ impl Machine {
                             Ok(_) => s.resume_set_with_rhs(lhs.clone(), value)?,
                             Err(denied) => denied,
                         };
-                        return self.finish_prepared_call(s, &call, result);
+                        return self.finish_prepared_call::<false>(s, &call, result);
                     }
                 }
             }
@@ -150,10 +150,10 @@ impl Machine {
                 return Ok(());
             }
         };
-        self.finish_prepared_call(s, &call, result)
+        self.finish_prepared_call::<false>(s, &call, result)
     }
 
-    pub(in crate::runtime::vm) fn finish_prepared_call(
+    pub(in crate::runtime::vm) fn finish_prepared_call<const TRACKED: bool>(
         &mut self,
         s: &mut Session,
         call: &Expr,
@@ -170,7 +170,7 @@ impl Machine {
             self.values.push(result);
             return Ok(());
         }
-        self.finish_call(s, call, result)
+        self.finish_call::<TRACKED>(s, call, result)
     }
 }
 

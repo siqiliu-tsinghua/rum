@@ -54,7 +54,7 @@ pub(crate) use self::{
     },
     surface::{
         eval_append, eval_construct, eval_depth, eval_first, eval_full_form, eval_head, eval_last,
-        eval_leaf_count, eval_length, eval_most, eval_prepend, eval_rest, eval_symbol,
+        eval_leaf_count, eval_length, eval_most, eval_prepend, eval_rest, eval_symbol, first_ready,
     },
 };
 

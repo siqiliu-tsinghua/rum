@@ -25,8 +25,9 @@ pub(super) const SUPPORT: &[&str] = &[
 /// The one non-leaf Part shape. Issue the same First[LazyDrop[...]]
 /// tail as eval_part, on the caller's machine. Every other selector,
 /// including zero, negative and Span, stays with the Part handler.
+#[inline]
 pub(super) fn part_tail(args: &[rum_core::Expr]) -> Option<rum_core::Expr> {
-    use crate::runtime::{expr_as_exact_integer, is_system_symbol_name, system_expr};
+    use crate::runtime::is_system_symbol_name;
     use rum_core::Expr;
     let [source @ Expr::Call { head, .. }, position] = args else {
         return None;
@@ -34,6 +35,13 @@ pub(super) fn part_tail(args: &[rum_core::Expr]) -> Option<rum_core::Expr> {
     if !is_system_symbol_name(head, "LazyList") {
         return None;
     }
+    lazy_index(source, position)
+}
+
+#[inline(never)]
+fn lazy_index(source: &rum_core::Expr, position: &rum_core::Expr) -> Option<rum_core::Expr> {
+    use crate::runtime::{expr_as_exact_integer, system_expr};
+    use rum_core::Expr;
     let index = expr_as_exact_integer(position)?;
     if index <= 0.into() {
         return None;
@@ -46,5 +54,5 @@ pub(super) fn part_tail(args: &[rum_core::Expr]) -> Option<rum_core::Expr> {
 }
 
 pub(super) fn needs_cursor(name: &str) -> bool {
-    matches!(name, "First" | "LazyTable" | "Normal" | "Take")
+    matches!(name, "LazyTable" | "Normal" | "Take")
 }

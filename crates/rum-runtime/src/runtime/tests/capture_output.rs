@@ -163,3 +163,34 @@ fn a_handled_guest_error_remains_handled_across_two_pauses() {
     assert!(done.messages.is_empty());
     assert!(s.handled_non_loader_eval_errors.is_empty());
 }
+
+#[test]
+fn settled_selection_preserves_exact_capture_across_wait() {
+    const SOURCE: &str =
+        r#"EvaluationData[{Quiet[{1}[[3]]],{1}[[3]],InputString["go"]},{"Result","Messages"}]"#;
+    for trace in [false, true] {
+        let mut s = session_with_test_control_builtins();
+        s.enable_tracing(trace);
+        let wait = s.eval_request(SOURCE).unwrap_err();
+        assert!(
+            matches!(wait.error,SessionRequestError::InputRequired{request} if request.prompt=="go")
+        );
+        assert!(wait.messages.is_empty());
+        assert_eq!(s.messages.len(), 1);
+        assert_eq!(s.messages.last().unwrap().tag, "partw");
+        let done = s.resume_eval_request_with_input("ok").unwrap();
+        assert!(done.messages.is_empty());
+        assert_eq!(
+            done.value.to_string(),
+            r#"Association[Rule["Result", List[Part[List[1], 3], Part[List[1], 3], "ok"]], Rule["Messages", List[Part::partw]]]"#
+        );
+        assert_eq!(
+            s.eval_request("$MessageList").unwrap().value.to_string(),
+            "List[]"
+        );
+        let mut queued = session_with_test_control_builtins();
+        queued.enable_tracing(trace);
+        queued.queue_input_response("ok");
+        assert_eq!(done, queued.eval_request(SOURCE).unwrap());
+    }
+}

@@ -348,22 +348,20 @@ fn options_definition(lhs: &Expr) -> bool {
     let Expr::Call { head, args } = lhs else {
         return false;
     };
-    if expr_as_symbol(head).is_none_or(Symbol::is_system) {
-        return false;
-    }
-    let [pattern] = args.as_ref() else {
+    let [
+        Expr::Call {
+            head: pattern_head,
+            args: pattern_args,
+        },
+    ] = args.as_ref()
+    else {
         return false;
     };
-    matches!(
-        pattern,
-        Expr::Call { head: pattern_head, args: pattern_args }
-            if pattern_args.is_empty()
-                && matches!(
-                    pattern_head.as_ref(),
-                    Expr::Atom(Atom::Symbol(symbol))
-                        if symbol.is_system() && symbol.name() == "OptionsPattern" && symbol.identity().is_none()
-                )
-    )
+    pattern_args.is_empty()
+        && expr_as_symbol(pattern_head).is_some_and(|symbol| {
+            symbol.is_system_name("OptionsPattern") && symbol.identity().is_none()
+        })
+        && expr_as_symbol(head).is_some_and(|symbol| !symbol.is_system())
 }
 
 impl Machine {
@@ -377,18 +375,13 @@ impl Machine {
         let Some(def) = s.definitions.get(&name) else {
             return Ok(false);
         };
-        let Some(rule) = def
-            .down_values
-            .first()
-            .filter(|rule| options_definition(&rule.lhs))
-        else {
+        // A guard or an argument tag can still decline an otherwise valid
+        // options call. Check those exclusions before inspecting the pattern.
+        let Some(rule) = def.down_values.first().filter(|rule| {
+            rule.guards.is_empty() && !s.has_up_value_definitions && options_definition(&rule.lhs)
+        }) else {
             return Ok(false);
         };
-        if s.has_up_value_definitions || !rule.guards.is_empty() {
-            // Guarded candidates need the full scan: even on a valid option
-            // list the guard can decline, or an argument's tag can win.
-            return Ok(false);
-        }
         let call = Expr::call_with_shared_args(Expr::Atom(Atom::Symbol(name)), args.clone());
         let mut turn = self.child_profile(profile);
         if let Some(p) = &mut turn {
@@ -411,6 +404,17 @@ impl Machine {
             &rule.lhs.clone(),
             &body,
         );
+        self.enter_options_body(s, scope, body)
+    }
+
+    // Keep scope construction off the ordinary definition lookup stack.
+    #[inline(never)]
+    fn enter_options_body(
+        &mut self,
+        s: &mut Session,
+        scope: crate::runtime::options::OptionValueScope,
+        body: Expr,
+    ) -> Result<bool, EvalError> {
         s.option_value_scopes.push(scope);
         s.refresh_memory_owner(
             crate::runtime::debug_tools::resources::MemoryOwner::OptionValueScopes,

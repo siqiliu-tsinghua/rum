@@ -13,10 +13,12 @@ pub(crate) fn start(s: &mut Session, name: Symbol, args: SharedArgs) -> Transiti
     if name.is_system_name("LazyTable") {
         return bounds::Bounds::prepare(s, args);
     }
-    let head = system_expr(name.name());
+    let head = Expr::Atom(rum_core::Atom::Symbol(name));
     let budget = match (name.name(), args.as_ref()) {
         ("Normal", [list]) if is_lazy_list(list) => PullBudget::UntilExhausted,
-        ("First", [list] | [list, _]) if is_lazy_list(list) => PullBudget::AtMost(1),
+        ("First", [list] | [list, _]) if is_lazy_list(list) => {
+            return begin_realization::<true>(s, head, args, PullBudget::AtMost(1));
+        }
         ("Take", [list, ..]) if is_lazy_list(list) => {
             match crate::structure_ops::vm_lazy_take_limit(s, &args) {
                 Ok(n) => PullBudget::AtMost(n),
@@ -27,25 +29,35 @@ pub(crate) fn start(s: &mut Session, name: Symbol, args: SharedArgs) -> Transiti
         ("Normal", _) => {
             return crate::associations::basic::eval_normal(s, &head, &args).map(Next::Done);
         }
-        ("First", _) => return crate::structure_ops::eval_first(s, &head, &args).map(Next::Done),
+        ("First", _) => return Ok(Next::Done(crate::structure_ops::first_ready(s, &args))),
         _ => {
             return Err(EvalError::VmError(format!(
                 "unsupported lazy consumer {name}"
             )));
         }
     };
+    begin_realization::<false>(s, head, args, budget)
+}
+
+fn begin_realization<const FIRST: bool>(
+    s: &mut Session,
+    head: Expr,
+    args: SharedArgs,
+    budget: PullBudget,
+) -> Transition {
     let Some(machine) =
         lazy_list_descriptor(&args[0]).and_then(descriptor::machine_from_descriptor)
     else {
-        return Ok(Next::Done(Expr::call_with_shared_args(head, args)));
+        let residual = Expr::call_with_shared_args(head, args);
+        return Ok(Next::Done(if FIRST {
+            s.failed_selection(residual)
+        } else {
+            residual
+        }));
     };
-    Ok(Next::Run(Box::new(Realize {
+    Ok(Next::Run(Box::new(Realize::<FIRST> {
         machine,
-        consumer: name,
-        default: args
-            .get(1)
-            .filter(|_| name.is_system_name("First"))
-            .cloned(),
+        default: if FIRST { args.get(1).cloned() } else { None },
         budget,
         limits: PullContext::new(s).limits,
         items: Vec::new(),
@@ -61,9 +73,8 @@ enum Position {
 }
 
 #[derive(FrameRootTrace)]
-struct Realize {
+struct Realize<const FIRST: bool> {
     machine: PullMachine,
-    consumer: Symbol,
     default: Option<Expr>,
     budget: PullBudget,
     limits: SavedPullLimits,
@@ -71,16 +82,21 @@ struct Realize {
     position: Position,
 }
 
-impl Realize {
+impl<const FIRST: bool> Realize<FIRST> {
     fn finish(self, s: &mut Session) -> Transition {
+        let empty = self.items.is_empty();
         let list = Expr::call(system_expr("List"), self.items);
-        if self.consumer.is_system_name("First") {
-            let args = std::iter::once(list)
-                .chain(self.default)
-                .collect::<Vec<_>>()
-                .into();
-            return crate::structure_ops::eval_first(s, &system_expr("First"), &args)
-                .map(Next::Done);
+        if FIRST {
+            let result = match self.default {
+                Some(default) => {
+                    if empty {
+                        s.first_default_selected();
+                    }
+                    crate::structure_ops::first_ready(s, &[list, default])
+                }
+                None => crate::structure_ops::first_ready(s, &[list]),
+            };
+            return Ok(Next::Done(result));
         }
         Ok(Next::Done(list))
     }
@@ -124,8 +140,17 @@ impl Realize {
         Ok(Next::Run(self))
     }
 
-    fn up(mut self: Box<Self>, s: &mut Session, boundary: usize, value: Expr) -> Transition {
+    fn up(
+        mut self: Box<Self>,
+        s: &mut Session,
+        boundary: usize,
+        value: Expr,
+        saved: bool,
+    ) -> Transition {
         let Some(stage) = boundary.checked_sub(1) else {
+            if FIRST {
+                s.first_item_selected(saved, false);
+            }
             self.items.push(value);
             if self.budget.reached(self.items.len()) {
                 return self.finish(s);
@@ -140,6 +165,9 @@ impl Realize {
                 return Ok(Next::Run(self));
             }
             PullStage::Take { .. } | PullStage::Drop { .. } => {
+                if FIRST {
+                    s.first_item_selected(saved, false);
+                }
                 self.position = Position::Up(stage, value);
                 return Ok(Next::Run(self));
             }
@@ -163,12 +191,15 @@ impl Realize {
                 AwaitCursor::Fold { stage },
             ),
         };
+        if FIRST {
+            s.first_item_selected(saved, matches!(awaiting, AwaitCursor::Select { .. }));
+        }
         self.position = Position::Await(awaiting);
         Ok(Next::Call(call, self))
     }
 }
 
-impl Cursor for Realize {
+impl<const FIRST: bool> Cursor for Realize<FIRST> {
     fn advance(mut self: Box<Self>, s: &mut Session, answer: Option<Expr>) -> Transition {
         if self.budget.reached(self.items.len()) {
             return self.finish(s);
@@ -176,15 +207,19 @@ impl Cursor for Realize {
         let pos = std::mem::replace(&mut self.position, Position::Down(0));
         match (pos, answer) {
             (Position::Down(at), None) => self.down(s, at),
-            (Position::Up(boundary, value), None) => self.up(s, boundary, value),
+            (Position::Up(boundary, value), None) => self.up(s, boundary, value, true),
             (Position::Await(cursor), Some(value)) => {
                 let ctx = PullContext::restore(s, self.limits);
+                let saved = matches!(
+                    cursor,
+                    AwaitCursor::Select { .. } | AwaitCursor::Nest { .. }
+                );
                 match continuation::apply_answer(&mut self.machine, cursor, value, &ctx)? {
                     DriveCursor::Down { at } => self.down(s, at),
                     DriveCursor::Up {
                         boundary,
                         result: Some(value),
-                    } => self.up(s, boundary, value),
+                    } => self.up(s, boundary, value, saved),
                     DriveCursor::Up { result: None, .. } => self.finish(s),
                 }
             }

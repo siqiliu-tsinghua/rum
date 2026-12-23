@@ -6,6 +6,7 @@ use crate::runtime::kernel_api::{
     exact_expr_at_path, exact_position_paths_from_expr, replace_exact_path,
 };
 
+mod origins;
 mod resident;
 mod scan;
 #[cfg(test)]

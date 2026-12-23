@@ -34,10 +34,10 @@ fn complete(
         Some(value) => {
             super::resolve_first_like(session, &value, frame.args.get(1), "First", "nofirst", true)
         }
-        None => Expr::call(
+        None => session.failed_selection(Expr::call(
             rum_runtime::kernel_api::system_expr("First"),
             frame.args.to_vec(),
-        ),
+        )),
     })
 }
 

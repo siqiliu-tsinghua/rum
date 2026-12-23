@@ -173,16 +173,28 @@ impl Active {
     pub(in crate::runtime::vm) fn instruction<'b>(
         &mut self,
         s: &Session,
-        plan: &mut Plan,
+        plan: &Plan,
         code: &Code,
         block: &'b Block,
         depth: usize,
+        forwarded: Option<usize>,
     ) -> Result<Option<Redirect<'b>>, EvalError> {
         let pc = code.pc;
         if !profiling::lexical_profile_enabled() {
             return block.check_issue(s, pc);
         }
         let sites = plan.ranges(code.block, pc);
+        // Only this delivery can forward an already completed operand.
+        // Keep enclosing arguments and parent phases. Leave the reusable
+        // plan complete for the next occurrence at the same instruction.
+        let sites = match forwarded.and_then(|end| {
+            sites
+                .iter()
+                .position(|&(_, stop, site)| stop == end && matches!(site, Site::Call))
+        }) {
+            Some(limit) => &sites[..limit],
+            None => sites,
+        };
         let mut checked = false;
         for (i, &(_, end, site)) in sites.iter().enumerate() {
             let end = End::Pc(end);

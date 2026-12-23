@@ -199,12 +199,16 @@ impl Reconstruction {
     /// candidate and path stay in the work slot; only the small phase tag
     /// changes. Work this turn schedules (the match test, an RHS Eval) is
     /// pushed after the slot borrow ends.
-    pub(super) fn walk_collect(
+    pub(super) fn walk_collect<const TRACKED: bool>(
         &mut self,
         s: &mut Session,
         values: &mut Vec<Expr>,
         program: &crate::runtime::vm::bytecode::Program,
+        state: &mut Option<Box<crate::runtime::vm::machine::State>>,
+        depth: usize,
     ) -> Result<(), EvalError> {
+        use crate::runtime::vm::machine::settled::{self, collection};
+        let first_test = self.work.len() + 1;
         enum Action {
             Continue,
             Match(MatcherNode, Expr),
@@ -238,7 +242,19 @@ impl Reconstruction {
                                         let position = walk.scan.walker.position_expr(node.path);
                                         walk.scan.results.push(position);
                                     }
-                                    "Cases" => walk.scan.results.push(node.expr),
+                                    "Cases" => {
+                                        if TRACKED {
+                                            collection::node(
+                                                state,
+                                                depth,
+                                                &walk.scan.walker,
+                                                node.path,
+                                                walk.scan.results.len(),
+                                                None,
+                                            );
+                                        }
+                                        walk.scan.results.push(node.expr)
+                                    }
                                     _ => (),
                                 }
                             }
@@ -253,6 +269,16 @@ impl Reconstruction {
                                     (r.matcher.clone(), s.normalize_match_expr(&node.expr))
                                 }
                             };
+                            if TRACKED {
+                                collection::node(
+                                    state,
+                                    depth,
+                                    &walk.scan.walker,
+                                    node.path,
+                                    walk.scan.results.len(),
+                                    Some(first_test),
+                                );
+                            }
                             walk.candidate = Some(node.expr);
                             walk.path = node.path.unwrap_or(0);
                             walk.has_path = node.path.is_some();
@@ -272,6 +298,15 @@ impl Reconstruction {
                     } else {
                         walk.scan.count += 1;
                         if let ScanSpec::Rule(rule) = &walk.scan.spec {
+                            if TRACKED {
+                                collection::rhs(
+                                    state,
+                                    depth,
+                                    values.len(),
+                                    &rule.rhs,
+                                    &self.bindings,
+                                );
+                            }
                             let rhs = substitute_rule_bindings_for_rhs(
                                 &rule.rhs,
                                 &self.bindings,
@@ -289,6 +324,16 @@ impl Reconstruction {
                                 ),
                                 "Cases" => {
                                     if let Some(candidate) = walk.candidate.take() {
+                                        if TRACKED {
+                                            collection::node(
+                                                state,
+                                                depth,
+                                                &walk.scan.walker,
+                                                walk.has_path.then_some(walk.path),
+                                                walk.scan.results.len(),
+                                                None,
+                                            );
+                                        }
                                         walk.scan.results.push(candidate);
                                     }
                                 }
@@ -301,6 +346,10 @@ impl Reconstruction {
                 }
                 WalkingPhase::Append => {
                     let value = pop(values, self.base)?;
+                    if TRACKED {
+                        settled::child(state, values.len(), walk.scan.results.len());
+                        settled::save_result(state, depth, values.len());
+                    }
                     walk.scan.results.push(value);
                     walk.phase = WalkingPhase::Scan;
                     Action::Continue
@@ -318,6 +367,9 @@ impl Reconstruction {
                 let Collect::Walking(walk) = *c else {
                     return Err(error("expected a walking collection"));
                 };
+                if TRACKED {
+                    collection::finish(state, depth, values.len());
+                }
                 let scan = walk.scan;
                 values.push(match scan.name.name() {
                     "Count" => Expr::integer(scan.count.into()),

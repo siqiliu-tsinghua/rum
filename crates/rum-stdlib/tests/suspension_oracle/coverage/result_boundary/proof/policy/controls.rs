@@ -355,3 +355,124 @@ fn shared_receivers_require_their_actual_request_and_slot() {
         )],
     );
 }
+
+#[test]
+fn selector_completion_is_scoped_to_the_producing_turn() {
+    reject(
+        "Schedule",
+        "R/vm/machine/run.rs",
+        &[(
+            "disabled settled turns",
+            "!TRACKED && state.settled.is_some() && !self.release_spent()",
+            "false",
+        )],
+    );
+    reject(
+        "Segment",
+        "R/vm/machine/settled/producer.rs",
+        &[(
+            "leaked invocation",
+            "self.session.engine.debug.selection = self.outer;",
+            "self.session.engine.debug.selection = None;",
+        )],
+    );
+    reject(
+        "Segment",
+        "R/vm/machine/settled/dependencies/inputs.rs",
+        &[(
+            "ignored earlier operand",
+            "prepared = false;",
+            "prepared = true;",
+        )],
+    );
+    reject(
+        "Selection",
+        "R/vm/reconstruct/library.rs",
+        &[(
+            "cursor discarded a failed return",
+            "settled::record(state, s, depth, self.base, value);",
+            "settled::discard(state, self.base);",
+        )],
+    );
+}
+
+#[test]
+fn hosted_reentry_and_selector_ancestry() {
+    reject(
+        "Interrupt",
+        "R/vm/pause.rs",
+        &[("ignored debugger stop", "debug.take_stop(latched)", "false")],
+    );
+    reject(
+        "Schedule",
+        "R/vm/machine/run.rs",
+        &[(
+            "skipped unstable body",
+            "own_value.is_none() && !stable",
+            "false",
+        )],
+    );
+    reject(
+        "Schedule",
+        "R/vm/bytecode.rs",
+        &[(
+            "lost reusable module slot",
+            "template.active = false;",
+            "template.active = true;",
+        )],
+    );
+    reject(
+        "Schedule",
+        "R/vm/bytecode/feedback.rs",
+        &[(
+            "excluded live selector",
+            "self.program.may_select = true;",
+            "self.program.may_select = false;",
+        )],
+    );
+    reject(
+        "Schedule",
+        "R/vm/frames.rs",
+        &[(
+            "ignored traced selector",
+            "Self::Selecting | Self::TracedSelecting(_) => Some(true)",
+            "Self::Selecting | Self::TracedSelecting(_) => None",
+        )],
+    );
+    reject(
+        "Schedule",
+        "R/vm/trace.rs",
+        &[(
+            "trace overwrote selector prefix",
+            "CallerPrefix::new(Some(depth), code.callers.selector())",
+            "CallerPrefix::new(Some(depth), None)",
+        )],
+    );
+    reject(
+        "Segment",
+        "R/vm/machine/settled/dependencies/guards.rs",
+        &[(
+            "cached the oldest caller",
+            "youngest.get_or_insert(index);",
+            "youngest = Some(index);",
+        )],
+    );
+    reject(
+        "Selection",
+        "R/vm/machine/guarded_scalar.rs",
+        &[(
+            "dropped scalar return handler",
+            "catch_return: true,",
+            "catch_return: false,",
+        )],
+    );
+    reject(
+        "Selection",
+        "R/kernel_data/control_data/branching_loops/iteration/vm.rs",
+        &[(
+            "rebound a dirty iterator",
+            "s.dynamic_scope_symbol_state_is_clean(symbol)",
+            "true",
+        )],
+    );
+}

@@ -795,8 +795,10 @@ impl Machine {
         mut err: EvalError,
         profile: &mut super::profile::Active,
     ) -> Result<(), EvalError> {
+        use super::machine::settled;
         self.materialize_guarded_scalar();
         while let Some(frame) = self.pop_frame() {
+            self.forget_frame(self.frames.len() + 1);
             self.active_evaluations.leave(self.frames.len());
             self.unwind_levels(s, self.frames.len());
             if self.program.profile.is_some() {
@@ -815,27 +817,31 @@ impl Machine {
             }
             match frame {
                 Frame::Code(code) => {
-                    if code.catch_return {
-                        if let EvalError::Return { value } = err {
-                            if self.program.tracing {
-                                if let Some((_, _, held)) =
-                                    self.program.blocks[code.block].completions.last()
-                                {
-                                    if expr_as_symbol(&held.expr).is_some() {
-                                        super::trace::pass(s, &held.expr, &value);
-                                    }
+                    if code.catch_return && self.program.tracing {
+                        if let EvalError::Return { value } = &err {
+                            if let Some((_, _, held)) =
+                                self.program.blocks[code.block].completions.last()
+                            {
+                                if expr_as_symbol(&held.expr).is_some() {
+                                    super::trace::pass(s, &held.expr, value);
                                 }
                             }
-                            self.program.release_block(code.block);
+                        }
+                    }
+                    self.program.release_block(code.block);
+                    if code.catch_return {
+                        if let EvalError::Return { value } = err {
                             self.values.truncate(code.base);
+                            settled::discard(&mut self.state, code.base);
+                            settled::accept(&mut self.state, code.base);
                             self.values.push(value);
                             return Ok(());
                         }
                     }
-                    self.program.release_block(code.block);
                 }
                 Frame::NativeReturn(slot) => {
                     self.values.truncate(slot.base);
+                    settled::discard(&mut self.state, slot.base);
                     if slot.stops_child() {
                         // The live ABI, not a caller's guest catch, owns this exit.
                         self.push_frame(Frame::NativeReturn(slot));
@@ -852,20 +858,39 @@ impl Machine {
                     if let (Some(base), EvalError::Return { value }) = (cursor.return_slot(), &err)
                     {
                         self.values.truncate(base);
+                        settled::discard(&mut self.state, base);
+                        settled::accept(&mut self.state, base);
                         self.values.push(value.clone());
                         return Ok(());
                     }
                 }
                 Frame::Scope(f) => {
                     self.values.truncate(f.base);
+                    settled::discard(&mut self.state, f.base);
                     if self.program.profile.is_some() && matches!(f.phase, Phase::Catch(..)) {
                         profile.catch_resume(s, self.frames.len(), Some(&err));
                     }
-                    match f
-                        .phase
-                        .resume(s, Err(err), self)
-                        .and_then(|next| self.scope_step(s, next))
-                    {
+                    let catches = matches!(
+                        (&f.phase, &err),
+                        (
+                            Phase::Catch(..),
+                            EvalError::Thrown { .. } | EvalError::ThrownBypassingCatch { .. }
+                        ) | (
+                            Phase::FunctionResult | Phase::Dialog,
+                            EvalError::Return { .. }
+                        ) | (Phase::CleanupInit(..) | Phase::CleanupPrimary(..), _)
+                    );
+                    match f.phase.resume(s, Err(err), self).and_then(|next| {
+                        let depth = self.frames.len() + 1;
+                        if catches {
+                            settled::forward_control(&mut self.state, depth, f.base, &next);
+                        }
+                        self.scope_step(s, next)?;
+                        if catches && self.frames.len() >= depth {
+                            self.settle_operands();
+                        }
+                        Ok(())
+                    }) {
                         Ok(()) => return Ok(()),
                         Err(next) => err = next,
                     }

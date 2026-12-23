@@ -127,7 +127,7 @@ impl Session {
         })
     }
 
-    pub(super) fn try_fast_definition_match_compiled(
+    pub(in crate::runtime) fn try_fast_definition_match_compiled(
         &self,
         matcher: &MatcherNode,
         candidate: &Expr,

@@ -100,9 +100,35 @@ pub(super) struct DebugControl {
     pub(super) trace_depth: Option<usize>,
     #[cfg(any(test, feature = "test-continuation-slots"))]
     pub(super) observers: Vec<super::oracle::Observer>,
+    /// Only during one First cursor transition or Part handler invocation.
+    pub(super) selection: Option<super::machine::settled::Selection>,
 }
 
 impl DebugControl {
+    #[cold]
+    fn take_stop(&mut self, latched: bool) -> bool {
+        if self.segment == Segment::Native {
+            return false;
+        }
+        if latched
+            && self
+                .trigger
+                .state
+                .fetch_and(!PAUSE_LATCHED, Ordering::AcqRel)
+                & PAUSE_LATCHED
+                != 0
+        {
+            return true;
+        }
+        if let Some(remaining) = &mut self.step {
+            if *remaining == 0 {
+                return true;
+            }
+            *remaining -= 1;
+        }
+        false
+    }
+
     fn test_observer_bytes(&self) -> usize {
         #[cfg(any(test, feature = "test-continuation-slots"))]
         {
@@ -257,29 +283,13 @@ impl Engine {
         true
     }
 
+    // Keep unarmed hosted instructions in the interpreter loop. Observe
+    // the latch once, then consume that observation before a step debit.
+    #[inline]
     pub(super) fn pause_before_instruction(&mut self) -> bool {
         let debug = &mut self.debug;
-        if debug.trigger.state.load(Ordering::Acquire) & PAUSE_LATCHED != 0
-            && debug.segment != Segment::Native
-            && debug
-                .trigger
-                .state
-                .fetch_and(!PAUSE_LATCHED, Ordering::AcqRel)
-                & PAUSE_LATCHED
-                != 0
-        {
-            return true;
-        }
-        if let Some(remaining) = &mut debug.step {
-            if debug.segment == Segment::Native {
-                return false;
-            }
-            if *remaining == 0 {
-                return true;
-            }
-            *remaining -= 1;
-        }
-        false
+        let latched = debug.trigger.state.load(Ordering::Acquire) & PAUSE_LATCHED != 0;
+        (latched | debug.step.is_some()) && debug.take_stop(latched)
     }
 
     pub(super) fn debugger_unobserved(&self) -> bool {

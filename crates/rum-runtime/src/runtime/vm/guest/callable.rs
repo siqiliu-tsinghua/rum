@@ -234,11 +234,17 @@ impl Machine {
         args: Vec<Expr>,
         profile: &mut crate::runtime::vm::profile::Active,
     ) -> Result<(), EvalError> {
-        if let Some(&name) = expr_as_symbol(&function).filter(|n| !n.is_system()) {
-            return match <[Expr; 1]>::try_from(args) {
-                Ok([arg]) => self.call_resolved_unary(s, name, arg, profile),
-                Err(args) => self.general_call(s, name, user_arguments(args), profile),
-            };
+        if let Expr::Atom(Atom::Symbol(name)) = function {
+            if !name.is_system() {
+                let mut args = args;
+                if args.len() == 1 {
+                    if let Some(arg) = args.pop() {
+                        drop(args);
+                        return self.call_resolved_unary(s, name, arg, profile);
+                    }
+                }
+                return self.general_call(s, name, user_arguments(args), profile);
+            }
         }
         let args = user_arguments(args);
         if let Some(name) = data_owner(&function) {

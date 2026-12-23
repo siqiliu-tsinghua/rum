@@ -161,6 +161,7 @@ impl Machine {
         };
         if let Frame::NativeReturn(slot) = &mut self.frames[index] {
             self.values.truncate(slot.base);
+            super::settled::discard(&mut self.state, slot.base);
             slot.child = None;
         }
         if let Some(p) = self.take_profile() {

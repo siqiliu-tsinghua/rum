@@ -22,8 +22,8 @@ const HASH: &[&str] = &[
     "graph\t1840\t1498\t2904\t7cfbc8663f05bf7585b75516c90cd0a5862766fed1182a8611011d4af46e6328",
     "initializers\t74\t763b1c90c52195bba8c959d1319c2df6f6252fb5fa29ac3785b17a58b8cb558f",
     "expanded\t43\t28aca4a37fed5617bc1ca442d1a1db25252fff769e1cc370940e2f8ee53541c7",
-    "callbacks\t124\tf8e729a0c3ddf5fa2c89bf254f0795333ca6337a19b3c0e3d13c404c992d612f",
-    "neighbors\t95\t3681\t94585b99d2ad404ec7610be2ad7553dcdad232ffb00ff192ad6356b258020381",
+    "callbacks\t128\tb783f31b5551966413a3b79d6e20e84503c03bf1c0fa25ec436aaeedcec1abdc",
+    "neighbors\t143\t4216\t5627439f22dcf938aa5927e086c9906729b9e772f2636cfa49d5a26afde0fab3",
 ];
 
 const NO_HASH: &[&str] = &[
@@ -34,8 +34,8 @@ const NO_HASH: &[&str] = &[
     "graph\t1840\t1498\t2907\t16de47394c8ad9579e9a24c9c5e6908e227303d9e6254d8297822556bdc4b0d0",
     "initializers\t72\tf6e9dd5d4d8e1f0e2e6c4d3461396bf17551e2da82ebb3ec47ede6a15831fe0e",
     "expanded\t43\tb1154fac32f08993473180204aba68c0442c7d7344cbc9bdc12a58a6f867514b",
-    "callbacks\t124\tf9e1c8f79fc989645ef4854fd56ff3741d83c34e3c909c97cf33ca53ac419891",
-    "neighbors\t95\t3681\t8d7dcdeeaadefd0f868882c8d22ae500d0506988af1e6f5c3414f122f56bf463",
+    "callbacks\t128\tf1b9a0a7517e260abaf6761f31cd3b7b97873d44934c560cc8b31dfcd727d7b6",
+    "neighbors\t143\t4216\t134e4b4e881af90c94546e6716a4f0619e4961200c3ee0bc71749efcf5d4c731",
 ];
 
 fn production() -> String {
