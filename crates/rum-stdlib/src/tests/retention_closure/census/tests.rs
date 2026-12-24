@@ -643,6 +643,18 @@ fn vm_prepared_target_retention_edges_are_inventoried() {
         "::part_assignment::plan::Plan::apply",
         "::part_assignment::plan::Plan::replace",
         "::part_assignment::plan::Plan::copy_sibling",
+        "::current_part_held_update_value",
+        "::prepare_held_association",
+        "::part_assignment::held::direct::read",
+        "::part_assignment::held::HeldPart::direct_key",
+        "::rebuild_structural_target",
+        "::association_lvalue_has_valid_direct_proof",
+        "::build_held_update",
+        "::part_assignment::held::groups::select",
+        "::part_assignment::held::groups::rebuild",
+        "::part_assignment::held::HeldPart::store",
+        "::part_assignment::held::HeldPart::evaluated_target",
+        "::held_span",
         "::AssociationWriteIndex::try_build",
         "::try_direct_positional_part_assignment",
         "::try_direct_association_rule_update",
@@ -660,7 +672,8 @@ fn vm_prepared_target_retention_edges_are_inventoried() {
                 .iter()
                 .any(|suffix| f.id.ends_with(suffix))
             || path.ends_with("/definition_lhs_preparation/vm.rs")
-            || path.ends_with("/definition_updates/vm.rs")
+            || path.ends_with("/definitions/definition_updates.rs")
+            || path.contains("/definitions/definition_updates/")
             || path.ends_with("/definitions/value_table_assignment.rs")
             || f.id.ends_with("::vm_recheck_upvalue")
             || path.ends_with("/definitions/incremental_append.rs")
@@ -669,6 +682,25 @@ fn vm_prepared_target_retention_edges_are_inventoried() {
             || f.id.ends_with("::finish_definition_assignment")
             || path.ends_with("/definitions/part_assignment.rs")
             || path.contains("/definitions/part_assignment/")
+            || path.contains("/kernel_data/structure_data/selectors/")
+                && [
+                    "::held_span",
+                    "::parse_scalar_part_selector",
+                    "::parse_atomic_part_spec",
+                    "::parse_key_part_selector",
+                    "::parse_span_part_spec",
+                    "::single_endpoint_span_spec",
+                    "::parse_span_endpoint",
+                    "::parse_upto_span_endpoint",
+                    "::resolve_positive_span_start",
+                    "::resolve_positive_span_end",
+                    "::resolve_negative_span_start",
+                    "::resolve_negative_span_end",
+                    "::resolve_upto_start_boundary",
+                    "::resolve_upto_end_boundary",
+                ]
+                .iter()
+                .any(|suffix| f.id.ends_with(suffix))
             || path.ends_with("/kernel_data/rebuild_budget.rs")
             || path.ends_with("/kernel_data/association_lvalue.rs")
             || path.ends_with("/kernel_data/association_data.rs")
@@ -721,11 +753,16 @@ fn vm_prepared_target_retention_edges_are_inventoried() {
     // Q5 replaces the old positional finisher and inventories the shared
     // Part plan, association drivers, budget, index and diagnostics.
     // One old body retired, 124 added. Net +14 RET001, +938 RET002, +14 RET003.
-    assert_eq!(bodies, 200);
+    // Held Part updates cover the complete operation and resume paths, value
+    // groups, indexed reads and writes, and held_span. Net +88 bodies,
+    // +8 RET001, +752 RET002 and +21 RET003.
+    // Reconstructing the evaluated Part for append/prepend refusals adds
+    // HeldPart::evaluated_target and seven RET002 sites.
+    assert_eq!(bodies, 289);
     assert_eq!(
         rejected,
         // Literal updates retain the resolved operation head through dispatch.
-        BTreeMap::from([(Kind::RET001, 23), (Kind::RET002, 2014), (Kind::RET003, 74)])
+        BTreeMap::from([(Kind::RET001, 31), (Kind::RET002, 2773), (Kind::RET003, 95)])
     );
 }
 
@@ -959,12 +996,14 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
     // Including their callers, the net change is +1 RET001, +79 RET002 and +3 RET003.
     // Q5 moves the identity comparison into stable_identity_attributes.
     // Its RET002 site moves with it. The number of rejected edges is unchanged.
-    assert_eq!(bodies, 748);
+    // Projecting settled operands through a held update adds three methods
+    // on settled::application::HeldUpdate and 31 RET002 sites.
+    assert_eq!(bodies, 751);
     assert_eq!(
         rejected,
         BTreeMap::from([
             (Kind::RET001, 48),
-            (Kind::RET002, 8009),
+            (Kind::RET002, 8040),
             (Kind::RET003, 250)
         ])
     );

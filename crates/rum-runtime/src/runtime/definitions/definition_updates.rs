@@ -1,6 +1,8 @@
+mod operation;
 mod resume_frames;
 
 use super::super::*;
+use super::part_assignment::HeldPart;
 use crate::runtime::kernel_api::slot_witness;
 use crate::runtime::kernel_api::{FrameRootTrace, FrameRootVisitor};
 use std::sync::Arc;
@@ -47,6 +49,7 @@ impl HeldUpdateOperation {
 #[derive(Clone, Debug, PartialEq, Eq, FrameRootTrace)]
 enum HeldUpdateTarget {
     Symbol(Symbol),
+    Association(HeldPart),
     Part {
         symbol: Symbol,
         current_target: Expr,
@@ -59,6 +62,7 @@ enum HeldUpdateTarget {
 #[derive(Clone, Debug, PartialEq, Eq, FrameRootTrace)]
 enum SuspendedHeldUpdateTarget {
     Symbol(Symbol),
+    Association(HeldPart),
     Part {
         symbol: Symbol,
         current_target: Expr,
@@ -72,6 +76,7 @@ impl SuspendedHeldUpdateTarget {
     fn freeze(target: HeldUpdateTarget) -> Self {
         match target {
             HeldUpdateTarget::Symbol(symbol) => Self::Symbol(symbol),
+            HeldUpdateTarget::Association(part) => Self::Association(part),
             HeldUpdateTarget::Part {
                 symbol,
                 current_target,
@@ -249,16 +254,16 @@ impl Session {
             return Ok(self.current_symbol_held_update_value(operator, target, args));
         }
 
-        if let Some((target, selector_exprs)) = normalize_part_update_target(target_expr) {
+        if let Some((target, selector_exprs)) = normalize_part_update_target(self, target_expr) {
             let evaluated_result = self.evaluate_part_selectors_owned(selector_exprs);
             let witness = slot_witness(&evaluated_result);
             return match evaluated_result {
-                Ok(evaluated_selectors) => Ok(self.current_part_held_update_value(
+                Ok(evaluated_selectors) => self.current_part_held_update_value(
                     operator,
                     target,
                     &evaluated_selectors,
                     args,
-                )),
+                ),
                 Err(EvalError::InputRequired { request }) => {
                     resume_frames::suspend_held_part_selectors(
                         self, operation, target, args, witness, request,
@@ -309,6 +314,38 @@ impl Session {
         target: Symbol,
         selector_exprs: &EvaluatedPartSelectors,
         args: &[Expr],
+    ) -> Result<HeldUpdateCurrent, EvalError> {
+        let root = self
+            .definitions
+            .get(&target)
+            .and_then(|definition| definition.own_value.as_ref());
+        if self.held_association_path(root, selector_exprs.as_slice())? {
+            return Ok(
+                match self.prepare_held_association(target, selector_exprs, args.get(1))? {
+                    Ok((part, current)) => HeldUpdateCurrent::Ready {
+                        target: HeldUpdateTarget::Association(part),
+                        current,
+                    },
+                    Err(value) => HeldUpdateCurrent::Immediate(value),
+                },
+            );
+        }
+        Ok(self.current_structural_held_update_value(
+            operator,
+            target,
+            selector_exprs,
+            args,
+            root.cloned(),
+        ))
+    }
+
+    fn current_structural_held_update_value(
+        &mut self,
+        operator: &'static str,
+        target: Symbol,
+        selector_exprs: &EvaluatedPartSelectors,
+        args: &[Expr],
+        root: Option<Expr>,
     ) -> HeldUpdateCurrent {
         if !self.ensure_symbol_not_protected_for_write(operator, &target) {
             return HeldUpdateCurrent::Immediate(evaluated_part_held_update_call(
@@ -319,21 +356,19 @@ impl Session {
             ));
         }
 
-        let Some(current_target) = self
-            .definitions
-            .get(&target)
-            .and_then(|definition| definition.own_value.clone())
-        else {
+        let Some(current_target) = root else {
             self.push_held_update_rvalue_message(
                 operator,
                 &Expr::Atom(Atom::Symbol(target.clone())),
             );
-            return HeldUpdateCurrent::Immediate(evaluated_part_held_update_call(
-                operator,
-                target,
-                selector_exprs,
-                args,
-            ));
+            // After Clear/Remove a positional selector gives no evidence
+            // about the former container. Keep the operator's rvalue
+            // diagnostic, and never feed the failed call back to evaluation.
+            return HeldUpdateCurrent::Immediate(
+                args.get(1)
+                    .cloned()
+                    .unwrap_or_else(|| system_expr("$Failed")),
+            );
         };
 
         let Some(paths) =
@@ -392,7 +427,7 @@ impl Session {
             target,
             &evaluated_selectors,
             args.as_ref(),
-        ) {
+        )? {
             HeldUpdateCurrent::Ready { target, current } => {
                 self.finish_held_update_operation(operation, target, current, args.as_ref())
             }
@@ -407,88 +442,41 @@ impl Session {
         current: Expr,
         args: &[Expr],
     ) -> Result<Expr, EvalError> {
-        let operator = operation.name();
-        let (update, return_value) = match operation {
-            HeldUpdateOperation::AddTo => (
-                Expr::call(system_expr("Plus"), vec![current, args[1].clone()]),
-                HeldUpdateReturn::Updated,
-            ),
-            HeldUpdateOperation::SubtractFrom => (
-                Expr::call(system_expr("Subtract"), vec![current, args[1].clone()]),
-                HeldUpdateReturn::Updated,
-            ),
-            HeldUpdateOperation::TimesBy => (
-                Expr::call(system_expr("Times"), vec![current, args[1].clone()]),
-                HeldUpdateReturn::Updated,
-            ),
-            HeldUpdateOperation::DivideBy => (
-                Expr::call(system_expr("Divide"), vec![current, args[1].clone()]),
-                HeldUpdateReturn::Updated,
-            ),
-            HeldUpdateOperation::ApplyTo => (
-                Expr::call(args[1].clone(), vec![current]),
-                HeldUpdateReturn::Updated,
-            ),
-            HeldUpdateOperation::AppendTo | HeldUpdateOperation::PrependTo => {
-                let Expr::Call {
-                    head,
-                    args: current_args,
-                } = current
-                else {
-                    let held_call = Expr::call(system_expr(operator), args.to_vec());
-                    self.push_message(
-                        operator,
-                        "normal",
-                        format!("Nonatomic expression expected at position 1 in {held_call}."),
-                    );
-                    return Ok(held_call);
-                };
-                let mut current_args = Expr::unwrap_shared_args(current_args);
-                if operation == HeldUpdateOperation::AppendTo {
-                    current_args.push(args[1].clone());
-                } else {
-                    current_args.insert(0, args[1].clone());
-                }
-                (
-                    Expr::Call {
-                        head,
-                        args: SharedArgs::new(current_args),
-                    },
+        if operation.needs_read(&target) {
+            let read = self.evaluate(current);
+            let witness = slot_witness(&read);
+            return match read {
+                Ok(value) => self.finish_held_update_after_read(operation, target, value, args),
+                Err(EvalError::InputRequired { request }) => resume_frames::suspend_held_update(
+                    self,
+                    operation,
+                    target,
                     HeldUpdateReturn::Updated,
-                )
-            }
-            HeldUpdateOperation::Increment
-            | HeldUpdateOperation::Decrement
-            | HeldUpdateOperation::PreIncrement
-            | HeldUpdateOperation::PreDecrement => {
-                let delta = match operation {
-                    HeldUpdateOperation::Increment | HeldUpdateOperation::PreIncrement => 1,
-                    HeldUpdateOperation::Decrement | HeldUpdateOperation::PreDecrement => -1,
-                    _ => unreachable!("matched increment operation"),
-                };
-                let return_value = match operation {
-                    HeldUpdateOperation::Increment | HeldUpdateOperation::Decrement => {
-                        HeldUpdateReturn::Previous(current.clone())
-                    }
-                    HeldUpdateOperation::PreIncrement | HeldUpdateOperation::PreDecrement => {
-                        HeldUpdateReturn::Updated
-                    }
-                    _ => unreachable!("matched increment operation"),
-                };
-                (
-                    Expr::call(
-                        system_expr("Plus"),
-                        vec![current, Expr::integer(BigInt::from(delta))],
-                    ),
-                    return_value,
-                )
-            }
-        };
-
-        self.finish_held_update(operator, target, update, return_value)
+                    witness,
+                    request,
+                ),
+                Err(error) => Err(error),
+            };
+        }
+        self.finish_held_update_after_read(operation, target, current, args)
     }
 
-    fn push_invalid_part_target_selector_messages(&mut self, offender: &Expr) {
+    fn finish_held_update_after_read(
+        &mut self,
+        operation: HeldUpdateOperation,
+        mut target: HeldUpdateTarget,
+        current: Expr,
+        args: &[Expr],
+    ) -> Result<Expr, EvalError> {
+        let (update, result) =
+            match self.build_held_update(operation, &mut target, current, args)? {
+                Ok(next) => next,
+                Err(refusal) => return Ok(refusal),
+            };
+        self.finish_held_update(operation, target, update, result)
+    }
+
+    pub(super) fn push_invalid_part_target_selector_messages(&mut self, offender: &Expr) {
         let detail = format!("The expression {offender} cannot be used as a part specification.");
         self.push_message("Part", "pkspec1", detail.clone());
         self.push_message("Set", "pkspec1", detail);
@@ -504,7 +492,7 @@ impl Session {
 
     fn finish_held_update(
         &mut self,
-        operator: &'static str,
+        operation: HeldUpdateOperation,
         target: HeldUpdateTarget,
         update: Expr,
         return_value: HeldUpdateReturn,
@@ -512,10 +500,12 @@ impl Session {
         let updated_result = self.evaluate(update);
         let witness = slot_witness(&updated_result);
         match updated_result {
-            Ok(updated) => self.store_held_update(operator, target, updated, return_value),
+            Ok(updated) => Ok(self
+                .store_held_update(operation.name(), target, &updated, return_value)?
+                .unwrap_or(updated)),
             Err(EvalError::InputRequired { request }) => resume_frames::suspend_held_update(
                 self,
-                operator,
+                operation,
                 target,
                 return_value,
                 witness,
@@ -529,22 +519,28 @@ impl Session {
         &mut self,
         operator: &'static str,
         target: HeldUpdateTarget,
-        updated: Expr,
+        updated: &Expr,
         return_value: HeldUpdateReturn,
-    ) -> Result<Expr, EvalError> {
-        let owner = match &target {
-            HeldUpdateTarget::Symbol(symbol) | HeldUpdateTarget::Part { symbol, .. } => symbol,
-        };
-        if !self.ensure_symbol_not_protected_for_write(operator, owner) {
-            let current = self
-                .definitions
-                .get(owner)
-                .and_then(|definition| definition.own_value.clone())
-                .unwrap_or_else(|| Expr::Atom(Atom::Symbol(owner.clone())));
-            return Ok(current);
+    ) -> Result<Option<Expr>, EvalError> {
+        match &target {
+            HeldUpdateTarget::Symbol(owner) | HeldUpdateTarget::Part { symbol: owner, .. }
+                if !self.ensure_symbol_not_protected_for_write(operator, owner) =>
+            {
+                return Ok(Some(
+                    self.definitions
+                        .get(owner)
+                        .and_then(|definition| definition.own_value.clone())
+                        .unwrap_or_else(|| Expr::Atom(Atom::Symbol(*owner))),
+                ));
+            }
+            _ => {}
         }
-
         match target {
+            HeldUpdateTarget::Association(part) => {
+                if let Some(refusal) = part.store(self, updated)? {
+                    return Ok(Some(refusal));
+                }
+            }
             HeldUpdateTarget::Symbol(symbol) => {
                 let definition = self.definitions.entry(symbol).or_default();
                 definition.own_value = Some(updated.clone());
@@ -558,16 +554,13 @@ impl Session {
                 distribute_updates,
                 paths,
             } => {
-                let mut updated_target = current_target;
-                let replacements = bulk_part_update_replacements(
+                let updated_target = rebuild_structural_target(
+                    current_target,
                     &paths,
                     &selection_shape,
-                    updated.clone(),
+                    updated,
                     distribute_updates,
                 );
-                for (path, updated_part) in replacements {
-                    updated_target = replace_exact_path(updated_target, &path, updated_part);
-                }
                 let definition = self.definitions.entry(symbol).or_default();
                 definition.own_value = Some(updated_target);
                 definition.delayed_own_value = None;
@@ -576,32 +569,46 @@ impl Session {
         }
 
         Ok(match return_value {
-            HeldUpdateReturn::Updated => updated,
-            HeldUpdateReturn::Previous(value) => value,
+            HeldUpdateReturn::Updated => None,
+            HeldUpdateReturn::Previous(value) => Some(value),
         })
     }
 
     fn store_suspended_held_update(
         &mut self,
-        operator: &'static str,
+        operation: HeldUpdateOperation,
         target: SuspendedHeldUpdateTarget,
         updated: Expr,
         return_value: HeldUpdateReturn,
     ) -> Result<Expr, EvalError> {
-        let owner = match &target {
-            SuspendedHeldUpdateTarget::Symbol(symbol)
-            | SuspendedHeldUpdateTarget::Part { symbol, .. } => symbol,
-        };
-        if !self.ensure_symbol_not_protected_for_write(operator, owner) {
-            let current = self
-                .definitions
-                .get(owner)
-                .and_then(|definition| definition.own_value.clone())
-                .unwrap_or_else(|| Expr::Atom(Atom::Symbol(*owner)));
-            return Ok(current);
+        let operator = operation.name();
+        match &target {
+            SuspendedHeldUpdateTarget::Symbol(owner)
+            | SuspendedHeldUpdateTarget::Part { symbol: owner, .. }
+                if !self.ensure_symbol_not_protected_for_write(operator, owner) =>
+            {
+                return Ok(self
+                    .definitions
+                    .get(owner)
+                    .and_then(|definition| definition.own_value.clone())
+                    .unwrap_or_else(|| Expr::Atom(Atom::Symbol(*owner))));
+            }
+            _ => {}
         }
-
         match target {
+            SuspendedHeldUpdateTarget::Association(part) => {
+                if part.delayed {
+                    return self.finish_held_update_after_read(
+                        operation,
+                        HeldUpdateTarget::Association(part),
+                        updated,
+                        &[],
+                    );
+                }
+                if let Some(refusal) = part.store(self, &updated)? {
+                    return Ok(refusal);
+                }
+            }
             SuspendedHeldUpdateTarget::Symbol(symbol) => {
                 let definition = self.definitions.entry(symbol).or_default();
                 definition.own_value = Some(updated.clone());
@@ -615,17 +622,13 @@ impl Session {
                 distribute_updates,
                 paths,
             } => {
-                let mut updated_target = current_target;
-                let replacements = part_update_replacement_values(
-                    paths.len(),
+                let updated_target = rebuild_structural_target(
+                    current_target,
+                    &paths,
                     &selection_shape,
-                    updated.clone(),
+                    &updated,
                     distribute_updates,
                 );
-                for (path, updated_part) in paths.iter().zip(replacements) {
-                    updated_target =
-                        replace_exact_path(updated_target, path.as_ref(), updated_part);
-                }
                 let definition = self.definitions.entry(symbol).or_default();
                 definition.own_value = Some(updated_target);
                 definition.delayed_own_value = None;
@@ -640,7 +643,7 @@ impl Session {
     }
 }
 
-fn normalize_part_update_target(expr: &Expr) -> Option<(Symbol, Vec<Expr>)> {
+fn normalize_part_update_target(s: &Session, expr: &Expr) -> Option<(Symbol, Vec<Expr>)> {
     let Expr::Call { head, args } = expr else {
         return None;
     };
@@ -649,7 +652,7 @@ fn normalize_part_update_target(expr: &Expr) -> Option<(Symbol, Vec<Expr>)> {
         return None;
     }
 
-    let target = expr_as_symbol(&args[0])?.clone();
+    let target = s.normalize_symbol_target_expr(&args[0], true)?;
     Some((target, args[1..].to_vec()))
 }
 
@@ -668,20 +671,24 @@ fn evaluated_part_held_update_call(
     Expr::call(system_expr(operator), call_args)
 }
 
-fn bulk_part_update_replacements<'a>(
-    paths: &'a [Vec<isize>],
-    selection_shape: &Expr,
-    updated: Expr,
-    distribute_updates: bool,
-) -> Vec<(&'a [isize], Expr)> {
-    let replacement_values =
-        part_update_replacement_values(paths.len(), selection_shape, updated, distribute_updates);
-
-    paths
-        .iter()
-        .zip(replacement_values)
-        .map(|(path, value)| (path.as_slice(), value))
-        .collect()
+// Both live and frozen paths use the same distribution. An ordinary
+// scalar needs no temporary vectors of replacements or path/value pairs.
+fn rebuild_structural_target(
+    mut target: Expr,
+    paths: &[impl AsRef<[isize]>],
+    shape: &Expr,
+    updated: &Expr,
+    distribute: bool,
+) -> Expr {
+    if let (false, [path]) = (distribute, paths) {
+        return replace_exact_path(target, path.as_ref(), updated.clone());
+    }
+    let replacements =
+        part_update_replacement_values(paths.len(), shape, updated.clone(), distribute);
+    for (path, value) in paths.iter().zip(replacements) {
+        target = replace_exact_path(target, path.as_ref(), value);
+    }
+    target
 }
 
 fn part_update_replacement_values(

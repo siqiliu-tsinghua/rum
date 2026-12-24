@@ -143,3 +143,47 @@ fn resolve_upto_end_boundary(limit: Option<isize>, len: isize) -> isize {
         Some(limit) => limit.min(len),
     }
 }
+
+/// A held write budgets its own slots. Return a zero-based start, stride
+/// and count without materializing a second vector. Invalid syntax and
+/// inaccessible bounds have different assignment diagnostics.
+pub(in crate::runtime) fn held_span(
+    selector: &Expr,
+    len: usize,
+) -> Result<Option<(usize, isize, usize)>, ()> {
+    let Some(PartSelector::Single(AtomicPartSpec::Span(spec))) =
+        parse::parse_scalar_part_selector(selector)
+    else {
+        return Err(());
+    };
+    let step = spec.step;
+    if step == 0 {
+        return Err(());
+    }
+    let len = isize::try_from(len).map_err(|_| ())?;
+    let (Some(start), Some(end)) = (if step > 0 {
+        (
+            resolve_positive_span_start(spec.start, len),
+            resolve_positive_span_end(spec.end, len),
+        )
+    } else {
+        (
+            resolve_negative_span_start(spec.start, len),
+            resolve_negative_span_end(spec.end, len),
+        )
+    }) else {
+        return Ok(None);
+    };
+    let distance = start.abs_diff(end);
+    if (step > 0 && start > end) || (step < 0 && start < end) {
+        return Ok((distance == 1).then_some((0, step, 0)));
+    }
+    if start < 1 || start > len || end < 1 || end > len {
+        return Ok(None);
+    }
+    Ok(Some((
+        (start - 1) as usize,
+        step,
+        1 + distance / step.unsigned_abs(),
+    )))
+}

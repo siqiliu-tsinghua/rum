@@ -191,12 +191,12 @@ impl Prepared {
 
     /// Only a store awaiting its read consumes the plan before frame return.
     /// A nested active operand in this same frame is still raw guest work.
-    pub(super) fn forward(
+    pub(super) fn forward<'a>(
         &self,
-        state: &mut Option<Box<super::machine::State>>,
+        state: &'a mut Option<Box<super::machine::State>>,
         depth: usize,
         values: &[Expr],
-    ) {
+    ) -> Option<super::machine::settled::HeldUpdate<'a>> {
         use super::machine::settled;
         match self.work.as_slice() {
             [
@@ -222,6 +222,45 @@ impl Prepared {
                     !attrs.sequence_hold(),
                 );
             }
+            // HoldFirst prepares the RHS before any selector. Preserve its
+            // occurrence through binding substitution and Sequence splicing.
+            [
+                Work::Dispatch(name),
+                Work::Normalize(_, raw, attrs, _),
+                tail @ ..,
+            ] if matches!(
+                name.name(),
+                "AddTo"
+                    | "SubtractFrom"
+                    | "TimesBy"
+                    | "DivideBy"
+                    | "ApplyTo"
+                    | "AppendTo"
+                    | "PrependTo"
+            ) && matches!(raw.as_ref(), [Expr::Call {head, ..}, _] if is_system_symbol_name(head,"Part")) =>
+            {
+                if matches!(tail, [.., Work::Visit(_, Visit::Eval)]) {
+                    settled::visit(state, depth, values.len() - self.base, values.len());
+                } else if tail.is_empty() {
+                    settled::pack(
+                        state,
+                        self.base,
+                        &values[self.base..],
+                        false,
+                        !attrs.sequence_hold(),
+                    );
+                    settled::to_scan(state, depth, self.base);
+                }
+            }
+            [Work::Update(_, _, Some(_))] => {
+                settled::discard(state, self.base);
+                settled::visit(state, depth, 1, self.base);
+                settled::save_result(state, depth, self.base);
+                return settled::HeldUpdate::new(state, depth, self.base);
+            }
+            [Work::StoreUpdate(store)] if store.is_part() => {
+                return settled::HeldUpdate::new(state, depth, self.base);
+            }
             [.., Work::RuleValue(_)] => settled::child(state, self.base, 1),
             [.., Work::Discard | Work::FinishRule(..)] => settled::discard(state, self.base),
             [Work::Set(lhs)]
@@ -236,6 +275,7 @@ impl Prepared {
             [] => settled::take_result(state, depth, self.base),
             _ => (),
         }
+        None
     }
 
     pub(super) fn take_read(&mut self) -> Option<Box<Application>> {
@@ -248,6 +288,7 @@ impl Prepared {
 
     pub(super) fn advance(
         &mut self,
+        updates: Option<super::machine::settled::HeldUpdate<'_>>,
         s: &mut Session,
         values: &mut Vec<Expr>,
         mut profile: Option<Turn<'_>>,
@@ -345,7 +386,7 @@ impl Prepared {
             Work::Discard => {
                 pop(values, self.base)?;
             }
-            other => return self.finish_turn(s, values, other, profile),
+            other => return self.finish_turn(s, values, other, profile, updates),
         }
         Ok(Step::Continue)
     }

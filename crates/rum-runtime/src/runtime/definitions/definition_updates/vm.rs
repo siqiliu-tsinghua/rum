@@ -10,15 +10,38 @@ pub(in crate::runtime) struct VmHeldUpdate {
 }
 
 impl VmHeldUpdate {
+    #[inline(always)]
     pub(in crate::runtime) fn commit(
         self,
         s: &mut Session,
         value: Expr,
     ) -> Result<Expr, EvalError> {
-        s.store_held_update(self.operation.name(), self.target, value, self.result)
+        Ok(self.commit_alternative(s, &value)?.unwrap_or(value))
+    }
+
+    // An alternative is either the old postfix selection or a refused RHS.
+    pub(in crate::runtime) fn commit_alternative(
+        self,
+        s: &mut Session,
+        updated: &Expr,
+    ) -> Result<Option<Expr>, EvalError> {
+        s.store_held_update(self.operation.name(), self.target, updated, self.result)
+    }
+
+    pub(in crate::runtime) fn is_part(&self) -> bool {
+        !matches!(self.target, HeldUpdateTarget::Symbol(_))
+    }
+
+    pub(in crate::runtime) fn operation(&self) -> &'static str {
+        self.operation.name()
     }
 
     pub(in crate::runtime) fn visit_capacity(&self, visitor: &mut dyn FrameRootVisitor) {
+        if let HeldUpdateTarget::Association(part) = &self.target {
+            // The Work stack owns the Box pointer. Its allocation is separate.
+            visitor.visit_vm_capacity(1, size_of::<Self>());
+            part.visit_capacity(visitor);
+        }
         if let HeldUpdateTarget::Part { paths, .. } = &self.target {
             visitor.visit_vm_capacity(paths.capacity(), size_of::<Vec<isize>>());
             for path in paths {
@@ -59,7 +82,7 @@ impl Session {
             }
         }
         let state = if let Some((owner, selectors)) = part {
-            self.current_part_held_update_value(operator, owner, &selectors, args)
+            self.current_part_held_update_value(operator, owner, &selectors, args)?
         } else if let Some(owner) = self.normalize_symbol_target_expr(&args[0], true) {
             self.current_symbol_held_update_value(operator, owner, args)
         } else {
@@ -73,16 +96,14 @@ impl Session {
             HeldUpdateCurrent::Immediate(value) => return Ok(Err(value)),
             HeldUpdateCurrent::Ready { target, current } => (target, current),
         };
-        let result = if matches!(operator, "Increment" | "Decrement") {
-            HeldUpdateReturn::Previous(current.clone())
-        } else {
-            HeldUpdateReturn::Updated
-        };
-        let store = VmHeldUpdate {
+        let mut store = VmHeldUpdate {
             operation,
             target,
-            result,
+            result: HeldUpdateReturn::Updated,
         };
+        if store.needs_read() {
+            return Ok(Ok((store, current)));
+        }
         if let (false, Expr::Atom(Atom::Integer(old))) = (self.tracing_enabled, &current) {
             let delta = match (operator, args.get(1)) {
                 ("Increment" | "PreIncrement", None) => Some(1),
@@ -95,52 +116,33 @@ impl Session {
                     Ok(_) => Expr::small_integer(sum),
                     Err(denied) => denied,
                 };
+                if operation.returns_previous() {
+                    store.result = HeldUpdateReturn::Previous(current);
+                }
                 return store.commit(self, value).map(Err);
             }
         }
-        let update = match (operator, args.get(1)) {
-            ("ApplyTo", Some(f)) => Expr::call(f.clone(), vec![current]),
-            ("AppendTo" | "PrependTo", Some(item)) => {
-                let Expr::Call { head, args: items } = current else {
-                    let held = Expr::call_with_shared_args(system_expr(operator), args.clone());
-                    self.push_message(
-                        operator,
-                        "normal",
-                        format!("Nonatomic expression expected at position 1 in {held}."),
-                    );
-                    return Ok(Err(held));
-                };
-                let mut items = items.into_vec();
-                if operator == "AppendTo" {
-                    items.push(item.clone());
-                } else {
-                    items.insert(0, item.clone());
-                }
-                Expr::call_shared(head, items.into())
+        store.after_read(self, current, args)
+    }
+}
+
+impl VmHeldUpdate {
+    pub(in crate::runtime) fn needs_read(&self) -> bool {
+        self.operation.needs_read(&self.target)
+    }
+
+    pub(in crate::runtime) fn after_read(
+        mut self,
+        s: &mut Session,
+        current: Expr,
+        args: &[Expr],
+    ) -> Result<Result<(Self, Expr), Expr>, EvalError> {
+        match s.build_held_update(self.operation, &mut self.target, current, args)? {
+            Ok((update, result)) => {
+                self.result = result;
+                Ok(Ok((self, update)))
             }
-            ("Increment" | "PreIncrement" | "Decrement" | "PreDecrement", None) => {
-                let delta = if matches!(operator, "Decrement" | "PreDecrement") {
-                    -1
-                } else {
-                    1
-                };
-                Expr::call(
-                    system_expr("Plus"),
-                    vec![current, Expr::small_integer(delta)],
-                )
-            }
-            (_, Some(rhs)) => {
-                let head = match operator {
-                    "AddTo" => "Plus",
-                    "SubtractFrom" => "Subtract",
-                    "TimesBy" => "Times",
-                    "DivideBy" => "Divide",
-                    _ => return Err(EvalError::VmError("unsupported update operator".into())),
-                };
-                Expr::call(system_expr(head), vec![current, rhs.clone()])
-            }
-            _ => return Err(EvalError::VmError("missing update operand".into())),
-        };
-        Ok(Ok((store, update)))
+            Err(value) => Ok(Err(value)),
+        }
     }
 }

@@ -168,7 +168,7 @@ const RUNTIME: &[(&str, &str)] = &[
     ),
     ("vm/reconstruct/library", "fnv1a64:04f91f8675260aa8"),
     ("vm/reconstruct/library/options", "fnv1a64:9bc1f8ccd4d0d994"),
-    ("vm/machine/run", "fnv1a64:d101f77f1a0c50fe"),
+    ("vm/machine/run", "fnv1a64:79f40f532c265218"),
     ("vm/resources", "fnv1a64:5461ab071797a15e"),
     // Per-occurrence capacity, session options and projected admission.
     (

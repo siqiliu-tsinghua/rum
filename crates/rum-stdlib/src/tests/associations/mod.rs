@@ -53,5 +53,6 @@ mod associations_mutation_operator_forms;
 mod associations_mutation_surface;
 mod associations_part2;
 mod associations_set_lvalue;
+mod held_update;
 mod join_across;
 mod part_assignment;

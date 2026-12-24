@@ -1,5 +1,7 @@
 mod association;
 mod direct_list;
+mod held;
+pub(super) use held::HeldPart;
 mod plan;
 mod rebuild;
 mod resume_frames;

@@ -43,11 +43,16 @@ stopping point, and on-demand pause/step remains delivered by the VM.
   mutation reruns restored, cross-feature probes and CHANGELOG complete, no
   new defect; Q3 stays with the retention main body); 13 regions / 195
   declarations.
-- Q5 follow-ups: the held-update `+=` defect (`owner:28`, `a[[1]]+=9` leaves
-  `Association[10]`) remains open; wide shared-value Part assignment falls
-  back to a checked rebuild (about +117% List and +31% Key instructions at
-  1,024 entries vs the old uninstrumented copy) and may get a bounded bulk
-  copy.
+- Q5 follow-ups: the held-update Association positional `Part` defect
+  (`owner:28`) is fixed 2026-12-24 (batch 16: all eleven assignment-style
+  update heads preserve Association rules, support groups and mixed paths,
+  and refuse missing keys with `Set::kval`). Wide shared-value Part
+  assignment still falls back to a checked rebuild (about +117% List and
+  +31% Key instructions at 1,024 entries vs the old uninstrumented copy) and
+  may get a bounded bulk copy. `ReplacePart` positional replacement on an
+  Association still produces a malformed owner
+  (`ReplacePart[<|"k"->1,"j"->2|>, 1->9]` gives `Association[9, Rule["j", 2]]`)
+  through its separate planner; separate follow-up.
 - Q1 follow-ups: the CLI default stays unchanged (`--ordered-output` is
   opt-in); a default switch still needs streaming/latency/broken-pipe/
   bounded-retention acceptance. Residuals: layout-sensitive timing deltas
@@ -76,8 +81,8 @@ grow, and historical discovery ran 1.5-3x planned work.
 
 - Trusted-leaf five-row refresh in `retention_closure/inventory/leaves.tsv`:
   0.05 day; only on a workspace version bump.
-- Held-update Association positional `Part` defect (`owner:28`; `+=` and
-  the other binary/increment heads): 1-3 days.
+- `ReplacePart` positional Association replacement defect (separate
+  planner): 1-3 days (preliminary).
 - The 165 `Incremental` declarations: 5-15 days.
 - Process-level symbol table and binary snapshot format: 8-18 days.
 - Code hygiene immediate splits (seven targets): 10-18 days.

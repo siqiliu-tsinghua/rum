@@ -8,6 +8,7 @@ mod selectors;
 pub(in crate::runtime) use exact_paths::normalize_structural_arg_position;
 use exact_paths::{collect_exact_paths_for_position_spec, exact_part_component, select_exact_part};
 use replace::ReplacePartHeadsMode;
+pub(in crate::runtime) use selectors::held_span;
 use selectors::{
     AtomicPartSpec, PartSelector, apply_part_selectors, invalid_part_selector_for_part,
     parse_part_selectors, parse_part_selectors_for_part, parse_single_position_spec,

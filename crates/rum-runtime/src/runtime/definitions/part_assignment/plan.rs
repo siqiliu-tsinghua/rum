@@ -27,7 +27,7 @@ impl From<EvalError> for Failure {
 }
 
 impl Failure {
-    fn list_selector(selector: &Expr) -> Self {
+    pub(super) fn list_selector(selector: &Expr) -> Self {
         Self::Invalid(format!(
             "expected a positive machine-sized integer Part selector, got {selector}"
         ))
@@ -67,7 +67,7 @@ impl Failure {
     }
 }
 
-fn positive(selector: &Expr) -> Option<usize> {
+pub(super) fn positive(selector: &Expr) -> Option<usize> {
     let index = expr_as_signed_isize(selector)?.checked_sub(1)?;
     usize::try_from(index).ok()
 }
@@ -107,7 +107,7 @@ fn list_failure(
     }))
 }
 
-fn association_slot<'a>(
+pub(super) fn association_slot<'a>(
     budget: &Budget<'_>,
     entries: &[Entry<'a>],
     container: &Expr,
@@ -248,7 +248,7 @@ fn explicit_key(selector: &Expr) -> Option<&Expr> {
     (name.is_system_name("Key") && name.identity().is_none()).then_some(key)
 }
 
-fn selector_key(selector: &Expr) -> Option<&Expr> {
+pub(super) fn selector_key(selector: &Expr) -> Option<&Expr> {
     match selector {
         Expr::Atom(Atom::String(_)) => Some(selector),
         _ => explicit_key(selector),

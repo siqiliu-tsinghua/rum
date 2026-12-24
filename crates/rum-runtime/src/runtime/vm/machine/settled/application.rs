@@ -185,3 +185,77 @@ impl Machine {
         }
     }
 }
+
+/// A held Part update can return its operand on refusal, the previous
+/// selection on postfix writes, or the update itself. Carry completion
+/// marks with the source occurrence, never by matching the result value.
+pub(in crate::runtime::vm) struct HeldUpdate<'a> {
+    records: &'a mut Vec<Mark>,
+    depth: usize,
+}
+
+impl<'a> HeldUpdate<'a> {
+    pub(in crate::runtime::vm) fn new(
+        state: &'a mut Option<Box<State>>,
+        depth: usize,
+        slot: usize,
+    ) -> Option<Self> {
+        let records = marks(state)?;
+        if !records
+            .iter()
+            .any(|m| m.place == Place::Result(depth) || m.place == Place::Operand(slot))
+        {
+            return None;
+        }
+        Some(Self { records, depth })
+    }
+
+    pub(in crate::runtime::vm) fn evaluate(self, slot: usize, operation: &str, update: &Expr) {
+        let records = self.records;
+        let Expr::Call { args, .. } = update else {
+            return;
+        };
+        for i in 0..records.len() {
+            let mark = &mut records[i];
+            if mark.place == Place::Result(self.depth) {
+                // Retain the RHS for a possible refusal after guest work.
+                let mut copy = mark.clone();
+                copy.place = Place::Operand(slot);
+                copy.path.push(match operation {
+                    "ApplyTo" => HEAD,
+                    "AppendTo" => args.len().saturating_sub(1),
+                    "PrependTo" => 0,
+                    _ => 1,
+                });
+                records.push(copy);
+            } else if mark.place == Place::Operand(slot) {
+                // Only a delayed read can leave a completed operand here.
+                match operation {
+                    "Increment" | "Decrement" => {
+                        let mut old = mark.clone();
+                        old.place = Place::Result(self.depth);
+                        mark.path.push(0);
+                        records.push(old);
+                    }
+                    "PrependTo" => {
+                        if let Some(index) = mark.path.last_mut() {
+                            if *index != HEAD {
+                                *index += 1;
+                            }
+                        }
+                    }
+                    _ => (),
+                }
+            }
+        }
+    }
+
+    pub(in crate::runtime::vm) fn finish(self, slot: usize, saved: bool) {
+        let discard = if saved {
+            Place::Operand(slot)
+        } else {
+            Place::Result(self.depth)
+        };
+        self.records.retain(|m| m.place != discard);
+    }
+}

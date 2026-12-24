@@ -164,6 +164,7 @@ pub(super) const DERIVED_FRAME_ROOT_TRACE_TYPES: &[&str] = &[
     "crates/rum-runtime/src/runtime/definitions/definitions/resume_frames.rs:EvalRuleSuspensionFrame",
     "crates/rum-runtime/src/runtime/definitions/definitions/resume_frames.rs:EvalSetSuspensionFrame",
     "crates/rum-runtime/src/runtime/definitions/part_assignment.rs:AssociationPartAdmission",
+    "crates/rum-runtime/src/runtime/definitions/part_assignment/held.rs:HeldPart",
     "crates/rum-runtime/src/runtime/definitions/part_assignment/resume_frames.rs:FinishPositionalPartSelectorEvaluationSuspensionFrame",
     "crates/rum-runtime/src/runtime/definitions/rhs_guards.rs:OwnedGuards",
     "crates/rum-runtime/src/runtime/definitions/rhs_guards.rs:SuspendedGuardEvaluation",

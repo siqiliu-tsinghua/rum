@@ -160,7 +160,7 @@ impl Prepared {
         values: &mut Vec<Expr>,
         work: Work,
     ) -> Result<Step, EvalError> {
-        self.finish_turn(s, values, work, None)
+        self.finish_turn(s, values, work, None, None)
     }
 
     pub(super) fn finish_turn(
@@ -169,6 +169,7 @@ impl Prepared {
         values: &mut Vec<Expr>,
         work: Work,
         mut profile: Option<Turn<'_>>,
+        updates: Option<super::super::machine::settled::HeldUpdate<'_>>,
     ) -> Result<Step, EvalError> {
         // Detect a missing *or extra* answer before any write, not at
         // Prepared's final return, by which point the store is visible.
@@ -264,9 +265,17 @@ impl Prepared {
                 };
                 match s.vm_held_update(name, &args, part)? {
                     Ok((store, expr)) => {
-                        if !s.vm_trace_passes() && super::literal::literal_value(s, &expr) {
+                        if !store.needs_read()
+                            && !s.vm_trace_passes()
+                            && super::literal::literal_value(s, &expr)
+                        {
                             values.push(store.commit(s, expr)?);
                         } else {
+                            if !store.needs_read() {
+                                if let Some(proof) = updates {
+                                    proof.evaluate(self.base, store.operation(), &expr);
+                                }
+                            }
                             self.work.push(Work::StoreUpdate(Box::new(store)));
                             return Ok(Step::Evaluate(expr));
                         }
@@ -276,7 +285,29 @@ impl Prepared {
             }
             Work::StoreUpdate(store) => {
                 let value = pop(values, self.base)?;
-                values.push((*store).commit(s, value)?);
+                if store.needs_read() {
+                    match (*store).after_read(s, value, &[])? {
+                        Ok((store, update)) => {
+                            if let Some(proof) = updates {
+                                proof.evaluate(self.base, store.operation(), &update);
+                            }
+                            self.work.push(Work::StoreUpdate(Box::new(store)));
+                            return Ok(Step::Evaluate(update));
+                        }
+                        Err(refusal) => {
+                            if let Some(proof) = updates {
+                                proof.finish(self.base, true);
+                            }
+                            values.push(refusal);
+                        }
+                    }
+                } else {
+                    let alternative = (*store).commit_alternative(s, &value)?;
+                    if let Some(proof) = updates {
+                        proof.finish(self.base, alternative.is_some());
+                    }
+                    values.push(alternative.unwrap_or(value));
+                }
             }
             Work::AssociationPart(name, args, owner, count) => {
                 let selectors =

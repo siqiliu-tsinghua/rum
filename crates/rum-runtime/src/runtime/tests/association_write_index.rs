@@ -262,4 +262,5 @@ fn small_association_writes_bypass_the_lookup_cache() {
     );
 }
 
+mod held_update;
 mod part_assignment;

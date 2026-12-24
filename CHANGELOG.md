@@ -42,6 +42,11 @@ minor versions may include breaking changes; the project aims to follow
   intermediate keys (`Set::kval`), out-of-range positions (`Part::partw`),
   paths past atoms (`Part::partd`) or protected owners (`Set::wrsym`) and
   still returns the evaluated right-hand side.
+- [Assignment-style `Part` updates](docs/guide/evaluation.md#assignment-style-part-mutations)
+  such as `a[[1]] += 9`, `a[[-1]]++` and `AppendTo[a[[1]], x]` now update
+  association values without losing keys or changing rule order. This also
+  works for groups, mixed list and association paths, and resumed input.
+  A missing key gives `Set::kval` and leaves the association unchanged.
 
 ## [0.4.1] — 2026-12-20
 

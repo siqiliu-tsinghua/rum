@@ -36,7 +36,7 @@ pub(super) use traversal::{begin_each, callback, feedback_arguments};
 pub(in crate::runtime::vm) mod replacement;
 mod replay;
 pub(in crate::runtime::vm) use application::{
-    child, prepare, save_result, take_result, to_scan, visit,
+    HeldUpdate, child, prepare, save_result, take_result, to_scan, visit,
 };
 pub(in crate::runtime::vm) use binding::restore_arguments;
 pub(super) use binding::{held, matched};

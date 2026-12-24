@@ -36,7 +36,7 @@ impl TypedFrame for FinishHeldPartSelectorEvaluationSuspensionFrame {
 
 #[derive(rum_derive::FrameRootTrace, rum_derive::PureFrameAbandon)]
 pub(super) struct FinishHeldUpdateSuspensionFrame {
-    pub(super) operator: &'static str,
+    pub(super) operation: HeldUpdateOperation,
     pub(super) target: crate::runtime::definitions::definition_updates::SuspendedHeldUpdateTarget,
     pub(super) return_value: crate::runtime::definitions::definition_updates::HeldUpdateReturn,
 }
@@ -50,16 +50,14 @@ impl TypedFrame for FinishHeldUpdateSuspensionFrame {
         outcome: Result<Expr, EvalError>,
         _token: ContinueToken<'resume, Self>,
     ) -> TypedAction<Expr> {
-        #[allow(unused_mut)]
-        let mut operator = self.operator;
-        #[allow(unused_mut)]
-        let mut target = self.target.clone();
-        #[allow(unused_mut)]
-        let mut return_value = self.return_value.clone();
-        let resumed = (|| {
-            let updated = outcome?;
-            session.store_suspended_held_update(operator, target, updated, return_value)
-        })();
+        let resumed = outcome.and_then(|updated| {
+            session.store_suspended_held_update(
+                self.operation,
+                self.target.clone(),
+                updated,
+                self.return_value.clone(),
+            )
+        });
         TypedAction::complete(resumed)
     }
 }
@@ -91,7 +89,7 @@ pub(super) fn suspend_held_part_selectors(
 #[inline(never)]
 pub(super) fn suspend_held_update(
     session: &mut Session,
-    operator: &'static str,
+    operation: HeldUpdateOperation,
     target: HeldUpdateTarget,
     return_value: HeldUpdateReturn,
     witness: crate::runtime::kernel_api::SlotWitness<Expr>,
@@ -102,7 +100,7 @@ pub(super) fn suspend_held_update(
         session,
         request,
         FinishHeldUpdateSuspensionFrame {
-            operator,
+            operation,
             target,
             return_value,
         },

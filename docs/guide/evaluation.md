@@ -202,6 +202,8 @@ prepared identity. Active target arguments and the selected outer definition
 therefore run at most once, including when either phase suspends, while held
 target positions remain raw.
 
+### Assignment-style Part mutations
+
 Assignment-style `Part` mutations have a stricter callback order. For the
 binary heads `AddTo`, `SubtractFrom`, `TimesBy`, `DivideBy`, `ApplyTo`,
 `AppendTo`, and `PrependTo`, ordinary `HoldFirst` preparation evaluates the
@@ -218,6 +220,49 @@ their evaluated mutation specification passes validation.
 `PreIncrement`, `PreDecrement`, and the seven binary update heads return the
 updated selection. Selector diagnostics describe the evaluated selector value,
 not the held source expression that produced it.
+
+For these eleven update heads, an association position selects a **value**
+in insertion order. Use `1` for the first, `-1` for the last, a string for
+that key, or the system `Key[expr]` for an arbitrary key. On paths through
+both lists and associations, list positions must be positive. The write
+keeps the keys and their order, makes each touched rule immediate and
+leaves aliases and untouched rules alone. As in
+[immediate Part assignment](#immediate-part-assignment), traversal never
+runs a delayed body to discover a container. A postfix update reads a
+delayed value once for both its result and the update.
+
+```rum
+a = <|"k" -> 1, "j" -> {2, 3}|>
+a[[1]] += 9                    (* returns 10 and keeps "k" *)
+AppendTo[a[[-1]], 5]           (* "j" now holds {2, 3, 5} *)
+a[[Key["j"], 2]]++             (* returns 3 and stores 4 *)
+b = <|x -> 1, y -> 2|>
+b[[{-1, 1}]] += {10, 20}       (* returns {12, 21}, stores x -> 21, y -> 12 *)
+```
+
+An update can also select a group with `All`, a span, a list of positions
+or a list of keys. Each group supplies a list of values in selector order.
+The operation runs once on the whole selection. At each group, a result
+list of the same length supplies one replacement per member. Any other
+result replaces each member as a whole. For repeated positions the last
+replacement wins. An empty group writes nothing. One inaccessible member
+prevents the entire write.
+
+Every selected value must exist. A missing key, even at the last step,
+gives `Set::kval`. Only `=` can append a missing final key. The first
+inaccessible step otherwise follows the assignment diagnostics below.
+A standalone unsupported call such as `f[1]` as a selector retains the
+`Part::pkspec1` and `Set::pkspec1` diagnostics. On ordinary refusal, a binary
+update returns its evaluated right-hand side. A unary update returns
+`Missing["KeyAbsent", Key[expr]]` for a missing key and `$Failed` for other
+association target errors.
+
+The selected owner and values survive a wait for input. A writable
+rebinding during the update is overwritten using that captured value.
+Protection (`Set::wrsym`), removal or clearing (`Set::argform`) prevents
+the store. If a selector itself removes or clears the owner, a key still
+requires an association. A purely positional update then has no current
+container and reports the update head's `rvalue` diagnostic.
 
 ### Immediate Part assignment
 

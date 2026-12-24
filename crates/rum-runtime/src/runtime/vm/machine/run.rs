@@ -264,10 +264,13 @@ impl Machine {
                     if session.engine.pause_before_instruction() {
                         return Err(EvalError::VmPaused);
                     }
-                    if TRACKED {
-                        f.forward(&mut self.state, depth, &self.values);
-                    }
+                    let updates = if TRACKED {
+                        f.forward(&mut self.state, depth, &self.values)
+                    } else {
+                        None
+                    };
                     let step = f.advance(
+                        updates,
                         session,
                         &mut self.values,
                         self.program.profile.as_ref().map(|_| profile.turn(depth)),

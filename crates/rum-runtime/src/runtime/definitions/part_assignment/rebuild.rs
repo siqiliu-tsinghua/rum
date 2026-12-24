@@ -5,8 +5,25 @@ use plan::Plan;
 // Keep one handle at each level of both spines until publication (or
 // cancellation). Releasing parents first avoids recursive drop of a long
 // uniquely owned path, including an incomplete rebuild on a budget error.
-#[derive(Default)]
-struct Spines(Vec<(SharedArgs, SharedArgs)>);
+pub(super) struct Spines(Vec<(SharedArgs, SharedArgs)>);
+
+impl Spines {
+    #[inline]
+    pub(super) fn for_steps(budget: &mut Budget<'_>, count: usize) -> Result<Self, EvalError> {
+        let mut paths = Vec::new();
+        if count > 1 {
+            budget.reserve(&mut paths, count)?;
+        }
+        Ok(Self(paths))
+    }
+
+    #[inline]
+    pub(super) fn keep(&mut self, old: &SharedArgs, new: &SharedArgs) {
+        if self.0.capacity() != 0 {
+            self.0.push((old.clone(), new.clone()));
+        }
+    }
+}
 
 impl Drop for Spines {
     fn drop(&mut self) {
@@ -16,7 +33,7 @@ impl Drop for Spines {
 
 pub(super) struct Write {
     pub(super) value: Expr,
-    spines: Spines,
+    pub(super) spines: Spines,
 }
 
 impl Plan<'_> {
@@ -24,11 +41,8 @@ impl Plan<'_> {
         let steps = self.0;
         let mut write = Write {
             value: budget.copy(rhs)?,
-            spines: Spines::default(),
+            spines: Spines::for_steps(budget, steps.len())?,
         };
-        if steps.len() > 1 {
-            budget.reserve(&mut write.spines.0, steps.len())?;
-        }
         let mut rule_head = None;
         for (i, step) in steps.into_iter().rev().enumerate() {
             if i % POLL_STRIDE == 0 {
@@ -53,9 +67,7 @@ impl Plan<'_> {
             } else {
                 Self::replace(budget, step.args.iter(), step.slot, child)?
             };
-            if write.spines.0.capacity() != 0 {
-                write.spines.0.push((step.args.clone(), args.clone()));
-            }
+            write.spines.keep(step.args, &args);
             write.value = Expr::call_shared(step.head.clone(), args);
         }
         Ok(write)
