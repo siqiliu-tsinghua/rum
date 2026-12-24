@@ -38,8 +38,10 @@ stopping point, and on-demand pause/step remains delivered by the VM.
 
 - Retention line: E0 settled (two SameTest borrows and two live-source P
   bounds) and the local fingerprint certification layer restored; Q2 settled
-  2026-12-23, Q4, Q5 and Q1 settled 2026-12-24; next joint review of the
-  settled line (Q3 stays with the retention main body); 13 regions / 195
+  2026-12-23, Q4, Q5 and Q1 settled 2026-12-24; joint review completed
+  2026-12-24 (`05979ea0`, gate `cleanup-batch15-r2`, independent Q1/Q2/Q4/Q5
+  mutation reruns restored, cross-feature probes and CHANGELOG complete, no
+  new defect; Q3 stays with the retention main body); 13 regions / 195
   declarations.
 - Q5 follow-ups: the held-update `+=` defect (`owner:28`, `a[[1]]+=9` leaves
   `Association[10]`) remains open; wide shared-value Part assignment falls
@@ -74,6 +76,8 @@ grow, and historical discovery ran 1.5-3x planned work.
 
 - Trusted-leaf five-row refresh in `retention_closure/inventory/leaves.tsv`:
   0.05 day; only on a workspace version bump.
+- Held-update Association positional `Part` defect (`owner:28`; `+=` and
+  the other binary/increment heads): 1-3 days.
 - The 165 `Incremental` declarations: 5-15 days.
 - Process-level symbol table and binary snapshot format: 8-18 days.
 - Code hygiene immediate splits (seven targets): 10-18 days.
