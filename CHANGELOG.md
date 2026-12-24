@@ -22,6 +22,26 @@ minor versions may include breaking changes; the project aims to follow
 - The REPL and Jupyter now emit surviving prints and messages in their original
   order. An unresolved earlier message can delay a print until after an input
   prompt. Trace output and the final result or error follow the stream events.
+- `ReleaseHold` now has only the `Protected` attribute. It prepares its argument
+  normally, removes the outermost hold wrapper on each branch, including in
+  compound heads and held arguments, then evaluates the whole result. It emits
+  `ReleaseHold::argx` once unless exactly one argument remains after preparation.
+
+### Fixed
+
+- A failed `First` or `Part` call no longer runs again just because a wrapper
+  returns it or its messages are suppressed or captured. Separate calls and
+  later reads of stored values still evaluate afresh. Defining a previously
+  unassigned index can make the selection succeed.
+- [Immediate `Part` assignment](docs/guide/evaluation.md#immediate-part-assignment)
+  (`a[[…]] = rhs`) now updates `Association` values, including on paths that
+  also pass through lists. Association positions count values in insertion
+  order from `1` at the front or `-1` at the end. List positions must be
+  positive. Strings and `Key[expr]` select keys. Only a missing final key
+  can be appended. `Set` reports invalid selectors (`Set::argform`), missing
+  intermediate keys (`Set::kval`), out-of-range positions (`Part::partw`),
+  paths past atoms (`Part::partd`) or protected owners (`Set::wrsym`) and
+  still returns the evaluated right-hand side.
 
 ## [0.4.1] — 2026-12-20
 
