@@ -154,6 +154,12 @@ session_memory_field_decisions! {
         sequence(option_value_scopes, option_scope),
     options => Accounted("Symbol keys and SymbolOptions entries") =
         sum(options.iter().map(|(key, value)| Bytes::Exact(key.to_string().len()).add(payloads::options(value)))),
+    ordered_writer => Accounted("nontransactional writer box, stamped queue slots and owned line capacities") =
+        ordered_writer.as_ref().map_or(Bytes::Exact(0), |writer| {
+            slots::<OrderedWriter>(1)
+                .add(slots::<(OutputStamp, String)>(writer.queued.capacity()))
+                .add(sum(writer.queued.iter().map(|(_, line)| Bytes::Exact(line.capacity()))))
+        }),
     output_clock => Exempt("fixed-size value already covered by size_of::<Session>()"),
     package_search_paths => Accounted("PathBuf payloads and Vec capacity") =
         paths(package_search_paths),
@@ -161,10 +167,16 @@ session_memory_field_decisions! {
     pending_accepted_request => Exempt("fixed-size wrapper already covered by size_of::<Session>(); Arc contents are already counted through request_interrupt_control"),
     pending_input_request => Accounted("RuntimeInputRequest prompt capacity") =
         pending_input_request.as_ref().map_or(Bytes::Exact(0), |request| Bytes::Exact(size_of::<RuntimeInputRequest>()).add(Bytes::Exact(request.prompt.capacity())).add(Bytes::Exact(1))),
-    pending_request => Accounted("admission mark and reported message, print, and trace lists") =
+    pending_request => Accounted("reported channels, ordered report box, committed tags and deferred queue capacity") =
         pending_request.as_ref().map_or(Bytes::Exact(0), |pending| {
             let reported = &pending.report().reported;
             Bytes::Exact(size_of::<PendingRequest>())
+                .add(pending.order().map_or(Bytes::Exact(0), |order| {
+                    slots::<PendingReport>(1)
+                        .add(slots::<Occurrence>(order.committed.capacity()))
+                        .add(slots::<Deferred>(order.messages.capacity()))
+                        .add(slots::<Deferred>(order.prints.capacity()))
+                }))
                 .add(sequence(&reported.messages, message))
                 .add(strings(&reported.prints))
                 .add(sequence(&reported.trace, trace))

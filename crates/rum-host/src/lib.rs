@@ -27,6 +27,28 @@
 //! }
 //! ```
 //!
+//! # Ordered prints and messages
+//!
+//! Keep one event count per request. A capture can delay a print until a
+//! preceding message is released or suppressed. Trace has its own cursor.
+//!
+//! ```
+//! use rum_host::{HostEvalOutcome, HostOutputEvent, HostSession};
+//!
+//! let mut session = HostSession::new();
+//! let first = session.eval_ordered(
+//!     r#"Print["A"];Check[(Message[General::stop];Print["B"];InputString["one"];7),19]"#,
+//! );
+//! assert!(matches!(first.outcome(), HostEvalOutcome::InputRequired(_)));
+//! assert_eq!(first.event_count(), 1);
+//! assert_eq!(first.event(0), Some(HostOutputEvent::Print("A")));
+//! let done = session.resume_ordered_with_input("answer");
+//! let mut next = done.events_from(first.event_count());
+//! assert!(matches!(next.next(), Some(HostOutputEvent::Message(m)) if m.tag == "stop"));
+//! assert_eq!(next.next(), Some(HostOutputEvent::Print("B")));
+//! assert_eq!(next.next(), None);
+//! ```
+//!
 //! # Running untrusted code
 //!
 //! Use [`HostConfig::sandboxed`] when evaluating untrusted source. It installs a
@@ -72,6 +94,9 @@ pub use rum_runtime::{
     NATIVE_STACK_NON_EVALUATOR_RESERVE_BYTES, NATIVE_STACK_POLL_HEADROOM_BYTES,
     NATIVE_STACK_UNPOLLED_LEVEL_RESERVE_BYTES, native_stack_limit_for_declared_stack,
 };
+pub use rum_runtime::{Ordered, OutputChannels};
+/// A borrowed print line or structured message in a committed host prefix.
+pub type HostOutputEvent<'a> = rum_runtime::OutputEvent<'a, HostMessage>;
 pub use session::{HostCancelHandle, HostSession, HostSessionBuilder};
 pub use session::{HostVmOutcome, HostVmSession};
 

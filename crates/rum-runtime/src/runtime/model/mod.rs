@@ -5,6 +5,7 @@ mod config;
 mod definitions;
 mod evaluation_depth;
 mod messages;
+mod ordered;
 mod output_log;
 mod request_cancellation;
 mod requests;
@@ -34,6 +35,10 @@ pub use messages::{
     TraceEvent,
 };
 pub(super) use messages::{MessageDefinition, MessageNameKey, MessageSelector};
+pub(in crate::runtime) use ordered::{Deferred, Occurrence, StreamOrder};
+pub use ordered::{Ordered, OutputChannels, OutputEvent};
+#[cfg(test)]
+pub(in crate::runtime) use output_log::RANGE_SEARCHES;
 pub(in crate::runtime) use output_log::{OutputLog, OutputMark, OutputStamp};
 pub use output_log::{OutputView, SessionTraceView};
 pub use request_cancellation::{

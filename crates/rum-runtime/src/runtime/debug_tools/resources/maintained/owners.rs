@@ -55,9 +55,10 @@ pub(in crate::runtime) enum MemoryOwner {
     SyntaxInformation,
     TraceEvents,
     VmExecution,
+    OrderedWriter,
 }
 impl MemoryOwner {
-    pub(in crate::runtime) const ALL: [Self; 53] = [
+    pub(in crate::runtime) const ALL: [Self; 54] = [
         Self::AbandonmentWorklist,
         Self::AccountingRoute,
         Self::AssociationLookupCache,
@@ -111,6 +112,7 @@ impl MemoryOwner {
         Self::SyntaxInformation,
         Self::TraceEvents,
         Self::VmExecution,
+        Self::OrderedWriter,
     ];
     pub(in crate::runtime) const fn maintained(self) -> bool {
         if matches!(self, Self::VmExecution) {
@@ -146,6 +148,7 @@ impl MemoryOwner {
                 | Self::LoadStack
                 | Self::FileIo
                 | Self::EntropySource
+                | Self::OrderedWriter
                 | Self::PrintSink
                 | Self::ExceptionTypes
                 | Self::DynamicOwnValues
@@ -214,6 +217,7 @@ impl MemoryOwner {
             Self::PendingInputRequest => "pending_input_request",
             Self::PendingRequest => "pending_request",
             Self::PendingSuspension => "pending_suspension",
+            Self::OrderedWriter => "ordered_writer",
             Self::PrintSink => "print_sink",
             Self::Prints => "prints",
             Self::QueuedInputResponses => "queued_input_responses",

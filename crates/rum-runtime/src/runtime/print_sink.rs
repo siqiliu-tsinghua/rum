@@ -1,5 +1,8 @@
 use super::host_payload::BoundedDestruction;
 
+mod ordered;
+pub(super) use ordered::OrderedWriter;
+
 /// A destination for `Print` output with declared bounded-stack destruction.
 ///
 /// The sink runs on the evaluating thread. Implementors must declare

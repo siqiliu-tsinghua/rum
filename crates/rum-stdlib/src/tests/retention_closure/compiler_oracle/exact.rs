@@ -193,13 +193,15 @@ fn exact_types_and_constructor_claims_match_rustc() {
     // `lookup_call_stability` in evaluation_cache/stability.rs adds two `Ok`
     // and one `Err`.
     // The sparse mark accessor returns one more Option::Some of a borrowed vector.
+    // Monitor propagates writer errors. The two early exits and the two
+    // completed displays in debug_tools/monitor.rs now return Ok(()).
     assert_eq!(
-        total, 304,
+        total, 308,
         "all live constructor contexts, including the direct unarmed guest entry"
     );
     assert_eq!(
         total + legacy_clone_claims,
-        306,
+        310,
         "all live contexts and both preserved clone-return contexts"
     );
     fs::write(directory.join("production.tsv"), out).unwrap();

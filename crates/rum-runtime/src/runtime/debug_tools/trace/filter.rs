@@ -92,7 +92,7 @@ impl Session {
     ) -> Result<Expr, EvalError> {
         if mode == TraceOutput::Print {
             for line in render_structured_trace_lines(&trace) {
-                self.push_print(line);
+                self.push_print(line)?;
             }
             Ok(original_value)
         } else {

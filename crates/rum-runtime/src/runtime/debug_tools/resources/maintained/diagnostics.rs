@@ -27,6 +27,28 @@ impl Session {
         }
     }
 
+    pub(in crate::runtime) fn retain_accounted_messages(
+        &mut self,
+        checkpoint: OutputMark,
+        mut keep: impl FnMut(&RuntimeMessage) -> bool,
+    ) {
+        let armed = self.current_memory_limit.is_some();
+        let mut removed = 0usize;
+        self.messages.retain_after(checkpoint, |message| {
+            let retain = keep(message);
+            if armed && !retain {
+                removed = removed.saturating_add(
+                    render_runtime_message_memory_proxy_bytes(message)
+                        - size_of::<RuntimeMessage>(),
+                );
+            }
+            retain
+        });
+        if armed {
+            self.release_memory_owner(MemoryOwner::Messages, removed);
+        }
+    }
+
     pub(in crate::runtime) fn split_accounted_messages(
         &mut self,
         at: OutputMark,

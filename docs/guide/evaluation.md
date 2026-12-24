@@ -297,12 +297,13 @@ invocation, applies its result, and proceeds without restarting the sort.
 
 Messages are runtime outputs attached to an evaluation.
 
-The CLI prints the final value and then the emitted message lines.
+The CLI writes messages to stderr before the final value on stdout. Combining
+the two streams shows the order of writes.
 
 ```text
-$ cargo run -q -p rum-cli -- --eval 'Check[Message[General::stop]; 1, fallback]'
-fallback
+$ cargo run -q -p rum-cli -- --eval 'Check[Message[General::stop]; 1, fallback]' 2>&1
 ! General::stop: message emitted
+fallback
 ```
 
 `Message` emits `General::stop`.
@@ -353,9 +354,9 @@ when the top-level request path handles them as recoverable evaluation
 outcomes.
 
 ```text
-$ cargo run -q -p rum-cli -- --eval 'Do[x = 1, 100000000]'
-TerminatedEvaluation["IterationWorkLimit"]
+$ cargo run -q -p rum-cli -- --eval 'Do[x = 1, 100000000]' 2>&1
 ! General::reslim: evaluation exceeded iteration work limit (100000)
+TerminatedEvaluation["IterationWorkLimit"]
 ```
 
 The value says which budget was tripped.
@@ -444,7 +445,16 @@ Output outside every active capture becomes public at the next response, in
 order within each channel. Pause and terminal responses are cumulative:
 already exposed output remains a prefix, with no duplicated elements in the
 cumulative arrays. Prints, messages, and raw traces remain separate channels.
-The embedding chapter shows the `HostEvalOutcome::InputRequired` path.
+
+The [ordered request view](embedding.md#ordered-prints-and-messages) merges
+surviving prints and messages in original emission order. Selective `Quiet`
+and `ConfirmQuiet` filtering leaves each survivor in place. A later print may
+wait across a prompt for an earlier provisional message. With no earlier
+withheld item a capture alone does not delay a print. During an active file
+load or a `ValueQ` trial a snapshot may restore earlier output. The view then
+stops at the earlier of the print and message boundaries, which can delay
+even a print inside an otherwise empty capture. Raw tracing has no effect
+on this cut.
 
 ## Structured Exceptions
 
@@ -483,9 +493,9 @@ failure. It becomes a `Failure["UncaughtException", …]` result carrying the
 type and payload, plus a `ThrowException::nocatch` message.
 
 ```text
-$ cargo run -q -p rum-cli -- --eval 'RegisterExceptionType["NetError"]; ThrowException["NetError", <|"url" -> "x"|>]'
-Failure["UncaughtException", Association[Rule["Type", "NetError"], Rule["Payload", Association[Rule["url", "x"]]]]]
+$ cargo run -q -p rum-cli -- --eval 'RegisterExceptionType["NetError"]; ThrowException["NetError", <|"url" -> "x"|>]' 2>&1
 ! ThrowException::nocatch: Uncaught Exception["NetError", Association[Rule["url", "x"]]] returned to top level.
+Failure["UncaughtException", Association[Rule["Type", "NetError"], Rule["Payload", Association[Rule["url", "x"]]]]]
 ```
 
 Throwing an unregistered type fails closed the same way: a message plus a root
@@ -537,7 +547,7 @@ $ cargo run -q -p rum-cli -- --eval 'First[LazyRange[7, 2]]'
 iteration work limit — it returns a `TerminatedEvaluation`, it does not hang.
 
 ```text
-$ cargo run -q -p rum-cli -- --eval 'Normal[LazyRange[1, 1]]'
+$ cargo run -q -p rum-cli -- --eval 'Normal[LazyRange[1, 1]]' 2>&1
 ! General::reslim: evaluation exceeded iteration work limit (100000)
 TerminatedEvaluation["IterationWorkLimit"]
 ```

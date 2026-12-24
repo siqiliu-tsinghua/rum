@@ -1,7 +1,7 @@
 use super::*;
 use rum_host::{
     HostFailure, HostFailureCode, HostInputRequest, HostInputSuspension, HostMessage,
-    HostTraceEvent, HostTyped,
+    HostOutputEvent, HostTraceEvent, HostTyped, OutputChannels,
 };
 
 pub(super) fn input_request_from_outcome(
@@ -21,46 +21,55 @@ pub(super) fn kernel_input_request(request: &HostInputRequest) -> KernelInputReq
     input
 }
 
-/// Positions in the host's cumulative per-family buffers, owned by one execute.
+impl OutputChannels for KernelExecuteOutcome {
+    type Message = HostMessage;
+    fn output_channels(&self) -> (&[String], &[HostMessage]) {
+        match self {
+            Self::Success(done) => (&done.prints, &done.messages),
+            Self::InputRequired(wait) => (&wait.prints, &wait.messages),
+            Self::Failure(error) => (&error.prints, &error.messages),
+            Self::WireDecoded => (&[], &[]),
+        }
+    }
+}
+
+/// The stream and trace prefixes can advance independently at any pause.
 #[derive(Debug, Default)]
 pub(super) struct EmissionProgress {
-    prints: usize,
-    messages: usize,
+    events: usize,
     trace: usize,
 }
 
 impl EmissionProgress {
-    fn buffered_outputs(&mut self, outcome: &KernelExecuteOutcome) -> Vec<KernelOutput> {
-        let (prints, messages, trace) = match outcome {
-            KernelExecuteOutcome::Success(s) => (&s.prints, &s.messages, &s.trace),
-            KernelExecuteOutcome::InputRequired(s) => (&s.prints, &s.messages, &s.trace),
-            KernelExecuteOutcome::Failure(f) => {
-                // A synthesized panic/poison failure carries no checkpoint.
-                // Earlier published output survives; there is nothing to replay.
-                if f.code.requires_reset()
-                    && f.prints.is_empty()
-                    && f.messages.is_empty()
-                    && f.trace.is_empty()
-                {
-                    return Vec::new();
-                }
-                (&f.prints, &f.messages, &f.trace)
-            }
+    fn buffered_outputs(&mut self, ordered: &Ordered<KernelExecuteOutcome>) -> Vec<KernelOutput> {
+        let trace = match ordered.outcome() {
+            KernelExecuteOutcome::Success(s) => &s.trace,
+            KernelExecuteOutcome::InputRequired(s) => &s.trace,
+            KernelExecuteOutcome::Failure(f) => &f.trace,
             KernelExecuteOutcome::WireDecoded => return Vec::new(),
         };
-        // Runtime outcomes preserve these prefixes, including failure and cancel.
-        // Do not use the rebuilt, family-grouped HostStructuredOutput collection.
-        let mut outputs = stdout_streams(&prints[self.prints..]);
-        outputs.extend(runtime_message_streams(&messages[self.messages..]));
-        let unseen_trace = &trace[self.trace..];
+        let mut outputs: Vec<_> = ordered
+            .events_from(self.events)
+            .map(|item| {
+                let (name, text) = match item {
+                    HostOutputEvent::Print(line) => (KernelStreamName::Stdout, format!("{line}\n")),
+                    HostOutputEvent::Message(m) => (
+                        KernelStreamName::Stderr,
+                        format!("{}::{}: {}\n", m.symbol, m.tag, m.text),
+                    ),
+                };
+                KernelOutput::Stream(KernelStreamOutput { name, text })
+            })
+            .collect();
+        // A synthesized panic/poison failure has no checkpoint.
+        let unseen_trace = trace.get(self.trace..).unwrap_or_default();
         if !unseen_trace.is_empty() {
             outputs.push(KernelOutput::DisplayData(KernelDisplayOutput {
                 data: trace_mime_bundle(unseen_trace),
                 metadata: trace_metadata(),
             }));
         }
-        self.prints = prints.len();
-        self.messages = messages.len();
+        self.events = ordered.event_count();
         self.trace = trace.len();
         outputs
     }
@@ -68,17 +77,18 @@ impl EmissionProgress {
 
 pub(super) fn build_execute_response(
     execution_count: Option<u64>,
-    outcome: KernelExecuteOutcome,
+    outcome: Ordered<KernelExecuteOutcome>,
 ) -> KernelExecuteResponse {
     build_execute_response_since(execution_count, outcome, &mut EmissionProgress::default())
 }
 
 pub(super) fn build_execute_response_since(
     execution_count: Option<u64>,
-    outcome: KernelExecuteOutcome,
+    outcome: Ordered<KernelExecuteOutcome>,
     emitted: &mut EmissionProgress,
 ) -> KernelExecuteResponse {
     let outputs = build_execute_outputs(execution_count, &outcome, emitted);
+    let outcome = outcome.into_outcome();
     let error = match &outcome {
         KernelExecuteOutcome::Success(_) => None,
         KernelExecuteOutcome::InputRequired(suspension) => {
@@ -105,11 +115,11 @@ pub(super) fn build_execute_response_since(
 
 fn build_execute_outputs(
     execution_count: Option<u64>,
-    outcome: &KernelExecuteOutcome,
+    outcome: &Ordered<KernelExecuteOutcome>,
     emitted: &mut EmissionProgress,
 ) -> Vec<KernelOutput> {
     let mut outputs = emitted.buffered_outputs(outcome);
-    match outcome {
+    match outcome.outcome() {
         KernelExecuteOutcome::Success(response) => {
             outputs.push(KernelOutput::ExecuteResult(KernelExecuteResult {
                 execution_count,
@@ -129,34 +139,10 @@ fn build_execute_outputs(
 }
 
 pub(super) fn build_suspended_outputs(
-    outcome: &KernelExecuteOutcome,
+    outcome: &Ordered<KernelExecuteOutcome>,
     emitted: &mut EmissionProgress,
 ) -> Vec<KernelOutput> {
     emitted.buffered_outputs(outcome)
-}
-
-fn stdout_streams(prints: &[String]) -> Vec<KernelOutput> {
-    prints
-        .iter()
-        .map(|text| {
-            KernelOutput::Stream(KernelStreamOutput {
-                name: KernelStreamName::Stdout,
-                text: format!("{text}\n"),
-            })
-        })
-        .collect()
-}
-
-fn runtime_message_streams(messages: &[HostMessage]) -> Vec<KernelOutput> {
-    messages
-        .iter()
-        .map(|message| {
-            KernelOutput::Stream(KernelStreamOutput {
-                name: KernelStreamName::Stderr,
-                text: format!("{}::{}: {}\n", message.symbol, message.tag, message.text),
-            })
-        })
-        .collect()
 }
 
 fn error_output(failure: &HostFailure) -> KernelErrorOutput {
@@ -376,7 +362,7 @@ mod tests {
             "TimeConstrained limit exceeded",
         ));
 
-        let response = build_execute_response(Some(1), outcome);
+        let response = build_execute_response(Some(1), Ordered::unpublished(outcome));
 
         assert_eq!(response.status, KernelReplyStatus::Error);
         assert_eq!(response.outputs.len(), 1);
@@ -408,7 +394,7 @@ mod tests {
             "MemoryConstrained limit (20) exceeded",
         ));
 
-        let response = build_execute_response(Some(1), outcome);
+        let response = build_execute_response(Some(1), Ordered::unpublished(outcome));
 
         assert_eq!(response.status, KernelReplyStatus::Error);
         assert_eq!(response.outputs.len(), 1);
@@ -451,7 +437,7 @@ mod tests {
         ] {
             let outcome = KernelExecuteOutcome::Failure(host_failure(code, expected_name));
 
-            let response = build_execute_response(Some(1), outcome);
+            let response = build_execute_response(Some(1), Ordered::unpublished(outcome));
 
             assert_eq!(response.status, KernelReplyStatus::Error);
             assert_eq!(

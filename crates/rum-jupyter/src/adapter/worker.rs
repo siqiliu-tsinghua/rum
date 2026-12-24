@@ -8,8 +8,8 @@ use std::{
 use std::sync::mpsc::{self, Receiver, Sender};
 
 use rum_host::{
-    HostCancelHandle, HostEvalOutcome, HostEvalRequest, HostEvalSuccess, HostFailure,
-    HostFailureCode, HostInputSuspension, HostSession, HostTerminationReason,
+    HostCancelHandle, HostEvalOutcome, HostEvalSuccess, HostFailure, HostFailureCode, HostSession,
+    HostTerminationReason, Ordered,
 };
 
 use crate::{KernelExecuteOutcome, KernelExecuteRequest, KernelMessageHeader};
@@ -38,7 +38,7 @@ pub(super) enum ExecuteState {
 }
 
 pub(super) struct ExecuteWorker {
-    handle: JoinHandle<(HostSession, KernelExecuteOutcome)>,
+    handle: JoinHandle<(HostSession, Ordered<KernelExecuteOutcome>)>,
     context: ExecuteContext,
     #[cfg(test)]
     started: Option<Receiver<()>>,
@@ -62,7 +62,6 @@ struct ExecuteWorkerSignals {
 enum ExecuteSegment {
     Eval { code: String, allow_stdin: bool },
     Resume { input: String },
-    RetireInput { suspension: HostInputSuspension },
     CancelInput,
 }
 
@@ -220,7 +219,7 @@ impl ExecuteWorker {
         }
     }
 
-    pub(super) fn join(self) -> (ExecuteContext, HostSession, KernelExecuteOutcome) {
+    pub(super) fn join(self) -> (ExecuteContext, HostSession, Ordered<KernelExecuteOutcome>) {
         let (session, outcome) = self
             .handle
             .join()
@@ -317,7 +316,7 @@ fn spawn_worker(
     segment: ExecuteSegment,
     cancel: HostCancelHandle,
     #[cfg(test)] mut signals: ExecuteWorkerSignals,
-) -> JoinHandle<(HostSession, KernelExecuteOutcome)> {
+) -> JoinHandle<(HostSession, Ordered<KernelExecuteOutcome>)> {
     thread::spawn(move || {
         #[cfg(test)]
         let _ = signals.started.send(());
@@ -332,14 +331,16 @@ fn spawn_worker(
                 &"test execute worker gate dropped before release",
             ));
             let _ = signals.finished.send(());
-            return (session, outcome);
+            return (session, Ordered::unpublished(outcome));
         }
 
         let outcome = match catch_unwind(AssertUnwindSafe(|| {
             run_segment(&mut session, segment, &cancel)
         })) {
             Ok(outcome) => outcome,
-            Err(payload) => KernelExecuteOutcome::Failure(worker_panic_failure(&*payload)),
+            Err(payload) => Ordered::unpublished(KernelExecuteOutcome::Failure(
+                worker_panic_failure(&*payload),
+            )),
         };
         #[cfg(test)]
         let _ = signals.finished.send(());
@@ -349,46 +350,28 @@ fn spawn_worker(
 
 fn run_segment(
     session: &mut HostSession,
-    mut segment: ExecuteSegment,
+    segment: ExecuteSegment,
     cancel: &HostCancelHandle,
-) -> KernelExecuteOutcome {
-    loop {
-        let outcome = match segment {
-            ExecuteSegment::Eval { code, allow_stdin } => {
-                let outcome = session.eval(HostEvalRequest::new(code));
-                if !allow_stdin {
-                    if let HostEvalOutcome::InputRequired(suspension) = outcome {
-                        // Continue on this worker: retirement can run guest cleanup.
-                        // Nothing from the suspension has been emitted yet.
-                        segment = ExecuteSegment::RetireInput { suspension };
-                        continue;
-                    }
-                }
-                outcome
-            }
-            ExecuteSegment::Resume { input } => session.resume_with_input(input),
-            ExecuteSegment::CancelInput => {
-                // Cancellation consumes the suspended request before new source.
-                // Re-enter once here because retirement can run guest cleanup.
-                cancel.cancel();
-                let outcome = session.eval("");
-                assert!(
-                    matches!(&outcome,
-                        HostEvalOutcome::Success(response)
-                            if response.termination == Some(HostTerminationReason::Cancelled))
-                        || matches!(&outcome,
-                        HostEvalOutcome::Failure(failure)
-                            if failure.code == HostFailureCode::Cancelled),
-                    "host input cancellation did not retire its request: {outcome:?}"
-                );
-                outcome
-            }
-            ExecuteSegment::RetireInput { suspension } => {
-                super::input_retirement::retire_input_request(session, cancel, suspension)
-            }
-        };
-        return host_outcome_to_kernel(outcome);
-    }
+) -> Ordered<KernelExecuteOutcome> {
+    let outcome = match segment {
+        ExecuteSegment::Eval {
+            code,
+            allow_stdin: true,
+        } => session.eval_for_adapter(&code),
+        ExecuteSegment::Eval {
+            code,
+            allow_stdin: false,
+        } => {
+            // Retirement can run guest cleanup. Keep it on the same worker.
+            super::input_retirement::eval_without_input(session, cancel, &code)
+        }
+        ExecuteSegment::Resume { input } => session.resume_for_adapter(input),
+        ExecuteSegment::CancelInput => {
+            cancel.cancel();
+            session.resume_for_adapter("")
+        }
+    };
+    outcome.map_outcome(host_outcome_to_kernel)
 }
 
 fn worker_panic_failure(payload: &(dyn Any + Send)) -> HostFailure {

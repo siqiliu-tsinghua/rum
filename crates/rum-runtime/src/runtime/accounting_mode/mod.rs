@@ -51,7 +51,7 @@ pub(in crate::runtime) struct AccountingRoute {
     pub(in crate::runtime) shadow: Option<AccountingShadow>,
     // None means arithmetic invalidity, never inferred freshness. Rebuilt on arm.
     pub(in crate::runtime) evaluation_stack_bytes: Option<usize>,
-    pub(in crate::runtime) owner_bytes: [Option<usize>; 53],
+    pub(in crate::runtime) owner_bytes: [Option<usize>; 54],
     pub(in crate::runtime) total_bytes: Option<usize>,
 }
 
@@ -66,7 +66,7 @@ impl Default for AccountingRoute {
             adapters: Vec::new(),
             shadow: None,
             evaluation_stack_bytes: None,
-            owner_bytes: [None; 53],
+            owner_bytes: [None; 54],
             total_bytes: None,
         }
     }

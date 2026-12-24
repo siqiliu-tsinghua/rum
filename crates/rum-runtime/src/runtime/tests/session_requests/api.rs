@@ -13,7 +13,7 @@ fn mark_file_request_evaluation_started(
     args: &SharedArgs,
 ) -> Result<Expr, EvalError> {
     assert!(args.is_empty(), "evaluation-start probe takes no arguments");
-    session.push_print("evaluation-started");
+    session.push_print("evaluation-started")?;
     Ok(system_expr(heads::structure::NULL))
 }
 

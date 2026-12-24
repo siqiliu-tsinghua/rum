@@ -30,7 +30,10 @@ impl Session {
             last_display: None,
         });
         let last_index = self.monitor_scopes.len().saturating_sub(1);
-        self.refresh_monitor_scope_display(last_index);
+        if let Err(error) = self.refresh_monitor_scope_display(last_index) {
+            self.pop_accounted_monitor_scope();
+            return Err(error);
+        }
 
         let body_result = self.evaluate(args[0].clone());
         let outcome = crate::resume_or_suspend!(
@@ -48,32 +51,34 @@ impl Session {
 
     fn finish_monitor(&mut self, outcome: Result<Expr, EvalError>) -> Result<Expr, EvalError> {
         let last_index = self.monitor_scopes.len().saturating_sub(1);
-        self.refresh_monitor_scope_display(last_index);
-        let _ = self.pop_accounted_monitor_scope();
+        let rendered = self.refresh_monitor_scope_display(last_index);
+        self.pop_accounted_monitor_scope();
+        rendered?;
         outcome
     }
 
-    fn refresh_monitor_scope_display(&mut self, index: usize) {
+    fn refresh_monitor_scope_display(&mut self, index: usize) -> Result<(), EvalError> {
         if self.abandonment_active {
-            return;
+            return Ok(());
         }
         let Some(display_expr) = self
             .monitor_scopes
             .get(index)
             .map(|scope| scope.display_expr.clone())
         else {
-            return;
+            return Ok(());
         };
 
         match self.evaluate(display_expr) {
             Ok(value) => {
-                self.emit_monitor_display(index, &value);
+                self.emit_monitor_display(index, &value)?;
             }
             Err(EvalError::InputRequired { .. }) => {
                 self.abandon_pending_suspension(AbandonReason::HelperBestEffortDiscard);
             }
             Err(_) => {}
         }
+        Ok(())
     }
 }
 
@@ -103,7 +108,7 @@ impl crate::runtime::suspension::FrameAbandon for EvalMonitorSuspensionFrame {
 
 impl Session {
     #[inline(always)]
-    fn emit_monitor_display(&mut self, index: usize, value: &Expr) {
+    fn emit_monitor_display(&mut self, index: usize, value: &Expr) -> Result<(), EvalError> {
         let rendered = render_echo_fragment(value);
         let should_emit = self
             .monitor_scopes
@@ -112,7 +117,7 @@ impl Session {
             .map_or(true, |current| current != &rendered);
 
         if should_emit {
-            self.push_print(rendered.clone());
+            self.push_print(rendered.clone())?;
         }
 
         if let Some(current) = self.monitor_scopes.get_mut(index) {
@@ -122,6 +127,7 @@ impl Session {
             self.release_memory_owner(super::resources::MemoryOwner::MonitorScopes, before);
             self.charge_memory_owner(super::resources::MemoryOwner::MonitorScopes, after);
         }
+        Ok(())
     }
 }
 

@@ -143,7 +143,10 @@ impl Monitor {
             }
             Self::Evaluation(..) | Self::Step(..) => self.finish_read(s, Some(outcome?)),
             Self::DisplayStart(index, body) => {
-                render(s, index, outcome);
+                if let Err(error) = render(s, index, outcome) {
+                    s.pop_accounted_monitor_scope();
+                    return Err(error);
+                }
                 Ok(child(body, Self::Body))
             }
             Self::Body => {
@@ -160,13 +163,17 @@ impl Monitor {
                 ))
             }
             Self::DisplayEnd(index, body) => {
-                render(s, index, outcome);
+                let rendered = render(s, index, outcome);
                 s.pop_accounted_monitor_scope();
+                rendered?;
                 body.map(Next::Return)
             }
             Self::Event(cursor) => {
                 if matches!(cursor.stage, EventStage::Display) {
-                    render(s, cursor.index, outcome);
+                    if let Err(error) = render(s, cursor.index, outcome) {
+                        s.monitor_callbacks_enabled = true;
+                        return Err(error);
+                    }
                 }
                 cursor.advance(s)
             }
@@ -174,10 +181,11 @@ impl Monitor {
     }
 }
 
-fn render(s: &mut Session, index: usize, result: Result<Expr, EvalError>) {
+fn render(s: &mut Session, index: usize, result: Result<Expr, EvalError>) -> Result<(), EvalError> {
     if let Ok(value) = result {
-        s.emit_monitor_display(index, &value);
+        s.emit_monitor_display(index, &value)?;
     }
+    Ok(())
 }
 
 impl EventCursor {

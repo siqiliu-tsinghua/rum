@@ -130,6 +130,9 @@ pub struct Session {
     pub(in crate::runtime) capability_policy: CapabilityPolicy,
     pub(in crate::runtime) value_q_effect_suppression_active: bool,
     pub(in crate::runtime) engine: crate::runtime::vm::Engine,
+    // External sink lines survive transactional restores. The writer is
+    // deliberately absent from both loader and evaluation snapshots.
+    pub(in crate::runtime) ordered_writer: Option<Box<OrderedWriter>>,
 }
 
 impl Session {
@@ -157,11 +160,17 @@ impl Session {
     /// closure with [`ClosurePrintSink::assert_bounded_destruction`] to declare
     /// the bound for its captured state.
     pub fn set_print_sink(&mut self, sink: Box<dyn PrintSink>) {
+        if !self.detach_ordered_writer() {
+            return;
+        }
         self.print_sink = Some(sink);
         self.refresh_memory_owner(crate::runtime::debug_tools::resources::MemoryOwner::PrintSink);
     }
 
     pub fn clear_print_sink(&mut self) {
+        if !self.detach_ordered_writer() {
+            return;
+        }
         self.print_sink = None;
         self.refresh_memory_owner(crate::runtime::debug_tools::resources::MemoryOwner::PrintSink);
     }

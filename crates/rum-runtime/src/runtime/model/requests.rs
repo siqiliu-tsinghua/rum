@@ -372,29 +372,70 @@ pub(in crate::runtime) struct PendingReport {
 /// What a request left waiting when it returned `InputRequired`.
 #[derive(Clone, Debug, PartialEq, Eq, rum_derive::FrameRootTrace)]
 pub(in crate::runtime) enum PendingRequest {
-    /// `eval`, `eval_expr` and `call`. Only this variant can be resumed.
+    /// Ordinary resumable `eval`, `eval_expr` and `call` requests.
     Resumable(PendingReport),
     /// `eval_script` and `eval_file`, which are not resumable, as documented.
     /// Retirement still publishes the reported prefix.
     Batch(PendingReport),
+    /// Boxing keeps this variant within the ordinary pending report's footprint.
+    Ordered {
+        batch: bool,
+        report: Box<PendingReport>,
+        order: StreamOrder,
+    },
 }
 
 impl PendingRequest {
     pub(in crate::runtime) fn report(&self) -> &PendingReport {
         match self {
             Self::Resumable(report) | Self::Batch(report) => report,
+            Self::Ordered { report, .. } => report,
         }
     }
 
     pub(in crate::runtime) fn report_mut(&mut self) -> &mut PendingReport {
         match self {
             Self::Resumable(report) | Self::Batch(report) => report,
+            Self::Ordered { report, .. } => report,
         }
     }
 
-    pub(in crate::runtime) fn into_report(self) -> PendingReport {
+    pub(in crate::runtime) fn order(&self) -> Option<&StreamOrder> {
+        match self {
+            Self::Ordered { order, .. } => Some(order),
+            Self::Resumable(_) | Self::Batch(_) => None,
+        }
+    }
+
+    #[inline]
+    pub(in crate::runtime) fn with_order(self, delivery: Option<&mut StreamOrder>) -> Self {
+        let Some(delivery) = delivery else {
+            return self;
+        };
+        let batch = matches!(self, Self::Batch(_));
+        match self {
+            Self::Resumable(report) | Self::Batch(report) => Self::Ordered {
+                batch,
+                report: Box::new(report),
+                order: delivery.park(),
+            },
+            Self::Ordered { .. } => self,
+        }
+    }
+
+    #[inline]
+    pub(in crate::runtime) fn into_report(
+        self,
+        delivery: Option<&mut StreamOrder>,
+    ) -> PendingReport {
         match self {
             Self::Resumable(report) | Self::Batch(report) => report,
+            Self::Ordered { report, order, .. } => {
+                if let Some(delivery) = delivery {
+                    *delivery = order;
+                }
+                *report
+            }
         }
     }
 }

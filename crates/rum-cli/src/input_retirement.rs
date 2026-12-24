@@ -10,15 +10,15 @@ pub(super) fn retire_input_request(
     suspension: &mut HostInputSuspension,
 ) {
     cancel.cancel();
-    // The documented cancellation route retires the old request before it
-    // evaluates this source. In particular, no answer is supplied to a batch.
-    let (prints, mut messages) = match session.eval("") {
-        HostEvalOutcome::Success(response)
+    // The runtime strips only its own notice. A guest can emit identical
+    // text and disable the runtime notice during cleanup. No input is supplied.
+    let (prints, messages) = match session.retire_unserviceable_input() {
+        Some(HostEvalOutcome::Success(response))
             if response.termination == Some(HostTerminationReason::Cancelled) =>
         {
             (response.prints, response.messages)
         }
-        HostEvalOutcome::Failure(failure) if failure.code == HostFailureCode::Cancelled => {
+        Some(HostEvalOutcome::Failure(failure)) if failure.code == HostFailureCode::Cancelled => {
             (failure.prints, failure.messages)
         }
         outcome => panic!("host input cancellation did not retire its request: {outcome:?}"),
@@ -27,16 +27,6 @@ pub(super) fn retire_input_request(
     // Skip what this front end already emitted for the request, by count.
     let prior_prints = suspension.prints.len();
     let prior_messages = suspension.messages.len();
-    // Keep guest diagnostics, including any guest-authored General::cancel;
-    // only the final, runtime-synthesized cancellation notice is redundant.
-    if messages.len() > prior_messages
-        && messages.last().is_some_and(|message| {
-            matches!(message.symbol.as_str(), "General" | "System`General")
-                && message.tag == "cancel"
-        })
-    {
-        messages.pop();
-    }
     suspension
         .messages
         .extend(messages.into_iter().skip(prior_messages));

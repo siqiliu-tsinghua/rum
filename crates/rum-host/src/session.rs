@@ -17,6 +17,8 @@ use crate::model::{
     synthesized_host_failure,
 };
 
+#[path = "session/ordered.rs"]
+mod ordered;
 #[path = "session/vm.rs"]
 mod vm;
 #[cfg(test)]
@@ -486,15 +488,22 @@ impl HostSession {
             return eval_failure_from_runtime(failure);
         }
 
+        match self.call_expression(head, args) {
+            Ok(expr) => ordered::host_outcome(self.session.eval_expr_request(expr)),
+            Err(failure) => HostEvalOutcome::Failure(failure),
+        }
+    }
+
+    fn call_expression(&self, head: &str, args: &[HostTyped]) -> Result<Expr, HostFailure> {
         if head.trim().is_empty() {
-            return HostEvalOutcome::Failure(synthesized_host_failure(
+            return Err(synthesized_host_failure(
                 HostFailureCode::Other,
                 "call head must not be empty",
             ));
         }
 
         let Some(head) = self.session.resolve_symbol_name(head, true) else {
-            return HostEvalOutcome::Failure(synthesized_host_failure(
+            return Err(synthesized_host_failure(
                 HostFailureCode::Other,
                 format!("unable to resolve call head: {head:?}"),
             ));
@@ -505,7 +514,7 @@ impl HostSession {
             match arg.to_expr(&self.session) {
                 Ok(expr) => expr_args.push(expr),
                 Err(message) => {
-                    return HostEvalOutcome::Failure(synthesized_host_failure(
+                    return Err(synthesized_host_failure(
                         HostFailureCode::Other,
                         format!("call argument at index {index} is invalid: {message}"),
                     ));
@@ -513,11 +522,7 @@ impl HostSession {
             }
         }
 
-        let expr = Expr::call(Expr::Atom(Atom::Symbol(head)), expr_args);
-        match self.session.eval_expr_request(expr) {
-            Ok(response) => HostEvalOutcome::Success(eval_success_from_runtime(response)),
-            Err(failure) => eval_failure_from_runtime(failure),
-        }
+        Ok(Expr::call(Expr::Atom(Atom::Symbol(head)), expr_args))
     }
 
     /// Returns a cancellation handle for this session.

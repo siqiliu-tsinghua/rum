@@ -3,7 +3,7 @@ use super::*;
 pub(in super::super) const NAMESPACE_SYMBOL_BUILTINS: &[BuiltinSpec] = &[
     BuiltinSpec::ordinary_with_hold(
         "Message",
-        "Emits a message described by a MessageName expression.",
+        "Emits a message described by a MessageName expression. Ordered requests preserve its original position among public prints and messages if it survives capture and filtering.",
         HoldAttribute::HoldFirst,
         builtin_message,
         MemoryGrowthContract::Incremental,
@@ -478,7 +478,7 @@ pub(in super::super) const NAMESPACE_SYMBOL_BUILTINS: &[BuiltinSpec] = &[
     .protected(),
     BuiltinSpec::ordinary_with_hold(
         "Quiet",
-        "Evaluates an expression while suppressing matching runtime messages it emits.",
+        "Evaluates an expression while suppressing matching runtime messages it emits. Other messages retain their original positions in ordered output.",
         HoldAttribute::HoldAll,
         builtin_quiet,
         MemoryGrowthContract::Delegated,

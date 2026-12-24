@@ -121,18 +121,44 @@ pub(super) const GROUPS: &[Group] = &[
         "SessionRequestError suspended_request_error! SessionRequestFailure ReportOwner
          ReportOwner::ticketed ReportOwner::plain ReportOwner::as_generation
          ReportedOutput::at ReportedOutput::publish PendingReport PendingRequest
-         PendingRequest::report PendingRequest::report_mut PendingRequest::into_report"),
+         PendingRequest::report PendingRequest::report_mut PendingRequest::into_report
+         PendingRequest::order PendingRequest::with_order"),
     ("Publish", "R/session/request_errors.rs", "*"),
     ("Publish", "R/suspension/output.rs", "*"),
     ("Publish", "R/session/session_helpers.rs",
         "Session::messages_through Session::begin_top_level_interrupt_budget
+         Session::push_message Session::push_message_unchecked Session::push_print
+         Session::suppress_messages_since Session::emit_non_loader_eval_message
+         Session::runtime_message_for_non_loader_eval_error
          Session::install_accepted_request Session::activate_pending_accepted_request
          Session::pending_accepted_request_is_cancelled Session::finish_cancelled_pending_reservation
          Session::accepted_request_owned_by Session::finish_report_owner_ticket Session::cancels_owned_request
          Session::active_accepted_request_may_be_cancelled
          Session::active_accepted_request_is_cancelled Session::take_active_accepted_request
          Session::finish_active_accepted_request"),
+    // Publish covers the original channels, the committed prefix and the
+    // exclusive writer. Each new emission site must propagate queue failure
+    // through its actual owner, including display and retirement cleanups.
     ("Publish", "R/session/session_requests.rs", "*"),
+    ("Publish", "R/session/session_requests/ordered.rs", "*"),
+    ("Publish", "R/session/session_requests/publication.rs", "*"),
+    ("Publish", "R/session/session_requests/retirement.rs", "*"),
+    ("Publish", "R/model/ordered.rs", "*"),
+    ("Publish", "R/model/output_log.rs",
+        "OutputMark OutputStamp OutputLog OutputMark::from_clock OutputStamp::mark
+         OutputStamp::from_clock OutputStamp::before OutputLog<T>::push
+         OutputLog<T>::first_after OutputLog<T>::stamped_between OutputLog<T>::before_withheld
+         OutputLog<T>::retain_after OutputLog<T>::after OutputLog<T>::between OutputLog<T>::has_after
+         OutputLog<T>::split_after OutputLog<T>::truncate_after OutputLog<T>::truncate_found_after"),
+    ("Publish", "R/model/session.rs",
+        "Session::output_mark Session::next_output_stamp Session::set_print_sink Session::clear_print_sink"),
+    ("Publish", "R/print_sink/ordered.rs", "*"),
+    ("Publish", "R/builtins_input.rs", "Session::eval_print"),
+    ("Publish", "R/debug_tools/basic.rs", "Session::eval_echo"),
+    ("Publish", "R/debug_tools/trace/filter.rs", "Session::finish_trace_filter_root"),
+    ("Publish", "R/debug_tools/resources/maintained/diagnostics.rs",
+        "Session::push_accounted_messages Session::retain_accounted_messages
+         Session::push_accounted_prints Session::push_accounted_handled_non_loader_eval_errors"),
     ("Publish", "R/session/session_api.rs",
         "Session::accept_cancellable_request Session::reserve_request_identity
          Session::accept_after_request_exhaustion Session::cancellation_observer

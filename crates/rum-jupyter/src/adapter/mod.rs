@@ -1,6 +1,6 @@
 use rum_host::{
-    HostCompletenessStatus, HostCompletionRequest, HostEvalRequest, HostInspectRequest,
-    HostIsCompleteRequest, HostSession,
+    HostCompletenessStatus, HostCompletionRequest, HostInspectRequest, HostIsCompleteRequest,
+    HostSession, Ordered,
 };
 
 use crate::{
@@ -55,12 +55,11 @@ use self::worker::{ExecuteWorkerGateWait, execute_worker_gate};
 /// new events. A completion response's rendered outputs describe its segment;
 /// its host outcome still carries the cumulative buffers.
 ///
-/// The host groups output by family and supplies no cross-family chronology.
-/// Each segment preserves the renderer's order: stdout, stderr, trace, then
-/// result/error. Per-family order and multiplicity match queued-input execution;
-/// cross-family interleaving and trace display boundaries can differ. Synthesized
-/// panic/poison failures carry no buffered checkpoint: already published prefixes
-/// remain visible, and only the terminal error can be emitted for that segment.
+/// Buffered stdout and stderr follow original emission order. A provisional
+/// message can hold a later print across a prompt. Each segment sends its
+/// committed suffix before its trace delta and any result or error. External
+/// print sinks remain exclusive and immediate. Synthesized panic or poison
+/// failures have no buffered checkpoint and never replay an earlier segment.
 pub struct KernelAdapter {
     session: Option<HostSession>,
     execute_state: ExecuteState,

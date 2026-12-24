@@ -649,6 +649,7 @@ impl Session {
             messages: OutputLog::new(),
             prints: OutputLog::new(),
             print_sink: None,
+            ordered_writer: None,
             peak_memory_proxy_bytes: std::cell::Cell::new(0),
             last_message_list: Vec::new(),
             current_message_list_checkpoint: None,

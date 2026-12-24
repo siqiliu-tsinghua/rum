@@ -34,7 +34,7 @@ impl Session {
     ) -> Result<Expr, EvalError> {
         match args.as_ref() {
             [value] => {
-                self.push_print(render_echo_fragment(value));
+                self.push_print(render_echo_fragment(value))?;
                 Ok(value.clone())
             }
             [value, label] => {
@@ -42,7 +42,7 @@ impl Session {
                     "{}: {}",
                     render_echo_fragment(label),
                     render_echo_fragment(value)
-                ));
+                ))?;
                 Ok(value.clone())
             }
             _ => Ok(Expr::call(head.clone(), args.to_vec())),

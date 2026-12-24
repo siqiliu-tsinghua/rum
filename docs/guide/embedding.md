@@ -249,8 +249,70 @@ Structured outputs are a flattened adapter-friendly stream with kinds:
 - message
 - trace
 
-Adapters can map these into their own transport without depending on runtime
-internal structs.
+The legacy `outputs` list groups prints, messages and trace, followed by the
+result when present. Its groups do not encode interleaving.
+
+### Ordered prints and messages
+
+`HostSession::eval_ordered` runs the same evaluation once and returns
+`Ordered<HostEvalOutcome>`. `outcome()` borrows the ordinary outcome and
+`into_outcome()` returns it by value. `events()` yields borrowed
+`HostOutputEvent::Print(&str)` and `HostOutputEvent::Message(&HostMessage)` in
+original emission order, including repeated identical occurrences. Use
+`event(i)` for zero-based access. No session history lookup is needed.
+
+```rust
+use rum_host::{HostOutputEvent, HostSession};
+
+let mut session = HostSession::new();
+let wait = session.eval_ordered(
+    r#"Print["A"];Check[(Message[General::stop];Print["B"];InputString["one"];7),19]"#,
+);
+assert_eq!(wait.event_count(), 1);
+assert_eq!(wait.event(0), Some(HostOutputEvent::Print("A")));
+let done = session.resume_ordered_with_input("answer");
+let mut suffix = done.events_from(wait.event_count());
+assert!(matches!(suffix.next(), Some(HostOutputEvent::Message(m)) if m.tag == "stop"));
+assert_eq!(suffix.next(), Some(HostOutputEvent::Print("B")));
+assert_eq!(suffix.next(), None);
+```
+
+Here the raw prints at the prompt are already `["A", "B"]`. The earlier
+`Check` message could still be discarded. The committed prefix contains just
+A. Completion publishes A, the message and B, then returns 19. Cancelling
+at the prompt publishes A, B and the cancellation notice instead. Full
+`Quiet` suppresses its message entirely. Public items survive a later file
+rollback, including public items whose ordered delivery is still pending.
+
+Start an event count at zero for each request. Render only `events_from(seen)`
+and set `seen` to `event_count()` at each input or instruction pause and at
+completion. Render the new raw trace entries using a second count and the
+terminal value or error once. Rendering `outputs` or the two raw streams as
+well would duplicate output. The REPL and Jupyter use this policy.
+
+Use one mode through the whole request, including cancellation retirement.
+The host also offers `call_ordered`, `eval_ordered_with_timeout`,
+`eval_script_ordered` and `eval_file_ordered`. `HostVmSession` returns
+`Ordered<HostVmOutcome>` from `eval_ordered`, `eval_ordered_with_timeout`,
+`step_ordered`, `resume_ordered` and `resume_ordered_with_input`. Batch input
+still requires pre-queued answers. A pending batch can be cancelled and
+retired in its original mode.
+
+An installed exclusive print sink conflicts with an ordered request.
+Switching modes while waiting also fails with `HostFailureCode::Other`,
+even if cancellation has been requested. Neither rejection consumes input,
+installs a new deadline or retires the pending request. Clear a conflicting
+sink and continue in the original mode. Ordinary requests retain their
+ordinary cancellation path. Rejected calls and synthetic panic or poison
+failures carry no ordered events. Keep the pending count on rejection and
+discard it on reset.
+
+At the runtime layer, `Session::check_ordered_request` checks for conflicts
+before acceptance. `eval_ordered_request`, `eval_expr_ordered_request`, their
+accepted and batch counterparts, `resume_eval_ordered_request_with_input`
+and `resume_paused_vm_ordered_request` return the same view over
+`Result<SessionEvalResponse, SessionRequestFailure>` with typed runtime
+messages. Non-request evaluation keeps its existing outcome.
 
 ## Failures
 
@@ -298,7 +360,8 @@ Resume with `HostSession::resume_with_input(input)`.
 The `prints`, `messages`, and raw `trace` arrays are cumulative for the request.
 Consume only the new suffix of each response; do not concatenate whole arrays.
 Within each channel, output already exposed stays an ordered prefix of later
-responses. There is no combined print/message ordering guarantee.
+responses. These arrays alone do not specify combined print/message order.
+Use the [ordered view](#ordered-prints-and-messages) for that order.
 
 An active capture's output is provisional at a pause: the kernel retains it
 for that capture and nested observers while excluding it from the response.
@@ -329,6 +392,7 @@ and reset, snapshot inspection, symbol/editor inspection, and other read-only
 operations remain available; queuing a value is not an implicit resume or
 supersede operation. The one exception is an accepted cancellation for that
 same suspended request: the next resume or guest-code evaluation entrypoint
+in the original output mode
 reports the structured cancellation, abandons the continuation without
 converting or delivering host input, and leaves the session reusable.
 

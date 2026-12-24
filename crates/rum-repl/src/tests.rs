@@ -954,3 +954,35 @@ fn repl_reports_incomplete_multiline_input_when_input_ends() {
         )
     );
 }
+
+#[test]
+fn ordered_repl_suffix_once_at_two_prompts() {
+    let output = repl_output(concat!(
+        "Print[\"a\"];Message[General::stop];Print[\"a\"];InputString[\"one> \"];",
+        "Check[(Message[General::stop];Print[\"b\"];InputString[\"two> \"];7),19]\n",
+        "first\nsecond\n:quit\n"
+    ));
+    assert_eq!(
+        output,
+        concat!(
+            "rum> a\n! General::stop: message emitted\na\none> two> ",
+            "! General::stop: message emitted\nb\n19\nrum> "
+        ),
+        "Q1 committed suffix exactly once"
+    );
+}
+
+#[test]
+fn ordered_repl_abandonment_flushes_deferred_and_cleanup_before_reason() {
+    let output = repl_output(concat!(
+        "Print[\"a\"];WithCleanup[Check[(Message[General::stop];Print[\"b\"];InputString[\"one> \"];7),19],",
+        "(Message[General::stop];Print[\"tail\"])]\n"
+    ));
+    assert_eq!(
+        output,
+        concat!(
+            "rum> a\none> \nb\n! General::stop: message emitted\ntail\n",
+            "! input cancelled\n"
+        )
+    );
+}

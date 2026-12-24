@@ -55,8 +55,10 @@ The second line calls it.
 
 When an evaluation calls `InputString` or `Input`, the REPL displays the guest's
 prompt and reads the next line as its answer. An empty prompt displays `input> `.
-Output produced before the request appears before that prompt. The REPL resumes
-the same evaluation, including nested file loads and repeated input requests.
+The REPL shows the committed prints and messages before each prompt. If an
+earlier message is still provisional, a later print may wait for the answer.
+The REPL resumes the same evaluation, including nested file loads and repeated
+input requests.
 The `:trace` command also resumes, retaining its trace renderer and all options.
 
 ```text
@@ -188,6 +190,35 @@ The CLI exits 0 on success, uses the requested status for `Exit[n]`, and exits
 pipe retains the filter convention of exiting successfully; any request the
 helper started is still retired before it returns.
 
+### Ordered CLI output
+
+By default the non-interactive CLI streams prints immediately and writes
+messages when the request returns. Prefix a program with `--ordered-output`
+to write surviving prints and messages in their original order. This works
+with `--eval`, files and stdin. For example, combining the two streams shows
+the order of writes.
+
+```text
+$ cargo run -q -p rum-cli -- --ordered-output --eval 'Print["A"];Message[General::stop];Print["B"];7' 2>&1
+A
+! General::stop: message emitted
+B
+7
+```
+
+Prints still go to stdout and messages to stderr. Readers of separate
+descriptors may observe the writes in a different order. An unblocked print
+is written immediately. A print behind an unresolved message can wait until
+the next safe output boundary, including input retirement. The print survives
+file rollback even if the earlier message disappears. A `ValueQ` trial still
+keeps its output private.
+
+The ordered writer limits blocked prints to 8 MiB including allocated slots
+and string capacities. The evaluation memory limit also applies. A line that
+cannot fit fails with the usual memory constraint. Previously accepted lines
+and surviving messages are drained in order before the terminal error. The
+closed-pipe success and cleanup rules above apply in both modes.
+
 ## First Definitions
 
 `Set` stores the evaluated right-hand side immediately.
@@ -254,7 +285,9 @@ as multiple REPL inputs, or as a script file.
 
 ## Messages
 
-Runtime messages are printed after the value in CLI transcripts.
+The CLI writes runtime messages to stderr before the final value on stdout.
+The interactive REPL and Jupyter use ordered output by default. A print can
+appear after a prompt when an earlier message is still provisional.
 
 Do not assume that a message means the top-level evaluation failed. Many
 message-producing expressions still return a value.

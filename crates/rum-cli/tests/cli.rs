@@ -414,3 +414,6 @@ fn closed_stdout_pipe_exits_successfully_without_stderr() {
     assert!(status.success(), "closed-pipe status was {status:?}");
     assert!(stderr.is_empty(), "closed-pipe stderr was {stderr:?}");
 }
+
+#[path = "cli/ordered_output.rs"]
+mod ordered_output;

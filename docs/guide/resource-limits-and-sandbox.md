@@ -35,9 +35,9 @@ Generated-element limits apply to builtins that would construct too many
 elements.
 
 ```text
-$ cargo run -q -p rum-cli -- --eval 'Range[1000000000000]'
-TerminatedEvaluation["GeneratedElementLimit"]
+$ cargo run -q -p rum-cli -- --eval 'Range[1000000000000]' 2>&1
 ! General::reslim: evaluation exceeded generated element limit (100000)
+TerminatedEvaluation["GeneratedElementLimit"]
 ```
 
 The value identifies the reason.
@@ -49,9 +49,9 @@ The message includes the configured limit.
 Iteration-work limits apply to loops and traversal-style work.
 
 ```text
-$ cargo run -q -p rum-cli -- --eval 'Do[x = 1, 100000000]'
-TerminatedEvaluation["IterationWorkLimit"]
+$ cargo run -q -p rum-cli -- --eval 'Do[x = 1, 100000000]' 2>&1
 ! General::reslim: evaluation exceeded iteration work limit (100000)
+TerminatedEvaluation["IterationWorkLimit"]
 ```
 
 The session remains usable after a recoverable terminated evaluation.
@@ -63,9 +63,9 @@ Integer-work limits apply to selected arithmetic and number-theory loops.
 For example, large prime-index work can trip the budget:
 
 ```text
-$ cargo run -q -p rum-cli -- --eval 'Prime[1000000000]'
-TerminatedEvaluation["IntegerWorkLimit"]
+$ cargo run -q -p rum-cli -- --eval 'Prime[1000000000]' 2>&1
 ! General::reslim: evaluation exceeded integer work limit (100000)
+TerminatedEvaluation["IntegerWorkLimit"]
 ```
 
 The exact builtin coverage is in the standard library and reference limit
@@ -112,9 +112,9 @@ Use these limits for recursive definitions, generated rewrite systems, and
 hosted workloads that should not monopolize a session.
 
 ```text
-$ cargo run -q -p rum-cli -- --eval 'f[n_] := f[n + 1]; f[0]'
-TerminatedEvaluation["StackLimit"]
+$ cargo run -q -p rum-cli -- --eval 'f[n_] := f[n + 1]; f[0]' 2>&1
 ! General::reslim: evaluation exceeded native stack limit (1048576 bytes)
+TerminatedEvaluation["StackLimit"]
 ```
 
 ## ReplaceRepeated Limit
@@ -127,9 +127,9 @@ reports an iteration-limit condition.
 This is separate from traversal work limits.
 
 ```text
-$ cargo run -q -p rum-cli -- --eval '1 //. x_ :> x + 1'
-TerminatedEvaluation["IterationLimit"]
+$ cargo run -q -p rum-cli -- --eval '1 //. x_ :> x + 1' 2>&1
 ! General::iterlim: ReplaceRepeated exceeded iteration limit (256)
+TerminatedEvaluation["IterationLimit"]
 ```
 
 ## Parse Depth
@@ -381,10 +381,11 @@ tests. The rules for the field contributions are:
 | Trace depths | Vector capacity times `S(usize)` |
 | Reap scopes | Outer vector capacity times `S(ReapScope)`, pattern and handler expressions, bucket tags and values |
 | Input request | When present, `S(RuntimeInputRequest) + prompt.capacity() + 1` |
-| Pending evaluation request | When present, an additional `S(PendingEvalRequest)` |
+| Pending evaluation request | `S(PendingRequest)` plus the cumulative report's messages, print strings, trace entries and spare slots. Ordered requests also charge the boxed report, committed tag capacity and both deferred queue capacities. Tags reference existing payloads. The retained buffers stay charged during resume. |
 | Pending/resuming suspension and abandonment worklist | Each owner, saved live stack entries, frame queue capacity, frame allocations and traced expression/symbol occurrences; abandonment vector spare slots too |
 | File/entropy providers and request interrupt control | Two word-sized Arc counters plus the concrete object's immediate `size_of_val` |
 | Print sink | Concrete boxed object's immediate `size_of_val` |
+| Ordered CLI writer | Separate boxed writer, blocked queue slot capacity and each waiting line's string capacity. Slots and strings together have an additional 8 MiB ceiling. |
 | Resource limits | An additional `S(ResourceLimits)` |
 
 A definition charges `S(SymbolDefinition)`, immediate/delayed ownvalues and

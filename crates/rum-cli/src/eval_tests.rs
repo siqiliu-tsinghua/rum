@@ -315,12 +315,15 @@ fn bindings_consume_exactly_their_queued_responses() {
 #[test]
 fn terminal_stdin_does_not_make_scripts_interactive() {
     let file = File::new(INPUT);
-    for command in [
-        CommandMode::Eval(INPUT.into()),
-        CommandMode::File(file.path().into()),
-    ] {
-        let error = run_non_interactive(command, Some(vec!["unused".into()]), true).unwrap_err();
-        assert_eq!(error.to_string(), "input required: p: ");
+    for ordered in [false, true] {
+        for command in [
+            CommandMode::Eval(INPUT.into()),
+            CommandMode::File(file.path().into()),
+        ] {
+            let error = run_non_interactive(command, Some(vec!["unused".into()]), true, ordered)
+                .unwrap_err();
+            assert_eq!(error.to_string(), "input required: p: ");
+        }
     }
 }
 
@@ -499,4 +502,70 @@ fn cancelled_nested_get_reports_inside_once_and_outer_once() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n---\n"));
+}
+
+#[test]
+fn ordered_closed_pipe_cancels_or_retires_and_restores_session() {
+    let cases = [
+        r#"WithCleanup[Print["now"];tail=1, cleanupCount=cleanupCount+1]"#,
+        r#"WithCleanup[Print["now"];Do[x=1,{50000}];tail=1, cleanupCount=cleanupCount+1]"#,
+        r#"WithCleanup[InputString["p"],cleanupCount=cleanupCount+1;Print["late"]];tail=1"#,
+        r#"WithCleanup[Message[General::stop];Print["held"];InputString["p"],cleanupCount=cleanupCount+1];tail=1"#,
+        r#"WithCleanup[Check[(Message[General::stop];Print["held"];InputString["p"]),0],cleanupCount=cleanupCount+1];tail=1"#,
+        r#"WithCleanup[WithCleanup[InputString["p"],Print["closed"];Do[x=1,{2000}];cleanupCount=cleanupCount+1],cleanupCount=cleanupCount+1];tail=1"#,
+    ];
+    if let Ok(index) = env::var(CHILD_CASE) {
+        wait_for_closed_stdout();
+        let index = index.parse::<usize>().unwrap();
+        let source = cases[index];
+        // Cancellation at a sink allows the VM's existing bounded output
+        // interval. Check the same short tail in both modes, then force an
+        // interrupt poll before the assignment in the long case.
+        let mut states = Vec::new();
+        for ordered in [false, true] {
+            if !ordered && index > 1 {
+                continue;
+            }
+            let mut session = build_host_session();
+            value(&mut session, "cleanupCount=0;tail=0", "0");
+            let result = if ordered {
+                ordered::eval_request(&mut session, "evaluation failed", |s| {
+                    s.eval_ordered(source)
+                })
+            } else {
+                eval_source(&mut session, source)
+            };
+            reusable(&mut session);
+            let HostEvalOutcome::Success(done) = session.eval("{cleanupCount,tail}") else {
+                panic!("closed pipe left evaluation live");
+            };
+            states.push(done.value.text);
+            assert_eq!(result.unwrap(), ExitCode::SUCCESS);
+        }
+        if index <= 1 {
+            assert_eq!(states[0], states[1]);
+        }
+        let expected = match index {
+            0 => "List[1, 1]", // inside the VM output interval
+            1 => "List[0, 0]", // interrupted in the loop
+            5 => "List[2, 0]", // neither cleanup is cancelled by a second signal
+            _ => "List[1, 0]",
+        };
+        assert_eq!(states.last().unwrap(), expected, "case {index}");
+        std::process::exit(0);
+    }
+    for i in 0..cases.len() {
+        let output = child(
+            "ordered_closed_pipe_cancels_or_retires_and_restores_session",
+            &i.to_string(),
+            true,
+        );
+        assert_child_passed(&output);
+        let expected = if i == 3 {
+            "! General::stop: message emitted\n"
+        } else {
+            ""
+        };
+        assert_eq!(String::from_utf8(output.stderr).unwrap(), expected);
+    }
 }

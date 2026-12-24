@@ -2,6 +2,7 @@
 use super::*;
 mod host_buffers;
 mod support;
+use KernelStreamName::{Stderr, Stdout};
 use support::*;
 
 // Promoted from brief-552: keep the exact aggregate stream comparison with
@@ -81,7 +82,7 @@ fn one_prompt_outputs_match_queued_input() {
     let mut run = Run::start(source, Session::new());
     run.at_prompt("first: ", &["prefix\n"], &[], false);
     run.answer("answer");
-    run.assert_done(&expected);
+    run.assert_done(&expected, &[(Stdout, "prefix\n"), (Stdout, "tail\n")]);
 }
 
 #[test]
@@ -93,7 +94,14 @@ fn two_prompts_outputs_match_queued_input() {
     run.answer("one");
     run.at_prompt("second: ", &["middle\n"], &[], true);
     run.answer("two");
-    run.assert_done(&expected);
+    run.assert_done(
+        &expected,
+        &[
+            (Stdout, "prefix\n"),
+            (Stdout, "middle\n"),
+            (Stdout, "tail\n"),
+        ],
+    );
 }
 
 #[test]
@@ -103,7 +111,15 @@ fn nested_get_outputs_match_queued_input() {
     let mut run = Run::start(&nested.source, tracing_session());
     run.at_prompt("nested: ", &["outer-before\n", "inner-before\n"], &[], true);
     run.answer("answer");
-    run.assert_done(&expected);
+    run.assert_done(
+        &expected,
+        &[
+            (Stdout, "outer-before\n"),
+            (Stdout, "inner-before\n"),
+            (Stdout, "inner-after\n"),
+            (Stdout, "outer-after\n"),
+        ],
+    );
 }
 
 #[test]
@@ -118,7 +134,15 @@ fn equal_prints_keep_every_occurrence() {
     let mut run = Run::start(source, Session::new());
     run.at_prompt("first: ", &["same\n", "same\n"], &[], false);
     run.answer("answer");
-    run.assert_done(&expected);
+    run.assert_done(
+        &expected,
+        &[
+            (Stdout, "same\n"),
+            (Stdout, "same\n"),
+            (Stdout, "same\n"),
+            (Stdout, "same\n"),
+        ],
+    );
 }
 
 #[test]
@@ -128,7 +152,13 @@ fn messages_before_and_after_prompt_match_queued_input() {
     let mut run = Run::start(source, Session::new());
     run.at_prompt("first: ", &[], &["notice::same: same\n"], false);
     run.answer("answer");
-    run.assert_done(&expected);
+    run.assert_done(
+        &expected,
+        &[
+            (Stderr, "notice::same: same\n"),
+            (Stderr, "notice::same: same\n"),
+        ],
+    );
 }
 
 #[test]
@@ -140,7 +170,7 @@ fn trace_events_match_queued_input() {
     run.answer("one");
     run.at_prompt("second: ", &[], &[], true);
     run.answer("two");
-    run.assert_done(&expected);
+    run.assert_done(&expected, &[]);
 }
 
 #[test]
@@ -151,7 +181,15 @@ fn failure_after_resume_matches_queued_input() {
     let mut run = Run::start(source, tracing_session());
     run.at_prompt("first: ", &["prefix\n"], &["notice::same: same\n"], true);
     run.answer("answer");
-    run.assert_done(&expected);
+    run.assert_done(
+        &expected,
+        &[
+            (Stdout, "prefix\n"),
+            (Stderr, "notice::same: same\n"),
+            (Stdout, "tail\n"),
+            (Stderr, "notice::same: same\n"),
+        ],
+    );
 }
 
 #[test]
@@ -163,7 +201,7 @@ fn interrupt_after_resume_matches_queued_input() {
     session.queue_input_response("one");
     let cancel = session.cancel_handle();
     assert!(matches!(
-        session.eval(source),
+        session.eval_ordered(source).into_outcome(),
         HostEvalOutcome::InputRequired(_)
     ));
     cancel.cancel();
@@ -174,15 +212,89 @@ fn interrupt_after_resume_matches_queued_input() {
     run.answer("one");
     run.at_prompt("second: ", &["middle\n"], &["notice::same: same\n"], true);
     run.interrupt();
-    run.assert_done(&expected);
+    run.assert_done(
+        &expected,
+        &[
+            (Stdout, "prefix\n"),
+            (Stderr, "notice::same: same\n"),
+            (Stdout, "middle\n"),
+            (Stderr, "notice::same: same\n"),
+            (Stdout, "cleanup\n"),
+            (Stderr, "notice::same: same\n"),
+            (Stderr, "General::cancel: evaluation cancelled by host\n"),
+        ],
+    );
 }
 
 #[test]
-fn cross_family_order_is_grouped_per_segment() {
+fn cross_family_order_survives_a_segment_boundary() {
     let source = r#"notice::before="before"; Message[notice::before]; InputString["first: "]; Print["tail"]; 42"#;
     let expected = queued(source, &["answer"], true);
     let mut run = Run::start(source, tracing_session());
     run.at_prompt("first: ", &[], &["notice::before: before\n"], true);
     run.answer("answer");
-    run.assert_done(&expected);
+    run.assert_done(
+        &expected,
+        &[(Stderr, "notice::before: before\n"), (Stdout, "tail\n")],
+    );
+}
+
+#[test]
+fn ordered_interleaving_before_prompt_and_after_deferral() {
+    let source = r#"notice::same="same"; Print["x"]; Message[notice::same]; Print["x"]; InputString["one"]; Check[(Message[notice::same]; Print["held"]; InputString["two"];7),19]; Message[notice::same]; Print["x"];42"#;
+    let expected = queued(source, &["a", "b"], true);
+    let mut run = Run::start(source, tracing_session());
+    run.at_prompt("one", &["x\n", "x\n"], &["notice::same: same\n"], true);
+    run.answer("a");
+    run.at_prompt("two", &[], &[], true);
+    run.answer("b");
+    run.assert_done(
+        &expected,
+        &[
+            (Stdout, "x\n"),
+            (Stderr, "notice::same: same\n"),
+            (Stdout, "x\n"),
+            (Stderr, "notice::same: same\n"),
+            (Stdout, "held\n"),
+            (Stderr, "notice::same: same\n"),
+            (Stdout, "x\n"),
+        ],
+    );
+}
+
+#[test]
+fn ordered_rejected_input_both_paths_release_held_print_and_guest_notice() {
+    let source = r#"Unprotect[General];General::cancel="evaluation cancelled by host";Print["a"];WithCleanup[Check[(Message[General::stop];Print["b"];InputString["one"];7),19],(Message[General::cancel];Print["tail"])]"#;
+    let immediate = queued(source, &[], false);
+    let mut envelope = request(source);
+    let KernelRequest::Execute(ref mut execute) = envelope.request else {
+        panic!("execute request")
+    };
+    execute.allow_stdin = false;
+    let mut adapter = KernelAdapter::new(Session::new());
+    let initial = adapter.dispatch_request(envelope);
+    let done = finish_adapter_execute(&mut adapter, initial);
+    assert!(done.stdin.is_empty());
+    let reply = response(&done);
+    let wire = Effects::from_outputs(done.iopub.iter().filter_map(|m| match &m.payload {
+        KernelIoPubPayload::Stream(s) => Some(KernelOutput::Stream(s.clone())),
+        _ => None,
+    }));
+    for result in [&immediate, reply] {
+        assert_eq!(result.error.as_ref().unwrap().error_name, "InputRequired");
+        let effects = Effects::from_outputs(result.outputs.clone());
+        assert_eq!(effects.streams, wire.streams);
+        assert_eq!(
+            effects.streams,
+            [
+                (Stdout, "a\n".to_string()),
+                (Stdout, "b\n".to_string()),
+                (
+                    Stderr,
+                    "General::cancel: evaluation cancelled by host\n".to_string()
+                ),
+                (Stdout, "tail\n".to_string()),
+            ]
+        );
+    }
 }

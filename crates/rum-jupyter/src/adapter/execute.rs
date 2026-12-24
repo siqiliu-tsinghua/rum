@@ -60,7 +60,7 @@ impl KernelAdapter {
         // Stdin-denied InputRequired is already terminal after worker retirement.
         if context.interrupted
             && context.request.allow_stdin
-            && matches!(outcome, KernelExecuteOutcome::InputRequired(_))
+            && matches!(outcome.outcome(), KernelExecuteOutcome::InputRequired(_))
         {
             self.session = Some(session);
             // The worker may have suspended just before interrupt arrived.
@@ -76,13 +76,13 @@ impl KernelAdapter {
             ));
         }
         if context.interrupted {
-            outcome = force_cancelled_success(outcome);
+            outcome = outcome.map_outcome(force_cancelled_success);
         }
 
-        if outcome_requires_session_reset(&outcome) {
+        if outcome_requires_session_reset(outcome.outcome()) {
             session.reset();
         }
-        if (context.interrupted || outcome_is_cancelled(&outcome))
+        if (context.interrupted || outcome_is_cancelled(outcome.outcome()))
             && self.lifecycle_state == KernelLifecycleState::InterruptRequested
         {
             self.lifecycle_state = KernelLifecycleState::Running;
@@ -147,9 +147,9 @@ impl KernelAdapter {
     fn finish_execute_outcome(
         &mut self,
         mut context: ExecuteContext,
-        outcome: KernelExecuteOutcome,
+        outcome: Ordered<KernelExecuteOutcome>,
     ) -> KernelDispatchResult {
-        if let Some(input) = input_request_from_outcome(&outcome) {
+        if let Some(input) = input_request_from_outcome(outcome.outcome()) {
             if context.request.allow_stdin {
                 let mut iopub = Vec::new();
                 iopub.extend(
@@ -206,7 +206,7 @@ impl KernelAdapter {
     fn finish_execute_request(
         &mut self,
         mut context: ExecuteContext,
-        outcome: KernelExecuteOutcome,
+        outcome: Ordered<KernelExecuteOutcome>,
     ) -> KernelDispatchResult {
         let response =
             build_execute_response_since(context.execution_count, outcome, &mut context.emitted);
@@ -240,21 +240,16 @@ impl KernelAdapter {
 fn run_execute_request(
     session: &mut HostSession,
     request: &KernelExecuteRequest,
-) -> KernelExecuteOutcome {
+) -> Ordered<KernelExecuteOutcome> {
     let cancel = session.cancel_handle();
-    let outcome = session.eval(HostEvalRequest::new(request.code.clone()));
-    host_outcome_to_kernel(match outcome {
-        rum_host::HostEvalOutcome::InputRequired(suspension) => {
-            input_retirement::retire_input_request(session, &cancel, suspension)
-        }
-        other => other,
-    })
+    input_retirement::eval_without_input(session, &cancel, &request.code)
+        .map_outcome(host_outcome_to_kernel)
 }
 
 fn overlapping_execute_response() -> KernelExecuteResponse {
     build_execute_response(
         None,
-        KernelExecuteOutcome::Failure(rum_host::HostFailure {
+        Ordered::unpublished(KernelExecuteOutcome::Failure(rum_host::HostFailure {
             code: rum_host::HostFailureCode::Other,
             exit_status: None,
             message: "cannot start a new evaluation while an execute request is pending"
@@ -264,6 +259,6 @@ fn overlapping_execute_response() -> KernelExecuteResponse {
             prints: Vec::new(),
             trace: Vec::new(),
             outputs: Vec::new(),
-        }),
+        })),
     )
 }

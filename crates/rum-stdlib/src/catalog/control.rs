@@ -298,7 +298,7 @@ pub(crate) const CONTROL_BUILTINS: &[BuiltinSpec] = &[
     ]).protected(),
     BuiltinSpec::ordinary_with_hold(
         "ConfirmQuiet",
-        "Confirms that an evaluation emits no matching messages in the current first-pass subset.",
+        "Confirms that an evaluation emits no matching messages in the current first-pass subset. Messages that survive filtering retain their original positions in ordered output.",
         HoldAttribute::HoldAll,
         control_flow::eval_confirm_quiet,
         MemoryGrowthContract::Delegated,

@@ -884,7 +884,7 @@ Confirms that an expression matches a held pattern in the current first-pass sub
 
 ### ConfirmQuiet
 
-Confirms that an evaluation emits no matching messages in the current first-pass subset.
+Confirms that an evaluation emits no matching messages in the current first-pass subset. Messages that survive filtering retain their original positions in ordered output.
 
 - Attributes: `HoldAll`, `Protected`
 - Capability: `Pure`
@@ -3168,7 +3168,7 @@ Recursively merges nested associations by key using a combiner at leaves.
 
 ### Message
 
-Emits a message described by a MessageName expression.
+Emits a message described by a MessageName expression. Ordered requests preserve its original position among public prints and messages if it survives capture and filtering.
 
 - Attributes: `HoldFirst`, `Protected`
 - Capability: `Pure`
@@ -4025,7 +4025,7 @@ Tests primality in the current exact-integer subset.
 
 ### Print
 
-Emits a line of plain print output through the runtime print stream.
+Emits one line of plain text. In ordered requests, an earlier provisional message can delay the line across a prompt. An exclusive host print sink receives it immediately.
 
 - Attributes: `Protected`
 - Capability: `Pure`
@@ -4090,7 +4090,7 @@ Returns the nearest-rank quantile of a non-empty list using Ceiling[q * n] clamp
 
 ### Quiet
 
-Evaluates an expression while suppressing matching runtime messages it emits.
+Evaluates an expression while suppressing matching runtime messages it emits. Other messages retain their original positions in ordered output.
 
 - Attributes: `HoldAll`, `Protected`
 - Capability: `Pure`

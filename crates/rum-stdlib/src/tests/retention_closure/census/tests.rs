@@ -526,10 +526,11 @@ fn baseline(source: &Source) {
             && r.kind == Kind::RET002
     ));
     // VM retirement and completion accessors add nine unresolved RET002 sites to both frontiers.
-    assert_eq!(options.rejected.len(), 2312);
+    // Writer failures propagate from both monitor displays. Each ? adds one RET002.
+    assert_eq!(options.rejected.len(), 2314);
     assert_eq!(
         kinds,
-        BTreeMap::from([(Kind::RET001, 19), (Kind::RET002, 2203), (Kind::RET003, 90)])
+        BTreeMap::from([(Kind::RET001, 19), (Kind::RET002, 2205), (Kind::RET003, 90)])
     );
     // 2026-12-12: the resident Replace domain and its checked turns add four
     // rejection rows under /runtime/vm/ (and two net in the VM frontier);
@@ -557,7 +558,7 @@ fn baseline(source: &Source) {
     // D1 follows vm_monitor_event through its former cfg boundary.
     // Its ten sites replace one rejected call. The root fixed-point call
     // also resolves. Three further method sites change rejection reason.
-    assert_eq!(vm.rejected.len(), 2312);
+    assert_eq!(vm.rejected.len(), 2314);
     assert_eq!(vm.resolved, options.resolved);
 
     // D2 retains the same four sites at the VM handoff.
@@ -1381,9 +1382,11 @@ fn vm_package_and_retirement_edges_are_inventoried() {
     // walk add +5 rejected RET002 edges; bodies stays 63.
     // Retiring completed operands and frame positions adds four RET002 sites.
     // Swapping a borrowed module block back into its slot removes one RET002.
+    // Ordered report capacity adds nine RET002 in the rollback visitor.
+    // The two VM monitor paths now propagate writer errors (+2 RET002).
     assert_eq!(bodies, 63);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET002, 495), (Kind::RET003, 9)])
+        BTreeMap::from([(Kind::RET002, 506), (Kind::RET003, 9)])
     );
 }

@@ -19,13 +19,13 @@ fn session_memory_field_decision_inventory_is_sorted_and_exhaustive() {
     let session = Session::empty();
     assert_session_memory_decisions_are_exhaustive(&session);
 
-    assert_eq!(SESSION_MEMORY_FIELD_DECISIONS.len(), 96);
+    assert_eq!(SESSION_MEMORY_FIELD_DECISIONS.len(), 97);
     assert_eq!(
         SESSION_MEMORY_FIELD_DECISIONS
             .iter()
             .filter(|(_, decision)| matches!(decision, SessionMemoryFieldDecision::Accounted(_)))
             .count(),
-        53,
+        54,
     );
     let breakdown = session_breakdown(&session);
     assert_eq!(breakdown.fields.len(), SESSION_MEMORY_FIELD_DECISIONS.len());

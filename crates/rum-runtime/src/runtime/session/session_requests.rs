@@ -3,9 +3,16 @@ use super::request_errors::{
     no_suspended_evaluation_failure, request_syntax_failure, session_request_error_from_eval_error,
     session_request_error_from_eval_error_with_source,
 };
+use crate::runtime::accounting_mode::RetentionLease;
 use crate::runtime::model::OutputMark;
 use crate::suspended_request_error;
 use std::num::NonZeroU64;
+
+mod ordered;
+mod publication;
+mod retirement;
+
+type OrderCollector<'a> = Option<&'a mut StreamOrder>;
 
 /// One clock stamps every session output list, so one mark names the cut on
 /// all four channels.
@@ -28,39 +35,18 @@ impl RequestCheckpoint {
 }
 
 impl Session {
-    fn publish_reported_now(&self, reported: &mut ReportedOutput) {
-        let through = self.output_mark();
-        reported.publish(
-            &self.messages,
-            &self.prints,
-            &self.trace_events,
-            through,
-            through,
-            through,
-        );
-    }
-
-    fn publish_reported_boundary(&self, reported: &mut ReportedOutput, boundary: OutputBoundary) {
-        let now = self.output_mark();
-        reported.publish(
-            &self.messages,
-            &self.prints,
-            &self.trace_events,
-            boundary.messages.unwrap_or(now),
-            boundary.prints.unwrap_or(now),
-            boundary.trace.unwrap_or(now),
-        );
-    }
-
     /// Removes the waiting report, whichever variant stored it. Every request
     /// route stores one when it returns `InputRequired`. A suspension that the
     /// non-request `eval_text`, `eval_script` or `eval_file` left has none: no
     /// response reported anything for it, so its retirement admits fresh at
     /// this clock (`cancelled_request_retires_a_non_request_suspension`).
-    fn take_pending_report(&mut self) -> (RequestCheckpoint, ReportedOutput) {
+    fn take_pending_report(
+        &mut self,
+        delivery: OrderCollector<'_>,
+    ) -> (RequestCheckpoint, ReportedOutput) {
         let taken = match self.pending_request.take() {
             Some(pending) => {
-                let report = pending.into_report();
+                let report = pending.into_report(delivery);
                 (RequestCheckpoint { mark: report.mark }, report.reported)
             }
             None => {
@@ -101,46 +87,7 @@ impl Session {
     pub fn finish_cancelled_pending_evaluation_request(
         &mut self,
     ) -> Result<Option<SessionEvalResponse>, SessionRequestFailure> {
-        let mut promoted_by_call = None;
-        // Promote the idle pre-reservation only when its cancel is already
-        // accepted and this call can therefore retire the pending work it
-        // adopts. An uncancelled reservation stays pending, so a refused
-        // overlap or an ordinary wake cannot install it as the session's
-        // active ticket or leave it armed against a later request.
-        if self.pending_request.is_some() && self.pending_accepted_request_is_cancelled() {
-            promoted_by_call = self.activate_pending_accepted_request()?;
-        }
-        if !self.active_accepted_request_is_cancelled()
-            || self.pending_suspension_generation().is_none()
-        {
-            return Ok(None);
-        }
-
-        // The cancelled ticket retires only its own work. Two parked adoptions
-        // are lawful: a report-less owner keeps the frozen at-entry retirement,
-        // and a ticket this call promoted - the reservation adopting the
-        // pending work, as `request_cancel_handle` documents - is this
-        // call's to finish with the pair. Any other parked report qualifies
-        // only when its owner names the active ticket; a plain nested
-        // publisher's report under a foreign ticket is not this ticket's work.
-        let parked = self.pending_request.as_ref().map(PendingRequest::report);
-        let retirement_owned = parked.is_none_or(|report| {
-            promoted_by_call.is_some() || self.accepted_request_owned_by(report.owner)
-        });
-        if !retirement_owned {
-            return Ok(None);
-        }
-
-        let (checkpoint, reported) = self.take_pending_report();
-        self.abandon_pending_suspension(AbandonReason::CancelledRequest);
-        let accepted = self
-            .take_active_accepted_request()
-            .expect("a qualified cancellation retains its accepted ticket");
-        let cancellation_won = accepted.finish();
-        debug_assert!(cancellation_won);
-
-        let response = self.finish_cancelled_eval_response(checkpoint, reported);
-        self.package_eval_request_outcome(Ok(response)).map(Some)
+        self.retire_cancelled(None)
     }
 
     #[doc(hidden)]
@@ -222,7 +169,7 @@ impl Session {
         let checkpoint = RequestCheckpoint::new(self);
         let parsed = parse_with_diagnostics(input).map_err(request_syntax_failure)?;
         let expr = self.lower_syntax_expr(parsed.syntax()).map_err(|err| {
-            self.finish_request_failure(checkpoint, ReportedOutput::at(checkpoint.mark), err)
+            self.finish_request_failure(None, checkpoint, ReportedOutput::at(checkpoint.mark), err)
         })?;
 
         Ok(SessionLowerResponse { expr })
@@ -232,15 +179,16 @@ impl Session {
         &mut self,
         input: &str,
     ) -> Result<SessionEvalResponse, SessionRequestFailure> {
-        self.eval_request_admitted(input, None)
+        self.eval_request_admitted(None, input, None)
     }
 
     fn eval_request_admitted(
         &mut self,
+        mut delivery: OrderCollector<'_>,
         input: &str,
         installed: Option<NonZeroU64>,
     ) -> Result<SessionEvalResponse, SessionRequestFailure> {
-        if let Some(cancelled) = self.finish_cancelled_pending_evaluation_request()? {
+        if let Some(cancelled) = self.retire_cancelled(delivery.as_deref_mut())? {
             return Ok(cancelled);
         }
         self.reject_overlapping_evaluation_request()?;
@@ -250,17 +198,28 @@ impl Session {
         let checkpoint = RequestCheckpoint::new(self);
         let reported = ReportedOutput::at(checkpoint.mark);
         if self.cancels_owned_request(owner) {
-            return self.finish_cancelled_active_request(checkpoint, reported, owner);
+            return self.finish_cancelled_active_request(delivery, checkpoint, reported, owner);
         }
         let result = (|| {
             let parsed = parse_with_diagnostics(input).map_err(request_syntax_failure)?;
             let expr = self.lower_syntax_expr(parsed.syntax()).map_err(|err| {
-                self.finish_request_failure(checkpoint, ReportedOutput::at(checkpoint.mark), err)
+                self.finish_request_failure(
+                    delivery.as_deref_mut(),
+                    checkpoint,
+                    ReportedOutput::at(checkpoint.mark),
+                    err,
+                )
             })?;
 
-            self.eval_expr_request_from_checkpoint(expr, checkpoint, reported, owner)
+            self.eval_expr_request_from_checkpoint(
+                delivery.as_deref_mut(),
+                expr,
+                checkpoint,
+                reported,
+                owner,
+            )
         })();
-        self.finish_accepted_value_request(result, owner)
+        self.finish_accepted_value_request(delivery, result, owner)
     }
 
     /// Evaluates an already-built expression through the top-level request protocol.
@@ -271,15 +230,16 @@ impl Session {
         &mut self,
         expr: Expr,
     ) -> Result<SessionEvalResponse, SessionRequestFailure> {
-        self.eval_expr_request_admitted(expr, None)
+        self.eval_expr_request_admitted(None, expr, None)
     }
 
     fn eval_expr_request_admitted(
         &mut self,
+        mut delivery: OrderCollector<'_>,
         expr: Expr,
         installed: Option<NonZeroU64>,
     ) -> Result<SessionEvalResponse, SessionRequestFailure> {
-        if let Some(cancelled) = self.finish_cancelled_pending_evaluation_request()? {
+        if let Some(cancelled) = self.retire_cancelled(delivery.as_deref_mut())? {
             return Ok(cancelled);
         }
         self.reject_overlapping_evaluation_request()?;
@@ -289,11 +249,17 @@ impl Session {
         let checkpoint = RequestCheckpoint::new(self);
         let reported = ReportedOutput::at(checkpoint.mark);
         if self.cancels_owned_request(owner) {
-            return self.finish_cancelled_active_request(checkpoint, reported, owner);
+            return self.finish_cancelled_active_request(delivery, checkpoint, reported, owner);
         }
 
-        let result = self.eval_expr_request_from_checkpoint(expr, checkpoint, reported, owner);
-        self.finish_accepted_value_request(result, owner)
+        let result = self.eval_expr_request_from_checkpoint(
+            delivery.as_deref_mut(),
+            expr,
+            checkpoint,
+            reported,
+            owner,
+        );
+        self.finish_accepted_value_request(delivery, result, owner)
     }
 
     /// Evaluates source text under a previously accepted request identity.
@@ -302,9 +268,10 @@ impl Session {
         accepted: AcceptedRequest,
         input: &str,
     ) -> Result<SessionEvalResponse, SessionRequestFailure> {
+        self.check_pending_output_mode(false)?;
         let installed = Some(accepted.generation());
         self.install_accepted_request(accepted)?;
-        self.eval_request_admitted(input, installed)
+        self.eval_request_admitted(None, input, installed)
     }
 
     /// Evaluates an expression under a previously accepted request identity.
@@ -313,13 +280,15 @@ impl Session {
         accepted: AcceptedRequest,
         expr: Expr,
     ) -> Result<SessionEvalResponse, SessionRequestFailure> {
+        self.check_pending_output_mode(false)?;
         let installed = Some(accepted.generation());
         self.install_accepted_request(accepted)?;
-        self.eval_expr_request_admitted(expr, installed)
+        self.eval_expr_request_admitted(None, expr, installed)
     }
 
     fn eval_expr_request_from_checkpoint(
         &mut self,
+        delivery: OrderCollector<'_>,
         expr: Expr,
         checkpoint: RequestCheckpoint,
         reported: ReportedOutput,
@@ -341,35 +310,50 @@ impl Session {
         let (value, termination) = match finalized {
             Ok(finalized) => finalized,
             Err(suspended_request_error!(EvalError)) => {
-                return Err(self.finish_suspended_request(PendingRequest::Resumable(
-                    PendingReport {
+                return Err(self.finish_suspended_request(
+                    delivery,
+                    PendingRequest::Resumable(PendingReport {
                         mark: checkpoint.mark,
                         owner,
                         reported,
-                    },
-                )));
+                    }),
+                ));
             }
-            Err(err) => return Err(self.finish_request_failure(checkpoint, reported, err)),
+            Err(err) => {
+                return Err(self.finish_request_failure(delivery, checkpoint, reported, err));
+            }
         };
 
-        Ok(self.finish_reported_success(checkpoint, reported, value, termination))
+        Ok(self.finish_reported_success(delivery, checkpoint, reported, value, termination))
     }
 
     pub fn resume_eval_request_with_input(
         &mut self,
         input: impl Into<String>,
     ) -> Result<SessionEvalResponse, SessionRequestFailure> {
+        self.resume_eval_request_with_input_mode(None, input)
+    }
+
+    fn resume_eval_request_with_input_mode(
+        &mut self,
+        mut delivery: OrderCollector<'_>,
+        input: impl Into<String>,
+    ) -> Result<SessionEvalResponse, SessionRequestFailure> {
         if self.vm_paused() {
             return Err(no_suspended_evaluation_failure());
         }
         if self.pending_suspension_generation().is_some() {
-            if let Some(cancelled) = self.finish_cancelled_pending_evaluation_request()? {
+            if let Some(cancelled) = self.retire_cancelled(delivery.as_deref_mut())? {
                 return Ok(cancelled);
             }
         }
-        let pending = self.take_resumable_report()?;
+        let pending = self.take_resumable_report(delivery.as_deref_mut())?;
         self.engine.resume_step(false);
-        let result = self.resume_eval_request_from_checkpoint(ResumeRequest::Input(input), pending);
+        let result = self.resume_eval_request_from_checkpoint(
+            delivery,
+            ResumeRequest::Input(input),
+            pending,
+        );
         self.package_eval_request_outcome(result)
     }
 
@@ -378,45 +362,58 @@ impl Session {
         &mut self,
         single_step: bool,
     ) -> Result<SessionEvalResponse, SessionRequestFailure> {
+        self.resume_paused_vm_request_mode(None, single_step)
+    }
+
+    fn resume_paused_vm_request_mode(
+        &mut self,
+        mut delivery: OrderCollector<'_>,
+        single_step: bool,
+    ) -> Result<SessionEvalResponse, SessionRequestFailure> {
         if !self.vm_paused() {
             return Err(no_suspended_evaluation_failure());
         }
-        if let Some(cancelled) = self.finish_cancelled_pending_evaluation_request()? {
+        if let Some(cancelled) = self.retire_cancelled(delivery.as_deref_mut())? {
             return Ok(cancelled);
         }
-        let pending = self.take_resumable_report()?;
+        let pending = self.take_resumable_report(delivery.as_deref_mut())?;
         self.engine.resume_step(single_step);
-        let result =
-            self.resume_eval_request_from_checkpoint(ResumeRequest::<String>::Paused, pending);
+        let result = self.resume_eval_request_from_checkpoint(
+            delivery,
+            ResumeRequest::<String>::Paused,
+            pending,
+        );
         self.package_eval_request_outcome(result)
     }
 
-    fn take_resumable_report(&mut self) -> Result<PendingReport, SessionRequestFailure> {
-        // A batch stays installed. Only `Resumable` can be resumed.
-        match self.pending_request.take() {
-            Some(PendingRequest::Resumable(report)) => {
-                self.refresh_memory_owner(
-                    crate::runtime::debug_tools::resources::MemoryOwner::PendingRequest,
-                );
-                Ok(report)
-            }
-            other => {
-                let restore = other.is_some();
-                self.pending_request = other;
-                if restore {
-                    self.refresh_memory_owner(
-                        crate::runtime::debug_tools::resources::MemoryOwner::PendingRequest,
-                    );
-                }
-                Err(no_suspended_evaluation_failure())
-            }
+    fn take_resumable_report(
+        &mut self,
+        delivery: OrderCollector<'_>,
+    ) -> Result<(PendingReport, Option<RetentionLease>), SessionRequestFailure> {
+        // Check both the protocol and delivery mode before taking any owner.
+        self.check_pending_output_mode(delivery.is_some())?;
+        if !matches!(
+            self.pending_request,
+            Some(PendingRequest::Resumable(_) | PendingRequest::Ordered { batch: false, .. })
+        ) {
+            return Err(no_suspended_evaluation_failure());
         }
+        let lease = delivery.as_ref().and_then(|_| self.ordered_report_lease());
+        let pending = self
+            .pending_request
+            .take()
+            .ok_or_else(no_suspended_evaluation_failure)?;
+        self.refresh_memory_owner(
+            crate::runtime::debug_tools::resources::MemoryOwner::PendingRequest,
+        );
+        Ok((pending.into_report(delivery), lease))
     }
 
     fn resume_eval_request_from_checkpoint(
         &mut self,
+        mut delivery: OrderCollector<'_>,
         wake: ResumeRequest<impl Into<String>>,
-        pending: PendingReport,
+        (pending, lease): (PendingReport, Option<RetentionLease>),
     ) -> Result<SessionEvalResponse, SessionRequestFailure> {
         let checkpoint = RequestCheckpoint { mark: pending.mark };
         let owner = pending.owner;
@@ -432,6 +429,7 @@ impl Session {
             ResumeRequest::Paused => (self.resume_vm_boundary(None::<String>), None),
             ResumeRequest::Input(line) => self.resume_vm_with_input(line),
         };
+        drop(lease);
         let input = converted.as_deref();
         let outcome = match outcome {
             Err(error @ suspended_request_error!(EvalError)) => {
@@ -441,13 +439,16 @@ impl Session {
                     // was cancelled: this resume retires it now, promoting
                     // the reservation in this same call so it can never bind
                     // or cancel a later request.
-                    self.store_pending_request(PendingRequest::Resumable(PendingReport {
-                        mark: checkpoint.mark,
-                        owner,
-                        reported,
-                    }));
+                    self.store_pending_request(
+                        PendingRequest::Resumable(PendingReport {
+                            mark: checkpoint.mark,
+                            owner,
+                            reported,
+                        })
+                        .with_order(delivery.as_deref_mut()),
+                    );
                     return self
-                        .finish_cancelled_pending_evaluation_request()?
+                        .retire_cancelled(delivery)?
                         .ok_or_else(|| SessionRequestFailure {
                             error: SessionRequestError::Other {
                                 message: "cancelled suspension was not available for abandonment"
@@ -480,10 +481,15 @@ impl Session {
         self.current_message_list_checkpoint = previous_message_list_checkpoint;
         self.current_message_list_dirty = previous_message_list_dirty;
         match finalized {
-            Ok((value, termination)) => {
-                Ok(self.finish_reported_success(checkpoint, reported, value, termination))
-            }
+            Ok((value, termination)) => Ok(self.finish_reported_success(
+                delivery,
+                checkpoint,
+                reported,
+                value,
+                termination,
+            )),
             Err(suspended_request_error!(EvalError)) => Err(self.finish_suspended_request(
+                delivery,
                 PendingRequest::Resumable(PendingReport {
                     mark: checkpoint.mark,
                     owner,
@@ -491,9 +497,10 @@ impl Session {
                 }),
             )),
             Err(err @ EvalError::Syntax { .. }) => {
-                Err(self.finish_completed_request_failure(checkpoint, reported, input, err))
+                Err(self
+                    .finish_completed_request_failure(delivery, checkpoint, reported, input, err))
             }
-            Err(err) => Err(self.finish_request_failure(checkpoint, reported, err)),
+            Err(err) => Err(self.finish_request_failure(delivery, checkpoint, reported, err)),
         }
     }
 
@@ -501,15 +508,16 @@ impl Session {
         &mut self,
         source: &str,
     ) -> Result<SessionEvalResponse, SessionRequestFailure> {
-        self.eval_script_request_admitted(source, None)
+        self.eval_script_request_admitted(None, source, None)
     }
 
     fn eval_script_request_admitted(
         &mut self,
+        mut delivery: OrderCollector<'_>,
         source: &str,
         installed: Option<NonZeroU64>,
     ) -> Result<SessionEvalResponse, SessionRequestFailure> {
-        if let Some(cancelled) = self.finish_cancelled_pending_evaluation_request()? {
+        if let Some(cancelled) = self.retire_cancelled(delivery.as_deref_mut())? {
             return Ok(cancelled);
         }
         self.reject_overlapping_evaluation_request()?;
@@ -519,21 +527,30 @@ impl Session {
         let reported = ReportedOutput::at(checkpoint.mark);
 
         let result = match self.eval_script_retaining_output(source) {
-            Ok((value, termination)) => {
-                Ok(self.finish_reported_success(checkpoint, reported, value, termination))
-            }
+            Ok((value, termination)) => Ok(self.finish_reported_success(
+                delivery.as_deref_mut(),
+                checkpoint,
+                reported,
+                value,
+                termination,
+            )),
             Err(suspended_request_error!(EvalError)) => Err(self.finish_suspended_request(
+                delivery.as_deref_mut(),
                 PendingRequest::Batch(PendingReport {
                     mark: checkpoint.mark,
                     owner,
                     reported,
                 }),
             )),
-            Err(err) => {
-                Err(self.finish_completed_request_failure(checkpoint, reported, Some(source), err))
-            }
+            Err(err) => Err(self.finish_completed_request_failure(
+                delivery.as_deref_mut(),
+                checkpoint,
+                reported,
+                Some(source),
+                err,
+            )),
         };
-        self.finish_accepted_value_request(result, owner)
+        self.finish_accepted_value_request(delivery, result, owner)
     }
 
     /// Evaluates a script under one previously accepted request identity.
@@ -542,24 +559,26 @@ impl Session {
         accepted: AcceptedRequest,
         source: &str,
     ) -> Result<SessionEvalResponse, SessionRequestFailure> {
+        self.check_pending_output_mode(false)?;
         let installed = Some(accepted.generation());
         self.install_accepted_request(accepted)?;
-        self.eval_script_request_admitted(source, installed)
+        self.eval_script_request_admitted(None, source, installed)
     }
 
     pub fn eval_file_request(
         &mut self,
         path: impl AsRef<Path>,
     ) -> Result<SessionEvalResponse, SessionRequestFailure> {
-        self.eval_file_request_admitted(path.as_ref(), None)
+        self.eval_file_request_admitted(None, path.as_ref(), None)
     }
 
     fn eval_file_request_admitted(
         &mut self,
+        mut delivery: OrderCollector<'_>,
         path: &Path,
         installed: Option<NonZeroU64>,
     ) -> Result<SessionEvalResponse, SessionRequestFailure> {
-        if let Some(cancelled) = self.finish_cancelled_pending_evaluation_request()? {
+        if let Some(cancelled) = self.retire_cancelled(delivery.as_deref_mut())? {
             return Ok(cancelled);
         }
         self.reject_overlapping_evaluation_request()?;
@@ -569,10 +588,15 @@ impl Session {
         let reported = ReportedOutput::at(checkpoint.mark);
 
         let result = match self.eval_file_retaining_output(path) {
-            Ok((value, termination)) => {
-                Ok(self.finish_reported_success(checkpoint, reported, value, termination))
-            }
+            Ok((value, termination)) => Ok(self.finish_reported_success(
+                delivery.as_deref_mut(),
+                checkpoint,
+                reported,
+                value,
+                termination,
+            )),
             Err(suspended_request_error!(EvalError)) => Err(self.finish_suspended_request(
+                delivery.as_deref_mut(),
                 PendingRequest::Batch(PendingReport {
                     mark: checkpoint.mark,
                     owner,
@@ -588,6 +612,7 @@ impl Session {
                 };
 
                 Err(self.finish_completed_request_failure(
+                    delivery.as_deref_mut(),
                     checkpoint,
                     reported,
                     source.as_deref(),
@@ -595,7 +620,7 @@ impl Session {
                 ))
             }
         };
-        self.finish_accepted_file_request(result, owner)
+        self.finish_accepted_file_request(delivery, result, owner)
     }
 
     /// Evaluates a file under one previously accepted request identity.
@@ -604,9 +629,10 @@ impl Session {
         accepted: AcceptedRequest,
         path: impl AsRef<Path>,
     ) -> Result<SessionEvalResponse, SessionRequestFailure> {
+        self.check_pending_output_mode(false)?;
         let installed = Some(accepted.generation());
         self.install_accepted_request(accepted)?;
-        self.eval_file_request_admitted(path.as_ref(), installed)
+        self.eval_file_request_admitted(None, path.as_ref(), installed)
     }
 
     pub fn inspect_request(&self, name: &str) -> Option<SessionInspectResponse> {
@@ -625,13 +651,23 @@ impl Session {
     /// at the admission mark. `$MessageList` keeps that session suffix.
     fn finish_reported_success(
         &mut self,
+        delivery: OrderCollector<'_>,
         checkpoint: RequestCheckpoint,
         mut reported: ReportedOutput,
         value: Expr,
         termination: Option<EvalTerminationReason>,
     ) -> SessionEvalResponse {
-        self.publish_reported_now(&mut reported);
-        self.release_request_session_output(checkpoint.mark);
+        // The output clock advances for all four logs, including suppressed
+        // output and writer lines, and never rewinds on restore. An unchanged
+        // clock since admission means there is nothing to publish or split.
+        // A previous $MessageList or a pending owner still needs releasing.
+        if self.output_mark() != checkpoint.mark
+            || self.last_message_list.capacity() != 0
+            || self.pending_request.is_some()
+        {
+            self.publish_reported_now(delivery, &mut reported);
+            self.release_request_session_output(checkpoint.mark);
+        }
         SessionEvalResponse {
             value,
             termination,
@@ -643,20 +679,32 @@ impl Session {
 
     /// A pause publishes each channel through its own boundary and keeps the
     /// reported prefix for a later completion or cancellation.
-    fn finish_suspended_request(&mut self, mut request: PendingRequest) -> SessionRequestFailure {
-        // One walk of the pending frames serves the publication and `$MessageList`.
-        let boundary = self.pending_output_boundary();
+    fn finish_suspended_request(
+        &mut self,
+        mut delivery: OrderCollector<'_>,
+        mut request: PendingRequest,
+    ) -> SessionRequestFailure {
         let report = request.report_mut();
-        self.publish_reported_boundary(&mut report.reported, boundary);
-        let messages = report.reported.messages.clone();
-        let prints = report.reported.prints.clone();
-        let trace = report.reported.trace.clone();
-        let mark = report.mark;
-        self.last_message_list = self.messages_through(mark, boundary.messages);
-        self.refresh_memory_owner(
-            crate::runtime::debug_tools::resources::MemoryOwner::LastMessageList,
-        );
-        self.store_pending_request(request);
+        let (messages, prints, trace) = if self.output_mark() == report.mark
+            && self.last_message_list.capacity() == 0
+        {
+            // No output since admission. Even the frame walk can be skipped.
+            (Vec::new(), Vec::new(), Vec::new())
+        } else {
+            // One walk of the pending frames serves publication and $MessageList.
+            let boundary = self.pending_output_boundary();
+            self.publish_reported_boundary(delivery.as_deref_mut(), &mut report.reported, boundary);
+            self.last_message_list = self.messages_through(report.mark, boundary.messages);
+            self.refresh_memory_owner(
+                crate::runtime::debug_tools::resources::MemoryOwner::LastMessageList,
+            );
+            (
+                report.reported.messages.clone(),
+                report.reported.prints.clone(),
+                report.reported.trace.clone(),
+            )
+        };
+        self.store_pending_request(request.with_order(delivery));
         SessionRequestFailure {
             error: match self {
                 session if session.vm_paused() => SessionRequestError::Paused,
@@ -675,13 +723,14 @@ impl Session {
 
     fn finish_request_failure(
         &mut self,
+        delivery: OrderCollector<'_>,
         checkpoint: RequestCheckpoint,
         mut reported: ReportedOutput,
         err: EvalError,
     ) -> SessionRequestFailure {
         self.emit_non_loader_eval_message(checkpoint.mark, &err);
         self.emit_top_level_control_flow_messages(&err);
-        self.publish_reported_now(&mut reported);
+        self.publish_reported_now(delivery, &mut reported);
         self.record_unsplit_request_view(checkpoint.mark);
 
         SessionRequestFailure {
@@ -694,12 +743,13 @@ impl Session {
 
     fn finish_completed_request_failure(
         &mut self,
+        delivery: OrderCollector<'_>,
         checkpoint: RequestCheckpoint,
         mut reported: ReportedOutput,
         source: Option<&str>,
         err: EvalError,
     ) -> SessionRequestFailure {
-        self.publish_reported_now(&mut reported);
+        self.publish_reported_now(delivery, &mut reported);
         self.record_unsplit_request_view(checkpoint.mark);
 
         SessionRequestFailure {
@@ -738,65 +788,6 @@ impl Session {
         );
     }
 
-    fn finish_accepted_value_request(
-        &mut self,
-        result: Result<SessionEvalResponse, SessionRequestFailure>,
-        owner: ReportOwner,
-    ) -> Result<SessionEvalResponse, SessionRequestFailure> {
-        if matches!(
-            &result,
-            Err(SessionRequestFailure {
-                error: suspended_request_error!(SessionRequestError),
-                ..
-            })
-        ) {
-            if !self.cancels_owned_request(owner) {
-                return result;
-            }
-
-            // Abandonment clears the stored request before the drain. Take the
-            // published prefix first, or the input outcome's items are lost.
-            let (checkpoint, reported) = self.take_pending_report();
-            self.abandon_pending_suspension(AbandonReason::CancelledRequest);
-            let accepted = self
-                .take_active_accepted_request()
-                .expect("cancelled input suspension should retain its accepted ticket");
-            let cancellation_won = accepted.finish();
-            debug_assert!(cancellation_won);
-            let response = self.finish_cancelled_eval_response(checkpoint, reported);
-            return self.package_eval_request_outcome(Ok(response));
-        }
-
-        let result = if self.finish_report_owner_ticket(owner) {
-            self.force_cancelled_eval_result(result)
-        } else {
-            result
-        };
-        self.package_eval_request_outcome(result)
-    }
-
-    fn finish_accepted_file_request(
-        &mut self,
-        result: Result<SessionEvalResponse, SessionRequestFailure>,
-        owner: ReportOwner,
-    ) -> Result<SessionEvalResponse, SessionRequestFailure> {
-        if matches!(
-            &result,
-            Err(SessionRequestFailure {
-                error: suspended_request_error!(SessionRequestError),
-                ..
-            })
-        ) {
-            return self.finish_accepted_value_request(result, owner);
-        }
-        let result = if self.finish_report_owner_ticket(owner) {
-            self.force_cancelled_file_result(result)
-        } else {
-            result
-        };
-        self.package_eval_request_outcome(result)
-    }
-
     /// One terminal packaging boundary for evaluation, batch, restore and
     /// cancellation outcomes. Admission rejections never reach this boundary:
     /// they must leave the unrelated, already pending request installed.
@@ -823,91 +814,6 @@ impl Session {
         }
         result
     }
-
-    fn finish_cancelled_active_request(
-        &mut self,
-        checkpoint: RequestCheckpoint,
-        reported: ReportedOutput,
-        owner: ReportOwner,
-    ) -> Result<SessionEvalResponse, SessionRequestFailure> {
-        let cancellation_won = self.finish_report_owner_ticket(owner);
-        debug_assert!(cancellation_won);
-        // Zero guest work was cancelled at admission, so the request's
-        // debugger epoch closes outright: a latch that never met an
-        // instruction — an idle pre-arm bound to this aborted admission —
-        // dies here instead of pausing the following request.
-        self.engine.close_debugger_epoch();
-        let response = self.finish_cancelled_eval_response(checkpoint, reported);
-        self.package_eval_request_outcome(Ok(response))
-    }
-
-    fn force_cancelled_eval_result(
-        &mut self,
-        result: Result<SessionEvalResponse, SessionRequestFailure>,
-    ) -> Result<SessionEvalResponse, SessionRequestFailure> {
-        let (mut messages, prints, trace) = match result {
-            Ok(response) => (response.messages, response.prints, response.trace),
-            Err(failure) => (failure.messages, failure.prints, failure.trace),
-        };
-        append_cancel_message(&mut messages);
-        self.last_message_list = messages.clone();
-        self.refresh_memory_owner(
-            crate::runtime::debug_tools::resources::MemoryOwner::LastMessageList,
-        );
-
-        Ok(SessionEvalResponse {
-            value: Expr::call(
-                system_expr("TerminatedEvaluation"),
-                vec![Expr::string(EvalTerminationReason::Cancelled.tag())],
-            ),
-            termination: Some(EvalTerminationReason::Cancelled),
-            messages,
-            prints,
-            trace,
-        })
-    }
-
-    fn force_cancelled_file_result(
-        &mut self,
-        result: Result<SessionEvalResponse, SessionRequestFailure>,
-    ) -> Result<SessionEvalResponse, SessionRequestFailure> {
-        let (mut messages, prints, trace) = match result {
-            Ok(response) => (response.messages, response.prints, response.trace),
-            Err(failure) => (failure.messages, failure.prints, failure.trace),
-        };
-        append_cancel_message(&mut messages);
-        self.last_message_list = messages.clone();
-        self.refresh_memory_owner(
-            crate::runtime::debug_tools::resources::MemoryOwner::LastMessageList,
-        );
-
-        Err(SessionRequestFailure {
-            error: SessionRequestError::Cancelled,
-            messages,
-            prints,
-            trace,
-        })
-    }
-
-    fn finish_cancelled_eval_response(
-        &mut self,
-        checkpoint: RequestCheckpoint,
-        mut reported: ReportedOutput,
-    ) -> SessionEvalResponse {
-        let (value, termination) = self
-            .finalize_top_level_eval_value(Err(EvalError::Cancelled), checkpoint.mark)
-            .expect("host cancellation is a terminated-evaluation value");
-        self.publish_reported_now(&mut reported);
-        self.release_request_session_output(checkpoint.mark);
-
-        SessionEvalResponse {
-            value,
-            termination,
-            messages: reported.messages,
-            prints: reported.prints,
-            trace: reported.trace,
-        }
-    }
 }
 
 /// The ticket identity of a driver admission: the ticket this admission
@@ -919,20 +825,6 @@ fn admission_owner(installed: Option<NonZeroU64>, promoted: Option<NonZeroU64>) 
         Some(generation) => ReportOwner::ticketed(generation),
         None => ReportOwner::plain(),
     }
-}
-
-fn append_cancel_message(messages: &mut Vec<RuntimeMessage>) {
-    if messages
-        .iter()
-        .any(|message| message.symbol == "General" && message.tag == "cancel")
-    {
-        return;
-    }
-
-    messages.push(
-        Session::runtime_message_for_non_loader_eval_error(&EvalError::Cancelled)
-            .expect("host cancellation has a runtime message"),
-    );
 }
 
 fn suggest_continuation_indent(input: &str) -> String {

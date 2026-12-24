@@ -114,7 +114,7 @@ impl Session {
             .map(render_print_fragment)
             .collect::<Vec<_>>()
             .join("");
-        self.push_print(rendered);
+        self.push_print(rendered)?;
         Ok(system_expr("Null"))
     }
 

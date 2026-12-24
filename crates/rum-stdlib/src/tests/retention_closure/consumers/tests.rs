@@ -119,6 +119,11 @@ fn unchanged_anchors_cannot_hide_changed_owners_bounds_or_observers() {
             "",
         ),
         (
+            "rum-runtime/src/runtime/debug_tools/resources/memory/session.rs",
+            ".saturating_add(order.prints.capacity() * size_of::<Deferred>())",
+            "",
+        ),
+        (
             "rum-stdlib/src/tests/retained_option_consumers/live_source.rs",
             "assert_eq!(field.len(), source.len(),",
             "assert_eq!(field.len(), field.len(),",

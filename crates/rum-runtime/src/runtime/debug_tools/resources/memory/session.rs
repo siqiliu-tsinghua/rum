@@ -162,7 +162,14 @@ impl Session {
             }
             MemoryOwner::PendingRequest => self.pending_request.as_ref().map_or(0, |pending| {
                 let reported = &pending.report().reported;
+                let ordered = pending.order().map_or(0, |order| {
+                    size_of::<PendingReport>()
+                        .saturating_add(order.committed.capacity() * size_of::<Occurrence>())
+                        .saturating_add(order.prints.capacity() * size_of::<Deferred>())
+                        .saturating_add(order.messages.capacity() * size_of::<Deferred>())
+                });
                 std::mem::size_of::<PendingRequest>()
+                    .saturating_add(ordered)
                     .saturating_add(
                         reported
                             .messages
@@ -189,6 +196,17 @@ impl Session {
                 .pending_suspension
                 .as_ref()
                 .map_or(0, render_suspended_evaluation_memory_proxy_bytes),
+            MemoryOwner::OrderedWriter => self.ordered_writer.as_ref().map_or(0, |writer| {
+                size_of::<OrderedWriter>()
+                    .saturating_add(writer.queued.capacity() * size_of::<(OutputStamp, String)>())
+                    .saturating_add(
+                        writer
+                            .queued
+                            .iter()
+                            .map(|(_, line)| line.capacity())
+                            .sum::<usize>(),
+                    )
+            }),
             MemoryOwner::PrintSink => self
                 .print_sink
                 .as_ref()

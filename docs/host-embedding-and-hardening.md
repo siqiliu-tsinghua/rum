@@ -157,6 +157,14 @@ through `resume_with_input`. Script/file evaluation supports pre-queued input;
 if a multi-form script suspends with an empty queue, that script-shaped request
 is not currently resumable.
 
+For [ordered delivery](guide/embedding.md#ordered-prints-and-messages), use
+`eval_ordered` and `resume_ordered_with_input`. Use the same mode to retire
+a cancelled request. Changing modes while suspended or starting an ordered
+request with an exclusive print sink returns `Other` before admission.
+Consume the committed print/message suffix and the independent trace delta at
+each pause. An earlier provisional message can delay a print across a prompt.
+The raw arrays and grouped `outputs` keep their ordinary publication rules.
+
 A malformed `Input` answer is a `Syntax` failure on both the pre-queued and
 resumed paths (`SessionRequestError::Syntax` and `HostFailureCode::Syntax`).
 Its structured diagnostic and rendered text describe the original answer,

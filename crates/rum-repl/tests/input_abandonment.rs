@@ -332,3 +332,28 @@ fn eval_route_reports_inside_message_once_and_outer_cleanup_once() {
     assert_eq!(output.matches("inside message").count(), 1, "{output}");
     assert_eq!(output.matches("outer message").count(), 1, "{output}");
 }
+
+#[test]
+fn overlap_does_not_retire_a_borrowed_cancelled_ordered_wait() {
+    let mut session = session();
+    let cancel = session.cancel_handle();
+    let wait = session.eval_ordered(format!(r#"Print["private"]; {CLEANUP}"#));
+    assert!(matches!(wait.outcome(), HostEvalOutcome::InputRequired(_)));
+    assert_eq!(wait.event_count(), 1);
+    cancel.cancel();
+    let output = run(&mut session, "Print[3]\n:quit\n");
+    assert!(output.contains("cannot start a new evaluation"), "{output}");
+    assert!(
+        !output.contains("private") && !output.contains("cleaned"),
+        "{output}"
+    );
+    assert!(session.pending_input_request().is_some());
+    let retired = session.resume_ordered_with_input("unused");
+    assert!(matches!(
+        retired.outcome(),
+        HostEvalOutcome::Success(done)
+            if done.prints == ["private", "cleaned"]
+                && done.termination == Some(rum_host::HostTerminationReason::Cancelled)
+    ));
+    assert_usable(&mut session);
+}

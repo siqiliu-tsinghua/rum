@@ -121,6 +121,12 @@ impl EvaluationRollbackSnapshot {
             v.visit_vm_capacity(request.prompt.capacity(), 1);
         }
         if let Some(request) = &self.pending_request {
+            if let Some(order) = request.order() {
+                v.visit_vm_capacity(1, size_of::<PendingReport>());
+                visit_vec(v, &order.committed);
+                v.visit_vm_capacity(order.prints.capacity(), size_of::<Deferred>());
+                v.visit_vm_capacity(order.messages.capacity(), size_of::<Deferred>());
+            }
             let reported = &request.report().reported;
             visit_vec(v, &reported.messages);
             messages(v, &reported.messages);

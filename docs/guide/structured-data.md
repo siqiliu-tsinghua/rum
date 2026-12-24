@@ -61,7 +61,7 @@ $ cargo run -q -p rum-cli -- --eval 'FromBase64[ToBase64["héllo, 世界"]] // B
 Malformed encoded text fails closed with `$Failed` and a runtime message.
 
 ```text
-$ cargo run -q -p rum-cli -- --eval 'FromHexString["6"]'
+$ cargo run -q -p rum-cli -- --eval 'FromHexString["6"]' 2>&1
 ! FromHexString::hex: expected an even-length hexadecimal string
 $Failed
 ```
@@ -135,7 +135,7 @@ Parse errors use `FromJson::json` and name the byte offset. The fixed nesting
 cap is 256 and uses `FromJson::depth`.
 
 ```text
-$ cargo run -q -p rum-cli -- --eval 'FromJson["{\"a\": 1,}"]'
+$ cargo run -q -p rum-cli -- --eval 'FromJson["{\"a\": 1,}"]' 2>&1
 ! FromJson::json: Invalid JSON at byte offset 8: object keys must be double-quoted strings.
 $Failed
 ```
@@ -143,9 +143,9 @@ $Failed
 Encoding errors use `ToJson::json`.
 
 ```text
-$ cargo run -q -p rum-cli -- --eval 'ToJson[<|"x" -> 1/3|>]'
-$Failed
+$ cargo run -q -p rum-cli -- --eval 'ToJson[<|"x" -> 1/3|>]' 2>&1
 ! ToJson::json: Cannot encode non-terminating Rational 1/3 as JSON; convert it explicitly before calling ToJson.
+$Failed
 ```
 
 The script author must convert unsupported values explicitly before calling
@@ -203,9 +203,9 @@ DTD processing is deliberately unsupported. `FromXml` rejects `<!DOCTYPE`
 outright and never processes external or parameter entities.
 
 ```text
-$ cargo run -q -p rum-cli -- --eval 'FromXml["<!DOCTYPE x><x/>"]'
-$Failed
+$ cargo run -q -p rum-cli -- --eval 'FromXml["<!DOCTYPE x><x/>"]' 2>&1
 ! FromXml::xml: Invalid XML at byte offset 0: DTD/DOCTYPE declarations are deliberately unsupported; FromXml never processes DTDs or external entities.
+$Failed
 ```
 
 XML parse errors use `FromXml::xml` and name the byte offset. Mismatched or
@@ -293,9 +293,9 @@ attempts to extend inline tables, invalid string escapes, invalid dates, and
 unsupported TOML surface.
 
 ```text
-$ cargo run -q -p rum-cli -- --eval 'FromToml["a = inf"]'
-$Failed
+$ cargo run -q -p rum-cli -- --eval 'FromToml["a = inf"]' 2>&1
 ! FromToml::toml: Invalid TOML at byte offset 4: inf and nan are outside rum's exact TOML number subset.
+$Failed
 ```
 
 ## TOML Output
@@ -366,9 +366,9 @@ tabs in indentation, inconsistent indentation, and same-indent sequence/mapping
 mixes fail closed with `FromYaml::yaml` and a byte offset.
 
 ```text
-$ cargo run -q -p rum-cli -- --eval 'FromYaml["a: &x 1"]'
-$Failed
+$ cargo run -q -p rum-cli -- --eval 'FromYaml["a: &x 1"]' 2>&1
 ! FromYaml::yaml: Invalid YAML at byte offset 3: YAML anchors are unsupported.
+$Failed
 ```
 
 ## YAML Output
@@ -476,7 +476,7 @@ $ cargo run -q -p rum-cli -- --eval 'ToJson[Map[Function[row, <|"item" -> Lookup
 CSV parse errors use `FromCsv::csv` and name the byte offset.
 
 ```text
-$ cargo run -q -p rum-cli -- --eval 'FromCsv["a,\"unterminated"]'
+$ cargo run -q -p rum-cli -- --eval 'FromCsv["a,\"unterminated"]' 2>&1
 ! FromCsv::csv: Invalid CSV at byte offset 2: unterminated quoted field.
 $Failed
 ```
@@ -543,7 +543,7 @@ $ cargo run -q -p rum-cli -- --eval 'ToIni[<|"s" -> <|"k" -> StringJoin[Lookup[L
 INI parse errors use `FromIni::ini` and name the byte offset.
 
 ```text
-$ cargo run -q -p rum-cli -- --eval 'FromIni["[dup]\n[dup]\n"]'
+$ cargo run -q -p rum-cli -- --eval 'FromIni["[dup]\n[dup]\n"]' 2>&1
 ! FromIni::ini: Invalid INI at byte offset 6: duplicate section name "dup".
 $Failed
 ```
@@ -605,9 +605,9 @@ Malformed schemas do not guess. They emit `::schema` and return `$Failed` from
 both schema builtins.
 
 ```text
-$ cargo run -q -p rum-cli -- --eval 'ConformSchema[<|"a" -> 1|>, <|"a" -> {_Integer, _Integer}|>]'
-$Failed
+$ cargo run -q -p rum-cli -- --eval 'ConformSchema[<|"a" -> 1|>, <|"a" -> {_Integer, _Integer}|>]' 2>&1
 ! ConformSchema::schema: Schema path a: list schema must contain exactly one element; got 2
+$Failed
 ```
 
 Validation errors are capped at 64 entries with a final summary entry, and

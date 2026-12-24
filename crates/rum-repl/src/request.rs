@@ -4,7 +4,7 @@ use std::io::{self, BufRead, Write};
 
 use rum_host::{
     HostCancelHandle, HostEvalOutcome, HostEvalSuccess, HostFailureCode, HostInputRequest,
-    HostMessage, HostSession, HostTerminationReason,
+    HostOutputEvent, HostSession, HostTerminationReason, Ordered,
 };
 use rum_terminal::{render_host_failure, render_host_message};
 
@@ -94,26 +94,23 @@ impl<R: BufRead> PlainInput<'_, R> {
 
 /// Host outputs are cumulative across suspensions, including cancellation.
 #[derive(Default)]
-struct Delivered {
-    prints: usize,
-    messages: usize,
-}
+struct Delivered(usize);
 
 impl Delivered {
     fn write(
         &mut self,
         output: &mut impl Write,
-        prints: &[String],
-        messages: &[HostMessage],
+        outcome: &Ordered<HostEvalOutcome>,
     ) -> io::Result<()> {
-        for (index, line) in prints.iter().enumerate().skip(self.prints) {
+        for event in outcome.events_from(self.0) {
             // A failed write may have delivered a prefix. Never replay that event.
-            self.prints = index + 1;
-            writeln!(output, "{line}")?;
-        }
-        for (index, message) in messages.iter().enumerate().skip(self.messages) {
-            self.messages = index + 1;
-            writeln!(output, "{}", render_host_message(message))?;
+            self.0 += 1;
+            match event {
+                HostOutputEvent::Print(line) => writeln!(output, "{line}")?,
+                HostOutputEvent::Message(message) => {
+                    writeln!(output, "{}", render_host_message(message))?
+                }
+            }
         }
         Ok(())
     }
@@ -131,19 +128,20 @@ pub(super) fn drive(
         .pending_input_request()
         .is_none()
         .then(|| session.cancel_handle());
-    let mut outcome = session.eval(source);
+    let mut outcome = session.eval_for_borrowed_adapter(source);
     let mut delivered = Delivered::default();
 
     loop {
-        match outcome {
+        let delivery = delivered.write(output, &outcome);
+        match outcome.into_outcome() {
             HostEvalOutcome::Success(mut response) => {
-                delivered.write(output, &response.prints, &response.messages)?;
+                delivery?;
                 response.messages.clear();
                 writeln!(output, "{}", render(&response))?;
                 return Ok(RequestExit::Continue);
             }
             HostEvalOutcome::Failure(mut failure) => {
-                delivered.write(output, &failure.prints, &failure.messages)?;
+                delivery?;
                 failure.messages.clear();
                 writeln!(output, "{}", render_host_failure(&failure))?;
                 return Ok(RequestExit::Continue);
@@ -155,7 +153,7 @@ pub(super) fn drive(
                 let request = &suspension.request;
                 // Keep every fallible operation inside the retirement boundary.
                 let wait = (|| {
-                    delivered.write(output, &suspension.prints, &suspension.messages)?;
+                    delivery?;
                     if request.password && !input.password_available() {
                         return Ok(None);
                     }
@@ -178,7 +176,7 @@ pub(super) fn drive(
 
                 match wait {
                     Ok(Some(InputEvent::Answer(answer))) => {
-                        outcome = session.resume_with_input(answer);
+                        outcome = session.resume_for_adapter(answer);
                     }
                     Ok(Some(InputEvent::Eof)) => {
                         abandon(
@@ -249,9 +247,14 @@ fn abandon(
 ) -> io::Result<()> {
     cancel.cancel();
     // Cancellation wins before this dummy value is converted or delivered.
-    let outcome = session.resume_with_input("");
+    let outcome = session.resume_for_adapter("");
+    let outcome = outcome.omit_implicit_cancel();
+    // End the unanswered prompt before the first deferred line or notice.
+    let separator = writeln!(output);
+    let cleanup = delivered.write(output, &outcome);
+    // Report the input reason even if the cleanup writer failed.
     let notice = match reason {
-        Abandon::Eof | Abandon::Interrupt => writeln!(output, "\n! input cancelled"),
+        Abandon::Eof | Abandon::Interrupt => writeln!(output, "! input cancelled"),
         Abandon::Password | Abandon::Io => {
             let prompt = if request.prompt.is_empty() {
                 String::new()
@@ -263,51 +266,30 @@ fn abandon(
             } else {
                 ""
             };
-            writeln!(output, "\n! input required{prompt}{detail}")
+            writeln!(output, "! input required{prompt}{detail}")
         }
     };
-    // Attempt cleanup delivery even if the notice could not be written.
-    let cleanup = match outcome {
-        HostEvalOutcome::Success(mut response) => {
+    match outcome.into_outcome() {
+        HostEvalOutcome::Success(response) => {
             if response.termination != Some(HostTerminationReason::Cancelled) {
-                let _ = delivered.write(output, &response.prints, &response.messages);
                 return Err(io::Error::other(format!(
                     "input cancellation returned unexpected termination: {:?}",
                     response.termination
                 )));
             }
-            omit_cancel_notice(&mut response.messages, delivered.messages);
-            delivered.write(output, &response.prints, &response.messages)
         }
         HostEvalOutcome::Failure(mut failure) => {
             if failure.code != HostFailureCode::Cancelled {
-                let _ = delivered.write(output, &failure.prints, &failure.messages);
                 failure.messages.clear();
                 let _ = writeln!(output, "{}", render_host_failure(&failure));
                 return Err(io::Error::other("input cancellation failed"));
             }
-            omit_cancel_notice(&mut failure.messages, delivered.messages);
-            delivered.write(output, &failure.prints, &failure.messages)
         }
         HostEvalOutcome::InputRequired(_) => {
             return Err(io::Error::other(
                 "input cancellation left a pending request",
             ));
         }
-    };
-    notice.and(cleanup)
-}
-
-fn omit_cancel_notice(messages: &mut Vec<HostMessage>, delivered: usize) {
-    // The typed cancellation supplies the reason. Replace its final diagnostic
-    // with our one notice (or the original input-required reason on automatic
-    // abandonment), retaining earlier guest messages, even with the same tag.
-    if messages.len() > delivered
-        && messages.last().is_some_and(|message| {
-            matches!(message.symbol.as_str(), "General" | "System`General")
-                && message.tag == "cancel"
-        })
-    {
-        messages.pop();
     }
+    separator.and(cleanup).and(notice)
 }

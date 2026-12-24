@@ -69,7 +69,8 @@ pub(super) const GROUPS: &[Group] = &[
          Scope::armed_cleanup Scope::pending_literal Scope::has_pending_literal
          Scope::parked_literal_delivery"),
     ("Retire", "R/debug_tools/monitor/vm.rs",
-        "Monitor Monitor::retires_input Monitor::retirement Monitor::resume"),
+        "Monitor Monitor::retires_input Monitor::retirement Monitor::resume render"),
+    ("Retire", "R/debug_tools/monitor.rs", "*"),
     ("Sequence", "R/accounting_mode/continuation.rs", "*"),
     ("Saved", "S/functional_ops/feedback/prepared.rs", "*"),
     ("Schedule", "S/functional_ops/feedback/mod.rs", "Transition Start advance"),

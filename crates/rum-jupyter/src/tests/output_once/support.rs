@@ -33,6 +33,7 @@ pub(super) fn response(dispatch: &KernelDispatchResult) -> &KernelExecuteRespons
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(super) struct Effects {
+    pub(super) streams: Vec<(KernelStreamName, String)>,
     pub(super) stdout: Vec<String>,
     pub(super) stderr: Vec<String>,
     trace: Vec<String>,
@@ -44,10 +45,13 @@ impl Effects {
         let mut effects = Self::default();
         for output in outputs {
             match output {
-                KernelOutput::Stream(stream) => match stream.name {
-                    KernelStreamName::Stdout => effects.stdout.push(stream.text),
-                    KernelStreamName::Stderr => effects.stderr.push(stream.text),
-                },
+                KernelOutput::Stream(stream) => {
+                    effects.streams.push((stream.name, stream.text.clone()));
+                    match stream.name {
+                        KernelStreamName::Stdout => effects.stdout.push(stream.text),
+                        KernelStreamName::Stderr => effects.stderr.push(stream.text),
+                    }
+                }
                 KernelOutput::DisplayData(display) => {
                     assert_eq!(display.metadata.get("bundle_kind"), Some("trace"));
                     let plain = display.data.get("text/plain").unwrap();
@@ -123,7 +127,9 @@ impl Run {
                 .pump_execute_completion(&mut self.transport)
                 .unwrap()
         );
-        // Check family order in the actual wire sends of each segment.
+        // Both stream names may interleave. The independent transcript in
+        // assert_done pins every stream. Trace and terminal ranks still apply
+        // to each segment, including paused segments with no terminal event.
         let mut previous = 0;
         for wire in &self.transport.messages[self.segment_start..] {
             if wire.channel != KernelChannel::IoPub {
@@ -132,7 +138,6 @@ impl Run {
             let envelope = self.pump.codec().decode_iopub_message(wire).unwrap();
             assert_eq!(envelope.parent_header, Some(self.parent.clone()));
             let rank = match envelope.payload {
-                KernelIoPubPayload::Stream(s) if s.name == KernelStreamName::Stdout => 1,
                 KernelIoPubPayload::Stream(_) => 2,
                 KernelIoPubPayload::DisplayData(_) => 3,
                 KernelIoPubPayload::ExecuteResult(_) | KernelIoPubPayload::Error(_) => 4,
@@ -228,7 +233,11 @@ impl Run {
         )
     }
 
-    pub(super) fn assert_done(&mut self, expected: &KernelExecuteResponse) {
+    pub(super) fn assert_done(
+        &mut self,
+        expected: &KernelExecuteResponse,
+        transcript: &[(KernelStreamName, &str)],
+    ) {
         let actual = self.effects_since(0);
         let expected_effects =
             Effects::from_outputs(expected.outputs.iter().cloned().map(wire_output));
@@ -242,6 +251,15 @@ impl Run {
         assert_eq!(
             actual, expected_effects,
             "complete output sequences per family"
+        );
+        assert_eq!(
+            actual
+                .streams
+                .iter()
+                .map(|(name, text)| (*name, text.as_str()))
+                .collect::<Vec<_>>(),
+            transcript,
+            "Q1 exact stream sequence on IOPub",
         );
         let replies = self
             .transport

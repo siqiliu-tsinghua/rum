@@ -5,6 +5,24 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Pre-1.0,
 minor versions may include breaking changes; the project aims to follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html) once it reaches 1.0.
 
+## [Unreleased]
+
+### Added
+
+- Runtime and Rust host requests can return a cumulative ordered view of
+  public prints and messages. Existing outcome records, per-channel arrays
+  and grouped host `outputs` stay available.
+- Prefix a non-interactive CLI command with `--ordered-output` to order writes
+  across stdout and stderr. Unblocked prints still stream immediately.
+  Deferred prints survive file rollback and have an 8 MiB queue limit.
+  The default CLI keeps its existing immediate print sink.
+
+### Changed
+
+- The REPL and Jupyter now emit surviving prints and messages in their original
+  order. An unresolved earlier message can delay a print until after an input
+  prompt. Trace output and the final result or error follow the stream events.
+
 ## [0.4.1] — 2026-12-20
 
 ### Highlights

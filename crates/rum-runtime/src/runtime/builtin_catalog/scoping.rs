@@ -280,7 +280,7 @@ pub(super) const SCOPING_BUILTINS: &[BuiltinSpec] = &[
     .with_capability(Capability::Interactive),
     BuiltinSpec::ordinary(
         "Print",
-        "Emits a line of plain print output through the runtime print stream.",
+        "Emits one line of plain text. In ordered requests, an earlier provisional message can delay the line across a prompt. An exclusive host print sink receives it immediately.",
         builtin_print,
         MemoryGrowthContract::Incremental,
     ).protected(),

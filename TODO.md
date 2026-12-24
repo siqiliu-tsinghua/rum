@@ -38,13 +38,19 @@ stopping point, and on-demand pause/step remains delivered by the VM.
 
 - Retention line: E0 settled (two SameTest borrows and two live-source P
   bounds) and the local fingerprint certification layer restored; Q2 settled
-  2026-12-23, Q4 settled 2026-12-24, Q5 settled 2026-12-24; next Q1 (Q3
-  stays with the retention main body); 13 regions / 195 declarations.
+  2026-12-23, Q4, Q5 and Q1 settled 2026-12-24; next joint review of the
+  settled line (Q3 stays with the retention main body); 13 regions / 195
+  declarations.
 - Q5 follow-ups: the held-update `+=` defect (`owner:28`, `a[[1]]+=9` leaves
   `Association[10]`) remains open; wide shared-value Part assignment falls
   back to a checked rebuild (about +117% List and +31% Key instructions at
   1,024 entries vs the old uninstrumented copy) and may get a bounded bulk
   copy.
+- Q1 follow-ups: the CLI default stays unchanged (`--ordered-output` is
+  opt-in); a default switch still needs streaming/latency/broken-pipe/
+  bounded-retention acceptance. Residuals: layout-sensitive timing deltas
+  (wide sorts swing ±5–8% by build path; set-part neighbors +1–3% at
+  ≤0.2% instructions; maximum 129-label screen Ir residual +0.69%).
 
 ### Tooling, hygiene and maintenance
 
@@ -68,8 +74,6 @@ grow, and historical discovery ran 1.5-3x planned work.
 
 - Trusted-leaf five-row refresh in `retention_closure/inventory/leaves.tsv`:
   0.05 day; only on a workspace version bump.
-- Q1 (Q2 settled 2026-12-23, Q4/Q5 settled 2026-12-24; then joint review):
-  4-7 days.
 - The 165 `Incremental` declarations: 5-15 days.
 - Process-level symbol table and binary snapshot format: 8-18 days.
 - Code hygiene immediate splits (seven targets): 10-18 days.

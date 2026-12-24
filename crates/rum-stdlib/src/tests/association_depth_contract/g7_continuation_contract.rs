@@ -518,7 +518,7 @@ fn trace_edges(sources: &BTreeMap<String, String>) {
         }
     }
     assert!(
-        driver["finish_trace_filter_root"].contains("self.push_print(line);"),
+        driver["finish_trace_filter_root"].contains("self.push_print(line)?;"),
         "root prints once"
     );
     assert!(

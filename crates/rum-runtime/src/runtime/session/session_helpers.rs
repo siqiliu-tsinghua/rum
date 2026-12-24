@@ -444,13 +444,27 @@ impl Session {
         });
     }
 
-    pub(in crate::runtime) fn push_print(&mut self, text: impl Into<String>) {
+    pub(in crate::runtime) fn push_print(
+        &mut self,
+        text: impl Into<String>,
+    ) -> Result<(), EvalError> {
         let text = text.into();
+        // A ValueQ trial temporarily removes the sink. Its private output
+        // belongs to the rollback log even with an ordered writer installed.
+        let text = if self.print_sink.is_some() && self.ordered_writer.is_some() {
+            let Some(immediate) = self.queue_blocked_print(text)? else {
+                return Ok(());
+            };
+            immediate
+        } else {
+            text
+        };
         if let Some(sink) = self.print_sink.as_mut() {
             sink.print_line(&text);
         } else {
             self.push_accounted_prints(text);
         }
+        Ok(())
     }
 
     pub(in crate::runtime) fn runtime_message_for_non_loader_eval_error(
@@ -775,13 +789,9 @@ impl Session {
         checkpoint: OutputMark,
         selectors: &[MessageSelector],
     ) {
-        let trailing_messages = self.split_accounted_messages(checkpoint);
-
-        for message in trailing_messages {
-            if !selectors.iter().any(|selector| selector.matches(&message)) {
-                self.push_accounted_messages(message);
-            }
-        }
+        self.retain_accounted_messages(checkpoint, |message| {
+            !selectors.iter().any(|selector| selector.matches(message))
+        });
     }
 }
 

@@ -1,6 +1,11 @@
 //! Session output order. A stamp is handed out once; a mark is a clock value,
 //! so it names the same items before and after a snapshot restore.
 
+#[cfg(test)]
+thread_local! {
+    pub(in crate::runtime) static RANGE_SEARCHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// A position in the session's output order. Every push to a session output
 /// list takes the next stamp; nothing ever hands one out again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -22,6 +27,14 @@ impl OutputMark {
 }
 
 impl OutputStamp {
+    pub(in crate::runtime) fn mark(self) -> OutputMark {
+        OutputMark(self.0)
+    }
+
+    pub(in crate::runtime) fn before(self) -> OutputMark {
+        OutputMark(self.0 - 1)
+    }
+
     /// Only the session's clock mints stamps (`Session::next_output_stamp`).
     pub(super) fn from_clock(clock: u64) -> Self {
         Self(clock)
@@ -61,7 +74,57 @@ impl<T> OutputLog<T> {
     }
 
     fn first_after(&self, mark: OutputMark) -> usize {
+        #[cfg(test)]
+        RANGE_SEARCHES.set(RANGE_SEARCHES.get() + 1);
         self.items.partition_point(|(stamp, _)| stamp.0 <= mark.0)
+    }
+
+    /// Newly public occurrences, retaining their original stamps. An empty
+    /// channel needs only the last-stamp check, even after many pauses.
+    pub(in crate::runtime) fn stamped_between(
+        &self,
+        from: OutputMark,
+        through: OutputMark,
+    ) -> &[(OutputStamp, T)] {
+        if through <= from || !self.has_after(from) {
+            return &[];
+        }
+        &self.items[self.first_after(from)..self.first_after(through)]
+    }
+
+    pub(in crate::runtime) fn before_withheld(
+        &self,
+        through: OutputMark,
+        now: OutputMark,
+    ) -> OutputMark {
+        if through < now && self.has_after(through) {
+            // A run of blocked CLI prints normally has no older history.
+            if let Some((first, _)) = self.items.first() {
+                if first.mark() > through {
+                    return first.before();
+                }
+            }
+            self.items[self.first_after(through)].0.before()
+        } else {
+            now
+        }
+    }
+
+    /// Compact only the affected tail. The kept items never change stamps
+    /// and this vector retains its original allocation.
+    pub(in crate::runtime) fn retain_after(
+        &mut self,
+        mark: OutputMark,
+        mut keep: impl FnMut(&T) -> bool,
+    ) {
+        let mut write = self.first_after(mark);
+        for read in write..self.items.len() {
+            if keep(&self.items[read].1) {
+                self.items.swap(write, read);
+                write += 1;
+            }
+        }
+        self.items.truncate(write);
     }
 
     /// The items stamped after `mark`, oldest first.
@@ -87,6 +150,9 @@ impl<T> OutputLog<T> {
     }
 
     pub(in crate::runtime) fn split_after(&mut self, mark: OutputMark) -> Vec<T> {
+        if !self.has_after(mark) {
+            return Vec::new();
+        }
         let start = self.first_after(mark);
         self.items
             .split_off(start)

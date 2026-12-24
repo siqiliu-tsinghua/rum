@@ -178,7 +178,7 @@ const RUNTIME: &[(&str, &str)] = &[
     ("debug_tools/resources/memory", "fnv1a64:2b807a2cbdb05aa1"),
     (
         "debug_tools/resources/memory/session",
-        "fnv1a64:177732872c6e046b",
+        "fnv1a64:7957373e13edd40a",
     ),
     (
         "debug_tools/resources/constraints",

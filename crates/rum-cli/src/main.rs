@@ -6,6 +6,7 @@
 //! dependency on the kernel or standard library.
 
 mod input_retirement;
+mod ordered;
 
 use input_retirement::retire_input_request;
 use std::env;
@@ -58,6 +59,7 @@ fn run() -> Result<ExitCode, Box<dyn std::error::Error>> {
     let Invocation {
         command,
         script_args,
+        ordered_output,
     } = parse_invocation(env::args().skip(1).collect())?;
     let stdin_is_tty = io::stdin().is_terminal();
 
@@ -89,7 +91,7 @@ fn run() -> Result<ExitCode, Box<dyn std::error::Error>> {
             }
         }
         CommandMode::Help => print_usage()?,
-        command => return run_non_interactive(command, script_args, stdin_is_tty),
+        command => return run_non_interactive(command, script_args, stdin_is_tty, ordered_output),
     }
 
     Ok(ExitCode::SUCCESS)
@@ -99,6 +101,7 @@ fn run_non_interactive(
     command: CommandMode,
     script_args: Option<Vec<String>>,
     stdin_is_tty: bool,
+    ordered_output: bool,
 ) -> Result<ExitCode, Box<dyn std::error::Error>> {
     let mut session = build_host_session();
 
@@ -106,21 +109,37 @@ fn run_non_interactive(
         CommandMode::ReplOrFilter | CommandMode::StdinProgram => {
             bind_script_args_if_present(&mut session, script_args)?;
             let input = read_stdin_to_string()?;
-            eval_script_source(&mut session, &input)
+            if ordered_output {
+                ordered::eval_request(&mut session, "evaluation failed", |s| {
+                    s.eval_script_ordered(&input)
+                })
+            } else {
+                eval_script_source(&mut session, &input)
+            }
         }
         CommandMode::Eval(input) => {
             if !stdin_is_tty {
                 bind_script_input(&mut session, read_stdin_to_string()?)?;
             }
             bind_script_args_if_present(&mut session, script_args)?;
-            eval_source(&mut session, &input)
+            if ordered_output {
+                ordered::eval_request(&mut session, "evaluation failed", |s| s.eval_ordered(input))
+            } else {
+                eval_source(&mut session, &input)
+            }
         }
         CommandMode::File(path) => {
             if !stdin_is_tty {
                 bind_script_input(&mut session, read_stdin_to_string()?)?;
             }
             bind_script_args_if_present(&mut session, script_args)?;
-            eval_file(&mut session, &path)
+            if ordered_output {
+                ordered::eval_request(&mut session, "file evaluation failed", |s| {
+                    s.eval_file_ordered(&path)
+                })
+            } else {
+                eval_file(&mut session, &path)
+            }
         }
         CommandMode::Parse(_) | CommandMode::Format(_) | CommandMode::Help => {
             unreachable!("non-interactive evaluation received a non-evaluation command")
@@ -129,6 +148,7 @@ fn run_non_interactive(
 }
 
 struct Invocation {
+    ordered_output: bool,
     command: CommandMode,
     script_args: Option<Vec<String>>,
 }
@@ -150,11 +170,13 @@ fn parse_invocation(raw_args: Vec<String>) -> Result<Invocation, Box<dyn std::er
                 io::Error::new(io::ErrorKind::InvalidInput, "--parse expects an expression")
             })?;
             Ok(Invocation {
+                ordered_output: false,
                 command: CommandMode::Parse(input.clone()),
                 script_args: None,
             })
         }
         Some("--format") => Ok(Invocation {
+            ordered_output: false,
             command: CommandMode::Format(raw_args.into_iter().skip(1).collect()),
             script_args: None,
         }),
@@ -166,6 +188,8 @@ fn parse_program_invocation(
     raw_args: Vec<String>,
 ) -> Result<Invocation, Box<dyn std::error::Error>> {
     let (args, script_args) = split_script_args(raw_args);
+    let ordered_output = args.first().is_some_and(|arg| arg == "--ordered-output");
+    let args = &args[usize::from(ordered_output)..];
     let command = match args.first().map(String::as_str) {
         None => CommandMode::ReplOrFilter,
         Some("--eval") => {
@@ -192,6 +216,7 @@ fn parse_program_invocation(
     };
 
     Ok(Invocation {
+        ordered_output,
         command,
         script_args,
     })
@@ -340,10 +365,17 @@ fn read_stdin_to_string() -> io::Result<String> {
 
 fn install_stdout_print_sink(session: &mut HostSession) -> Arc<AtomicBool> {
     let broken_pipe = Arc::new(AtomicBool::new(false));
-    let sink_broken_pipe = Arc::clone(&broken_pipe);
-    let cancel = session.cancel_handle();
+    let sink = stdout_print_sink(session.cancel_handle(), Arc::clone(&broken_pipe), || false);
+    session.set_print_sink(sink);
+    broken_pipe
+}
 
-    session.set_print_sink(ClosurePrintSink::assert_bounded_destruction(move |text| {
+fn stdout_print_sink(
+    cancel: rum_host::HostCancelHandle,
+    sink_broken_pipe: Arc<AtomicBool>,
+    retiring: impl Fn() -> bool + Send + 'static,
+) -> impl rum_host::PrintSink {
+    ClosurePrintSink::assert_bounded_destruction(move |text| {
         if sink_broken_pipe.load(Ordering::Relaxed) {
             return;
         }
@@ -351,12 +383,14 @@ fn install_stdout_print_sink(session: &mut HostSession) -> Arc<AtomicBool> {
         if let Err(err) = write_stdout_line(text) {
             if err.kind() == io::ErrorKind::BrokenPipe {
                 sink_broken_pipe.store(true, Ordering::Relaxed);
-                cancel.cancel();
+                // A second signal during retirement would interrupt the
+                // cleanup owed for an unserviceable input prompt.
+                if !retiring() {
+                    cancel.cancel();
+                }
             }
         }
-    }));
-
-    broken_pipe
+    })
 }
 
 fn print_outcome(outcome: &HostEvalSuccess) -> io::Result<()> {
@@ -464,6 +498,8 @@ rum [<path> [-- <arg>...]]\n\
 rum\n\n\
 With non-TTY stdin and no program argument, stdin is evaluated as a script.\n\
 With a program argument and non-TTY stdin, stdin is bound as Global`$ScriptInput.\n\
+Prefix a program with --ordered-output to preserve print and message order.\n\
+Prints following messages can wait until a request boundary (8 MiB queue).\n\
 Arguments after -- are bound as Global`$ScriptArgs.\n\
 Exit codes: 0 on success, requested Exit[n] status for Exit, 1 on syntax/load/evaluation failure.\n",
     )

@@ -476,3 +476,75 @@ fn hosted_reentry_and_selector_ancestry() {
         )],
     );
 }
+
+#[test]
+fn ordered_publication_and_retirement_are_one_request() {
+    reject(
+        "Publish",
+        "R/session/session_requests/ordered.rs",
+        &[(
+            "promote the wrong output mode",
+            "pending.order().is_some() != ordered",
+            "pending.order().is_some() == ordered",
+        )],
+    );
+    reject(
+        "Publish",
+        "R/session/session_requests/publication.rs",
+        &[
+            (
+                "skip withheld messages",
+                "message_cut.min(print_cut)",
+                "message_cut.max(print_cut)",
+            ),
+            (
+                "group prints before messages",
+                "if print.at < message.at",
+                "if true",
+            ),
+        ],
+    );
+    reject(
+        "Publish",
+        "R/session/session_requests/retirement.rs",
+        &[
+            (
+                "invent a cancellation notice",
+                "let appended = self.messages.len() > before;",
+                "let appended = true;",
+            ),
+            (
+                "retain unreturned response across cleanup",
+                "drop(result);",
+                "",
+            ),
+        ],
+    );
+    reject(
+        "Publish",
+        "R/model/output_log.rs",
+        &[(
+            "lose survivor stamp",
+            "self.items.swap(write, read);",
+            "self.items[write].0 = self.items[read].0;",
+        )],
+    );
+    reject(
+        "Publish",
+        "R/print_sink/ordered.rs",
+        &[(
+            "forget blocked payload",
+            "writer.payload += line.capacity();",
+            "writer.payload += 0;",
+        )],
+    );
+    reject(
+        "Retire",
+        "R/debug_tools/monitor/vm.rs",
+        &[(
+            "ignore ordered writer error",
+            "s.emit_monitor_display(index, &value)?;",
+            "let _ = s.emit_monitor_display(index, &value);",
+        )],
+    );
+}

@@ -269,7 +269,7 @@ fn trace_message_and_print_accessors_expose_and_take_buffers() {
     let mut session = Session::new();
 
     session.push_message("probe", "stop", "stopped");
-    session.push_print("printed");
+    session.push_print("printed").unwrap();
     assert_eq!(session.messages().len(), 1);
     assert_eq!(session.prints(), &["printed".to_string()]);
     assert_eq!(session.take_messages()[0].tag, "stop");
