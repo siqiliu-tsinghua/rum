@@ -3748,6 +3748,7 @@ Extracts structural parts using integer positions, All, Span, and exact nested p
 
 - Attributes: `Protected`
 - Capability: `Pure`
+- Limits: in an immediate assignment, each List takes a positive machine-sized position. An Association takes a signed nonzero machine-sized value position, a string or a unary system `Key[expr]`. Only a missing final key can append.
 - Messages:
   - Part::argm — Part called with 0 arguments; 1 or more arguments are expected.
   - Part::partd — Part specification `1` is longer than depth of object.
@@ -4674,10 +4675,11 @@ Returns the running history of a sequence fold in the current first-pass subset.
 
 ### Set
 
-Assigns an immediate value to a symbol or pattern.
+Assigns an immediate value to a symbol, pattern or single Part path.
 
 - Attributes: `Protected`
 - Capability: `Pure`
+- Limits: `a[[selectors]] = rhs` evaluates the right-hand side first, then the selectors once from left to right. It replaces one value in the current List or Association. A failed path returns the right-hand side and emits a diagnostic. See [immediate Part assignment](../guide/evaluation.md#immediate-part-assignment).
 - Messages:
   - Set::argform — Reports an invalid assignment target or assigned metadata value.
   - Set::argx — expected exactly `1` argument(s), got `2`

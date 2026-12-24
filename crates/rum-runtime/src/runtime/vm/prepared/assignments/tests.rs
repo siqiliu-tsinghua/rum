@@ -22,7 +22,7 @@ fn extra_answers_are_rejected_before_publishing_a_definition_or_selection() {
             Work::SetPart(
                 data,
                 vec![selector.clone()].into(),
-                Selection::PositionalPart,
+                Selection::Part(None),
                 rhs.clone(),
             ),
             vec![selector],
@@ -169,6 +169,80 @@ fn prepared_store_and_guard_park_one_child_and_retire_the_parent_once() {
                 s.assert_maintained_memory_accounting();
             }
             Session::logical_profile_test_assert_quiescent();
+        }
+    }
+}
+
+#[test]
+fn part_assignment_is_cancellable_during_descent_copy_and_publication() {
+    use crate::runtime::{
+        native_stack_guard::NativeStackEntry, render_association, vm::machine::probe::POLL_HOOK,
+    };
+    use std::cell::Cell;
+    thread_local! {
+        static POLLS: Cell<usize> = const { Cell::new(0) };
+        static CANCEL: Cell<usize> = const { Cell::new(0) };
+    }
+    struct Restore;
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            POLL_HOOK.set(None);
+        }
+    }
+
+    let _entry = NativeStackEntry::enter();
+    let int = Expr::small_integer;
+    let wide = render_association((1..=1024).map(|i| (int(i), int(i))).collect());
+    let mut deep = int(0);
+    for _ in 0..512 {
+        deep = Expr::call(system_expr("List"), vec![deep]);
+    }
+    let deep = render_association(vec![(int(1), deep)]);
+    for (original, path, minimum) in [(wide, vec![int(-1)], 10), (deep, vec![int(1); 513], 7)] {
+        let run = |at| {
+            let mut s = Session::new_suspension_vm();
+            let owner = *expr_as_symbol(&Expr::symbol("tree")).unwrap();
+            s.definitions.entry(owner).or_default().own_value = Some(original.clone());
+            let epoch = s.evaluation_epoch;
+            let admission = s.admit_association_part(&owner, false, &path).unwrap();
+            let _ticket = s.request_cancel_handle();
+            s.activate_pending_accepted_request().unwrap();
+            s.begin_top_level_interrupt_budget();
+            POLLS.set(0);
+            CANCEL.set(at);
+            assert!(POLL_HOOK.get().is_none());
+            let _restore = Restore;
+            POLL_HOOK.set(Some(|s| {
+                POLLS.set(POLLS.get() + 1);
+                if POLLS.get() == CANCEL.get() {
+                    s.request_cancel_handle().cancel();
+                }
+            }));
+            let result = s.finish_part_assignment(
+                owner,
+                admission,
+                EvaluatedPartSelectors::from_evaluated(path.clone()),
+                int(8),
+            );
+            let stored = s.definitions[&owner].own_value.as_ref().unwrap();
+            if at == 0 {
+                assert_eq!(result.unwrap(), int(8));
+                assert_ne!(stored, &original);
+                assert_eq!(s.evaluation_epoch, epoch + 1);
+            } else {
+                assert!(matches!(result, Err(EvalError::Cancelled)), "poll {at}");
+                assert_eq!(POLLS.get(), at);
+                assert_eq!(stored, &original);
+                assert_eq!(s.evaluation_epoch, epoch);
+            }
+            POLLS.get()
+        };
+        // Calibrate against a complete write, then cancel at every poll,
+        // including the last one between construction and publication.
+        let polls = run(0);
+        assert!(polls >= minimum, "only {polls} polls");
+        for at in 1..=polls {
+            run(at);
         }
     }
 }

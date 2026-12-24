@@ -43,7 +43,7 @@ pub(super) const GROUPS: &[Group] = &[
         "Session::release_arity_error Session::eval_release_hold
          EvalReleaseHoldSuspensionFrame EvalReleaseHoldSuspensionFrame::resume"),
     ("Dispatch", "R/hold_thread/release.rs", "*"),
-    ("Dispatch", "R/hold_thread/release/budget.rs", "*"),
+    ("Dispatch", "R/kernel_data/rebuild_budget.rs", "*"),
     ("Dispatch", "R/vm/reconstruct/library/options.rs", "validated start Session::vm_option_step"),
     ("Dispatch", "R/vm/profile/ranges.rs", "Session::profile_leaf"),
     ("Dispatch", "R/eval_dispatch/mod.rs",

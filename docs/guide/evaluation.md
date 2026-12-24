@@ -219,6 +219,59 @@ their evaluated mutation specification passes validation.
 updated selection. Selector diagnostics describe the evaluated selector value,
 not the held source expression that produced it.
 
+### Immediate Part assignment
+
+`a[[s1, s2, …]] = rhs` replaces one value. `Set` evaluates `rhs` first,
+then prepares the selectors once from left to right. A protected association
+blocks selection after the right-hand side. The list route checks protection
+after selection. After the last selector, `Set` checks the owner again and
+uses its **current** immediate value. A symbol may have changed from a list
+to an association or vice versa. A string owner such as `Part["a", 1]` must
+name an association both times.
+
+Each selector applies to the container reached by the previous one.
+
+- A list takes one positive machine-sized integer.
+- An association takes a nonzero machine-sized integer, a string, or a unary
+  system `Key[expr]`. Positions count **values** in insertion order, starting
+  at `1` from the front or `-1` from the back. Repeated keys keep their first
+  position and last rule. A string selects its own key. `Key[expr]` selects
+  the key `expr`, even when that key is an integer.
+- A missing final key appends a rule. A position must already exist. Every
+  intermediate value must already exist as a list or association. Zero, `All`,
+  spans and lists of selectors cannot designate a write.
+
+```rum
+a = <|2 -> 20, 1 -> 10|>
+a[[1]] = 9                  (* key 2 now holds 9 *)
+a[[Key[1]]] = 8             (* key 1 now holds 8 *)
+a[[-1]] = 7                 (* key 1 now holds 7 *)
+b = {<|"k" -> {1, 2}|>}
+b[[1, "k", 1]] = 5          (* b is {<|"k" -> {5, 2}|>} *)
+b[[1, "new"]] = 6           (* append after "k" *)
+```
+
+The write retains each key and makes the touched rules immediate. It can
+replace a delayed value or enter a literal association held by a delayed rule.
+It never runs a delayed body to discover a container. Descent through a
+delayed list gives `Set::argform`. Unselected rules keep their order and
+delay, and aliases keep the original value.
+
+An ordinary assignment diagnostic leaves the owner as the callbacks left it
+and returns the evaluated right-hand side. An invalid selector or unsupported
+container gives `Set::argform`, a missing intermediate key gives `Set::kval`,
+an out-of-range position gives `Part::partw` for that container, and an atom
+before the end gives `Part::partd` for the full evaluated specification.
+A protected owner gives `Set::wrsym`. A removed owner or an association
+owner that lost its required current value gives `Set::argform`.
+
+After preparation, the first inaccessible step takes precedence on a mixed
+path. Pure list writes check all selector forms before bounds and depth.
+Messages from preparing the right-hand side or selectors remain independent.
+For example, `Key[]` can emit `Key::argx` before `Set::argform`. A throw,
+error or cancellation stops further work. Writes already completed by a
+callback survive.
+
 ## Ordering Callbacks
 
 The binary ordering callback accepted by `Sort`, the three-argument form of

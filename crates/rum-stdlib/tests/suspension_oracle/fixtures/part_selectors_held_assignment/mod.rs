@@ -1,5 +1,5 @@
 //! S7 Part selectors and held updates: queued input equals resumed input.
-//! Contract: guide assignments, Part, and held mutation; Q5 remains unspecified.
+//! See the evaluation guide for immediate Part writes and held updates.
 use super::super::descriptors::{Checks, accept};
 mod director;
 mod held;

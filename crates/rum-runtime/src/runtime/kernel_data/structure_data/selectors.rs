@@ -75,25 +75,42 @@ enum PartSelectionFailure {
 }
 
 impl Session {
-    pub(in crate::runtime) fn push_existing_part_selection_failure_messages(
+    pub(in crate::runtime) fn push_part_assignment_depth_failure(
         &mut self,
-        target: &Expr,
-        selector_exprs: &EvaluatedPartSelectors,
-    ) -> bool {
-        let selector_exprs = selector_exprs.as_slice();
-        let Some(selectors) = parse_part_selectors_for_part(selector_exprs) else {
-            return false;
-        };
-        let Some(failure) = diagnose_part_selection_failure(self, target, &selectors) else {
-            return false;
-        };
-
-        let mut args = Vec::with_capacity(selector_exprs.len() + 1);
-        args.push(target.clone());
-        args.extend_from_slice(selector_exprs);
+        target: Expr,
+        selectors: &EvaluatedPartSelectors,
+    ) -> Result<(), EvalError> {
+        use crate::runtime::kernel_data::rebuild_budget::Budget;
+        let mut budget = Budget::new(self);
+        let mut args = Vec::new();
+        budget.reserve(&mut args, selectors.len() + 1)?;
+        args.push(target);
+        for chunk in selectors.as_slice().chunks(256) {
+            budget.poll()?;
+            for selector in chunk {
+                args.push(budget.copy(selector)?);
+            }
+        }
         let original = Expr::call(system_expr("Part"), args);
-        self.push_part_selection_failure("Part", failure, &original);
-        true
+        self.push_part_selection_failure(
+            "Part",
+            PartSelectionFailure::PartD { spec: None },
+            &original,
+        );
+        Ok(())
+    }
+
+    pub(in crate::runtime) fn push_part_bounds_failure(
+        &mut self,
+        symbol: &str,
+        part: &Expr,
+        target: &Expr,
+    ) {
+        self.push_message(
+            symbol,
+            "partw",
+            format!("Part {} of {} does not exist.", part, target),
+        );
     }
 
     pub(in crate::runtime) fn eval_part(
@@ -271,11 +288,9 @@ impl Session {
         original: &Expr,
     ) {
         match failure {
-            PartSelectionFailure::PartW { part, target } => self.push_message(
-                symbol,
-                "partw",
-                format!("Part {} of {} does not exist.", part, target),
-            ),
+            PartSelectionFailure::PartW { part, target } => {
+                self.push_part_bounds_failure(symbol, &part, &target)
+            }
             PartSelectionFailure::PartD { spec } => {
                 let rendered_spec = if symbol == "Extract" {
                     spec.as_ref().unwrap_or(original)

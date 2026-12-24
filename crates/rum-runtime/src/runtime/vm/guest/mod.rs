@@ -128,7 +128,7 @@ fn stable_data_attributes_ok(s: &Session, name: &Symbol) -> bool {
         return true;
     }
     if name.identity().is_some() {
-        s.attribute_set_for_symbol(name) == crate::runtime::default_system_attribute_set(name)
+        stable_identity_attributes(s, name)
     } else {
         !s.attributes
             .get(name)
@@ -1136,6 +1136,13 @@ pub(super) fn user_arguments(args: Vec<Expr>) -> SharedArgs {
         append_argument(&mut prepared, value, true, false, false);
     }
     prepared.into()
+}
+
+// Keep identity resolution out of the common stable-data check. Inlining it
+// spills registers even for plain List and Association heads with no overrides.
+#[inline(never)]
+fn stable_identity_attributes(s: &Session, name: &Symbol) -> bool {
+    s.attribute_set_for_symbol(name) == crate::runtime::default_system_attribute_set(name)
 }
 
 #[cfg(test)]

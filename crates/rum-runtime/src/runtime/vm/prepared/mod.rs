@@ -74,8 +74,7 @@ pub(in crate::runtime) enum Visit {
 #[derive(rum_derive::FrameRootTrace)]
 enum Selection {
     AssociationCall,
-    AssociationPart,
-    PositionalPart,
+    Part(Option<crate::runtime::AssociationPartAdmission>),
 }
 
 #[derive(rum_derive::FrameRootTrace)]

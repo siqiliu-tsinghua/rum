@@ -8,8 +8,9 @@ use crate::runtime::kernel_api::{
     TypedAction, TypedFrame, slot_witness,
 };
 
+// Keep the ordinary unguarded rule check local in wide rule lists.
 #[doc(hidden)]
-#[inline]
+#[inline(always)]
 pub fn split_definition_rhs_guards(rhs: Expr) -> (Expr, Box<[Expr]>) {
     if pattern_condition(&rhs).is_none() {
         return (rhs, Box::default());

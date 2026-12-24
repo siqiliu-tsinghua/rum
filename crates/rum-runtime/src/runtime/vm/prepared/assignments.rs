@@ -64,23 +64,19 @@ impl Prepared {
             if let Some(p) = &mut profile {
                 p.attempt(s, Phase::SetTryAssociationLvalue);
             }
-            let result = selection(s, &lhs);
+            let result = selection(s, &lhs)?;
             if let Some(p) = &mut profile {
                 p.applicable(
                     self.work.len(),
                     matches!(
                         result,
-                        Some((
-                            _,
-                            _,
-                            Selection::AssociationPart | Selection::AssociationCall
-                        ))
+                        Some((_, _, Selection::Part(Some(_)) | Selection::AssociationCall))
                     ),
                 );
             }
             result
         } {
-            if !matches!(route, Selection::PositionalPart)
+            if !matches!(route, Selection::Part(None))
                 && !s.ensure_symbol_not_protected_for_write("Set", &owner)
             {
                 values.push(rhs);
@@ -239,23 +235,22 @@ impl Prepared {
             }
             Work::SetPart(owner, raw, route, rhs) => {
                 let selectors = take(values, self.base, raw.len())?;
-                // A selector is guest work: even a successful preflight
-                // cannot authorize a write after a later Protect or Remove.
-                let result = if !matches!(route, Selection::PositionalPart)
-                    && (!s.ensure_symbol_not_protected_for_write("Set", &owner)
-                        || s.removed_symbols.contains(&owner))
-                {
-                    rhs
-                } else if matches!(route, Selection::AssociationCall) {
-                    s.finish_association_set_function_lvalue(owner, &raw, selectors, rhs)?
-                } else {
-                    let selectors = EvaluatedPartSelectors::from_evaluated(selectors);
-                    if matches!(route, Selection::AssociationPart) {
-                        let direct = matches!(raw.as_ref(), [key] if matches!(call_items_with_head(key,&system_expr("Key")), Some([_])));
-                        s.finish_association_set_part_lvalue(owner, direct, selectors, rhs)?
-                    } else {
-                        s.finish_positional_part_assignment(owner, selectors, rhs)?
+                let result = match route {
+                    Selection::AssociationCall => {
+                        if !s.ensure_symbol_not_protected_for_write("Set", &owner)
+                            || s.removed_symbols.contains(&owner)
+                        {
+                            rhs
+                        } else {
+                            s.finish_association_set_function_lvalue(owner, &raw, selectors, rhs)?
+                        }
                     }
+                    Selection::Part(admission) => s.finish_part_assignment(
+                        owner,
+                        admission,
+                        EvaluatedPartSelectors::from_evaluated(selectors),
+                        rhs,
+                    )?,
                 };
                 values.push(result);
             }
@@ -331,26 +326,34 @@ impl Prepared {
 
 /// A Part can name an association by string; a positional Part requires a
 /// literal symbol. In either case capture the owner, not the current value.
-fn selection<'a>(s: &Session, lhs: &'a Expr) -> Option<(Symbol, &'a [Expr], Selection)> {
+fn selection<'a>(
+    s: &Session,
+    lhs: &'a Expr,
+) -> Result<Option<(Symbol, &'a [Expr], Selection)>, EvalError> {
     let Expr::Call { head, args } = lhs else {
-        return None;
+        return Ok(None);
     };
     if is_system_symbol_name(head, "Part") {
-        let (owner, selectors) = part_target(s, lhs)?;
-        let route = if s.association_lvalue_current(&owner).is_some() {
-            Selection::AssociationPart
-        } else {
-            expr_as_symbol(&args[0])?;
-            Selection::PositionalPart
+        let Some((owner, selectors)) = part_target(s, lhs) else {
+            return Ok(None);
         };
-        return Some((owner, selectors, route));
+        let named = expr_as_symbol(&args[0]).is_none();
+        let admission = s.admit_association_part(&owner, named, selectors)?;
+        if named && admission.is_none() {
+            return Ok(None);
+        }
+        return Ok(Some((owner, selectors, Selection::Part(admission))));
     }
-    let owner = *expr_as_symbol(head)?;
-    (!args.is_empty() && s.association_lvalue_current(&owner).is_some()).then_some((
-        owner,
-        args,
-        Selection::AssociationCall,
-    ))
+    let Some(&owner) = expr_as_symbol(head) else {
+        return Ok(None);
+    };
+    Ok(
+        (!args.is_empty() && s.association_lvalue_current(&owner)?.is_some()).then_some((
+            owner,
+            args,
+            Selection::AssociationCall,
+        )),
+    )
 }
 
 #[cfg(test)]

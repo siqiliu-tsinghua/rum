@@ -6,10 +6,16 @@ use crate::install_core;
 
 pub const REGEN_COMMAND: &str = "cargo run -p rum-stdlib --bin generate-builtin-reference";
 
-const SUMMARY_OVERRIDES: &[(&str, &str)] = &[(
-    "ByteCount",
-    "Returns a deterministic structural memory-size proxy for an expression.",
-)];
+const SUMMARY_OVERRIDES: &[(&str, &str)] = &[
+    (
+        "ByteCount",
+        "Returns a deterministic structural memory-size proxy for an expression.",
+    ),
+    (
+        "Set",
+        "Assigns an immediate value to a symbol, pattern or single Part path.",
+    ),
+];
 
 pub const LIMITS: &[(&str, &str)] = &[
     (
@@ -35,6 +41,14 @@ pub const LIMITS: &[(&str, &str)] = &[
     (
         "MemberQ",
         "supports the Wolfram Language-documented operator form MemberQ[patt][expr], equivalent to MemberQ[expr, patt].",
+    ),
+    (
+        "Part",
+        "in an immediate assignment, each List takes a positive machine-sized position. An Association takes a signed nonzero machine-sized value position, a string or a unary system `Key[expr]`. Only a missing final key can append.",
+    ),
+    (
+        "Set",
+        "`a[[selectors]] = rhs` evaluates the right-hand side first, then the selectors once from left to right. It replaces one value in the current List or Association. A failed path returns the right-hand side and emits a diagnostic. See [immediate Part assignment](../guide/evaluation.md#immediate-part-assignment).",
     ),
     (
         "Position",

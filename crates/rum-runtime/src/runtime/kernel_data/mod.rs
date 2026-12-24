@@ -3,6 +3,7 @@ mod association_lvalue;
 pub(in crate::runtime) mod control_data;
 pub(in crate::runtime) mod evaluated_part_selectors;
 mod functional_data;
+pub(in crate::runtime) mod rebuild_budget;
 pub(in crate::runtime) mod rewrite_data;
 pub(in crate::runtime) mod structure_data;
 pub(in crate::runtime) mod text_rendering;

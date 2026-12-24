@@ -5,10 +5,8 @@ mod exact_paths;
 pub(in crate::runtime) mod replace;
 mod selectors;
 
-use exact_paths::{
-    collect_exact_paths_for_position_spec, exact_part_component, normalize_structural_arg_position,
-    select_exact_part,
-};
+pub(in crate::runtime) use exact_paths::normalize_structural_arg_position;
+use exact_paths::{collect_exact_paths_for_position_spec, exact_part_component, select_exact_part};
 use replace::ReplacePartHeadsMode;
 use selectors::{
     AtomicPartSpec, PartSelector, apply_part_selectors, invalid_part_selector_for_part,

@@ -1,8 +1,7 @@
 //! A postorder cut of the prepared operand. The borrowed source keeps all
 //! allocation keys live. Only the ordinary evaluator can run or park guests.
 use super::*;
-mod budget;
-use budget::Budget;
+use crate::runtime::kernel_data::rebuild_budget::Budget;
 
 pub(in crate::runtime) fn release_wrapper(n: &Symbol) -> bool {
     n.is_system()

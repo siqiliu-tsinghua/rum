@@ -1,7 +1,23 @@
+mod association;
+mod direct_list;
+mod plan;
+mod rebuild;
 mod resume_frames;
 
 use super::super::*;
-use super::incremental_mutation::DefinitionValueRollback;
+use crate::runtime::kernel_api::{FrameRootTrace, FrameRootVisitor};
+use crate::runtime::kernel_data::rebuild_budget::Budget;
+use crate::runtime::native_stack_guard::run_with_native_stack_guard;
+
+const POLL_STRIDE: usize = 256;
+
+/// Only syntax and the admission decision survive callbacks. The original
+/// value and any proof of its shape must never authorize a subsequent store.
+#[derive(Clone, Copy, rum_derive::FrameRootTrace)]
+pub(in crate::runtime) struct AssociationPartAdmission {
+    named: bool,
+    direct_key: bool,
+}
 
 #[cfg(test)]
 use std::cell::RefCell;
@@ -50,206 +66,107 @@ impl Session {
             }
             Err(error) => return Err(error),
         };
-        self.finish_positional_part_assignment(owner, evaluated_selectors, rhs)
+        self.finish_part_assignment(owner, None, evaluated_selectors, rhs)
             .map(Some)
     }
 
-    pub(in crate::runtime) fn finish_positional_part_assignment(
+    pub(in crate::runtime) fn admit_association_part(
+        &self,
+        owner: &Symbol,
+        named: bool,
+        selectors: &[Expr],
+    ) -> Result<Option<AssociationPartAdmission>, EvalError> {
+        let direct_key = plan::single_explicit_key(selectors).is_some();
+        if !(direct_key && self.association_lvalue_has_valid_direct_proof(owner))
+            && self.association_lvalue_current(owner)?.is_none()
+        {
+            return Ok(None);
+        }
+        Ok(Some(AssociationPartAdmission { named, direct_key }))
+    }
+
+    /// Part and function-call admission both need a valid Association.
+    /// Inspect the rule syntax without cloning or canonicalizing its values.
+    pub(in crate::runtime) fn association_lvalue_current(
+        &self,
+        owner: &Symbol,
+    ) -> Result<Option<&Expr>, EvalError> {
+        let Some(value @ Expr::Call { head, args }) = self.part_owner_value(owner) else {
+            return Ok(None);
+        };
+        Ok((is_system_symbol_name(head, "Association")
+            && plan::Entry::valid(&mut Budget::new(self), args)?)
+        .then_some(value))
+    }
+
+    fn part_owner_value(&self, owner: &Symbol) -> Option<&Expr> {
+        self.definitions.get(owner)?.own_value.as_ref()
+    }
+
+    pub(in crate::runtime) fn finish_part_assignment(
         &mut self,
         owner: Symbol,
-        evaluated_selectors: EvaluatedPartSelectors,
+        admission: Option<AssociationPartAdmission>,
+        selectors: EvaluatedPartSelectors,
         rhs: Expr,
     ) -> Result<Expr, EvalError> {
-        // Selector evaluation can reassign, clear, protect, or remove the
-        // owner. Re-fetch every target fact only after the final callback.
         if !self.ensure_symbol_not_protected_for_write("Set", &owner) {
             return Ok(rhs);
         }
         if self.removed_symbols.contains(&owner) {
             self.push_positional_part_assignment_argform(format!(
-                "Part assignment owner {} has been removed",
-                owner
+                "Part assignment owner {owner} has been removed"
             ));
             return Ok(rhs);
         }
-        let Some(current) = self
-            .definitions
-            .get(&owner)
-            .and_then(|definition| definition.own_value.as_ref())
-        else {
-            self.push_positional_part_assignment_argform(format!(
-                "expected Part assignment owner {} to have a current List value",
-                owner
-            ));
+        if selectors.as_slice().is_empty() {
+            self.push_positional_part_assignment_argform(
+                "expected Part assignment to have at least one selector",
+            );
             return Ok(rhs);
-        };
-
-        if let Some(selector) = evaluated_selectors
-            .as_slice()
-            .iter()
-            .find(|selector| !is_positive_machine_integer_selector(selector))
+        }
+        let named = admission.is_some_and(|a| a.named);
+        if !named
+            && matches!(self.part_owner_value(&owner), Some(Expr::Call {head,..}) if is_system_symbol_name(head, heads::structure::LIST))
         {
-            self.push_positional_part_assignment_argform(format!(
-                "expected a positive machine-sized integer Part selector, got {selector}",
-            ));
-            return Ok(rhs);
-        }
-
-        let Some(paths) =
-            exact_position_paths_from_part_target_selector_exprs(current, &evaluated_selectors)
-        else {
-            self.push_positional_part_assignment_argform(
-                "expected an exact positive integer Part path",
-            );
-            return Ok(rhs);
-        };
-        let [path] = paths.as_slice() else {
-            let current_for_message = current.clone();
-            if !self.push_existing_part_selection_failure_messages(
-                &current_for_message,
-                &evaluated_selectors,
-            ) {
-                self.push_positional_part_assignment_argform(
-                    "the requested Part path does not exist",
-                );
+            if self.try_direct_list_selectors(&owner, selectors.as_slice(), &rhs)? {
+                return Ok(rhs);
             }
-            return Ok(rhs);
-        };
-        if path.len() != evaluated_selectors.len() {
-            self.push_positional_part_assignment_argform(
-                "expected one exact position for each Part selector",
-            );
-            return Ok(rhs);
-        }
-        if let Err(non_list) = plain_list_ancestors_at_exact_path(current, path) {
-            self.push_positional_part_assignment_argform(format!(
-                "expected a plain List at every level of the Part path, got {non_list}",
-            ));
-            return Ok(rhs);
+        } else if admission.is_some_and(|a| a.direct_key) && self.current_memory_limit.is_none() {
+            if let Some(key) = plan::single_explicit_key(selectors.as_slice()) {
+                if self.try_direct_association_rule_update(&owner, key.clone(), &rhs)? {
+                    self.installed_system_own_values.remove(&owner);
+                    return Ok(rhs);
+                }
+            }
         }
 
-        if self.try_direct_positional_part_assignment(&owner, path, &rhs)? {
-            return Ok(rhs);
-        }
-
-        // No evaluator call occurs from the structural rebuild through the
-        // store. This generic COW-safe rebuild remains the fallback whenever
-        // the direct route cannot prove an unobservable environment.
-        let Some(current) = self
-            .definitions
-            .get(&owner)
-            .and_then(|definition| definition.own_value.clone())
-        else {
-            self.push_positional_part_assignment_argform(format!(
-                "expected Part assignment owner {} to have a current List value",
-                owner
-            ));
-            return Ok(rhs);
+        // Plan and rebuild borrow the latest value. No evaluator or observer
+        // can run between this read and the single definition replacement.
+        let result: Result<_, plan::Failure> = run_with_native_stack_guard(self, |depth| {
+            let root = self.part_owner_value(&owner).ok_or(plan::Failure::Owner)?;
+            let mut budget = Budget::new(self);
+            let plan = plan::resolve(&mut budget, root, admission, selectors.as_slice(), depth)?;
+            Ok(plan.apply(&mut budget, &rhs)?)
+        })?;
+        let write = match result {
+            Ok(write) => write,
+            Err(failure) => {
+                failure.report(self, &owner, admission, &selectors)?;
+                return Ok(rhs);
+            }
         };
-        let updated = replace_exact_path(current, path, rhs.clone());
+
+        self.poll_vm_wake()?;
+        if take_positional_part_assignment_failure(&owner) {
+            return Err(EvalError::Cancelled);
+        }
         self.installed_system_own_values.remove(&owner);
         let definition = self.definitions.entry(owner).or_default();
-        definition.own_value = Some(updated);
+        definition.own_value = Some(write.value);
         definition.delayed_own_value = None;
         self.bump_evaluation_epoch_for_symbol(&owner);
         Ok(rhs)
-    }
-
-    pub(in crate::runtime) fn try_direct_positional_part_assignment(
-        &mut self,
-        target: &Symbol,
-        path: &[isize],
-        rhs: &Expr,
-    ) -> Result<bool, EvalError> {
-        if !self.direct_part_assignment_environment_is_unobservable(target) {
-            return Ok(false);
-        }
-
-        let Some(plan) = self.direct_positional_part_assignment_plan(target, path) else {
-            return Ok(false);
-        };
-
-        if self.interrupt_armed {
-            self.poll_host_interrupt_if_due()?;
-        }
-        if !self.ensure_symbol_not_protected_for_write("Set", target) {
-            return Ok(true);
-        }
-        if self.removed_symbols.contains(target)
-            || !self.direct_positional_part_assignment_plan_still_matches(target, &plan)
-            || !self.direct_positional_part_assignment_cache_entries_are_evictable(&plan)
-        {
-            return Ok(false);
-        }
-
-        self.evict_call_stability_keys(&plan.cache_keys);
-        let replacement = rhs.clone();
-        {
-            let Some(definition) = self.definitions.get_mut(target) else {
-                return Ok(false);
-            };
-            let Some(mut value_guard) = DefinitionValueRollback::take(&mut definition.own_value)
-            else {
-                return Ok(false);
-            };
-            if !direct_positional_part_assignment_value_matches_plan(value_guard.value_mut(), &plan)
-            {
-                return Ok(false);
-            }
-            let Some(slot) =
-                exact_plain_list_part_assignment_slot_mut(value_guard.value_mut(), &plan.path)
-            else {
-                return Ok(false);
-            };
-
-            let slot_guard = PartAssignmentSlotRollback::replace(slot, replacement);
-            if take_positional_part_assignment_failure(target) {
-                return Err(EvalError::Cancelled);
-            }
-            slot_guard.commit();
-            value_guard.commit();
-            definition.delayed_own_value = None;
-        }
-
-        self.installed_system_own_values.remove(target);
-        self.bump_evaluation_epoch_for_symbol(target);
-        Ok(true)
-    }
-
-    fn direct_positional_part_assignment_plan(
-        &self,
-        target: &Symbol,
-        path: &[isize],
-    ) -> Option<DirectPositionalPartAssignmentPlan> {
-        let current = self
-            .definitions
-            .get(target)
-            .and_then(|definition| definition.own_value.as_ref())?;
-        direct_positional_part_assignment_plan(current, path)
-    }
-
-    fn direct_positional_part_assignment_plan_still_matches(
-        &self,
-        target: &Symbol,
-        plan: &DirectPositionalPartAssignmentPlan,
-    ) -> bool {
-        self.definitions
-            .get(target)
-            .and_then(|definition| definition.own_value.as_ref())
-            .is_some_and(|current| {
-                direct_positional_part_assignment_value_matches_plan(current, plan)
-            })
-    }
-
-    fn direct_positional_part_assignment_cache_entries_are_evictable(
-        &self,
-        plan: &DirectPositionalPartAssignmentPlan,
-    ) -> bool {
-        plan.cache_keys.iter().all(|key| {
-            self.call_stability_cache
-                .get(key)
-                .is_none_or(|entry| CallStabilityCacheKey::new(&entry.head, &entry.args) == *key)
-        })
     }
 
     #[cfg(test)]
@@ -265,151 +182,6 @@ impl Session {
     fn push_positional_part_assignment_argform(&mut self, detail: impl Into<String>) {
         self.push_message("Set", "argform", detail);
     }
-}
-
-struct DirectPositionalPartAssignmentPlan {
-    path: Vec<usize>,
-    cache_keys: Vec<CallStabilityCacheKey>,
-}
-
-fn direct_positional_part_assignment_plan(
-    root: &Expr,
-    path: &[isize],
-) -> Option<DirectPositionalPartAssignmentPlan> {
-    if path.is_empty() {
-        return None;
-    }
-
-    let mut selected = root;
-    let mut normalized_path = Vec::with_capacity(path.len());
-    let mut cache_keys = Vec::with_capacity(path.len());
-    for &component in path {
-        let Expr::Call { head, args } = selected else {
-            return None;
-        };
-        if !is_system_symbol_name(head, heads::structure::LIST) {
-            return None;
-        }
-        let index = usize::try_from(component.checked_sub(1)?).ok()?;
-        selected = args.get(index)?;
-        normalized_path.push(index);
-        cache_keys.push(CallStabilityCacheKey::new(head, args));
-    }
-
-    Some(DirectPositionalPartAssignmentPlan {
-        path: normalized_path,
-        cache_keys,
-    })
-}
-
-// Inline the two plan checks so each caller can reuse the path and cache
-// key lengths it already holds during a positional write.
-#[inline(always)]
-fn direct_positional_part_assignment_value_matches_plan(
-    root: &Expr,
-    plan: &DirectPositionalPartAssignmentPlan,
-) -> bool {
-    if plan.path.len() != plan.cache_keys.len() || plan.path.is_empty() {
-        return false;
-    }
-
-    let mut selected = root;
-    for (&index, &cache_key) in plan.path.iter().zip(&plan.cache_keys) {
-        let Expr::Call { head, args } = selected else {
-            return false;
-        };
-        if !is_system_symbol_name(head, heads::structure::LIST)
-            || CallStabilityCacheKey::new(head, args) != cache_key
-        {
-            return false;
-        }
-        let Some(child) = args.get(index) else {
-            return false;
-        };
-        selected = child;
-    }
-
-    true
-}
-
-fn exact_plain_list_part_assignment_slot_mut<'a>(
-    root: &'a mut Expr,
-    path: &[usize],
-) -> Option<&'a mut Expr> {
-    let mut selected = root;
-    for (depth, &index) in path.iter().enumerate() {
-        let Expr::Call { head, args } = selected else {
-            return None;
-        };
-        if !is_system_symbol_name(head, heads::structure::LIST) {
-            return None;
-        }
-        let child = args.make_mut().get_mut(index)?;
-        if depth + 1 == path.len() {
-            return Some(child);
-        }
-        selected = child;
-    }
-
-    None
-}
-
-struct PartAssignmentSlotRollback<'a> {
-    slot: &'a mut Expr,
-    previous: Expr,
-    committed: bool,
-}
-
-impl<'a> PartAssignmentSlotRollback<'a> {
-    fn replace(slot: &'a mut Expr, replacement: Expr) -> Self {
-        let previous = std::mem::replace(slot, replacement);
-        Self {
-            slot,
-            previous,
-            committed: false,
-        }
-    }
-
-    fn commit(mut self) {
-        self.committed = true;
-    }
-}
-
-impl Drop for PartAssignmentSlotRollback<'_> {
-    fn drop(&mut self) {
-        if !self.committed {
-            std::mem::swap(self.slot, &mut self.previous);
-        }
-    }
-}
-
-fn is_positive_machine_integer_selector(selector: &Expr) -> bool {
-    expr_as_signed_isize(selector).is_some_and(|index| index > 0)
-}
-
-fn plain_list_ancestors_at_exact_path(expr: &Expr, path: &[isize]) -> Result<(), Expr> {
-    let mut current = expr;
-    for component in path {
-        let Expr::Call { head, args } = current else {
-            return Err(current.clone());
-        };
-        if !is_system_symbol_name(head, heads::structure::LIST) {
-            return Err(current.clone());
-        }
-
-        let Some(index) = component
-            .checked_sub(1)
-            .and_then(|index| usize::try_from(index).ok())
-        else {
-            return Err(current.clone());
-        };
-        let Some(child) = args.get(index) else {
-            return Err(current.clone());
-        };
-        current = child;
-    }
-
-    Ok(())
 }
 
 #[cfg(test)]

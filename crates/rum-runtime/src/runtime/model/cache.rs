@@ -335,30 +335,18 @@ impl AssociationLookupCache {
         Some((AssociationWriteIndex { index: entry.index }, found))
     }
 
-    /// Builds a write path's index without attaching it: the handle stays
-    /// out of the cache for the caller's mutation window. Unlike the read
-    /// side's two-lookup admission, the write path builds on first use — a
-    /// write loop amortizes the build across the writes that follow, and an
-    /// admission `pending` could not survive a mutation window anyway (the
-    /// detach must drop it alongside the entry). `None` when the bounds
-    /// `insert_index` enforces refuse an index for this length.
-    pub(in crate::runtime) fn build_write_index<'a>(
+    /// A completed build is accounted only after whole-value validation.
+    /// Interrupted or malformed input cannot contribute a partial index.
+    pub(in crate::runtime) fn probe_new_write_index(
         &mut self,
+        handle: &AssociationWriteIndex,
         args: &SharedArgs,
         key: &Expr,
-        keys: impl Iterator<Item = &'a Expr>,
-    ) -> Option<(AssociationWriteIndex, Option<usize>)> {
-        if args.len() <= ASSOCIATION_LOOKUP_INDEX_THRESHOLD
-            || args.len() > ASSOCIATION_LOOKUP_CACHE_MAX_KEYS
-        {
-            return None;
-        }
-
-        let index = AssociationKeyIndex::new(keys, args.len());
-        self.record_index_build(index.len());
-        let (found, comparisons) = index.position(args, key);
+    ) -> Option<usize> {
+        self.record_index_build(handle.index.len());
+        let (found, comparisons) = handle.index.position(args, key);
         self.record_indexed_probe(comparisons);
-        Some((AssociationWriteIndex { index }, found))
+        found
     }
 
     /// Re-attaches an index after a committed in-place mutation, recording
@@ -384,16 +372,16 @@ impl AssociationLookupCache {
                 return;
             }
             index.append_key(key);
-            self.indexed_keys = self.indexed_keys.saturating_add(1);
         }
-
+        let count = index.len();
         self.remove_stale_entries();
         while self.entries.len() >= ASSOCIATION_LOOKUP_CACHE_MAX_ASSOCIATIONS
-            || self.indexed_keys.saturating_add(index.len()) > ASSOCIATION_LOOKUP_CACHE_MAX_KEYS
+            || self.indexed_keys.saturating_add(count) > ASSOCIATION_LOOKUP_CACHE_MAX_KEYS
         {
             let evicted = self.entries.remove(0);
             self.indexed_keys = self.indexed_keys.saturating_sub(evicted.index.len());
         }
+        self.indexed_keys = self.indexed_keys.saturating_add(count);
         self.entries.push(AssociationLookupCacheEntry {
             args: args.downgrade(),
             index,
@@ -463,6 +451,29 @@ impl AssociationLookupCache {
     #[cfg(test)]
     pub(in crate::runtime) fn work(&self) -> AssociationLookupWork {
         self.work
+    }
+}
+
+impl AssociationWriteIndex {
+    /// Only a complete, validated handle may be probed or reattached. Build
+    /// on first write so a loop can amortize validation across all updates.
+    pub(in crate::runtime) fn try_build<'a, E>(
+        args: &'a SharedArgs,
+        mut key: impl FnMut(usize, &'a Expr) -> Result<Option<&'a Expr>, E>,
+    ) -> Result<Option<Self>, E> {
+        if args.len() <= ASSOCIATION_LOOKUP_INDEX_THRESHOLD
+            || args.len() > ASSOCIATION_LOOKUP_CACHE_MAX_KEYS
+        {
+            return Ok(None);
+        }
+        let mut index = AssociationKeyIndex::new(std::iter::empty(), args.len());
+        for (i, entry) in args.iter().enumerate() {
+            let Some(key) = key(i, entry)? else {
+                return Ok(None);
+            };
+            index.append_key(key);
+        }
+        Ok(Some(Self { index }))
     }
 }
 

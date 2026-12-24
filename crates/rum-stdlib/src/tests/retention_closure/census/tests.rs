@@ -631,6 +631,21 @@ fn vm_prepared_target_retention_edges_are_inventoried() {
     let source = source::vm_production();
     let mut bodies = 0;
     let mut rejected = BTreeMap::new();
+    let mut part_targets = BTreeSet::from([
+        "::admit_association_part",
+        "::finish_part_assignment",
+        "::part_assignment::plan::resolve",
+        "::part_assignment::plan::selector_key",
+        "::part_assignment::plan::Entry::visit",
+        "::part_assignment::plan::Entry::valid",
+        "::part_assignment::plan::Entry::entries",
+        "::part_assignment::plan::Plan::apply",
+        "::part_assignment::plan::Plan::replace",
+        "::part_assignment::plan::Plan::copy_sibling",
+        "::AssociationWriteIndex::try_build",
+        "::try_direct_positional_part_assignment",
+        "::try_direct_association_rule_update",
+    ]);
     for f in source.functions.values().flatten().filter(|f| {
         let path = &f.site.file;
         path.contains("/runtime/vm/prepared/")
@@ -651,16 +666,31 @@ fn vm_prepared_target_retention_edges_are_inventoried() {
             || path.ends_with("/definitions/incremental_mutation.rs")
             || f.id.ends_with("::resume_set_with_rhs")
             || f.id.ends_with("::finish_definition_assignment")
-            || f.id.ends_with("::finish_positional_part_assignment")
+            || path.ends_with("/definitions/part_assignment.rs")
+            || path.contains("/definitions/part_assignment/")
+            || path.ends_with("/kernel_data/rebuild_budget.rs")
+            || path.ends_with("/kernel_data/association_lvalue.rs")
+            || path.ends_with("/kernel_data/association_data.rs")
+            || path.contains("/kernel_data/association_data/")
+            || path.ends_with("/model/cache.rs") && f.id.contains("::cache::Association")
+            || f.id
+                .ends_with("::exact_paths::normalize_structural_arg_position")
+            || f.id.ends_with("::push_part_bounds_failure")
+            || f.id.ends_with("::push_part_assignment_depth_failure")
             || path.ends_with("/associations/mutation/vm.rs")
             || f.id.ends_with("::vm_rule_children")
     }) {
+        part_targets.retain(|suffix| !f.id.ends_with(suffix));
         bodies += 1;
         for edge in regions::definition_edges(source, f).rejected {
             *rejected.entry(edge.kind).or_insert(0) += 1;
         }
     }
     println!("C2 prepared target retention bodies={bodies} rejected={rejected:?}");
+    assert!(
+        part_targets.is_empty(),
+        "untracked Part targets {part_targets:?}"
+    );
     // 2026-12-12: P1's listener capture and child issue add seven RET002
     // sites on edited lines. In prepared_call, new and start, the cfg sites
     // also leave fifteen formerly resolved method calls rejected.
@@ -687,11 +717,14 @@ fn vm_prepared_target_retention_edges_are_inventoried() {
     // 2026-12-22: charging the stored item in incremental_append.rs adds two
     // RET002 sites, updated_args.last() and proof.update_arg(...).
     // Settled prepared returns add one body, 20 RET002 sites and one RET003.
-    assert_eq!(bodies, 77);
+    // Q5 replaces the old positional finisher and inventories the shared
+    // Part plan, association drivers, budget, index and diagnostics.
+    // One old body retired, 124 added. Net +14 RET001, +938 RET002, +14 RET003.
+    assert_eq!(bodies, 200);
     assert_eq!(
         rejected,
         // Literal updates retain the resolved operation head through dispatch.
-        BTreeMap::from([(Kind::RET001, 9), (Kind::RET002, 1076), (Kind::RET003, 60)])
+        BTreeMap::from([(Kind::RET001, 23), (Kind::RET002, 2014), (Kind::RET003, 74)])
     );
 }
 
@@ -923,7 +956,9 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
     // ReleaseHold adds finish_release, release_arity and the six VM helpers
     // stage, project, prepare, complete, resume and redirect.
     // Including their callers, the net change is +1 RET001, +79 RET002 and +3 RET003.
-    assert_eq!(bodies, 747);
+    // Q5 moves the identity comparison into stable_identity_attributes.
+    // Its RET002 site moves with it. The number of rejected edges is unchanged.
+    assert_eq!(bodies, 748);
     assert_eq!(
         rejected,
         BTreeMap::from([

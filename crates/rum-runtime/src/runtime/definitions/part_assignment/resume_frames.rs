@@ -21,7 +21,7 @@ impl TypedFrame for FinishPositionalPartSelectorEvaluationSuspensionFrame {
         let rhs = self.rhs.clone();
         let resumed = (|| {
             let evaluated_selectors = outcome?;
-            session.finish_positional_part_assignment(owner, evaluated_selectors, rhs)
+            session.finish_part_assignment(owner, None, evaluated_selectors, rhs)
         })();
         TypedAction::complete(resumed)
     }

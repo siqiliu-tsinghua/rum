@@ -581,6 +581,7 @@ impl Session {
     }
 }
 
+#[inline]
 pub(in crate::runtime) fn flat_association_rule_parts(expr: &Expr) -> Option<(&Expr, &Expr)> {
     let Expr::Call { head, args } = expr else {
         return None;
@@ -609,6 +610,7 @@ enum AssociationSetLValueTarget {
     },
     Part {
         symbol: Symbol,
+        named: bool,
         selectors: Vec<Expr>,
     },
 }
@@ -696,23 +698,6 @@ enum AssociationSetUpdate {
     Unchanged,
 }
 
-impl AssociationSetLValueTarget {
-    fn symbol(&self) -> &Symbol {
-        match self {
-            Self::FunctionCall { symbol, .. } | Self::Part { symbol, .. } => symbol,
-        }
-    }
-
-    fn is_direct_single_key_shape(&self) -> bool {
-        match self {
-            Self::FunctionCall { selectors, .. } => selectors.len() == 1,
-            Self::Part { selectors, .. } => {
-                matches!(selectors.as_slice(), [selector] if explicit_association_key_selector(selector).is_some())
-            }
-        }
-    }
-}
-
 impl Session {
     pub(in crate::runtime) fn try_set_association_lvalue(
         &mut self,
@@ -723,53 +708,49 @@ impl Session {
             return Ok(None);
         };
 
-        let direct_preflight = target.is_direct_single_key_shape()
-            && self.association_lvalue_has_valid_direct_proof(target.symbol());
-        if !direct_preflight && self.association_lvalue_current(target.symbol()).is_none() {
-            return Ok(None);
-        }
-
-        if !self.ensure_symbol_not_protected_for_write("Set", target.symbol()) {
-            return Ok(Some(rhs));
-        }
-
         let value = match target {
-            AssociationSetLValueTarget::FunctionCall { symbol, selectors } => self
-                .resume_association_set_lvalue_selector_evaluation(
+            AssociationSetLValueTarget::FunctionCall { symbol, selectors } => {
+                let direct =
+                    selectors.len() == 1 && self.association_lvalue_has_valid_direct_proof(&symbol);
+                if !direct && self.association_lvalue_current(&symbol)?.is_none() {
+                    return Ok(None);
+                }
+                if !self.ensure_symbol_not_protected_for_write("Set", &symbol) {
+                    return Ok(Some(rhs));
+                }
+                self.resume_association_set_lvalue_selector_evaluation(
                     symbol,
                     selectors,
                     rhs,
                     Vec::new(),
                     0,
-                )?,
-            AssociationSetLValueTarget::Part { symbol, selectors } => {
-                let direct_single_key = matches!(
-                    selectors.as_slice(),
-                    [selector] if explicit_association_key_selector(selector).is_some()
-                );
+                )?
+            }
+            AssociationSetLValueTarget::Part {
+                symbol,
+                named,
+                selectors,
+            } => {
+                let Some(admission) = self.admit_association_part(&symbol, named, &selectors)?
+                else {
+                    return Ok(None);
+                };
+                if !self.ensure_symbol_not_protected_for_write("Set", &symbol) {
+                    return Ok(Some(rhs));
+                }
                 let evaluated_result = self.evaluate_part_selectors_owned(selectors);
                 let witness = slot_witness(&evaluated_result);
                 let evaluated_selectors = match evaluated_result {
                     Ok(evaluated_selectors) => evaluated_selectors,
                     Err(EvalError::InputRequired { request }) => {
                         return resume_frames::suspend_association_set_part_selectors(
-                            self,
-                            symbol,
-                            direct_single_key,
-                            rhs,
-                            witness,
-                            request,
+                            self, symbol, admission, rhs, witness, request,
                         )
                         .map(Some);
                     }
                     Err(error) => return Err(error),
                 };
-                self.finish_association_set_part_lvalue(
-                    symbol,
-                    direct_single_key,
-                    evaluated_selectors,
-                    rhs,
-                )?
+                self.finish_part_assignment(symbol, Some(admission), evaluated_selectors, rhs)?
             }
         };
         Ok(Some(value))
@@ -787,6 +768,7 @@ impl Session {
             let symbol = self.normalize_symbol_target_expr(&args[0], true)?;
             return Some(AssociationSetLValueTarget::Part {
                 symbol,
+                named: expr_as_symbol(&args[0]).is_none(),
                 selectors: args[1..].to_vec(),
             });
         }
@@ -796,15 +778,6 @@ impl Session {
             symbol,
             selectors: args.to_vec(),
         })
-    }
-
-    pub(in crate::runtime) fn association_lvalue_current(&self, symbol: &Symbol) -> Option<Expr> {
-        let current = self
-            .definitions
-            .get(symbol)
-            .and_then(|definition| definition.own_value.clone())?;
-        association_entry_forms_from_expr(&current)?;
-        Some(current)
     }
 
     fn resume_association_set_lvalue_selector_evaluation(
@@ -903,57 +876,14 @@ impl Session {
             }
         }
 
-        let Some(current) = self.association_lvalue_current(&symbol) else {
+        let Some(current) = self.association_lvalue_current(&symbol)? else {
             return Ok(rhs);
         };
 
         let update = run_with_native_stack_guard(self, |depth| {
-            set_association_key_path(current, &evaluated_selectors, rhs.clone(), &depth)
+            set_association_key_path(current.clone(), &evaluated_selectors, rhs.clone(), &depth)
         })?;
 
-        match update {
-            AssociationSetUpdate::Updated(updated) => {
-                let definition = self.definitions.entry(symbol).or_default();
-                definition.own_value = Some(updated);
-                definition.delayed_own_value = None;
-                self.bump_evaluation_epoch_for_symbol(&symbol);
-            }
-            AssociationSetUpdate::MissingKey(key) => {
-                self.push_message(
-                    "Set",
-                    "kval",
-                    format!("The value for the key {key} does not exist."),
-                );
-            }
-            AssociationSetUpdate::Unchanged => {}
-        }
-
-        Ok(rhs)
-    }
-
-    pub(in crate::runtime) fn finish_association_set_part_lvalue(
-        &mut self,
-        symbol: Symbol,
-        direct_single_key: bool,
-        evaluated_selectors: EvaluatedPartSelectors,
-        rhs: Expr,
-    ) -> Result<Expr, EvalError> {
-        if direct_single_key {
-            if let [selector] = evaluated_selectors.as_slice() {
-                if let Some(key) = explicit_association_key_selector(selector) {
-                    if self.try_direct_association_rule_update(&symbol, key.clone(), &rhs)? {
-                        return Ok(rhs);
-                    }
-                }
-            }
-        }
-
-        let Some(current) = self.association_lvalue_current(&symbol) else {
-            return Ok(rhs);
-        };
-        let update = run_with_native_stack_guard(self, |depth| {
-            set_association_part_path(current, &evaluated_selectors, rhs.clone(), &depth)
-        })?;
         match update {
             AssociationSetUpdate::Updated(updated) => {
                 let definition = self.definitions.entry(symbol).or_default();
@@ -984,49 +914,6 @@ fn direct_association_lvalue_key(
     };
 
     (raw_selectors.len() == 1).then(|| selector.clone())
-}
-
-fn set_association_part_path(
-    current: Expr,
-    selectors: &EvaluatedPartSelectors,
-    rhs: Expr,
-    depth: &NativeStackDepth<'_>,
-) -> AssociationSetUpdate {
-    if let Some(keys) = association_part_key_path(selectors) {
-        return set_association_key_path(current, &keys, rhs, depth);
-    }
-
-    AssociationSetUpdate::Unchanged
-}
-
-fn association_part_key_path(selectors: &EvaluatedPartSelectors) -> Option<Vec<Expr>> {
-    selectors
-        .as_slice()
-        .iter()
-        .map(association_part_key_selector)
-        .collect()
-}
-
-fn explicit_association_key_selector(selector: &Expr) -> Option<&Expr> {
-    match selector {
-        Expr::Call { head, args } if is_system_symbol_name(head, "Key") && args.len() == 1 => {
-            Some(&args[0])
-        }
-        _ => None,
-    }
-}
-
-fn association_part_key_selector(selector: &Expr) -> Option<Expr> {
-    if matches!(selector, Expr::Atom(Atom::String(_))) {
-        return Some(selector.clone());
-    }
-
-    match selector {
-        Expr::Call { head, args } if is_system_symbol_name(head, "Key") && args.len() == 1 => {
-            Some(args[0].clone())
-        }
-        _ => None,
-    }
 }
 
 fn set_association_key_path(

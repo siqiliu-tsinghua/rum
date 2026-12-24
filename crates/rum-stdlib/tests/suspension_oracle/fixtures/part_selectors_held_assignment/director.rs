@@ -1,4 +1,4 @@
-// Historical positional association shapes are Q5 equality pairs only.
+// Cases 08 and 11 expose the stored owner. The host tests also read it after 02, 04 and 06.
 use super::equality;
 
 #[test]
@@ -92,7 +92,9 @@ fn q5_director_08() {
         r###"a=<|"k"->0|>;"###,
         r###"{a[[(InputString["i"];1)]]=System`InternalContinuationSome[5], a}"###,
         &["i"],
-        None,
+        Some(
+            r#"List[InternalContinuationSome[5], Association[Rule["k", InternalContinuationSome[5]]]]"#,
+        ),
         "List[]",
     );
 }
@@ -128,7 +130,7 @@ fn q5_director_11() {
         r###"a=<|"k"->0,"j"->1|>;"###,
         r###"{a[[(InputString["i"];2)]]=9, a}"###,
         &["i"],
-        None,
+        Some(r#"List[9, Association[Rule["k", 0], Rule["j", 9]]]"#),
         "List[]",
     );
 }

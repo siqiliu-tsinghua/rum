@@ -109,7 +109,10 @@ pub(super) fn exact_part_component(expr: &Expr, index: isize) -> Option<isize> {
     }
 }
 
-pub(super) fn normalize_structural_arg_position(position: isize, len: usize) -> Option<usize> {
+pub(in crate::runtime) fn normalize_structural_arg_position(
+    position: isize,
+    len: usize,
+) -> Option<usize> {
     if position == 0 {
         return None;
     }

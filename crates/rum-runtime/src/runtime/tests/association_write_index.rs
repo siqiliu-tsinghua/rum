@@ -261,3 +261,5 @@ fn small_association_writes_bypass_the_lookup_cache() {
         Some(Expr::small_integer(99))
     );
 }
+
+mod part_assignment;

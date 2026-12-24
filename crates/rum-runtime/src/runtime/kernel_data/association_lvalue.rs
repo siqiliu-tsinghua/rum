@@ -33,7 +33,7 @@ impl Session {
             return Ok(false);
         }
 
-        let Some(plan) = self.direct_association_rule_plan(target, &key) else {
+        let Some(plan) = self.direct_association_rule_plan(target, &key)? else {
             return Ok(false);
         };
 
@@ -44,7 +44,7 @@ impl Session {
         }
 
         if self.interrupt_armed {
-            self.poll_host_interrupt_if_due()?;
+            self.poll_vm_wake()?;
         }
         if self.symbol_is_protected(target) {
             return Ok(false);
@@ -104,7 +104,15 @@ impl Session {
                 plan.position.and_then(|index| args.get(index)),
                 &updated_rule,
             );
-            let entries = args.make_mut();
+            // Wide aliases require a polled copy on the Part fallback.
+            let entries = if args.len() > 256 {
+                let Some(entries) = args.get_mut() else {
+                    return Ok(false);
+                };
+                entries
+            } else {
+                args.make_mut()
+            };
             if plan.position.is_none() && entries.try_reserve(1).is_err() {
                 return Ok(false);
             }
@@ -156,16 +164,16 @@ impl Session {
         &mut self,
         target: &Symbol,
         key: &Expr,
-    ) -> Option<DirectAssociationRulePlan> {
-        let current = self
+    ) -> Result<Option<DirectAssociationRulePlan>, EvalError> {
+        let Some(Expr::Call { head, args }) = self
             .definitions
             .get(target)
-            .and_then(|definition| definition.own_value.as_ref())?;
-        let Expr::Call { head, args } = current else {
-            return None;
+            .and_then(|definition| definition.own_value.as_ref())
+        else {
+            return Ok(None);
         };
         if !is_system_symbol_name(head, "Association") {
-            return None;
+            return Ok(None);
         }
         let cache_key = CallStabilityCacheKey::new(head, args);
 
@@ -186,38 +194,44 @@ impl Session {
         let (write_index, position) = if args.len() <= ASSOCIATION_LOOKUP_INDEX_THRESHOLD
             || args.len() > ASSOCIATION_LOOKUP_CACHE_MAX_KEYS
         {
-            (None, direct_association_scan_position(args, key)?)
+            let mut position = None;
+            for (i, entry) in args.iter().enumerate() {
+                if i % 256 == 255 {
+                    self.poll_vm_wake()?;
+                }
+                let Some((entry_key, _)) = flat_association_rule_parts(entry) else {
+                    return Ok(None);
+                };
+                if position.is_none() && entry_key == key {
+                    position = Some(i);
+                }
+            }
+            (None, position)
         } else if let Some((write_index, position)) =
             self.association_lookup_cache.detach_write_index(args, key)
         {
             (Some(write_index), position)
         } else {
-            if !args
-                .iter()
-                .all(|entry| flat_association_rule_parts(entry).is_some())
-            {
-                return None;
-            }
-            let built = self.association_lookup_cache.build_write_index(
-                args,
-                key,
-                args.iter().map(|entry| {
-                    flat_association_rule_parts(entry)
-                        .expect("validated association rule entry")
-                        .0
-                }),
-            );
-            match built {
-                Some((write_index, position)) => (Some(write_index), position),
-                None => (None, direct_association_scan_position(args, key)?),
-            }
+            let Some(index) = AssociationWriteIndex::try_build(args, |i, entry| {
+                if i % 256 == 255 {
+                    self.poll_vm_wake()?;
+                }
+                Ok::<_, EvalError>(flat_association_rule_parts(entry).map(|(key, _)| key))
+            })?
+            else {
+                return Ok(None);
+            };
+            let position = self
+                .association_lookup_cache
+                .probe_new_write_index(&index, args, key);
+            (Some(index), position)
         };
 
-        Some(DirectAssociationRulePlan {
+        Ok(Some(DirectAssociationRulePlan {
             cache_key,
             position,
             write_index,
-        })
+        }))
     }
 
     fn direct_association_update_environment_is_unobservable(&self, target: &Symbol) -> bool {
@@ -253,34 +267,6 @@ struct DirectAssociationRulePlan {
     cache_key: CallStabilityCacheKey,
     position: Option<usize>,
     write_index: Option<AssociationWriteIndex>,
-}
-
-/// Full-list validation plus first-match position, `None` when any entry is
-/// not a two-argument `Rule`/`RuleDelayed` (the caller then declines the
-/// direct path). This is the scan the index replaces; it stays for the
-/// lengths the index does not cover.
-fn direct_association_scan_position(args: &SharedArgs, key: &Expr) -> Option<Option<usize>> {
-    let mut position = None;
-    for (index, entry) in args.iter().enumerate() {
-        let Expr::Call {
-            head: rule_head,
-            args: rule_args,
-        } = entry
-        else {
-            return None;
-        };
-        if !(is_system_symbol_name(rule_head, "Rule")
-            || is_system_symbol_name(rule_head, "RuleDelayed"))
-            || rule_args.len() != 2
-        {
-            return None;
-        }
-        if position.is_none() && rule_args[0] == *key {
-            position = Some(index);
-        }
-    }
-
-    Some(position)
 }
 
 enum AssociationRuleMutationUndo {

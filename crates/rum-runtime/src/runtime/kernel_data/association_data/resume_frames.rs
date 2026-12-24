@@ -5,7 +5,7 @@ use crate::runtime::suspension::trace::{FrameRootTrace, FrameRootVisitor};
 #[derive(rum_derive::FrameRootTrace, rum_derive::PureFrameAbandon)]
 pub(super) struct FinishAssociationSetPartSelectorEvaluationSuspensionFrame {
     pub(super) symbol: Symbol,
-    pub(super) direct_single_key: bool,
+    pub(super) admission: AssociationPartAdmission,
     pub(super) rhs: Expr,
 }
 
@@ -19,16 +19,11 @@ impl TypedFrame for FinishAssociationSetPartSelectorEvaluationSuspensionFrame {
         _token: ContinueToken<'resume, Self>,
     ) -> TypedAction<Expr> {
         let symbol = self.symbol;
-        let direct_single_key = self.direct_single_key;
+        let admission = self.admission;
         let rhs = self.rhs.clone();
         let resumed = (|| {
             let evaluated_selectors = outcome?;
-            session.finish_association_set_part_lvalue(
-                symbol,
-                direct_single_key,
-                evaluated_selectors,
-                rhs,
-            )
+            session.finish_part_assignment(symbol, Some(admission), evaluated_selectors, rhs)
         })();
         TypedAction::complete(resumed)
     }
@@ -128,7 +123,7 @@ where
 pub(super) fn suspend_association_set_part_selectors(
     session: &mut Session,
     symbol: Symbol,
-    direct_single_key: bool,
+    admission: AssociationPartAdmission,
     rhs: Expr,
     witness: crate::runtime::kernel_api::SlotWitness<EvaluatedPartSelectors>,
     request: RuntimeInputRequest,
@@ -138,7 +133,7 @@ pub(super) fn suspend_association_set_part_selectors(
         request,
         FinishAssociationSetPartSelectorEvaluationSuspensionFrame {
             symbol,
-            direct_single_key,
+            admission,
             rhs,
         },
     )

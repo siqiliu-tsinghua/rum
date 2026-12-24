@@ -67,6 +67,8 @@ pub(in crate::runtime::vm::machine) fn reply(
     }
 }
 
+// Keep the predicate cursor temporaries out of the tracked VM turn frame.
+#[inline(never)]
 pub(in crate::runtime::vm::machine) fn feedback(
     state: &mut Option<Box<State>>,
     depth: usize,
