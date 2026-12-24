@@ -71,3 +71,50 @@ fn check_contest_capacity(width: usize, indexed: bool) {
             .unwrap();
     }
 }
+
+#[test]
+fn association_keys_ordinals_and_spans_charge_one_logical_claim_per_value() {
+    let mut s = Session::new();
+    let rules = (1..=16)
+        .map(|i| format!("{i}->{i}"))
+        .collect::<Vec<_>>()
+        .join(",");
+    let Expr::Call { args, .. } = s
+        .lower_text(&format!(
+            "ReplacePart[<|{rules}|>,{{Span[All]:>(a/;True),System`Key[1]:>(b/;True)}}]"
+        ))
+        .unwrap()
+    else {
+        panic!("expected ReplacePart call")
+    };
+    let mut step = Part::start(&mut s, &args).unwrap();
+    loop {
+        let Step::Continue(mut part) = step else {
+            panic!("expected exact planning")
+        };
+        if let Phase::Select(_, _, Some(claims)) = &part.phase {
+            let (slots, claimed) = claims.as_ref();
+            assert_eq!(slots.len(), 17);
+            assert_eq!(claimed.len(), 16);
+            assert_eq!(slots[0], slots[16]);
+            assert_eq!(part.targets[16].path, [1]);
+            assert_eq!(part.targets[15].path, [16]);
+
+            let bytes = capacity(&part);
+            let path = &mut part.targets[16].path;
+            let before = path.capacity();
+            path.reserve_exact(20);
+            let extra = path.capacity() - before;
+            assert!(extra > 0);
+            assert_eq!(
+                capacity(&part) - bytes,
+                extra * size_of::<isize>(),
+                "pending path capacity"
+            );
+            break;
+        }
+        step = part
+            .advance(&mut s, None, &mut SymbolExprMap::default())
+            .unwrap();
+    }
+}

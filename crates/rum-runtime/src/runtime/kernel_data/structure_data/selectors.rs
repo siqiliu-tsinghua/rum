@@ -14,7 +14,7 @@ pub(super) use parse::{
     invalid_part_selector_for_part, parse_part_selectors, parse_part_selectors_for_part,
 };
 pub(in crate::runtime) use spans::held_span;
-pub(super) use spans::select_positioned_parts_for_span;
+pub(super) use spans::{select_positioned_parts_for_span, span_bounds};
 
 use apply::{collect_missing_key_selections, selector_mixes_key_and_non_key};
 use diagnostics::{

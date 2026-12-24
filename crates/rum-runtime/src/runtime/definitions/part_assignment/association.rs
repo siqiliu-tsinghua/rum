@@ -131,3 +131,50 @@ impl std::hash::Hash for IndexKey<'_> {
         }
     }
 }
+
+// Most evaluated owners are already flat and distinct. Check this without
+// collecting the entries or cloning the keys. A duplicate or bundle still
+// goes through the normal write-view canonicalizer below.
+fn flat_distinct(budget: &mut Budget<'_>, args: &[Expr]) -> Result<bool, EvalError> {
+    let mut keys = budget.key_set(args.len())?;
+    for (i, rule) in args.iter().enumerate() {
+        if i % POLL_STRIDE == POLL_STRIDE - 1 {
+            budget.poll()?;
+        }
+        let Some((key, _)) = flat_association_rule_parts(rule) else {
+            return Ok(false);
+        };
+        if !keys.insert(IndexKey(key)) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// The same write view for structural replacements. Reuse flat input storage
+/// when possible, including all untouched RuleDelayed expressions.
+pub(in crate::runtime) fn canonical_association_rules(
+    budget: &mut Budget<'_>,
+    args: &SharedArgs,
+) -> Result<Option<SharedArgs>, EvalError> {
+    if args.len() > ASSOCIATION_INDEX_THRESHOLD && flat_distinct(budget, args)? {
+        return Ok(Some(args.clone()));
+    }
+    let Some(entries) = Entry::entries(budget, args)? else {
+        return Ok(None);
+    };
+    if entries.len() == args.len()
+        && entries
+            .iter()
+            .zip(args.iter())
+            .all(|(entry, item)| std::ptr::eq(entry.rule, item))
+    {
+        return Ok(Some(args.clone()));
+    }
+
+    let mut rules = budget.arguments(entries.len())?;
+    for entry in entries {
+        rules.push(budget.copy(entry.rule)?);
+    }
+    Ok(Some(SharedArgs::new(rules)))
+}

@@ -156,6 +156,14 @@ pub(in crate::runtime) fn held_span(
     else {
         return Err(());
     };
+    span_bounds(spec, len)
+}
+
+/// A parsed span can be walked without copying any of the selected values.
+pub(in crate::runtime::kernel_data::structure_data) fn span_bounds(
+    spec: PartSpanSpec,
+    len: usize,
+) -> Result<Option<(usize, isize, usize)>, ()> {
     let step = spec.step;
     if step == 0 {
         return Err(());

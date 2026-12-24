@@ -2,14 +2,14 @@ mod resume_frames;
 use resume_frames::*;
 
 use super::guarded_plan::{
-    activate_guarded_replace_part_pattern_target, append_guarded_replace_part_exact_targets,
-    append_guarded_replace_part_pattern_candidates, build_guarded_replace_plan_from_targets,
-    claim_path, deduplicate_pending_targets, path_claimed, prepare_guarded_selection,
+    activate_guarded_replace_part_pattern_target, append_replace_part_targets, claim_path,
+    deduplicate_pending_targets, path_claimed, prepare_guarded_selection,
 };
 use super::plan::{
     replace_part_pattern_includes_heads, replace_part_position_expr,
     wrap_replace_part_pattern_position,
 };
+use super::positions::Positions;
 use super::*;
 use crate::runtime::kernel_api::{FrameRootTrace, FrameRootVisitor};
 
@@ -69,13 +69,14 @@ impl Session {
 
             match position_spec {
                 ReplacePartPositionSpec::Exact(selectors) => {
-                    append_guarded_replace_part_exact_targets(
+                    append_replace_part_targets(
+                        self,
                         &expr,
-                        &selectors,
-                        rule.heads,
+                        Positions::Exact(&selectors, rule.heads),
                         rule_index,
+                        GuardedReplacePartTargetState::PendingGuard,
                         &mut targets,
-                    );
+                    )?;
                     position_spec_index += 1;
                 }
                 ReplacePartPositionSpec::Pattern(pattern_expr) => {
@@ -121,12 +122,14 @@ impl Session {
         let pattern = wrap_replace_part_pattern_position(resolved_pattern);
         let heads = rules[rule_index].heads;
         let include_heads = replace_part_pattern_includes_heads(&pattern, heads);
-        let range = append_guarded_replace_part_pattern_candidates(
+        let range = append_replace_part_targets(
+            self,
             &expr,
-            include_heads,
+            Positions::Pattern { include_heads },
             rule_index,
+            GuardedReplacePartTargetState::PatternCandidate,
             &mut targets,
-        );
+        )?;
 
         self.match_guarded_replace_part_pattern_targets_owned(
             expr,
@@ -237,8 +240,7 @@ impl Session {
             }
 
             if remaining == 0 {
-                let plan = build_guarded_replace_plan_from_targets(targets, &rules);
-                return self.apply_replace_plan_owned(expr, plan);
+                return self.apply_guarded_replace_part_targets(expr, targets, &rules);
             }
 
             let index = remaining - 1;
@@ -322,13 +324,14 @@ impl Session {
             match position_spec {
                 ReplacePartPositionSpec::Exact(selectors) => {
                     let mut appended = Vec::new();
-                    append_guarded_replace_part_exact_targets(
+                    append_replace_part_targets(
+                        self,
                         &state.expr,
-                        &selectors,
-                        rule.heads,
+                        Positions::Exact(&selectors, rule.heads),
                         state.rule_index,
+                        GuardedReplacePartTargetState::PendingGuard,
                         &mut appended,
-                    );
+                    )?;
                     state.targets.append_exact_targets(appended);
                     state.position_spec_index += 1;
                 }
@@ -358,12 +361,14 @@ impl Session {
         let heads = state.rules.as_slice()[state.rule_index].heads;
         let include_heads = replace_part_pattern_includes_heads(&pattern, heads);
         let mut appended = Vec::new();
-        append_guarded_replace_part_pattern_candidates(
+        append_replace_part_targets(
+            self,
             &state.expr,
-            include_heads,
+            Positions::Pattern { include_heads },
             state.rule_index,
+            GuardedReplacePartTargetState::PatternCandidate,
             &mut appended,
-        );
+        )?;
         let range = state.targets.append_pattern_candidates(appended);
         self.match_guarded_replace_part_pattern_targets_suspended(
             SuspendedGuardedReplacePartPatternMatch {

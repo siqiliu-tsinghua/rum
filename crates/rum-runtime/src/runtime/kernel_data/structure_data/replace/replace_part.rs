@@ -3,11 +3,10 @@ use resume_frames::*;
 
 use super::parsing::{parse_replace_part_heads_option, parse_replace_part_rules};
 use super::plan::{
-    build_replace_plan_from_targets, collect_replace_part_candidate_paths,
-    merge_replace_part_rule_into_plan, replace_part_pattern_includes_heads,
-    replace_part_position_expr, replace_part_rule_is_merge_safe,
-    wrap_replace_part_pattern_position,
+    build_replace_plan_from_targets, replace_part_pattern_includes_heads,
+    replace_part_position_expr, wrap_replace_part_pattern_position,
 };
+use super::positions::{Positions, Walker};
 use super::*;
 use crate::runtime::kernel_api::{FrameRootTrace, FrameRootVisitor};
 
@@ -107,8 +106,6 @@ impl Session {
         mut rule_index: usize,
         mut pending_targets: Option<Vec<ReplacePartTarget>>,
     ) -> Result<Expr, EvalError> {
-        let mut merged_plan = ReplacePlanNode::default();
-
         loop {
             if let Some(targets) = pending_targets.take() {
                 if !targets.is_empty() {
@@ -119,24 +116,10 @@ impl Session {
                 continue;
             }
 
+            expr = self.apply_exact_replace_part_batch(expr, &rules, &mut rule_index)?;
             let Some(rule) = rules.get(rule_index) else {
-                return if merged_plan.action.is_none() && merged_plan.children.is_empty() {
-                    Ok(expr)
-                } else {
-                    self.apply_replace_plan_owned(expr, merged_plan)
-                };
+                return Ok(expr);
             };
-
-            if replace_part_rule_is_merge_safe(rule) {
-                merge_replace_part_rule_into_plan(&expr, &mut merged_plan, rule);
-                rule_index += 1;
-                continue;
-            }
-
-            if merged_plan.action.is_some() || !merged_plan.children.is_empty() {
-                expr = self.apply_replace_plan_owned(expr, merged_plan)?;
-                merged_plan = ReplacePlanNode::default();
-            }
 
             let targets_result = self.resolve_rule_targets_owned(expr.clone(), rule.clone());
             match targets_result {
@@ -160,66 +143,41 @@ impl Session {
         expr: Expr,
         rule: ReplacePartRule,
     ) -> Result<Vec<ReplacePartTarget>, EvalError> {
-        self.collect_rule_targets_owned(
-            expr,
-            rule.position_specs,
-            rule.rhs,
-            rule.delayed,
-            rule.heads,
-            Vec::new(),
-            0,
-        )
-    }
-
-    fn collect_rule_targets_owned(
-        &mut self,
-        expr: Expr,
-        position_specs: Vec<ReplacePartPositionSpec>,
-        rhs: Expr,
-        delayed: bool,
-        heads: ReplacePartHeadsMode,
-        mut collected: Vec<ReplacePartTarget>,
-        index: usize,
-    ) -> Result<Vec<ReplacePartTarget>, EvalError> {
-        let Some(position_spec) = position_specs.get(index).cloned() else {
-            return Ok(collected);
-        };
-
-        let targets_result = self.collect_position_spec_targets_owned(
-            expr.clone(),
-            position_spec,
-            rhs.clone(),
+        let ReplacePartRule {
+            position_specs,
+            rhs,
             delayed,
             heads,
-        );
-        match targets_result {
-            Ok(mut targets) => {
-                collected.append(&mut targets);
-                self.collect_rule_targets_owned(
-                    expr,
-                    position_specs,
-                    rhs,
-                    delayed,
-                    heads,
-                    collected,
-                    index + 1,
-                )
+            ..
+        } = rule;
+        let mut collected = Vec::new();
+        for (index, spec) in position_specs.iter().enumerate() {
+            let targets_result = self.collect_position_spec_targets_owned(
+                expr.clone(),
+                spec.clone(),
+                rhs.clone(),
+                delayed,
+                heads,
+            );
+            match targets_result {
+                Ok(mut targets) => collected.append(&mut targets),
+                Err(EvalError::InputRequired { request }) => {
+                    let state = SuspendedReplacePartRuleTargets {
+                        expr,
+                        position_specs: FrozenReplaceSequence::freeze(position_specs),
+                        rhs,
+                        delayed,
+                        heads,
+                        collected: PersistentReplacePartTargets::freeze(collected),
+                        index,
+                    };
+                    crate::resume_or_suspend!(insert self, CollectRuleTargetsOwnedSuspensionFrame { state });
+                    return Err(EvalError::InputRequired { request });
+                }
+                Err(error) => return Err(error),
             }
-            Err(EvalError::InputRequired { request }) => {
-                let state = SuspendedReplacePartRuleTargets {
-                    expr,
-                    position_specs: FrozenReplaceSequence::freeze(position_specs),
-                    rhs,
-                    delayed,
-                    heads,
-                    collected: PersistentReplacePartTargets::freeze(collected),
-                    index,
-                };
-                crate::resume_or_suspend!(insert self, CollectRuleTargetsOwnedSuspensionFrame { state });
-                Err(EvalError::InputRequired { request })
-            }
-            Err(error) => Err(error),
         }
+        Ok(collected)
     }
 
     fn collect_position_spec_targets_owned(
@@ -231,16 +189,18 @@ impl Session {
         heads: ReplacePartHeadsMode,
     ) -> Result<Vec<ReplacePartTarget>, EvalError> {
         match position_spec {
-            ReplacePartPositionSpec::Exact(selectors) => Ok(collect_exact_paths_for_position_spec(
-                &expr, &selectors, heads,
-            )
-            .into_iter()
-            .map(|path| ReplacePartTarget {
-                path,
-                rhs: rhs.clone(),
-                delayed,
-            })
-            .collect()),
+            ReplacePartPositionSpec::Exact(selectors) => {
+                let mut targets = Vec::new();
+                Walker::new(self).exact_targets(
+                    &expr,
+                    None,
+                    Positions::Exact(&selectors, heads),
+                    &rhs,
+                    delayed,
+                    &mut targets,
+                )?;
+                Ok(targets)
+            }
             ReplacePartPositionSpec::Pattern(pattern_expr) => {
                 self.collect_pattern_position_targets_owned(expr, pattern_expr, rhs, delayed, heads)
             }
@@ -272,59 +232,6 @@ impl Session {
         }
     }
 
-    fn collect_pattern_position_targets_from_candidates_owned(
-        &mut self,
-        pattern: Expr,
-        candidates: Vec<Vec<isize>>,
-        rhs: Expr,
-        delayed: bool,
-        mut collected: Vec<ReplacePartTarget>,
-        index: usize,
-    ) -> Result<Vec<ReplacePartTarget>, EvalError> {
-        let Some(path) = candidates.get(index).cloned() else {
-            return Ok(collected);
-        };
-
-        let position = replace_part_position_expr(&path);
-        let match_result =
-            self.match_expr_owned(pattern.clone(), position, SymbolExprMap::default());
-        match match_result {
-            Ok(outcome) => {
-                if outcome.matched {
-                    collected.push(ReplacePartTarget {
-                        path,
-                        rhs: substitute_rule_bindings(&rhs, &outcome.bindings),
-                        delayed,
-                    });
-                }
-                self.collect_pattern_position_targets_from_candidates_owned(
-                    pattern,
-                    candidates,
-                    rhs,
-                    delayed,
-                    collected,
-                    index + 1,
-                )
-            }
-            Err(EvalError::InputRequired { request }) => {
-                let state = SuspendedReplacePartPatternCandidates {
-                    pattern,
-                    candidates: FrozenReplaceSequence::freeze(candidates),
-                    rhs,
-                    delayed,
-                    collected: PersistentReplacePartTargets::freeze(collected),
-                    index,
-                };
-                crate::resume_or_suspend!(insert self, CollectPatternPositionTargetsFromCandidatesOwnedSuspensionFrame {
-                    state,
-                    path: std::sync::Arc::from(path),
-                });
-                Err(EvalError::InputRequired { request })
-            }
-            Err(error) => Err(error),
-        }
-    }
-
     fn finish_replace_part_pattern_resolution(
         &mut self,
         expr: Expr,
@@ -335,15 +242,49 @@ impl Session {
     ) -> Result<Vec<ReplacePartTarget>, EvalError> {
         let pattern = wrap_replace_part_pattern_position(resolved_pattern);
         let include_heads = replace_part_pattern_includes_heads(&pattern, heads);
-        let candidates = collect_replace_part_candidate_paths(&expr, include_heads);
-        self.collect_pattern_position_targets_from_candidates_owned(
-            pattern,
-            candidates,
-            rhs,
-            delayed,
-            Vec::new(),
-            0,
-        )
+        let mut candidates = Vec::new();
+        Walker::new(self).collect(
+            &expr,
+            None,
+            Positions::Pattern { include_heads },
+            &mut candidates,
+            |_, path| Ok(path),
+        )?;
+        let mut collected = Vec::new();
+        for index in 0..candidates.len() {
+            let path = std::mem::take(&mut candidates[index]);
+            let position = replace_part_position_expr(&path);
+            let match_result =
+                self.match_expr_owned(pattern.clone(), position, SymbolExprMap::default());
+            match match_result {
+                Ok(outcome) => {
+                    if outcome.matched {
+                        collected.push(ReplacePartTarget {
+                            path,
+                            rhs: substitute_rule_bindings(&rhs, &outcome.bindings),
+                            delayed,
+                        });
+                    }
+                }
+                Err(EvalError::InputRequired { request }) => {
+                    let state = SuspendedReplacePartPatternCandidates {
+                        pattern,
+                        candidates: FrozenReplaceSequence::freeze(candidates),
+                        rhs,
+                        delayed,
+                        collected: PersistentReplacePartTargets::freeze(collected),
+                        index,
+                    };
+                    crate::resume_or_suspend!(insert self, CollectPatternPositionTargetsFromCandidatesOwnedSuspensionFrame {
+                        state,
+                        path: std::sync::Arc::from(path),
+                    });
+                    return Err(EvalError::InputRequired { request });
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(collected)
     }
 
     fn resume_suspended_replace_part_rules(
@@ -356,24 +297,15 @@ impl Session {
                 .apply_replace_plan_owned(state.expr, build_replace_plan_from_targets(targets))?;
         }
         state.rule_index += 1;
-        let mut merged_plan = ReplacePlanNode::default();
         loop {
+            state.expr = self.apply_exact_replace_part_batch(
+                state.expr,
+                state.rules.as_slice(),
+                &mut state.rule_index,
+            )?;
             let Some(rule) = state.rules.as_slice().get(state.rule_index) else {
-                return if merged_plan.action.is_none() && merged_plan.children.is_empty() {
-                    Ok(state.expr)
-                } else {
-                    self.apply_replace_plan_owned(state.expr, merged_plan)
-                };
+                return Ok(state.expr);
             };
-            if replace_part_rule_is_merge_safe(rule) {
-                merge_replace_part_rule_into_plan(&state.expr, &mut merged_plan, rule);
-                state.rule_index += 1;
-                continue;
-            }
-            if merged_plan.action.is_some() || !merged_plan.children.is_empty() {
-                state.expr = self.apply_replace_plan_owned(state.expr, merged_plan)?;
-            }
-
             let targets_result = self.resolve_rule_targets_owned(state.expr.clone(), rule.clone());
             match targets_result {
                 Ok(targets) => {
@@ -384,7 +316,6 @@ impl Session {
                         )?;
                     }
                     state.rule_index += 1;
-                    merged_plan = ReplacePlanNode::default();
                 }
                 Err(EvalError::InputRequired { request }) => {
                     crate::resume_or_suspend!(insert self, ResumeSuspendedReplacePartRulesSuspensionFrame { state });

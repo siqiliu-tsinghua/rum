@@ -655,6 +655,10 @@ fn vm_prepared_target_retention_edges_are_inventoried() {
         "::part_assignment::held::HeldPart::store",
         "::part_assignment::held::HeldPart::evaluated_target",
         "::held_span",
+        "::span_bounds",
+        "::part_assignment::association::canonical_association_rules",
+        "::part_assignment::association::flat_distinct",
+        "::rebuild_budget::Budget::key_set",
         "::AssociationWriteIndex::try_build",
         "::try_direct_positional_part_assignment",
         "::try_direct_association_rule_update",
@@ -685,6 +689,7 @@ fn vm_prepared_target_retention_edges_are_inventoried() {
             || path.contains("/kernel_data/structure_data/selectors/")
                 && [
                     "::held_span",
+                    "::span_bounds",
                     "::parse_scalar_part_selector",
                     "::parse_atomic_part_spec",
                     "::parse_key_part_selector",
@@ -758,11 +763,14 @@ fn vm_prepared_target_retention_edges_are_inventoried() {
     // +8 RET001, +752 RET002 and +21 RET003.
     // Reconstructing the evaluated Part for append/prepend refusals adds
     // HeldPart::evaluated_target and seven RET002 sites.
-    assert_eq!(bodies, 289);
+    // The Part and budget modules gained three ReplacePart helpers.
+    // Follow held_span into span_bounds to retain all its checks.
+    // Net +4 bodies, +52 RET002.
+    assert_eq!(bodies, 293);
     assert_eq!(
         rejected,
         // Literal updates retain the resolved operation head through dispatch.
-        BTreeMap::from([(Kind::RET001, 31), (Kind::RET002, 2773), (Kind::RET003, 95)])
+        BTreeMap::from([(Kind::RET001, 31), (Kind::RET002, 2825), (Kind::RET003, 95)])
     );
 }
 
@@ -1162,12 +1170,14 @@ fn vm_reconstruction_and_comparison_retention_edges_are_inventoried() {
     // Selection cursors and binding positions add 17 bodies, 2 RET001, 191 RET002 and 9 RET003.
     // Building the optional pattern list in one pass adds two RET002 and removes one RET003.
     // Matching the borrowed name bytes in vm_cursors::start adds one RET002 for as_bytes.
+    // Shared ReplacePart planning removes 21 RET002 sites in Part::advance
+    // and adds six (four uses of ?, Positions::Exact and Result::map).
     assert_eq!(bodies, 285);
     assert_eq!(
         rejected,
         BTreeMap::from([
             (Kind::RET001, 48),
-            (Kind::RET002, 3700),
+            (Kind::RET002, 3685),
             (Kind::RET003, 101)
         ])
     );

@@ -3,6 +3,7 @@
 use super::guarded_plan::*;
 use super::parsing::*;
 use super::plan::*;
+use super::positions::Positions;
 use super::*;
 
 #[derive(rum_derive::FrameRootTrace)]
@@ -90,18 +91,8 @@ impl Part {
         match std::mem::replace(&mut self.phase, Phase::Scan) {
             Phase::Scan => {
                 if !self.guarded && self.spec == 0 {
-                    let mut plan = ReplacePlanNode::default();
-                    while let Some(rule) = self
-                        .rules
-                        .get(self.rule)
-                        .filter(|r| replace_part_rule_is_merge_safe(r))
-                    {
-                        merge_replace_part_rule_into_plan(&self.tree, &mut plan, rule);
-                        self.rule += 1;
-                    }
-                    if plan.action.is_some() || !plan.children.is_empty() {
-                        self.tree = s.apply_replace_plan_owned(self.tree, plan)?;
-                    }
+                    self.tree =
+                        s.apply_exact_replace_part_batch(self.tree, &self.rules, &mut self.rule)?;
                 }
                 let Some(rule) = self.rules.get(self.rule) else {
                     if !self.guarded {
@@ -114,37 +105,29 @@ impl Part {
                 match rule.position_specs.get(self.spec) {
                     None => {
                         if !self.guarded {
-                            let plan = build_guarded_replace_plan_from_targets(
+                            self.tree = s.apply_guarded_replace_part_targets(
+                                self.tree,
                                 std::mem::take(&mut self.targets),
                                 &self.rules,
-                            );
-                            self.tree = s.apply_replace_plan_owned(self.tree, plan)?;
+                            )?;
                         }
                         self.rule += 1;
                         self.spec = 0;
                     }
                     Some(ReplacePartPositionSpec::Exact(selectors)) => {
-                        if self.guarded {
-                            append_guarded_replace_part_exact_targets(
-                                &self.tree,
-                                selectors,
-                                rule.heads,
-                                self.rule,
-                                &mut self.targets,
-                            );
+                        let state = if self.guarded {
+                            GuardedReplacePartTargetState::PendingGuard
                         } else {
-                            for path in collect_exact_paths_for_position_spec(
-                                &self.tree, selectors, rule.heads,
-                            ) {
-                                self.targets.push(GuardedReplacePartTarget {
-                                    path,
-                                    rule_index: self.rule,
-                                    bindings: SymbolExprMap::default(),
-                                    option_scope: None,
-                                    state: GuardedReplacePartTargetState::Accepted,
-                                });
-                            }
-                        }
+                            GuardedReplacePartTargetState::Accepted
+                        };
+                        append_replace_part_targets(
+                            s,
+                            &self.tree,
+                            Positions::Exact(selectors, rule.heads),
+                            self.rule,
+                            state,
+                            &mut self.targets,
+                        )?;
                         self.spec += 1;
                     }
                     Some(ReplacePartPositionSpec::Pattern(raw)) => {
@@ -158,28 +141,16 @@ impl Part {
                 let pattern = wrap_replace_part_pattern_position(answer.ok_or_else(missing)?);
                 let heads =
                     replace_part_pattern_includes_heads(&pattern, self.rules[self.rule].heads);
-                let range = if self.guarded {
-                    append_guarded_replace_part_pattern_candidates(
-                        &self.tree,
-                        heads,
-                        self.rule,
-                        &mut self.targets,
-                    )
-                } else {
-                    let start = self.targets.len();
-                    self.targets.extend(
-                        collect_replace_part_candidate_paths(&self.tree, heads)
-                            .into_iter()
-                            .map(|path| GuardedReplacePartTarget {
-                                path,
-                                bindings: SymbolExprMap::default(),
-                                rule_index: self.rule,
-                                option_scope: None,
-                                state: GuardedReplacePartTargetState::PatternCandidate,
-                            }),
-                    );
-                    start..self.targets.len()
-                };
+                let range = append_replace_part_targets(
+                    s,
+                    &self.tree,
+                    Positions::Pattern {
+                        include_heads: heads,
+                    },
+                    self.rule,
+                    GuardedReplacePartTargetState::PatternCandidate,
+                    &mut self.targets,
+                )?;
                 self.phase = Phase::Candidate(pattern, range.start, range.end);
             }
             Phase::Candidate(pattern, i, end) => {
@@ -212,8 +183,9 @@ impl Part {
                 self.phase = Phase::Candidate(pattern, i + 1, end);
             }
             Phase::Select(0, _, _) => {
-                let plan = build_guarded_replace_plan_from_targets(self.targets, &self.rules);
-                return s.apply_replace_plan_owned(self.tree, plan).map(Step::Done);
+                return s
+                    .apply_guarded_replace_part_targets(self.tree, self.targets, &self.rules)
+                    .map(Step::Done);
             }
             Phase::Select(remaining, guard, mut claims) => {
                 let i = remaining - 1;

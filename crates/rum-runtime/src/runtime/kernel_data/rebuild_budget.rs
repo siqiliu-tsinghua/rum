@@ -10,6 +10,8 @@ pub(in crate::runtime) struct Budget<'a> {
     elements: usize,
 }
 
+type KeySet<K> = std::collections::HashSet<K, std::hash::BuildHasherDefault<ExprCacheHasher>>;
+
 const ARC_HEADER: usize = 2 * size_of::<usize>();
 
 impl<'a> Budget<'a> {
@@ -70,6 +72,17 @@ impl<'a> Budget<'a> {
         }
         v.push(item);
         Ok(())
+    }
+
+    pub(in crate::runtime) fn key_set<K: Eq + std::hash::Hash>(
+        &mut self,
+        count: usize,
+    ) -> Result<KeySet<K>, EvalError> {
+        let mut keys = std::collections::HashSet::default();
+        self.charge(count.saturating_mul(size_of::<K>()))?;
+        keys.try_reserve(count).map_err(|_| self.exhausted())?;
+        self.charge((keys.capacity() - count).saturating_mul(size_of::<K>()))?;
+        Ok(keys)
     }
 
     pub(in crate::runtime) fn entry<K: Eq + std::hash::Hash>(

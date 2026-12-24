@@ -214,3 +214,5 @@ fn take_positional_part_assignment_failure(target: &Symbol) -> bool {
 fn take_positional_part_assignment_failure(_target: &Symbol) -> bool {
     false
 }
+
+pub(in crate::runtime) use association::canonical_association_rules;

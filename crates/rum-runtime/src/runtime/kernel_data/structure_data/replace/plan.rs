@@ -1,3 +1,4 @@
+use super::positions::{Positions, Walker};
 use super::*;
 
 impl ContinuationValue for Vec<ReplacePartTarget> {
@@ -70,137 +71,106 @@ pub(super) fn build_replace_plan_from_targets(targets: Vec<ReplacePartTarget>) -
     root
 }
 
-pub(super) fn replace_part_rule_is_merge_safe(rule: &ReplacePartRule) -> bool {
-    // Pattern matching can run user code in rule-major candidate order, while
-    // Key selectors can observe keys changed by an earlier rule.
+fn replace_part_rule_is_merge_safe(rule: &ReplacePartRule) -> bool {
+    // Pattern matching can run user code. Finish a head edit before looking
+    // up later selectors, since the call can become or cease to be an Association.
     rule.position_specs.iter().all(|spec| match spec {
-        ReplacePartPositionSpec::Exact(selectors) => selectors
-            .iter()
-            .all(|selector| matches!(selector, PartSelector::Single(_))),
+        ReplacePartPositionSpec::Exact(selectors) => {
+            !matches!(
+                selectors.last(),
+                Some(PartSelector::Single(AtomicPartSpec::Index(0)))
+            ) && selectors
+                .iter()
+                .all(|selector| matches!(selector, PartSelector::Single(_)))
+        }
         ReplacePartPositionSpec::Pattern(_) => false,
     })
 }
 
-pub(super) fn merge_replace_part_rule_into_plan(
-    expr: &Expr,
-    plan: &mut ReplacePlanNode,
-    rule: &ReplacePartRule,
-) {
-    let mut targets = Vec::new();
-    for spec in &rule.position_specs {
-        let ReplacePartPositionSpec::Exact(selectors) = spec else {
-            unreachable!("only merge-safe ReplacePart rules reach the combined planner");
-        };
-        let mut paths = Vec::new();
-        collect_planned_exact_paths(
-            expr,
-            Some(plan),
-            selectors,
-            rule.heads,
-            &mut Vec::new(),
-            &mut paths,
-        );
-        targets.extend(paths.into_iter().map(|path| ReplacePartTarget {
-            path,
-            rhs: rule.rhs.clone(),
-            delayed: rule.delayed,
-        }));
-    }
-
-    merge_replace_plans(plan, build_replace_plan_from_targets(targets));
-}
-
-fn merge_replace_plans(plan: &mut ReplacePlanNode, incoming: ReplacePlanNode) {
-    if let Some(action) = incoming.action {
-        plan.action = Some(action);
-        plan.children.clear();
-    }
-    for (component, child) in incoming.children {
-        merge_replace_plans(plan.children.entry(component).or_default(), child);
+impl Walker<'_> {
+    pub(super) fn exact_targets(
+        &mut self,
+        expr: &Expr,
+        plan: Option<&ReplacePlanNode>,
+        positions: Positions<'_>,
+        rhs: &Expr,
+        delayed: bool,
+        targets: &mut Vec<ReplacePartTarget>,
+    ) -> Result<(), EvalError> {
+        self.collect(expr, plan, positions, targets, |budget, path| {
+            Ok(ReplacePartTarget {
+                path,
+                rhs: budget.copy(rhs)?,
+                delayed,
+            })
+        })?;
+        Ok(())
     }
 }
 
-fn collect_planned_exact_paths(
-    expr: &Expr,
-    plan: Option<&ReplacePlanNode>,
-    selectors: &[PartSelector],
-    heads: ReplacePartHeadsMode,
-    path: &mut Vec<isize>,
-    paths: &mut Vec<Vec<isize>>,
-) {
-    let Some((selector, rest)) = selectors.split_first() else {
-        paths.push(path.clone());
-        return;
-    };
-    let expr = plan
-        .and_then(|plan| plan.action.as_ref())
-        .map(|ReplacePlanAction::Immediate(rhs)| rhs)
-        .unwrap_or(expr);
-    let mut visit = |component: isize, child: &Expr| {
-        path.push(component);
-        collect_planned_exact_paths(
-            child,
-            plan.and_then(|plan| plan.children.get(&component)),
-            rest,
-            heads,
-            path,
-            paths,
-        );
-        path.pop();
-    };
-
-    match selector {
-        PartSelector::Single(AtomicPartSpec::Index(0)) => {
-            if !matches!(heads, ReplacePartHeadsMode::Exclude) {
-                if let Expr::Call { head, .. } = expr {
-                    visit(0, head);
+impl Session {
+    pub(super) fn apply_exact_replace_part_batch(
+        &mut self,
+        expr: Expr,
+        rules: &[ReplacePartRule],
+        index: &mut usize,
+    ) -> Result<Expr, EvalError> {
+        let mut plan = ReplacePlanNode::default();
+        let mut walker = Walker::batch(self);
+        let mut targets = Vec::new();
+        while let Some(rule) = rules
+            .get(*index)
+            .filter(|rule| replace_part_rule_is_merge_safe(rule))
+        {
+            for spec in &rule.position_specs {
+                if let ReplacePartPositionSpec::Exact(selectors) = spec {
+                    walker.exact_targets(
+                        &expr,
+                        Some(&plan),
+                        Positions::Exact(selectors, rule.heads),
+                        &rule.rhs,
+                        rule.delayed,
+                        &mut targets,
+                    )?;
                 }
             }
-        }
-        PartSelector::Single(AtomicPartSpec::Index(index)) => {
-            if let Expr::Call { args, .. } = expr {
-                if let Some(index) = normalize_structural_arg_position(*index, args.len()) {
-                    visit(index as isize + 1, &args[index]);
+            // All selectors of one rule see the same input. Install shorter
+            // paths last so an ancestor supersedes its own descendants.
+            // Later rules may still descend into a previous replacement.
+            if rule.position_specs.len() > 1 {
+                targets.sort_unstable_by_key(|target| std::cmp::Reverse(target.path.len()));
+            }
+            for target in targets.drain(..) {
+                let mut node = &mut plan;
+                for component in target.path {
+                    node = node.children.entry(component).or_default();
                 }
+                node.action = Some(ReplacePlanAction::Immediate(target.rhs));
+                node.children.clear();
+            }
+            *index += 1;
+            if *index % 256 == 0 {
+                self.poll_vm_wake()?;
             }
         }
-        PartSelector::Single(AtomicPartSpec::All) => {
-            if let Expr::Call { head, args } = expr {
-                if matches!(heads, ReplacePartHeadsMode::Include) {
-                    visit(0, head);
-                }
-                for (index, arg) in args.iter().enumerate() {
-                    visit(index as isize + 1, arg);
-                }
-            }
-        }
-        PartSelector::Single(AtomicPartSpec::Span(span)) => {
-            if let Some(selected) = select_positioned_parts_for_span(expr, *span) {
-                for (component, child) in &selected {
-                    visit(*component, child);
-                }
-            }
-        }
-        PartSelector::Key(_) | PartSelector::Multi(_) => {
-            unreachable!("non-structural selectors use sequential ReplacePart application")
-        }
+        drop(walker);
+        self.apply_replace_plan_owned(expr, plan)
     }
 }
 
 pub(super) fn insert_replace_plan_target(
-    node: &mut ReplacePlanNode,
+    mut node: &mut ReplacePlanNode,
     path: &[isize],
     action: ReplacePlanAction,
 ) {
-    let Some((first, rest)) = path.split_first() else {
-        node.action = Some(action);
-        node.children.clear();
-        return;
-    };
-
-    if node.action.is_none() {
-        insert_replace_plan_target(node.children.entry(*first).or_default(), rest, action);
+    for component in path {
+        if node.action.is_some() {
+            return;
+        }
+        node = node.children.entry(*component).or_default();
     }
+    node.action = Some(action);
+    node.children.clear();
 }
 
 pub(super) fn wrap_replace_part_pattern_position(pattern: Expr) -> Expr {
@@ -264,38 +234,6 @@ fn replace_part_pattern_mentions_explicit_zero(expr: &Expr) -> bool {
                 || args.iter().any(replace_part_pattern_mentions_explicit_zero)
         }
     }
-}
-
-pub(super) fn collect_replace_part_candidate_paths(
-    expr: &Expr,
-    include_heads: bool,
-) -> Vec<Vec<isize>> {
-    let mut paths = Vec::new();
-    collect_replace_part_candidate_paths_inner(expr, include_heads, Vec::new(), &mut paths);
-    paths
-}
-
-pub(super) fn collect_replace_part_candidate_paths_inner(
-    expr: &Expr,
-    include_heads: bool,
-    path: Vec<isize>,
-    paths: &mut Vec<Vec<isize>>,
-) {
-    if let Expr::Call { head, args } = expr {
-        if include_heads {
-            let mut head_path = path.clone();
-            head_path.push(0);
-            collect_replace_part_candidate_paths_inner(head, include_heads, head_path, paths);
-        }
-
-        for (index, arg) in args.iter().enumerate() {
-            let mut child_path = path.clone();
-            child_path.push(index as isize + 1);
-            collect_replace_part_candidate_paths_inner(arg, include_heads, child_path, paths);
-        }
-    }
-
-    paths.push(path);
 }
 
 pub(super) fn replace_part_position_expr(path: &[isize]) -> Expr {

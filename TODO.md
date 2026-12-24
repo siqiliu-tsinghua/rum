@@ -49,10 +49,14 @@ stopping point, and on-demand pause/step remains delivered by the VM.
   and refuse missing keys with `Set::kval`). Wide shared-value Part
   assignment still falls back to a checked rebuild (about +117% List and
   +31% Key instructions at 1,024 entries vs the old uninstrumented copy) and
-  may get a bounded bulk copy. `ReplacePart` positional replacement on an
-  Association still produces a malformed owner
-  (`ReplacePart[<|"k"->1,"j"->2|>, 1->9]` gives `Association[9, Rule["j", 2]]`)
-  through its separate planner; separate follow-up.
+  may get a bounded bulk copy.
+- `ReplacePart` positional Association replacement fixed 2026-12-25 (batch
+  17: exact/negative/Key/Span/mixed/pattern positions act on insertion-order
+  values, preserve keys/order/delays and aliases, share one guard claim
+  between keyed and positional rivals, and document positive list steps on
+  mixed paths). `ReplaceAt` positional replacement on Associations still
+  produces malformed owners (`ReplaceAt[<|x->1,y->2|>, _->9, 1]` gives
+  `Association[9, Rule[y, 2]]`); separate planner follow-up.
 - Q1 follow-ups: the CLI default stays unchanged (`--ordered-output` is
   opt-in); a default switch still needs streaming/latency/broken-pipe/
   bounded-retention acceptance. Residuals: layout-sensitive timing deltas
@@ -81,8 +85,8 @@ grow, and historical discovery ran 1.5-3x planned work.
 
 - Trusted-leaf five-row refresh in `retention_closure/inventory/leaves.tsv`:
   0.05 day; only on a workspace version bump.
-- `ReplacePart` positional Association replacement defect (separate
-  planner): 1-3 days (preliminary).
+- `ReplaceAt` positional Association replacement defect (separate planner):
+  1-3 days (preliminary).
 - The 165 `Incremental` declarations: 5-15 days.
 - Process-level symbol table and binary snapshot format: 8-18 days.
 - Code hygiene immediate splits (seven targets): 10-18 days.

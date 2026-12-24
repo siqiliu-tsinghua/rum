@@ -47,6 +47,10 @@ minor versions may include breaking changes; the project aims to follow
   association values without losing keys or changing rule order. This also
   works for groups, mixed list and association paths, and resumed input.
   A missing key gives `Set::kval` and leaves the association unchanged.
+- [`ReplacePart` on associations](docs/guide/patterns-and-rules.md#replacepart-on-associations)
+  now replaces values by position, span or position pattern without losing
+  keys or disturbing untouched rules. Keyed and positional selectors for the
+  same value now compete at the same position.
 
 ## [0.4.1] — 2026-12-20
 

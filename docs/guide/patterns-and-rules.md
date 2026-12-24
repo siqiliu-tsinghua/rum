@@ -103,6 +103,31 @@ The current `ReplaceList` entry is a first-pass root replacement implementation
 with optional max-result limiting. See the reference before depending on broad
 replacement-list behavior.
 
+### ReplacePart on associations
+
+[`ReplacePart`](../reference/builtins.md#replacepart) counts association
+**values** in insertion order. Use `1` for the first value, `-1` for the last,
+`Span[All]` for all values, or `Key[expr]` for a specific key. A bare string
+does not select a key. Missing positions and keys leave the expression
+unchanged. Use positive list indices on paths through lists and associations.
+
+```rum
+ReplacePart[<|"k" -> {1, 2}|>, {1, 2} -> 9]         (* <|"k" -> {1, 9}|> *)
+ReplacePart[<|"k" -> {1, 2}|>, {Key["k"], 2} -> 9]  (* same result *)
+ReplacePart[<|x -> a, y -> b|>, i_ :> p[i]]          (* <|x -> p[1], y -> p[2]|> *)
+```
+
+Position patterns match integer paths. Each association value adds one
+position to the path. The stored rule and key add none. Position `0` still
+selects a call's head unless `Heads -> False`. A key and an ordinal that
+select the same value compete at the same position for
+[guard selection](#right-hand-side-guards).
+
+Each changed entry keeps its key and becomes an immediate rule. Other entries
+retain their order and delay. Selection never runs a delayed body to find a
+part. A delayed replacement is inserted after substitution, so an enclosing
+hold can still prevent its evaluation.
+
 ## Definitions
 
 Definition categories are stored separately:
