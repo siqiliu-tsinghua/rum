@@ -136,6 +136,46 @@ remains open: proving origin needs new storage or an enum variant, both
 outside this tranche. All 166 declarations remain pending and zero are
 certified.
 
+## Step 3 pilot measurement status and reprice
+
+Step 3 (2026-12-26) independently reproduced the step-2 pilot from the
+committed tree (`cce2bc7e`). Both-configuration focused suites were green
+(growth 47/47, incremental 39/39, retention proof 7/7 each), the full gate
+`incremental-step2 --oracle` passed (workspace 5,321/0/65 across 79 outer
+targets, including the stdlib guest Extract abandonment test; oracle 590/590
+in both modes), and director negative controls (8 classes × 2 configs)
+turned red at the intended checks and restored green. Two-mode proof deltas
+are confined to the feature-specific certificate and neighbors rows; policy,
+frame and contract records are shared. Fresh release binaries showed no
+measured unarmed instruction cost on four Extract workloads (Callgrind
+Ir/iteration −0.05%, −0.04%, −0.07%, −0.11%).
+
+Measured status of the covered intervals (test-only pilot):
+
+| Interval | Status |
+| --- | --- |
+| Reserved result slots (before allocation) | Admitted on the restricted shape; exact boundary and one-byte controls; allocator excess refusal/reconciliation covered by mutant pair (not inducible on this host) |
+| Each selection (two live child copies, occupied prefix, spare slots) | Admitted on the restricted shape; hand-derived exact amounts, repeated/shared child and abandon on refusal tested |
+| Publication (list head + slot) | Admitted before transfer; exact boundary tested |
+| Invalid final index | Pure validation avoids the eliminated prefix; residual messages match; residual re-evaluation remains unarmed/legacy |
+| Empty plan | Admitted zero reserve + publication; value and messages match |
+| Position plan allocation | Not charged (allocated before reserve); pending step-3 scope decision |
+| Outside the restricted shape / direct calls / denied capability / unarmed | Original handler; no pilot admission; pending |
+| Production armed route | Not installed; production selector needs an origin marker (new storage or an enum variant), outside the approved tranche |
+| Default/unarmed cost | MIR/symbol specialization and Callgrind A/B show no measured penalty |
+
+Red-then-restored example: director mutation `omitted-live-copy` (drop one
+child copy from `restricted_peak`) failed the hand-derived admission amounts
+(`4224` vs `8352`) and restored green; the capacity pair
+(`capacity-excess-refused`, `capacity-excess-unreconciled`) and six other
+classes likewise red and restored in both configurations.
+
+The first tranche closes at the private test-only pilot: no production
+selector or whole-declaration certification is claimed and all 166
+declarations remain pending. Follow-on expansion or a production selector
+needs a user ruling on the origin-marker mechanism and retention alignment;
+the pilot is repriced as complete for the approved scope.
+
 ## Approved first tranche
 
 0. Pin the census, routes, pending work and drift controls. This step changes
