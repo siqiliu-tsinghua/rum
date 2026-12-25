@@ -312,6 +312,7 @@ impl Session {
         head: &Expr,
         args: &SharedArgs,
     ) -> Result<Expr, EvalError> {
+        observe_growth!(let _call = enter_handler(self, head));
         if self.current_memory_limit.is_some() {
             return self.run_accounting_builtin(handler, head, args);
         }

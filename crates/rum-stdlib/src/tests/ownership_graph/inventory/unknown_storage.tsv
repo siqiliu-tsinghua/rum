@@ -25,7 +25,7 @@ UnknownConstruct	crates/rum-runtime/src/runtime/accounting_mode/retained.rs	22	2
 UnknownConstruct	crates/rum-runtime/src/runtime/builtins_context_loader/file_names_glob.rs	7	22	rum_runtime::runtime::builtins_context_loader::file_names_glob::FileNamesConfig.dirs/std::vec::Vec[Own]/arg0: foreign representation std::path::PathBuf: PathBuf
 UnknownConstruct	crates/rum-runtime/src/runtime/debug_tools/evaluation_data.rs	208	25	rum_runtime::runtime::debug_tools::evaluation_data::EvalEvaluationDataSuspensionFrame.started: foreign representation std::time::Instant: std :: time :: Instant
 UnknownConstruct	crates/rum-runtime/src/runtime/debug_tools/monitor/options.rs	170	9	conditional public input signature test_take_monitor_snapshot_freezes
-UnknownConstruct	crates/rum-runtime/src/runtime/debug_tools/resources/constraints.rs	358	21	rum_runtime::runtime::debug_tools::resources::constraints::ResumeTimeConstrainedWithLimitSuspensionFrame.prior_deadline/std::option::Option[Own]/arg0: foreign representation std::time::Instant: std :: time :: Instant
+UnknownConstruct	crates/rum-runtime/src/runtime/debug_tools/resources/constraints.rs	360	21	rum_runtime::runtime::debug_tools::resources::constraints::ResumeTimeConstrainedWithLimitSuspensionFrame.prior_deadline/std::option::Option[Own]/arg0: foreign representation std::time::Instant: std :: time :: Instant
 UnknownConstruct	crates/rum-runtime/src/runtime/debug_tools/test_report/evaluation.rs	418	14	rum_runtime::runtime::debug_tools::test_report::evaluation::EvaluateTestCaseInputSuspensionFrame.started: foreign representation std::time::Instant: std :: time :: Instant
 UnknownConstruct	crates/rum-runtime/src/runtime/debug_tools/test_report/evaluation.rs	443	14	rum_runtime::runtime::debug_tools::test_report::evaluation::EvalExprWithStreamCaptureSuspensionFrame.started: foreign representation std::time::Instant: std :: time :: Instant
 UnknownConstruct	crates/rum-runtime/src/runtime/debug_tools/test_report/vm.rs	22	52	rum_runtime::runtime::debug_tools::test_report::vm::ReportPhase.Input.3: foreign representation std::time::Instant: Instant
@@ -166,16 +166,16 @@ UnknownConstruct	crates/rum-runtime/src/runtime/suspension/core.rs	52	18	rum_run
 UnknownConstruct	crates/rum-runtime/src/runtime/suspension/core/fault.rs	48	18	rum_runtime::runtime::suspension::core::fault::FaultProbe.occurrences: unresolved conditional storage: Arc < std :: sync :: atomic :: AtomicU64 >
 UnknownConstruct	crates/rum-runtime/src/runtime/suspension/core/fault.rs	53	9	conditional public input signature occurrences
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/machine/meter.rs	20	12	rum_runtime::runtime::vm::machine::meter::Level.guard/alias(rum_runtime::runtime::vm::machine::meter::Guard): unsupported type construct: < AccountingShadow as AccountingMode > :: StackGuard
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/oracle.rs	24	13	rum_runtime::runtime::vm::oracle::Key.symbol: unresolved conditional storage: Symbol
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/oracle.rs	25	19	rum_runtime::runtime::vm::oracle::Key.installation: unresolved conditional storage: u64
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/oracle.rs	30	14	rum_runtime::runtime::vm::oracle::Waiting.witness: unresolved conditional storage: Key
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/oracle.rs	40	11	rum_runtime::runtime::vm::oracle::Adapter.Input.0: unresolved conditional storage: OnInput
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/oracle.rs	48	10	rum_runtime::runtime::vm::oracle::Observer.key: unresolved conditional storage: Key
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/oracle.rs	49	11	rum_runtime::runtime::vm::oracle::Observer.spec: unresolved conditional storage: BuiltinSpec
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/oracle.rs	50	15	rum_runtime::runtime::vm::oracle::Observer.bound_at: unresolved conditional storage: u64
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/oracle.rs	51	17	rum_runtime::runtime::vm::oracle::Observer.attributes: unresolved conditional storage: AttributeSet
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/oracle.rs	52	14	rum_runtime::runtime::vm::oracle::Observer.adapter: unresolved conditional storage: Adapter
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/oracle.rs	107	9	conditional public input signature test_vm_bind_oracle_witness
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/oracle.rs	26	13	rum_runtime::runtime::vm::oracle::Key.symbol: unresolved conditional storage: Symbol
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/oracle.rs	27	19	rum_runtime::runtime::vm::oracle::Key.installation: unresolved conditional storage: u64
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/oracle.rs	32	14	rum_runtime::runtime::vm::oracle::Waiting.witness: unresolved conditional storage: Key
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/oracle.rs	42	11	rum_runtime::runtime::vm::oracle::Adapter.Input.0: unresolved conditional storage: OnInput
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/oracle.rs	50	10	rum_runtime::runtime::vm::oracle::Observer.key: unresolved conditional storage: Key
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/oracle.rs	51	11	rum_runtime::runtime::vm::oracle::Observer.spec: unresolved conditional storage: BuiltinSpec
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/oracle.rs	52	15	rum_runtime::runtime::vm::oracle::Observer.bound_at: unresolved conditional storage: u64
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/oracle.rs	53	17	rum_runtime::runtime::vm::oracle::Observer.attributes: unresolved conditional storage: AttributeSet
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/oracle.rs	54	14	rum_runtime::runtime::vm::oracle::Observer.adapter: unresolved conditional storage: Adapter
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/oracle.rs	109	9	conditional public input signature test_vm_bind_oracle_witness
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/oracle/local_reader.rs	10	8	rum_runtime::runtime::vm::oracle::local_reader::Reader.If.0: unresolved conditional storage: usize
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/oracle/local_reader.rs	10	15	rum_runtime::runtime::vm::oracle::local_reader::Reader.If.1: unresolved conditional storage: usize
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/oracle/local_reader.rs	12	12	rum_runtime::runtime::vm::oracle::local_reader::Reader.Switch.0: unresolved conditional storage: usize

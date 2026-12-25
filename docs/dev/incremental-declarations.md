@@ -67,6 +67,32 @@ The independent retention join gives 147 `Unsplit`, 3 `Unsettled` and 16
 `ProjectablePending`, with no N entries. C01 and C02 cover only declared
 instances of two option bodies. Step 0 leaves all retention classes intact.
 
+## Step 1 test observations
+
+Step 1 (2026-12-25) added test-only observation for the approved routes. The
+private recorder in `runtime/vm/oracle/growth` (available only under
+`cfg(test)`, with no observer code in ordinary builds) logs handler activation,
+owner and phase, real projection and admission events, attempts, changed
+collection state, abandonment, transfer and release for `Extract`, the
+constant `Table` path and the retained lease. A separate stdlib witness records
+the discarded `TakeList` chunks; `FoldList` and cursor `Table` controls read
+the installed `MemoryInUse` and retention snapshot. A coverage check requires
+one adjacent successful projection and admission for the same owner and phase
+and compares the offered amount with the post-state, including spare capacity
+and repeated occurrences.
+
+The 28 new tests run in both feature configurations. The 30 Step 0 drift
+controls remain, with 11 self-contained tripwire failures plus calibration,
+retained-lease, `Extract`, `Table` and S/R balance controls. Copied negative
+controls confirm that wrong timing, wrong owner and wrong amount each turn the
+intended control red and restore green. Three Step 0 witness rows changed
+their line and pin (`Extract`, `TakeList`, `Table`), and dependent consumer,
+suspension-policy and local/promoted certificate hash fields were refreshed;
+statuses and all other fields are unchanged. The recorder reads modeled
+collection state only: it cannot see allocator overhead, uninstrumented
+temporaries or a universal peak. All 166 declarations remain pending and zero
+are certified; step 2 pilots construction accounting on `Extract`.
+
 ## Approved first tranche
 
 0. Pin the census, routes, pending work and drift controls. This step changes

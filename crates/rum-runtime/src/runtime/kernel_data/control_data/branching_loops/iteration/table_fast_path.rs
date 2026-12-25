@@ -1,4 +1,6 @@
 use super::spec::parse_do_spec_iteration_count;
+#[cfg(test)]
+use crate::runtime::vm::oracle::growth;
 
 use super::*;
 
@@ -19,15 +21,22 @@ pub(super) fn eval_single_spec_constant_table_fast_path(
         return Ok(None);
     }
 
+    observe_growth!(let _call = enter_table(session));
+    observe_growth!(let _owner = owner(session, growth::Place::ConstantTable));
+    observe_growth!(let _step = begin(session, growth::Phase::Repeat));
     let Some(count) = parse_do_spec_iteration_count(session, spec_expr, IterationConsumer::Table)?
     else {
         return Ok(None);
     };
 
-    Ok(Some(Expr::call(
+    observe_growth!(repeat(session, count));
+    let value = Expr::call(
         system_expr("List"),
+        // Repetition also clones a constant string's payload for each slot.
         vec![body.clone(); count],
-    )))
+    );
+    observe_growth!(published(session, &value));
+    Ok(Some(value))
 }
 
 pub(super) fn eval_single_spec_table_fast_path(

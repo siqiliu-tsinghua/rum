@@ -41,10 +41,16 @@ stopping point, and on-demand pause/step remains delivered by the VM.
   zero certified; 166-row construction index, 160 VM descriptors, 83
   dispatch pins, 30 negative controls, route/grants/reentry probes; guide
   and retention notes reconciled; 68 local-contract and C01/C02 hashes
-  refreshed. Next: step 1 test observer and wrong timing/owner/amount
-  controls (`TakeList`, `Extract`, `FoldList`, `Table`, S/R), step 2 private
-  `Extract` pilot, step 3 acceptance and re-estimate; full coverage awaits
-  alignment with the retention main body.
+  refreshed. Step 1 fixed 2026-12-25 (tests and cfg(test)-only hooks):
+  private growth observer and coverage checker for `Extract`, constant
+  `Table` and the retained lease; `TakeList` discard witness; `FoldList` and
+  cursor `Table` S/R balance controls; 28 new tests and 11 tripwire
+  failures; 30 Step 0 controls kept; wrong timing/owner/amount reproduced
+  red then restored in both configurations; derived pins/stamps refreshed.
+  No production charging, contract, ABI or public API change; all 166
+  pending, zero certified. Next: step 2 private `Extract` pilot, step 3
+  acceptance and re-estimate; full coverage awaits alignment with the
+  retention main body.
 
 ### Suspension, retention and profiler follow-ups
 
@@ -110,8 +116,8 @@ grow, and historical discovery ran 1.5-3x planned work.
 - Trusted-leaf five-row refresh in `retention_closure/inventory/leaves.tsv`:
   0.05 day; only on a workspace version bump.
 - The 166 `Incremental` construction declarations: first tranche (steps
-  0-3) 5-15 days, step 0 complete 2026-12-25; re-estimate after the private
-  pilot; full coverage awaits alignment with the retention main body.
+  0-3) 5-15 days, steps 0 and 1 complete 2026-12-25; re-estimate after the
+  private pilot; full coverage awaits alignment with the retention main body.
 - Process-level symbol table and binary snapshot format: 8-18 days.
 - Code hygiene immediate splits (seven targets): 10-18 days.
 - Retention main body (H, 101-row disposition, K/A, seven protocol surfaces,

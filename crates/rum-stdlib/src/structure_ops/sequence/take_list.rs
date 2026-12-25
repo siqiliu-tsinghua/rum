@@ -64,6 +64,14 @@ fn parse_take_list_counts(counts_expr: &Expr) -> Option<Vec<usize>> {
         .collect()
 }
 
+// Keep the receiver census intact, as in observe_option!.
+macro_rules! observe_discard {
+    ($chunks:expr) => {
+        #[cfg(test)]
+        crate::tests::incremental_memory_growth_contract::abandonment::discarded($chunks);
+    };
+}
+
 fn apply_take_list_counts(expr: &Expr, counts: &[usize]) -> Option<Vec<Expr>> {
     let Expr::Call { head, args } = expr else {
         return None;
@@ -74,6 +82,7 @@ fn apply_take_list_counts(expr: &Expr, counts: &[usize]) -> Option<Vec<Expr>> {
     for count in counts {
         let end = offset.checked_add(*count)?;
         if end > args.len() {
+            observe_discard!(&chunks);
             return None;
         }
 

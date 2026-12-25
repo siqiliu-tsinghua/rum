@@ -135,6 +135,9 @@ impl AccountingContext<'_> {
     }
 }
 
+#[cfg(test)]
+use crate::runtime::vm::oracle::growth;
+
 #[allow(private_bounds)]
 impl<'id, M: Mode> RetentionContext<'_, 'id, M> {
     /// Reserve the proposed extra slots before allocation, then charge actual
@@ -144,6 +147,7 @@ impl<'id, M: Mode> RetentionContext<'_, 'id, M> {
         values: &mut RetainedValues<'id, M>,
         additional: usize,
     ) -> Result<(), EvalError> {
+        observe_growth!(let _step = begin(self.session, growth::Phase::Reserve));
         if M::ARMED {
             let desired = values.values.len().checked_add(additional);
             let delta = desired
@@ -154,7 +158,11 @@ impl<'id, M: Mode> RetentionContext<'_, 'id, M> {
             self.session
                 .enforce_active_memory_limit_for_projected_bytes(0)?;
         }
+        observe_growth!(attempt(self.session, &values.values, additional, || {
+            M::bytes(&values.receipt)
+        }));
         values.values.reserve_exact(additional);
+        observe_growth!(changed(self.session, &values.values));
         self.charge(values)
     }
 
@@ -175,6 +183,7 @@ impl<'id, M: Mode> RetentionContext<'_, 'id, M> {
         value: Expr,
     ) -> Result<(), EvalError> {
         self.reserve(values, 1)?;
+        observe_growth!(let _step = begin(self.session, growth::Phase::Push));
         if M::ARMED {
             // The empty slot is already reserved; replace that inline charge.
             let bytes = values_bytes(&values.values)
@@ -184,7 +193,11 @@ impl<'id, M: Mode> RetentionContext<'_, 'id, M> {
             self.session
                 .enforce_active_memory_limit_for_projected_bytes(0)?;
         }
+        observe_growth!(attempt(self.session, &values.values, 1, || {
+            M::bytes(&values.receipt)
+        }));
         values.values.push(value);
+        observe_growth!(changed(self.session, &values.values));
         Ok(())
     }
 
@@ -204,6 +217,7 @@ impl<'id, M: Mode> RetentionContext<'_, 'id, M> {
             mut receipt,
             ..
         } = values;
+        observe_growth!(let _step = begin(self.session, growth::Phase::Publish));
         let head = system_expr("List");
         M::resize(&mut receipt, || {
             values_bytes(&values)?
@@ -214,7 +228,9 @@ impl<'id, M: Mode> RetentionContext<'_, 'id, M> {
             self.session
                 .enforce_active_memory_limit_for_projected_bytes(0)?;
         }
+        observe_growth!(attempt(self.session, &values, 0, || M::bytes(&receipt)));
         let value = Expr::call(head, values);
+        observe_growth!(published(self.session, &value));
         Ok(RetainedResult {
             outcome: Ok(value),
             receipt: Some(receipt),

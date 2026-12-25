@@ -11,6 +11,23 @@ use rum_syntax::{
     SyntaxError, SyntaxExpr, SyntaxExprKind, parse_expr, parse_with_diagnostics,
 };
 
+// Like stdlib's observe_option!, isolate the gate from receiver analysis.
+// A cfg inside a method or a macro item in the runtime's own trait scope
+// changes the retention census. In ordinary builds no argument is evaluated.
+#[macro_use]
+mod growth_observation {
+    macro_rules! observe_growth {
+        (let $guard:ident = $event:ident($($arg:expr),* $(,)?)) => {
+            #[cfg(test)]
+            let $guard = crate::runtime::vm::oracle::growth::$event($($arg),*);
+        };
+        ($event:ident($($arg:expr),* $(,)?)) => {
+            #[cfg(test)]
+            crate::runtime::vm::oracle::growth::$event($($arg),*);
+        };
+    }
+}
+
 mod accounting_mode;
 mod accumulator_chain;
 mod arithmetic;

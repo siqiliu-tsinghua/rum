@@ -17,6 +17,8 @@ type OnInput = fn(&mut Session, &RuntimeInputRequest);
 #[cfg(test)]
 pub(in crate::runtime) mod events;
 #[cfg(test)]
+pub(in crate::runtime) mod growth;
+#[cfg(test)]
 pub(in crate::runtime) use events::Event;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, FrameRootTrace)]

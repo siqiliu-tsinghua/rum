@@ -184,6 +184,7 @@ impl Session {
         bytes: usize,
     ) -> Result<(), EvalError> {
         self.record_builtin_memory_projection_for_growth_test();
+        observe_growth!(project(self, bytes));
 
         if let Some(limit) = self.current_memory_limit {
             let total = self
@@ -199,6 +200,7 @@ impl Session {
             if projected > limit {
                 return Err(EvalError::MemoryConstraintExceeded { limit });
             }
+            observe_growth!(admit(self, bytes, total, projected, limit));
         }
 
         Ok(())

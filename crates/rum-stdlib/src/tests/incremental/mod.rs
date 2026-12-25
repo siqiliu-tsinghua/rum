@@ -6,6 +6,8 @@ use rum_runtime::{BuiltinSpec, Session};
 use std::collections::BTreeMap;
 use std::path::Path;
 
+pub(crate) mod abandonment;
+mod balances;
 mod catalog;
 mod descriptors;
 mod evidence;

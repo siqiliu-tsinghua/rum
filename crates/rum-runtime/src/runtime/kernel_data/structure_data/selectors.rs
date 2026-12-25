@@ -1,6 +1,8 @@
 use super::*;
 use crate::runtime::kernel_api::{FrameRootTrace, FrameRootVisitor};
 use crate::runtime::kernel_data::evaluated_part_selectors::EvaluatedPartSelectors;
+#[cfg(test)]
+use crate::runtime::vm::oracle::growth;
 
 mod apply;
 mod diagnostics;
@@ -234,9 +236,13 @@ impl Session {
         };
 
         let extracted = if position_spec.multiple {
+            observe_growth!(let _owner = owner(self, growth::Place::Extract));
             let mut items = Vec::new();
             for selectors in &position_spec.position_specs {
+                observe_growth!(let _step = begin(self, growth::Phase::Select));
+                observe_growth!(attempt(self, &items, 1, || None));
                 let Some(value) = apply_part_selectors(self, &args[0], selectors) else {
+                    observe_growth!(abandon(self, &items));
                     if let Some(failure) =
                         diagnose_part_selection_failure(self, &args[0], selectors)
                     {
@@ -247,7 +253,9 @@ impl Session {
                 };
                 self.push_extract_missing_key_messages(&args[0], selectors);
                 items.push(wrap_extracted_value(value, args.get(2)));
+                observe_growth!(changed(self, &items));
             }
+            observe_growth!(transfer(self, &items));
             Expr::call(system_expr("List"), items)
         } else {
             let Some(value) =
