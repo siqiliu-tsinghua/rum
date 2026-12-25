@@ -32,7 +32,19 @@ stopping point, and on-demand pause/step remains delivered by the VM.
   HIGH; user ruling 2026-09-22). Separate from the revoked Stage E: this is
   the definitions/session image and interner identity, not continuation
   transfer.
-- Remaining audit-adjacent details: the 165 `Incremental` declarations.
+- Incremental construction track: user ruled 2026-12-25 for Route B
+  (separate from retention; canonical guest + supported in-tree native
+  reentry; proven live-source P only as an explicitly weaker disposition).
+  First-tranche step 0 fixed 2026-12-25 (tests/docs only): exact 166
+  declarations (69 core + 97 stdlib; 643/637 installs; Q4 `3435efb0` moved
+  `ReleaseHold`), G 64 / V? 57 / T? 14 / B? 26 / D? 2 / Q? 3, all pending,
+  zero certified; 166-row construction index, 160 VM descriptors, 83
+  dispatch pins, 30 negative controls, route/grants/reentry probes; guide
+  and retention notes reconciled; 68 local-contract and C01/C02 hashes
+  refreshed. Next: step 1 test observer and wrong timing/owner/amount
+  controls (`TakeList`, `Extract`, `FoldList`, `Table`, S/R), step 2 private
+  `Extract` pilot, step 3 acceptance and re-estimate; full coverage awaits
+  alignment with the retention main body.
 
 ### Suspension, retention and profiler follow-ups
 
@@ -97,7 +109,9 @@ grow, and historical discovery ran 1.5-3x planned work.
 
 - Trusted-leaf five-row refresh in `retention_closure/inventory/leaves.tsv`:
   0.05 day; only on a workspace version bump.
-- The 165 `Incremental` declarations: 5-15 days.
+- The 166 `Incremental` construction declarations: first tranche (steps
+  0-3) 5-15 days, step 0 complete 2026-12-25; re-estimate after the private
+  pilot; full coverage awaits alignment with the retention main body.
 - Process-level symbol table and binary snapshot format: 8-18 days.
 - Code hygiene immediate splits (seven targets): 10-18 days.
 - Retention main body (H, 101-row disposition, K/A, seven protocol surfaces,

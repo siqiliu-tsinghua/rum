@@ -211,6 +211,13 @@ fn core_builtin_memory_growth_inventory_is_sorted_and_exhaustive() {
         .collect::<Vec<_>>();
     actual.sort_by_key(|(name, _)| *name);
 
+    use MemoryGrowthContract::{Delegated, Incremental, NonAmplifying, Preflight};
+    assert_eq!(actual.len(), 185);
+    let counts = [NonAmplifying, Preflight, Incremental, Delegated]
+        .map(|kind| actual.iter().filter(|(_, growth)| *growth == kind).count());
+    assert_eq!(counts, [90, 3, 69, 23]);
+    // Q4 (3435efb0) moved ReleaseHold from Delegated to Incremental.
+    assert!(actual.contains(&("ReleaseHold", Incremental)));
     assert_eq!(actual, CORE_BUILTIN_MEMORY_GROWTH_INVENTORY);
 }
 

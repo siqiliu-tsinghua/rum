@@ -4,6 +4,13 @@ Status: direction record, 2026-09-23. Supersedes the A3-A6 staging drafted in
 [brief 532](https://github.com/siqiliu-tsinghua/rum/blob/d676c334/docs/dev/codex/brief-532-admitted-surface-design.md) as a *completion* plan.
 The measurements behind it are in briefs 533-536.
 
+**Update of 2026-12-25.** This historical record describes the retention
+track. The [Incremental declaration review](incremental-declarations.md)
+records the separate construction obligations, trust boundary and weaker P
+disposition. The N-only scope below applies to retention. The local checker
+now covers the declared instances of two option bodies, C01 and C02. It
+certifies no complete `Incremental` declaration.
+
 ## The property we are trying to enforce
 
 An armed memory ceiling can be walked through by a builtin that accumulates a
@@ -150,17 +157,12 @@ the body:
 2. every call it makes goes either to another covered body, or to a boundary
    that carries a declared contract.
 
-**Corrected 2026-09-24: the hazard is retention, not construction.** The
-first statement of condition 1 read "constructs no raw owned container". That
-is stricter than the hazard, and brief-539 showed it on the protocol's own
-probe: `cx.push(&mut values, Expr::string("prefix538".repeat(150_000)))` builds
-a raw `String` and moves it straight into the lease-charging call in the same
-expression, with no evaluation in between — which is exactly the correct way
-to hand a fresh payload to a lease. Under the construction rule every such push
-would fail and the lint would reject all lease-correct code. The ceiling is
-walked through only while guest code runs, so the condition is about what is
-held across such a call, and it is checkable locally with the place-and-move
-model A1 already provides.
+**Retention rule of 2026-09-24.** Condition 1 asks what stays live across
+a call. In brief 539, `cx.push(&mut values, Expr::string("prefix538".repeat(150_000)))`
+moves a fresh payload straight into the lease without intervening evaluation.
+That satisfies the local retention rule. The allocation before the handoff
+still needs independent consideration under the construction rule, even if
+the caller later discards the value.
 
 Condition 2 is a check on a *mark*, not a traversal. Whether `Session::evaluate`
 is covered is not asked; it has a boundary contract, and that contract is what
@@ -178,22 +180,19 @@ Writing them down here so a future reader does not promote one to another:
 | **Compiler-enforced local obligation** | `FrameRootTrace`, `AccumulatorChainNode`, the `Session` field schema with no `..`, `OptionReentry`'s `E0061` | Holds for every build, per type or per body, with no call closure. This is the shape the design above extends. |
 | **Honest discovery** | the `ownership_graph` inventory | That nothing changed silently. Its own module doc says it: *matching an unknown is not a waiver or proof of safety.* |
 
-**`Preflight` sits in none of them, and its real strength is weaker than it
-reads.** The contract says a conservative result-size projection can run before
-construction (`runtime/metadata.rs:344-345`). Whether a given builtin's
-projection is correct *for all inputs* is a universally quantified semantic
-property; what the validator establishes is that a projection exists and was
-not violated **on the inputs the tests ran**. That is the ordinary strength of
-a test, and it is not a proved upper bound. Do not cite a `Preflight`
-declaration as one.
+**`Preflight` is a declaration.** The [growth diagnostic](../guide/resource-limits-and-sandbox.md#what-a-preflight-declaration-means)
+accepts a changed projection counter without comparing amounts or checking
+timing. With an unchanged counter it checks the result against the argument
+allowance on successful paths reaching the validator, subject to exceptions.
+It gives no construction certificate.
 
-The same caution retired the P class from this line's scope. Its 272 rows are
-"bounded by a constant factor of an already-charged quantity", and establishing
-such a factor over all inputs is a proof obligation, not a measurement —
-brief-525 said so in its own words: measuring a few examples is not a proof of
-a bound. The user's ruling to target N only kept that out of the work.
+The historical N-only retention decision set aside 272 P rows. A few
+measurements cannot establish a constant-factor bound for all inputs.
+Under the [approved construction policy](incremental-declarations.md),
+a proven live-source P bound can earn an explicitly weaker disposition.
+An unproved bound stays pending.
 
-## What this design does not solve, stated as limits
+## Limits recorded in September 2026
 
 - **The five `NeverAdmit` idioms do not disappear.** They become obligations
   that must each be discharged: a contract for derived `Clone` on `Expr`, one
@@ -210,7 +209,7 @@ a bound. The user's ruling to target N only kept that out of the work.
   frontier, a pending boundary record and a promotion inventory are not
   proofs.
 
-## Open decisions
+## Decisions open in September 2026
 
 1. Seal `OptionReentry`, or state external implementors as outside the
    guarantee.

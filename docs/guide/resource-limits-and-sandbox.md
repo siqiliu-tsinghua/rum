@@ -355,10 +355,11 @@ and allocator metadata are omitted.
 The session total begins with `S(Session)`, including its inline bookkeeping,
 then adds each classified field's contribution. An independent test oracle
 reports those contributions without sampling the peak, clearing caches, or
-building indexes. Its exhaustive schema has 52 walked fields and 42 exemptions
-in a test build (41 exemptions in a production build, which omits the test-only
-gensym sweep counter). Adding an unclassified field fails compilation of the
-tests. The rules for the field contributions are:
+building indexes. The runtime test build classifies **97 fields**. It
+accounts for 54 and exempts 43, including two test-only counters for gensym
+sweeps and elided rewrites. Production builds omit those counters, leaving
+95 fields and 41 exemptions. An unclassified field fails test compilation.
+The table describes the field contributions.
 
 | Fields or payload | Contribution beyond `S(Session)` |
 | --- | --- |
@@ -469,9 +470,8 @@ fresh cold seed. The production payload-weigher arithmetic gaps above remain.
 
 `MemoryInUse[]` always samples the complete authoritative walker.
 `MaxMemoryUsed[]` returns the high-water mark sampled by observations and armed
-checkpoints, not a continuously observed allocator peak. Maintaining Session
-owners does not close the separately documented transient-builder omissions or
-certify individual builtin `Incremental` declarations.
+checkpoints, not a continuously observed allocator peak. Session accounting
+alone leaves gaps during result construction.
 
 Explicit retention scopes add a separate **R** term to armed admission:
 expression checkpoints use `S + W + R`, and projected-byte checks use
@@ -527,29 +527,50 @@ calls to `OptionReentry::resume` are outside the guarantee as well.
 
 ### What the ceiling does not see
 
-The ceiling charges session state and the expression being evaluated. A
-builtin that builds its result in a Rust-local buffer holds that buffer outside
-both until it publishes. Two cases differ, and only one is closed:
+A builtin can build a result in a Rust-local buffer before the result reaches
+a checkpoint. **Construction admission** asks whether the ceiling checks that
+growth as it happens. For example, `Extract` can build a prefix for several
+positions, then discard it when a later position fails. Checking the final
+expression misses that prefix.
 
-- **Unbounded local growth driven by guest code** — a builtin accumulating the
-  results of evaluation while more evaluation runs. This is the class the local
-  retention lint and the lease protocol close, region by region. The option
-  region is closed; the rest of the class is open work, recorded in `TODO.md`.
-- **Bounded local construction.** Many builtins build a result whose size is a
-  constant factor of inputs that are already charged — copying arguments into
-  a new call, rendering an expression to text, a seen-set beside the output.
-  The ceiling can therefore admit up to that factor more than it would if every
-  local were charged. This is a **documented bound, not closed work**: a guest
-  cannot drive it without first paying for the input it multiplies.
+**Retention across guest calls** asks what stays live while guest code runs
+again. The two option bodies above have local retention certificates. Those
+certificates do not cover all construction inside the calling builtins.
+
+The catalog has **166 `Incremental` declarations** with or without the `hash`
+feature. Each declares an obligation to charge retained growth as construction
+proceeds. **None is certified end to end.** An `Incremental` declaration alone
+gives no assurance that every construction step checks the ceiling.
+
+The [construction review](../dev/incremental-declarations.md) covers canonical
+installed guest routes and supported in-tree native reentry, including
+continuations and fallbacks in both feature configurations. It tests actual
+grants and replacements. Custom host handlers and direct calls through raw
+function pointers are separate.
+
+A proven live-source bound (**P**) can close an obligation only as an
+explicitly **weaker** result. The extra storage must stay within a proven
+factor of source storage that remains live and charged throughout. Those
+extra bytes can still exceed the ceiling. This bound does not establish
+strict admission. Unproved bounds remain pending.
 
 ### What a `Preflight` declaration means
 
-A builtin declared `Preflight` projects its result size before constructing it.
-The growth validator (off by default, enabled for tests and by
-`RUM_TEST_BUILTIN_MEMORY_GROWTH`) checks that a projection ran and was not
-exceeded **on the inputs the tests exercise**. That is a test's strength. It is
-not a proof that the projection bounds the result for every input, and a
-`Preflight` declaration should not be read as one.
+`Preflight` indicates that a conservative result-size projection can run
+before construction. The growth validator is a diagnostic. It runs in runtime
+unit tests, with the `test-builtin-memory-growth` feature, or when
+`RUM_TEST_BUILTIN_MEMORY_GROWTH` is nonempty and differs from `0` at first
+use. Otherwise it is off.
+
+For successful results that reach the validator, `NonAmplifying` allows the
+sum of the argument `ByteCount` estimates plus 1,024 bytes. For `Preflight`,
+the validator applies that same check only when the projection counter has
+not changed. It exempts `FromCsv`, `FromIni`, `FromJson`, `FromToml`,
+`FromXml`, `FromYaml`, `RumTokens` and `TokenizeWith`. A changed counter
+suffices even though it records neither the projected amount nor whether
+the check preceded allocation. The validator does not compare the result
+with a projection. It performs no growth check for `Incremental` or
+`Delegated`.
 
 ## Poison Recovery
 

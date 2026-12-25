@@ -153,6 +153,8 @@ mod incidental_structure_ops_selectors_part2;
 mod incidental_structure_ops_surface;
 #[path = "tests/incidental_thread_and_dispatch.rs"]
 mod incidental_thread_and_dispatch;
+#[path = "tests/incremental/mod.rs"]
+pub(crate) mod incremental_memory_growth_contract;
 #[path = "tests/integer_digits.rs"]
 mod integer_digits;
 #[path = "tests/iterative_traversal_depth.rs"]

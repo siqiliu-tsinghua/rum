@@ -1,13 +1,13 @@
-use rum_runtime::Session;
 use rum_runtime::kernel_api::MemoryGrowthContract as Growth;
 
+// Keep inactive rows visible for a feature-independent delta check.
 macro_rules! installed_builtin_memory_growth_inventory {
     ($($(#[$attribute:meta])* $name:literal => $contract:ident,)*) => {
+        const RAW: &[(&str, Growth, &[&str])] = &[
+            $(($name, Growth::$contract, &[$(stringify!($attribute)),*]),)*
+        ];
         const INSTALLED_BUILTIN_MEMORY_GROWTH_INVENTORY: &[(&str, Growth)] = &[
-            $(
-                $(#[$attribute])*
-                ($name, Growth::$contract),
-            )*
+            $($(#[$attribute])* ($name, Growth::$contract),)*
         ];
     };
 }
@@ -677,74 +677,49 @@ fn installed_builtin_memory_growth_inventory_is_sorted_and_exhaustive() {
         "the installed builtin memory-growth inventory must stay sorted and unique"
     );
 
-    let mut declared = rum_runtime::core_builtin_specs()
-        .iter()
-        .map(|spec| (spec.name, spec.memory_growth))
-        .collect::<Vec<_>>();
-    for family in [
-        super::ARITHMETIC_BUILTINS,
-        super::LOGIC_BUILTINS,
-        super::PREDICATE_BUILTINS,
-        super::ASSOCIATION_CORE_BUILTINS,
-        super::ASSOCIATION_TRANSFORM_BUILTINS,
-        super::BYTE_BUILTINS,
-        super::CHARACTER_CLASS_BUILTINS,
-        super::COMBINATORICS_BUILTINS,
-        super::CONTROL_BUILTINS,
-        super::CSV_BUILTINS,
-        super::DATETIME_BUILTINS,
-        super::FUNCTIONAL_BUILTINS,
-        super::INI_BUILTINS,
-        super::INTEGER_DIGITS_BUILTINS,
-        super::JSON_BUILTINS,
-        super::LAZY_BUILTINS,
-        super::NUMBER_THEORY_BUILTINS,
-        super::CALCULUS_BUILTINS,
-        super::POLYNOMIAL_BUILTINS,
-        super::RANDOM_BUILTINS,
-        super::REWRITE_BUILTINS,
-        super::SCHEMA_BUILTINS,
-        super::STRING_CORE_BUILTINS,
-        super::STRING_TEXT_BUILTINS,
-        super::STRING_MATCH_BUILTINS,
-        super::STRUCTURE_CORE_BUILTINS,
-        super::STRUCTURE_ORDERING_BUILTINS,
-        super::TOML_BUILTINS,
-        super::XML_BUILTINS,
-        super::YAML_BUILTINS,
-    ] {
-        declared.extend(family.iter().map(|spec| (spec.name, spec.memory_growth)));
-    }
-    #[cfg(feature = "hash")]
-    declared.extend(
-        super::DIGEST_BUILTINS
-            .iter()
-            .map(|spec| (spec.name, spec.memory_growth)),
-    );
-    declared.sort_by_key(|(name, _)| *name);
-    for declaration in &declared {
-        let expected = INSTALLED_BUILTIN_MEMORY_GROWTH_INVENTORY
-            .iter()
-            .find(|(name, _)| *name == declaration.0);
-        assert_eq!(
-            Some(declaration),
-            expected,
-            "every raw catalog declaration must match its exact inventory row"
-        );
-    }
-    declared.dedup();
-    assert_eq!(
-        declared, INSTALLED_BUILTIN_MEMORY_GROWTH_INVENTORY,
-        "the raw catalog declarations must cover every inventory row"
-    );
+    check(RAW);
+}
 
-    let mut session = Session::new();
-    crate::install_core(&mut session);
-    let mut actual = session
-        .registered_builtin_specs()
-        .map(|spec| (spec.name, spec.memory_growth))
-        .collect::<Vec<_>>();
-    actual.sort_by_key(|(name, _)| *name);
+fn check(raw: &[(&str, Growth, &[&str])]) {
+    crate::tests::incremental_memory_growth_contract::check_catalogs(
+        raw,
+        INSTALLED_BUILTIN_MEMORY_GROWTH_INVENTORY,
+    );
+}
 
-    assert_eq!(actual, INSTALLED_BUILTIN_MEMORY_GROWTH_INVENTORY);
+mod falsifiers {
+    use super::{Growth, RAW, check};
+
+    #[test]
+    #[should_panic(expected = "hash feature delta")]
+    fn missing_feature_row() {
+        let mut raw = RAW.to_vec();
+        raw.retain(|row| row.0 != "Sha1");
+        check(&raw);
+    }
+
+    #[test]
+    #[should_panic(expected = "hash feature delta")]
+    fn extra_feature_row() {
+        let mut raw = RAW.to_vec();
+        let hash = raw.iter().find(|r| r.0 == "Hash").unwrap().2;
+        raw.iter_mut().find(|r| r.0 == "Extract").unwrap().2 = hash;
+        check(&raw);
+    }
+
+    #[test]
+    #[should_panic(expected = "raw macro order or duplicate")]
+    fn duplicate_macro_row() {
+        let mut raw = RAW.to_vec();
+        raw.push(*RAW.last().unwrap());
+        check(&raw);
+    }
+
+    #[test]
+    #[should_panic(expected = "raw macro disagrees with compiled inventory at Nest")]
+    fn raw_disagrees_with_compiled() {
+        let mut raw = RAW.to_vec();
+        raw.iter_mut().find(|r| r.0 == "Nest").unwrap().1 = Growth::Delegated;
+        check(&raw);
+    }
 }
