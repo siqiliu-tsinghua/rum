@@ -93,6 +93,49 @@ collection state only: it cannot see allocator overhead, uninstrumented
 temporaries or a universal peak. All 166 declarations remain pending and zero
 are certified; step 2 pilots construction accounting on `Extract`.
 
+## Step 2 private Extract pilot
+
+Step 2 (2026-12-25/26) built a private checked occurrence experiment for the
+plain multiple positive position case of `Extract` (system-`List` source, two
+arguments, one-component positive integer paths). The production handler is
+restructured into one const-generic `eval_extract_positions::<ARMED>` body in
+`kernel_data/structure_data/selectors.rs`: the `false` instantiation is the
+registered handler and keeps the base statement sequence, while every armed
+operation sits inside `if ARMED` blocks dropped at monomorphization. A
+`#[cfg(test)]` companion registered through the existing
+`register_accounting_builtin` mechanism attests the canonical route (handler
+pointer equality and catalog grant) before calling the `true` instantiation;
+no production installation exists. The pilot plans the restricted selector
+list before materialization, admits the reserved result slots, each
+selection's two live child copies plus the occupied prefix and spare slots,
+and the publication before transfer. After `reserve_exact` it reconciles the
+real capacity and refuses an allocator excess; an invalid final index
+abandons an empty prefix without materializing. Every other shape stays
+pending and runs the original algorithm. High-limit values and messages match
+the uninstrumented handler. Under the test-only installation the tight-limit
+window `[118083, 140829]` changes blocked to full for
+`Extract[{"x"*4096}, {{1},{1},{1}}]`.
+
+Fourteen pilot tests (split across `pilot/{boundaries,routing,lifecycle}.rs`)
+cover exact hand-derived admissions, one-byte boundaries, the invalid last
+index, the empty plan, metered refusal and cleanup, routing/attestation,
+re-registration/replacement/capability/direct calls, suspension resume, an
+unarmed prefix meeting a constrained child, host requests and nested minima.
+Ten copied negative controls (including the induced over-reserve
+reconciliation pair) turn red at the intended checks and restore green in
+both feature configurations. Renewed derived records: 68 local-contract
+fingerprints, C01/C02 certificates, ownership inventory (+13 new
+`observe_growth!` sites), the Extract witness pin, and the suspension-oracle
+policy/frame/resolved/compiled digests. A director Callgrind A/B on fresh
+release binaries showed no unarmed instruction cost (two Extract workloads:
+−0.05% and −0.03% Ir/iteration). The pilot charges starting at the reserve
+phase: the parsed position plan is allocated earlier and is not yet in the
+armed accounting, and an invalid residual's request-level re-evaluation runs
+the legacy algorithm after the limit is restored. The production selector
+remains open: proving origin needs new storage or an enum variant, both
+outside this tranche. All 166 declarations remain pending and zero are
+certified.
+
 ## Approved first tranche
 
 0. Pin the census, routes, pending work and drift controls. This step changes

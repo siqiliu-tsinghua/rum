@@ -14,6 +14,8 @@ use std::sync::atomic::Ordering;
 mod bridge;
 mod continuation;
 mod counter;
+#[cfg(test)]
+mod extract;
 mod frozen;
 mod lease;
 pub(in crate::runtime) mod options;
@@ -35,6 +37,10 @@ pub use retained::{RetainedResult, RetainedValues, RetentionContext};
 pub use counter::Unarmed;
 pub(in crate::runtime) use counter::{AccountingMode, Counter};
 pub use counter::{AccountingShadow, AccountingSnapshot};
+// The restricted Extract pilot's armed entry. No production installation
+// registers it; a production selector needs the origin-marker decision.
+#[cfg(test)]
+pub(in crate::runtime) use extract::eval_accounted_extract;
 
 /// Additive companion to BuiltinFn. The existing spec and handler are unchanged.
 pub type AccountingBuiltinFn =

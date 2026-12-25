@@ -194,6 +194,7 @@ mod tests {
 
     mod calibration;
     mod identity;
+    mod pilot;
     mod routes;
     mod tripwires;
 }

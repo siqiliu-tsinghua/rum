@@ -4,6 +4,7 @@ use crate::runtime::kernel_data::evaluated_part_selectors::EvaluatedPartSelector
 #[cfg(test)]
 use crate::runtime::vm::oracle::growth;
 
+mod accounted;
 mod apply;
 mod diagnostics;
 mod extract;
@@ -202,6 +203,19 @@ impl Session {
         head: &Expr,
         args: &SharedArgs,
     ) -> Result<Expr, EvalError> {
+        self.eval_extract_positions::<false>(head, args)
+    }
+
+    /// One typed algorithm for every Extract evaluation. The `false`
+    /// instantiation is the registered handler and drops every armed branch
+    /// at monomorphization; `true` is reached only through the accounting
+    /// companion, which proves the canonical route first.
+    #[inline]
+    pub(in crate::runtime) fn eval_extract_positions<const ARMED: bool>(
+        &mut self,
+        head: &Expr,
+        args: &SharedArgs,
+    ) -> Result<Expr, EvalError> {
         if let [position_spec] = args.as_ref() {
             return Ok(extract_operator_form(position_spec.clone()));
         }
@@ -235,47 +249,127 @@ impl Session {
             return Ok(Expr::call(head.clone(), args.to_vec()));
         };
 
-        let extracted = if position_spec.multiple {
+        if position_spec.multiple {
             observe_growth!(let _owner = owner(self, growth::Place::Extract));
             let mut items = Vec::new();
+            // The parsed position plan above is already allocated; charging
+            // starts only at this point.
+            let mut prefix = None;
+            if ARMED {
+                match accounted::plan_restricted_positions(args, &position_spec) {
+                    accounted::Plan::Restricted { selections } => {
+                        observe_growth!(let _step = begin(self, growth::Phase::Reserve));
+                        if let Err(error) = accounted::admit_restricted_reserve(self, selections) {
+                            return Err(error);
+                        }
+                        observe_growth!(attempt(self, &items, selections, || None));
+                        items.reserve_exact(selections);
+                        observe_growth!(changed(self, &items));
+                        // A successful reserve may own more capacity than
+                        // the admitted request; the grant covers only the
+                        // requested slots. Reconcile the real capacity
+                        // before any use, further growth or publication:
+                        // on excess the prefix is disposed and the interval
+                        // refused.
+                        if items.capacity() != selections {
+                            observe_growth!(abandon(self, &items));
+                            return Err(accounted::refuse_capacity_excess(self));
+                        }
+                        prefix = Some(accounted::Prefix::new(items.capacity()));
+                    }
+                    accounted::Plan::FirstInvalid { at } => {
+                        // Pure validation removed the doomed prefix before any
+                        // allocation; the diagnostic and residual are unchanged.
+                        observe_growth!(let _step = begin(self, growth::Phase::Select));
+                        observe_growth!(attempt(self, &items, 1, || None));
+                        observe_growth!(abandon(self, &items));
+                        let selectors = &position_spec.position_specs[at];
+                        return Ok(self.extract_selection_failed(head, args, selectors));
+                    }
+                    accounted::Plan::Pending => {}
+                }
+            }
             for selectors in &position_spec.position_specs {
                 observe_growth!(let _step = begin(self, growth::Phase::Select));
+                let mut admitted = None;
+                if ARMED {
+                    if let Some(prefix) = prefix.as_mut() {
+                        match accounted::admit_restricted_selection(
+                            self,
+                            &args[0],
+                            selectors,
+                            prefix,
+                            items.len(),
+                        ) {
+                            Ok(weight) => admitted = Some(weight),
+                            Err(error) => {
+                                // A refused interval leaves the live prefix dead;
+                                // record its disposition before unwinding drops it.
+                                observe_growth!(abandon(self, &items));
+                                return Err(error);
+                            }
+                        }
+                    }
+                }
                 observe_growth!(attempt(self, &items, 1, || None));
                 let Some(value) = apply_part_selectors(self, &args[0], selectors) else {
                     observe_growth!(abandon(self, &items));
-                    if let Some(failure) =
-                        diagnose_part_selection_failure(self, &args[0], selectors)
-                    {
-                        let original = Expr::call(head.clone(), args.to_vec());
-                        self.push_part_selection_failure("Extract", failure, &original);
-                    }
-                    return Ok(Expr::call(head.clone(), args.to_vec()));
+                    return Ok(self.extract_selection_failed(head, args, selectors));
                 };
                 self.push_extract_missing_key_messages(&args[0], selectors);
                 items.push(wrap_extracted_value(value, args.get(2)));
                 observe_growth!(changed(self, &items));
-            }
-            observe_growth!(transfer(self, &items));
-            Expr::call(system_expr("List"), items)
-        } else {
-            let Some(value) =
-                apply_part_selectors(self, &args[0], &position_spec.position_specs[0])
-            else {
-                if let Some(failure) = diagnose_part_selection_failure(
-                    self,
-                    &args[0],
-                    &position_spec.position_specs[0],
-                ) {
-                    let original = Expr::call(head.clone(), args.to_vec());
-                    self.push_part_selection_failure("Extract", failure, &original);
+                if ARMED {
+                    if let (Some(weight), Some(prefix)) = (admitted, prefix.as_mut()) {
+                        prefix.occupied = prefix.occupied.saturating_add(weight);
+                    }
                 }
-                return Ok(Expr::call(head.clone(), args.to_vec()));
-            };
-            self.push_extract_missing_key_messages(&args[0], &position_spec.position_specs[0]);
-            wrap_extracted_value(value, args.get(2))
-        };
+            }
+            if ARMED {
+                if let Some(prefix) = prefix.as_ref() {
+                    observe_growth!(let _publish = begin(self, growth::Phase::Publish));
+                    if let Err(error) =
+                        accounted::admit_restricted_publication(self, prefix, items.len())
+                    {
+                        observe_growth!(abandon(self, &items));
+                        return Err(error);
+                    }
+                    observe_growth!(attempt(self, &items, 0, || None));
+                    observe_growth!(transfer(self, &items));
+                } else {
+                    observe_growth!(transfer(self, &items));
+                }
+            } else {
+                observe_growth!(transfer(self, &items));
+            }
+            return Ok(Expr::call(system_expr("List"), items));
+        }
 
-        Ok(extracted)
+        let Some(value) = apply_part_selectors(self, &args[0], &position_spec.position_specs[0])
+        else {
+            if let Some(failure) =
+                diagnose_part_selection_failure(self, &args[0], &position_spec.position_specs[0])
+            {
+                let original = Expr::call(head.clone(), args.to_vec());
+                self.push_part_selection_failure("Extract", failure, &original);
+            }
+            return Ok(Expr::call(head.clone(), args.to_vec()));
+        };
+        self.push_extract_missing_key_messages(&args[0], &position_spec.position_specs[0]);
+        Ok(wrap_extracted_value(value, args.get(2)))
+    }
+
+    fn extract_selection_failed(
+        &mut self,
+        head: &Expr,
+        args: &SharedArgs,
+        selectors: &[PartSelector],
+    ) -> Expr {
+        if let Some(failure) = diagnose_part_selection_failure(self, &args[0], selectors) {
+            let original = Expr::call(head.clone(), args.to_vec());
+            self.push_part_selection_failure("Extract", failure, &original);
+        }
+        Expr::call(head.clone(), args.to_vec())
     }
 
     fn push_extract_missing_key_messages(&mut self, expr: &Expr, selectors: &[PartSelector]) {
