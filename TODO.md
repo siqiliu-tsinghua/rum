@@ -54,9 +54,21 @@ stopping point, and on-demand pause/step remains delivered by the VM.
   17: exact/negative/Key/Span/mixed/pattern positions act on insertion-order
   values, preserve keys/order/delays and aliases, share one guard claim
   between keyed and positional rivals, and document positive list steps on
-  mixed paths). `ReplaceAt` positional replacement on Associations still
-  produces malformed owners (`ReplaceAt[<|x->1,y->2|>, _->9, 1]` gives
-  `Association[9, Rule[y, 2]]`); separate planner follow-up.
+  mixed paths).
+- `ReplaceAt` positional Association replacement fixed 2026-12-25 (batch
+  18: signed/Key/Span/`All`/mixed/pattern positions rewrite insertion-order
+  values in selector order, keep keys/order and each entry's `Rule`/
+  `RuleDelayed` head, and leave the shared helpers and MapAt unchanged).
+  Follow-up: conservative per-visit validation makes a rejecting overlap
+  (`{{1},{1,All}}`) quadratic (0.276→9.48 ms at 1,024 entries, 34×),
+  positional misses/rejects about +117–131%, last-element List writes about
+  +49% at 1,024, while large keyed selections fall 41–64%. Cache the
+  canonical view across visits with safe invalidation on actual owner edits
+  and accounting, including suspension/resume.
+- `MapAt` still selects stored association rules at positional steps.
+  `MapAt[f, <|x->1,y->2|>, 1]` gives `Association[f[Rule[x, 1]], Rule[y, 2]]`.
+  Review positional and `All` selectors separately from keyed paths and
+  preserve the shared helpers' held-update callers.
 - Q1 follow-ups: the CLI default stays unchanged (`--ordered-output` is
   opt-in); a default switch still needs streaming/latency/broken-pipe/
   bounded-retention acceptance. Residuals: layout-sensitive timing deltas
@@ -85,8 +97,6 @@ grow, and historical discovery ran 1.5-3x planned work.
 
 - Trusted-leaf five-row refresh in `retention_closure/inventory/leaves.tsv`:
   0.05 day; only on a workspace version bump.
-- `ReplaceAt` positional Association replacement defect (separate planner):
-  1-3 days (preliminary).
 - The 165 `Incremental` declarations: 5-15 days.
 - Process-level symbol table and binary snapshot format: 8-18 days.
 - Code hygiene immediate splits (seven targets): 10-18 days.

@@ -72,7 +72,7 @@ impl Session {
         call_args: Vec<Expr>,
         resolved_positions: Expr,
     ) -> Result<Expr, EvalError> {
-        let Some(paths) = exact_position_paths_from_expr(&target, &resolved_positions) else {
+        let Some(paths) = self.replace_at_positions(&target, &resolved_positions)? else {
             return Ok(self.invalid_call_with_arg_form(
                 "ReplaceAt",
                 &call_args,
@@ -119,93 +119,68 @@ impl Session {
             .expect("normalized rewrite rule expressions should recompile");
         let rule_plan = Self::shared_rewrite_rule_plan(rules);
 
-        self.replace_at_paths_owned(target, paths, rule_plan, 0)
-    }
-
-    fn replace_at_paths_owned(
-        &mut self,
-        expr: Expr,
-        paths: Vec<Vec<isize>>,
-        rule_plan: RewriteRulePlan,
-        index: usize,
-    ) -> Result<Expr, EvalError> {
-        let Some(path) = paths.get(index).cloned() else {
-            return Ok(expr);
-        };
-
-        let Some(part) = exact_expr_at_path(&expr, &path) else {
-            return self.replace_at_paths_owned(expr, paths, rule_plan, index + 1);
-        };
-
-        let replaced_result = self.apply_rewrite_rule_plan_once(
-            part,
-            rule_plan.clone(),
-            RuleApplicationSource::ReplaceAt,
-        );
-        match replaced_result {
-            Ok(replaced) => {
-                let expr = match replaced {
-                    Some(replaced) => replace_exact_path(expr, &path, replaced),
-                    None => expr,
-                };
-                self.replace_at_paths_owned(expr, paths, rule_plan, index + 1)
-            }
-            Err(EvalError::InputRequired { request }) => {
-                let state = SuspendedReplaceAtPaths {
+        let mut expr = target;
+        let mut index = 0;
+        let result = self.apply_replace_at_paths(&mut expr, &paths, &rule_plan, &mut index);
+        crate::resume_or_suspend!(
+            self, result,
+            ok(()) => Ok(expr),
+            suspend => ReplaceAtPathsOwnedSuspensionFrame {
+                state: SuspendedReplaceAtPaths {
                     expr,
                     paths: FrozenReplaceSequence::freeze(paths),
                     rule_plan,
                     index,
-                };
-                crate::resume_or_suspend!(insert self, ReplaceAtPathsOwnedSuspensionFrame {
-                    state,
-                    path: std::sync::Arc::from(path),
-                });
-                Err(EvalError::InputRequired { request })
+                }
             }
-            Err(error) => Err(error),
+        )
+    }
+
+    // The index names the pending path until its rule scan (including any
+    // guard) completes. Only suspension freezes the vector of paths.
+    fn apply_replace_at_paths(
+        &mut self,
+        expr: &mut Expr,
+        paths: &[Vec<isize>],
+        rule_plan: &RewriteRulePlan,
+        index: &mut usize,
+    ) -> Result<(), EvalError> {
+        while let Some(path) = paths.get(*index) {
+            if let Some(part) = self.replace_at_part(expr, path)? {
+                if let Some(replaced) = self.apply_rewrite_rule_plan_once(
+                    part,
+                    rule_plan.clone(),
+                    RuleApplicationSource::ReplaceAt,
+                )? {
+                    let owner = std::mem::replace(expr, Expr::small_integer(0));
+                    *expr = self.store_replace_at_part(owner, path, replaced)?;
+                }
+            }
+            *index += 1;
         }
+        Ok(())
     }
 
     fn resume_suspended_replace_at_paths(
         &mut self,
         mut state: SuspendedReplaceAtPaths,
-        path: std::sync::Arc<[isize]>,
         replaced: Option<Expr>,
     ) -> Result<Expr, EvalError> {
+        let paths = state.paths.as_slice();
         if let Some(replaced) = replaced {
-            state.expr = replace_exact_path(state.expr, path.as_ref(), replaced);
+            let path = paths
+                .get(state.index)
+                .ok_or_else(|| EvalError::VmError("missing suspended ReplaceAt path".into()))?;
+            state.expr = self.store_replace_at_part(state.expr, path, replaced)?;
         }
         state.index += 1;
-        loop {
-            let Some(path) = state.paths.as_slice().get(state.index).cloned() else {
-                return Ok(state.expr);
-            };
-            let Some(part) = exact_expr_at_path(&state.expr, &path) else {
-                state.index += 1;
-                continue;
-            };
-            let replaced_result = self.apply_rewrite_rule_plan_once(
-                part,
-                state.rule_plan.clone(),
-                RuleApplicationSource::ReplaceAt,
-            );
-            match replaced_result {
-                Ok(Some(replaced)) => {
-                    state.expr = replace_exact_path(state.expr, &path, replaced);
-                    state.index += 1;
-                }
-                Ok(None) => state.index += 1,
-                Err(EvalError::InputRequired { request }) => {
-                    crate::resume_or_suspend!(insert self, ResumeSuspendedReplaceAtPathsSuspensionFrame {
-                        state,
-                        path: std::sync::Arc::from(path),
-                    });
-                    return Err(EvalError::InputRequired { request });
-                }
-                Err(error) => return Err(error),
-            }
-        }
+        let result =
+            self.apply_replace_at_paths(&mut state.expr, paths, &state.rule_plan, &mut state.index);
+        crate::resume_or_suspend!(
+            self, result,
+            ok(()) => Ok(state.expr),
+            suspend => ReplaceAtPathsOwnedSuspensionFrame { state }
+        )
     }
 }
 
@@ -381,9 +356,7 @@ impl crate::runtime::suspension::SuspensionFrame for ContinueReplaceAtSetupFrame
 
 #[derive(rum_derive::FrameRootTrace, rum_derive::PureFrameAbandon)]
 struct ReplaceAtPathsOwnedSuspensionFrame {
-    pub(super) state:
-        crate::runtime::kernel_data::structure_data::replace::replace_at::SuspendedReplaceAtPaths,
-    pub(super) path: std::sync::Arc<[isize]>,
+    state: SuspendedReplaceAtPaths,
 }
 
 impl crate::runtime::suspension::SuspensionFrame for ReplaceAtPathsOwnedSuspensionFrame {
@@ -392,44 +365,15 @@ impl crate::runtime::suspension::SuspensionFrame for ReplaceAtPathsOwnedSuspensi
         session: &mut Session,
         outcome: Result<Expr, EvalError>,
     ) -> crate::runtime::suspension::FrameAction {
-        #[allow(unused_mut)]
-        let mut state = self.state.clone();
-        #[allow(unused_mut)]
-        let mut path = self.path.clone();
-        let value = outcome;
-        let resumed = (|| {
-            let replaced = Option::<Expr>::from_continuation_expr(value?);
-            session.resume_suspended_replace_at_paths(state, path, replaced)
-        })();
+        let resumed = outcome.and_then(|result| {
+            let replaced = Option::<Expr>::from_continuation_expr(result);
+            session.resume_suspended_replace_at_paths(self.state.clone(), replaced)
+        });
         crate::runtime::suspension::FrameAction::complete(resumed)
     }
 }
 
-#[derive(rum_derive::FrameRootTrace, rum_derive::PureFrameAbandon)]
-struct ResumeSuspendedReplaceAtPathsSuspensionFrame {
-    pub(super) state:
-        crate::runtime::kernel_data::structure_data::replace::replace_at::SuspendedReplaceAtPaths,
-    pub(super) path: std::sync::Arc<[isize]>,
-}
-
-impl crate::runtime::suspension::SuspensionFrame for ResumeSuspendedReplaceAtPathsSuspensionFrame {
-    fn resume(
-        self: std::sync::Arc<Self>,
-        session: &mut Session,
-        outcome: Result<Expr, EvalError>,
-    ) -> crate::runtime::suspension::FrameAction {
-        #[allow(unused_mut)]
-        let mut state = self.state.clone();
-        #[allow(unused_mut)]
-        let mut path = self.path.clone();
-        let value = outcome;
-        let resumed = (|| {
-            let replaced = Option::<Expr>::from_continuation_expr(value?);
-            session.resume_suspended_replace_at_paths(state, path, replaced)
-        })();
-        crate::runtime::suspension::FrameAction::complete(resumed)
-    }
-}
+mod value;
 
 impl Session {
     pub(in crate::runtime) fn vm_replace_at_operator(rules: Expr, pos: Expr) -> Expr {

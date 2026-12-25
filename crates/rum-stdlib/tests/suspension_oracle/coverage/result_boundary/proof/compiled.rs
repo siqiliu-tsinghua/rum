@@ -23,7 +23,7 @@ const HASH: &[&str] = &[
     "initializers\t74\t7a2d3cb2f30b3e5e3e55d88218461330182e1c4978d976c840174cb809758235",
     "expanded\t43\t28aca4a37fed5617bc1ca442d1a1db25252fff769e1cc370940e2f8ee53541c7",
     "callbacks\t128\t34622161f8cde2d0fbd7a831e2519981ac7a2add702486321e25ab8990c75453",
-    "neighbors\t160\t4510\t152e991bf57e92ee0b0a05447d86b96023b23e6e1127b170b7b935ad1a888b7a",
+    "neighbors\t160\t4516\t8fab06e066d309c54b626efcb457abfb482bb613ca9f24a6152208b90bd52f00",
 ];
 
 const NO_HASH: &[&str] = &[
@@ -35,7 +35,7 @@ const NO_HASH: &[&str] = &[
     "initializers\t72\t00b3d51049b5da8b0c881b514b6948eedb8fe005e2cac516d4b4ba06e5603a45",
     "expanded\t43\tb1154fac32f08993473180204aba68c0442c7d7344cbc9bdc12a58a6f867514b",
     "callbacks\t128\tc665d71b98cae9db9572f9f87444529a5a2a7c83f47b5131d6d2fde30bd5c2c5",
-    "neighbors\t160\t4510\t04117ad5f98501279bf7922418b80e6830bfc266d59387ce67373251b11003e7",
+    "neighbors\t160\t4516\tba6db5d4664cf4e18fb5396fc0bf91c0419e97b766a24d90da975980d5673552",
 ];
 
 fn production() -> String {

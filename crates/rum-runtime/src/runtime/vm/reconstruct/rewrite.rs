@@ -1,10 +1,10 @@
 //! A rule scan finishes at the current node before descent. Rebuild consumes
 //! only the completed children of that call. The final evaluation (including
 //! a delayed RHS) runs as bytecode after the traversal.
+//!
+//! ReplaceAt plans once. At and StoreAt use the same value position in
+//! the current expression, including after an earlier edit changed a head.
 use super::*;
-use crate::runtime::kernel_api::{
-    exact_expr_at_path, exact_position_paths_from_expr, replace_exact_path,
-};
 
 mod origins;
 mod resident;
@@ -168,7 +168,7 @@ impl Reconstruction {
                     .last()
                     .ok_or_else(|| error("missing rewrite target"))?;
                 if r.source == Source::ReplaceAt {
-                    let Some(paths) = exact_position_paths_from_expr(target, &spec) else {
+                    let Some(paths) = Session::replace_at_positions(s, target, &spec)? else {
                         pop(values, self.base)?;
                         values.push(s.invalid_call_with_arg_form("ReplaceAt",&args,"expected an exact part specification or list of exact part specifications as the third argument"));
                         return Ok(());
@@ -430,7 +430,7 @@ impl Reconstruction {
             }
             Task::At(expr, i) => {
                 if let Some(path) = r.plan.position(i) {
-                    if let Some(part) = exact_expr_at_path(&expr, path) {
+                    if let Some(part) = Session::replace_at_part(s, &expr, path)? {
                         self.task(Task::StoreAt(expr, i));
                         self.task(Task::Scan(part, 0, 0));
                     } else {
@@ -450,7 +450,7 @@ impl Reconstruction {
                         .plan
                         .position(i)
                         .ok_or_else(|| error("missing rewrite path"))?;
-                    replace_exact_path(expr, path, part)
+                    Session::store_replace_at_part(s, expr, path, part)?
                 } else {
                     expr
                 };

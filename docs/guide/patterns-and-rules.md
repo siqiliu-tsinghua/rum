@@ -128,6 +128,32 @@ retain their order and delay. Selection never runs a delayed body to find a
 part. A delayed replacement is inserted after substitution, so an enclosing
 hold can still prevent its evaluation.
 
+### ReplaceAt on associations
+
+[`ReplaceAt`](../reference/builtins.md#replaceat) applies a rewrite rule to
+each selected **value**. Positions count from `1` at the front or `-1` at the
+end in insertion order. Use `All` or a span to select several values.
+`Key[expr]` and bare strings select a value by key. Each value takes one
+step. List steps can be positive or negative, including on paths through
+associations. Use `0` for a call's head and `{}` for the whole expression.
+
+```rum
+ReplaceAt[<|"k" -> {1, 2}|>, _ -> 9, {1, -1}]      (* <|"k" -> {1, 9}|> *)
+ReplaceAt[<|"k" -> {1, 2}|>, _ -> 9, {"k", 2}]     (* same result *)
+ReplaceAt[<|x :> 1, y -> 2|>, _Integer -> 9, All]   (* <|x :> 9, y -> 9|> *)
+ReplaceAt[<|x -> 1|>, {1 -> 2, 2 -> 3}, {{1}, {Key[x]}}]  (* <|x -> 3|> *)
+```
+
+`ReplaceAt` finds positions in the original expression, resolving keys to
+their insertion positions. It visits those positions in selector order on
+the current result. A repeated position sees the preceding edit. The first
+accepting rule wins at each visit. A missing position or an unmatched
+value leaves that part alone.
+
+A changed entry keeps its key, place and original `Rule` or `RuleDelayed`
+head. Selection never runs a delayed body. A delayed replacement is inserted
+after substitution and evaluates only where the rebuilt result allows it.
+
 ## Definitions
 
 Definition categories are stored separately:

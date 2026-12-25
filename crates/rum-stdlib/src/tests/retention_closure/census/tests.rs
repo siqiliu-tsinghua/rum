@@ -1172,12 +1172,14 @@ fn vm_reconstruction_and_comparison_retention_edges_are_inventoried() {
     // Matching the borrowed name bytes in vm_cursors::start adds one RET002 for as_bytes.
     // Shared ReplacePart planning removes 21 RET002 sites in Part::advance
     // and adds six (four uses of ?, Positions::Exact and Result::map).
+    // ReplaceAt adds three uses of ? in rewrite_step for planning, reading
+    // and storing a value through the budgeted path helpers.
     assert_eq!(bodies, 285);
     assert_eq!(
         rejected,
         BTreeMap::from([
             (Kind::RET001, 48),
-            (Kind::RET002, 3685),
+            (Kind::RET002, 3688),
             (Kind::RET003, 101)
         ])
     );

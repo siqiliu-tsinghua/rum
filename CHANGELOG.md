@@ -51,6 +51,9 @@ minor versions may include breaking changes; the project aims to follow
   now replaces values by position, span or position pattern without losing
   keys or disturbing untouched rules. Keyed and positional selectors for the
   same value now compete at the same position.
+- [`ReplaceAt` on associations](docs/guide/patterns-and-rules.md#replaceat-on-associations)
+  now rewrites values at signed positions, spans, `All` and nested paths
+  while preserving keys, insertion order and each entry's rule head.
 
 ## [0.4.1] — 2026-12-20
 

@@ -183,3 +183,46 @@ fn every_skipped_rejection_polls_and_cancellation_keeps_the_next_unissued_scan()
         }
     }
 }
+
+#[test]
+fn replace_at_pending_positions_charge_outer_and_inner_capacity() {
+    let mut s = Session::new_suspension_vm();
+    let Expr::Call { args, .. } = s
+        .lower_text("ReplaceAt[<|a->{1,2},b:>{3,4}|>,2->9,{System`All,-1}]")
+        .unwrap()
+    else {
+        panic!("expected call")
+    };
+    let mut c = Reconstruction::new(Symbol::system("ReplaceAt"), args, 0);
+    let mut values = Vec::new();
+    while !matches!(c.work.last(), Some(Work::Rewrite(Task::Scan(..)))) {
+        match c.advance(&mut s, &mut values, &Program::default()).unwrap() {
+            Step::Continue => (),
+            Step::Evaluate(e) => values.push(e),
+            Step::Return(_) => panic!("missing ReplaceAt scan"),
+        }
+    }
+    let active = bytes(&c);
+    let Plan::Positions(paths) = &mut c.rewrite.as_mut().unwrap().plan else {
+        panic!("missing positions");
+    };
+    assert_eq!(paths.len(), 2);
+    assert!(paths.iter().all(|p| p.len() == 2));
+    let more = paths[1].capacity() - paths[1].len() + 20;
+    paths[1].reserve_exact(more);
+    let expanded = bytes(&c);
+    assert_eq!(
+        expanded - active,
+        20 * size_of::<isize>(),
+        "pending path capacity"
+    );
+    let Plan::Positions(paths) = &mut c.rewrite.as_mut().unwrap().plan else {
+        panic!("missing positions");
+    };
+    paths.reserve_exact(paths.capacity() - paths.len() + 10);
+    assert_eq!(
+        bytes(&c) - expanded,
+        10 * size_of::<Vec<isize>>(),
+        "pending positions capacity"
+    );
+}

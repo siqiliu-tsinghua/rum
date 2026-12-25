@@ -1,6 +1,6 @@
-//! ReplacePart positions contain one ordinal per value. Keep this separate
-//! from the physical paths used by ReplaceAt and other structural operations.
-//! The same path is a pattern candidate, a guard claim and a rebuild address.
+//! ReplacePart and ReplaceAt use value ordinals. ReplacePart also uses
+//! these paths for pattern candidates, guard claims and rebuild addresses.
+//! ReplaceAt expands exact groups before applying its rules in visit order.
 use super::*;
 use crate::runtime::kernel_data::rebuild_budget::Budget;
 use std::collections::HashMap;
@@ -277,3 +277,5 @@ impl<'a> Walker<'a> {
         }
     }
 }
+
+mod replace_at;

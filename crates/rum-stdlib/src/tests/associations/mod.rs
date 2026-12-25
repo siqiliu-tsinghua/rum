@@ -56,4 +56,5 @@ mod associations_set_lvalue;
 mod held_update;
 mod join_across;
 mod part_assignment;
+mod replace_at;
 mod replace_part;
