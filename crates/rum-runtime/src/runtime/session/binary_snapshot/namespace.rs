@@ -8,6 +8,7 @@ use super::symbols::{Index, Key, key};
 use super::wire::{Section, Writer};
 use super::{Result, Session, Symbol};
 use crate::runtime::debug_tools::resources::MemoryOwner;
+use crate::runtime::scoping::packages::symbol_is_sealed_private;
 use std::collections::{BTreeSet, HashSet};
 
 const ACTIVE: usize = 0;
@@ -31,7 +32,7 @@ pub(super) fn collect<'a>(session: &'a Session, symbols: &mut BTreeSet<Key<'a>>)
     }
     symbols.extend(session.declared_stubs.iter().map(key));
     for (symbol, definition) in &session.definitions {
-        if definition.is_empty() {
+        if definition.is_empty() && !symbol_is_sealed_private(symbol) {
             symbols.insert(key(symbol));
         }
     }
@@ -61,11 +62,14 @@ impl<'a> Namespace<'a> {
             result.links[STUB].push(index.index(key(s))?);
         }
         for (s, definition) in &session.definitions {
-            if definition.is_empty() {
+            if definition.is_empty() && !symbol_is_sealed_private(s) {
                 result.links[EMPTY].push(index.index(key(s))?);
             }
         }
         for s in &session.removed_symbols {
+            if symbol_is_sealed_private(s) {
+                continue;
+            }
             if let Ok(i) = index.index(key(s)) {
                 result.links[REMOVED].push(i);
             }

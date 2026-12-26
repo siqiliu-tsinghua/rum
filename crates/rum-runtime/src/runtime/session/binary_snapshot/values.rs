@@ -3,7 +3,7 @@
 
 use super::budget::{ALLOCATION, Budget, Phase};
 use super::symbols::{Index, Key, key};
-use super::wire::{MAX_INTEGER, Reader, Writer};
+use super::wire::{MAX_INTEGER, MAX_ROWS, Reader, Writer};
 use super::{Atom, BigInt, Expr, Rational, Result};
 use num_integer::Integer;
 use num_traits::{One, Signed, Zero};
@@ -33,6 +33,9 @@ impl Nodes {
             self.charge(depth)?;
             if let Expr::Atom(Atom::Symbol(symbol)) = node {
                 keys.insert(key(symbol));
+                if keys.len() > MAX_ROWS {
+                    return Err("too many symbols");
+                }
             }
             Ok(())
         })

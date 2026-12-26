@@ -77,12 +77,12 @@ pub(super) struct Pending<'a> {
 
 pub(super) fn read<'a>(
     Section { count, mut data }: Section<'a>,
+    decoder: &mut Decoder,
     index: &Index<'_>,
     used: &mut [bool],
     owners: &mut [bool],
     budget: &Budget,
 ) -> Result<Vec<Pending<'a>>> {
-    let mut decoder = Decoder::default();
     let mut previous = None;
     let mut rows = budget.vec(count)?;
     for _ in 0..count {

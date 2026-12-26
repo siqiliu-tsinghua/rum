@@ -27,6 +27,21 @@ pub(in crate::runtime) struct Budget {
 }
 
 impl Budget {
+    // The encoder checks sealed wrappers against the same borrowed grammar
+    // without creating a staging session or installing any symbols.
+    pub(super) fn checking(deadline: Deadline) -> Self {
+        Self {
+            deadline,
+            cleanup: Default::default(),
+            limit: MAX_STAGED,
+            allocated: Cell::new(0),
+            derived: Cell::new(0),
+            depth: 0,
+            native: usize::MAX,
+            integer_words: usize::MAX,
+        }
+    }
+
     pub(super) fn arm(stage: &mut Session, deadline: Deadline) -> Result<Self> {
         deadline.poll(Phase::Baseline)?;
         let limits = stage.resource_limits;
@@ -52,14 +67,12 @@ impl Budget {
             .ok_or(MEMORY)?;
         deadline.poll(Phase::Baseline)?;
         Ok(Self {
-            deadline,
-            cleanup: Default::default(),
             limit,
             allocated: Cell::new(baseline),
-            derived: Cell::new(0),
             depth: limits.recursion_limit,
             native: limits.native_stack_limit,
             integer_words: limits.integer_work_limit,
+            ..Self::checking(deadline)
         })
     }
 
@@ -200,6 +213,11 @@ impl Budget {
         }
         values.push(value);
         Ok(())
+    }
+
+    pub(super) fn discard<T>(&self, values: Vec<T>) -> Result<()> {
+        let capacity = values.capacity();
+        self.release_vec(values.into_iter(), capacity)
     }
 
     pub(super) fn release_vec<T>(

@@ -6,6 +6,7 @@ pub(super) use dispatch::Dispatch;
 
 use super::budget::{Deadline, Phase};
 use super::rows::{Kind, Row};
+use super::units::Captured;
 use super::wire::MAX_ROWS;
 use super::{Result, Session, Symbol};
 use crate::runtime::SymbolDefinition;
@@ -44,10 +45,7 @@ fn installed_prefix(
     Ok(installed.len())
 }
 
-pub(super) fn rows(session: &Session) -> Result<Vec<Row<'_>>> {
-    if !session.sealed_units.is_empty() {
-        return Err("sealed packages are not supported");
-    }
+pub(super) fn rows<'a>(session: &'a Session, units: &Captured<'_>) -> Result<Vec<Row<'a>>> {
     let mut definitions: Vec<_> = session.definitions.iter().collect();
     definitions.sort_unstable_by_key(|(owner, _)| **owner);
     let messages: BTreeSet<_> = session
@@ -57,7 +55,8 @@ pub(super) fn rows(session: &Session) -> Result<Vec<Row<'_>>> {
         .collect();
     let mut rows = Vec::new();
     for (owner, definition) in definitions {
-        if installed_own(session, owner, definition)
+        if units.private_owner(owner)?
+            || installed_own(session, owner, definition)
             || session.is_installed_system_down_values_symbol(owner)
         {
             continue;
@@ -107,14 +106,23 @@ pub(super) fn rows(session: &Session) -> Result<Vec<Row<'_>>> {
             rhs: &v.rhs,
             guards: &v.guards,
         }));
-        rows.extend(definition.down_values[installed..].iter().map(|v| Row {
-            owner,
-            kind: Kind::Down,
-            delayed: v.delayed,
-            lhs: Some(&v.lhs),
-            rhs: &v.rhs,
-            guards: &v.guards,
-        }));
+        for v in &definition.down_values[installed..] {
+            // Default stores a private mutation under a System owner.
+            if owner.is_system() {
+                let target = dispatch::user_default(&v.lhs).ok_or("invalid user default")?;
+                if units.private_owner(target)? {
+                    continue;
+                }
+            }
+            rows.push(Row {
+                owner,
+                kind: Kind::Down,
+                delayed: v.delayed,
+                lhs: Some(&v.lhs),
+                rhs: &v.rhs,
+                guards: &v.guards,
+            });
+        }
         rows.extend(definition.sub_values.iter().map(|v| Row {
             owner,
             kind: Kind::Sub,

@@ -12,7 +12,7 @@ use crate::runtime::{
 };
 use std::collections::{BTreeMap, HashSet};
 
-fn user_default(lhs: &Expr) -> Option<&Symbol> {
+pub(super) fn user_default(lhs: &Expr) -> Option<&Symbol> {
     let Expr::Call { head, args } = lhs else {
         return None;
     };

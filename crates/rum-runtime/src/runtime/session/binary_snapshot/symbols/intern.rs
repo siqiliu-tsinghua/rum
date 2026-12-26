@@ -1,7 +1,7 @@
 //! Import-side interner sizing and monotonic process identity reservation.
 
 use super::super::budget::MEMORY;
-use super::{Budget, FreshClass, Index, Key, MAX_SERIAL, Phase, Result, Symbol};
+use super::{Budget, FRESH, Index, Key, MAX_SERIAL, Phase, Result, Symbol};
 use rum_core::expr::SymbolText;
 
 // Charge the batch as if every distinct pair and both of its strings
@@ -28,7 +28,7 @@ impl Index<'_> {
         mut self,
         budget: &Budget,
     ) -> Result<Vec<Symbol>> {
-        let mut counts = [(FreshClass::Local, 0u64), (FreshClass::Alpha, 0u64)];
+        let mut counts = FRESH.map(|class| (class, 0u64));
         preflight(&self.keys, budget)?;
         for &(_, _, id) in &self.keys {
             budget.poll(Phase::Remap)?;
@@ -38,7 +38,7 @@ impl Index<'_> {
                 }
             }
         }
-        // Check both classes before consuming either interval. The atomic
+        // Check every class before consuming any interval. The atomic
         // reservation still checks for intervening concurrent allocations.
         for (class, count) in counts {
             if count > MAX_SERIAL - class.last_serial() {

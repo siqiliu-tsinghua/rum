@@ -12,30 +12,30 @@ use std::hash::{BuildHasher, Hash, Hasher};
 mod targets;
 
 #[derive(Clone, Copy)]
-struct Tree<'a>(&'a [Node<'a>]);
+pub(super) struct Tree<'a, 'wire>(pub(super) &'a [Node<'wire>]);
 
-impl<'a> Tree<'a> {
-    fn pop(forest: &mut &'a [Node<'a>]) -> Option<Self> {
+impl<'a, 'wire> Tree<'a, 'wire> {
+    pub(super) fn pop(forest: &mut &'a [Node<'wire>]) -> Option<Self> {
         let (tree, rest) = forest.split_at_checked(forest.first()?.span())?;
         *forest = rest;
         Some(Self(tree))
     }
 
-    fn symbol(self) -> Option<usize> {
+    pub(super) fn symbol(self) -> Option<usize> {
         match self.0.first()? {
             Node::Symbol(i) => Some(*i),
             _ => None,
         }
     }
 
-    fn call(self) -> Option<(Self, &'a [Node<'a>], usize)> {
+    pub(super) fn call(self) -> Option<(Self, &'a [Node<'wire>], usize)> {
         let (Node::Call { arity, .. }, mut args) = self.0.split_first()? else {
             return None;
         };
         Some((Self::pop(&mut args)?, args, *arity))
     }
 
-    fn system(self, index: &Index<'a>) -> Option<&'a str> {
+    pub(super) fn system<'s>(self, index: &Index<'s>) -> Option<&'s str> {
         let &(context, name, _) = index.keys.get(self.symbol()?)?;
         (context == SYSTEM_CONTEXT).then_some(name)
     }
@@ -125,8 +125,8 @@ pub(super) fn definitions<'a>(
 
 // Walk the same selected children as definition_specificity. The maximum
 // score is four times the expanded node count.
-fn specificity<'a>(
-    lhs: Tree<'a>,
+pub(super) fn specificity<'a>(
+    lhs: Tree<'a, 'a>,
     index: &Index<'a>,
     pending: &mut Vec<&'a [Node<'a>]>,
     budget: &Budget,
@@ -173,7 +173,7 @@ fn specificity<'a>(
 // the literal Pattern`pN namespace must still compare equal to the canonical
 // substitutions of the same spelling. Virtual indices never reach the wire.
 fn normalize<'a>(
-    lhs: Tree<'a>,
+    lhs: Tree<'a, 'a>,
     guards: &'a [Node<'a>],
     index: &Index<'a>,
     names: &mut [(usize, usize)],

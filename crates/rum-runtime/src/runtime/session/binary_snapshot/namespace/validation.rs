@@ -16,9 +16,9 @@ impl Namespace<'_> {
         index: &Index<'_>,
         owners: &[bool],
         used: &mut [bool],
-        target: Option<(&Session, &[bool], &Budget)>,
+        target: Option<(&Session, &[bool])>,
+        budget: Option<&Budget>,
     ) -> Result<()> {
-        let budget = target.map(|(_, _, budget)| budget);
         let poll = || budget.map_or(Ok(()), |b| b.poll(Phase::Validate));
         self.high
             .checked_add(MAX_ROWS as u64 + 1)
@@ -45,7 +45,10 @@ impl Namespace<'_> {
                 if context == SYSTEM_CONTEXT {
                     return Err("System namespace override");
                 }
-                if target.is_some_and(|(_, protected, _)| protected[i]) {
+                if FreshClass::from_fresh_id(id) == Some(FreshClass::Sealed) {
+                    return Err("sealed namespace override");
+                }
+                if target.is_some_and(|(_, protected)| protected[i]) {
                     return Err("protected namespace override");
                 }
                 match tag {

@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::result::Result as Outcome;
 
 thread_local! {
-    static EFFECTS: Cell<u8> = const { Cell::new(0) };
+    pub(super) static EFFECTS: Cell<u8> = const { Cell::new(0) };
 }
 
 fn record(bit: u8) {
@@ -54,7 +54,7 @@ impl FileIo for Hooks {
     }
 }
 
-fn instrumented() -> Session {
+pub(super) fn instrumented() -> Session {
     let mut s = session_with_test_control_builtins();
     s.register_builtin(BuiltinSpec::ordinary(
         "SnapshotProbe",

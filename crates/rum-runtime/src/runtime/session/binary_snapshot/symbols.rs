@@ -1,7 +1,7 @@
 //! Keys use borrowed text. On input a tagged payload is rank + 1 until
 //! validation succeeds and the whole class interval has been reserved.
 
-use super::budget::{Budget, Phase};
+use super::budget::{ALLOCATION, Budget, Phase};
 use super::wire::{MAX_ROWS, Section, Writer};
 use super::{Result, SYSTEM_CONTEXT, Session, Symbol};
 use crate::runtime::Attribute;
@@ -12,6 +12,9 @@ mod intern;
 pub(super) use intern::intern;
 
 pub(super) type Key<'a> = (&'a str, &'a str, u64);
+
+// Wire class n uses FRESH[n - 1]. Rank sets are independent of spelling.
+const FRESH: [FreshClass; 3] = [FreshClass::Local, FreshClass::Sealed, FreshClass::Alpha];
 
 pub(super) fn key(symbol: &Symbol) -> Key<'_> {
     (
@@ -45,11 +48,9 @@ fn validate((context, name, id): Key<'_>) -> Result<Option<FreshClass>> {
     if id <= MAX_SERIAL {
         return Ok(None);
     }
-    match FreshClass::from_fresh_id(id) {
-        None => Err("invalid identity tag or payload"),
-        Some(FreshClass::Sealed) => Err("sealed symbol has no supported unit link"),
-        class => Ok(class),
-    }
+    FreshClass::from_fresh_id(id)
+        .map(Some)
+        .ok_or("invalid identity tag or payload")
 }
 
 pub(super) struct Index<'a> {
@@ -61,9 +62,12 @@ impl<'a> Index<'a> {
         if keys.len() > MAX_ROWS {
             return Err("too many symbols");
         }
-        Ok(Self {
-            keys: keys.into_iter().collect(),
-        })
+        let mut sorted = Vec::new();
+        sorted
+            .try_reserve_exact(keys.len())
+            .map_err(|_| ALLOCATION)?;
+        sorted.extend(keys);
+        Ok(Self { keys: sorted })
     }
 
     pub(super) fn index(&self, key: Key<'_>) -> Result<usize> {
@@ -77,8 +81,7 @@ impl<'a> Index<'a> {
     pub(super) fn write(&self, out: &mut Writer) -> Result<()> {
         // Rank by allocation order within each class across *all* spellings.
         // Interner IDs, allocation gaps and occurrence order are irrelevant.
-        let mut local = Vec::new();
-        let mut alpha = Vec::new();
+        let mut ranks = FRESH.map(|_| Vec::new());
         for &symbol in &self.keys {
             let Some(class) = validate(symbol)? else {
                 continue;
@@ -87,13 +90,11 @@ impl<'a> Index<'a> {
             if id & MAX_SERIAL > class.last_serial() {
                 return Err("unallocated fresh identity");
             }
-            match class {
-                FreshClass::Local => local.push(id),
-                FreshClass::Alpha => alpha.push(id),
-                FreshClass::Sealed => return Err("unsupported sealed identity"),
-            }
+            let group = &mut ranks[class_index(id)?];
+            group.try_reserve(1).map_err(|_| ALLOCATION)?;
+            group.push(id);
         }
-        for ids in [&mut local, &mut alpha] {
+        for ids in &mut ranks {
             ids.sort_unstable();
             if ids.windows(2).any(|pair| pair[0] == pair[1]) {
                 return Err("fresh identity has multiple spellings");
@@ -107,13 +108,13 @@ impl<'a> Index<'a> {
                     out.byte(0)?;
                     out.counter(id)?;
                 } else {
-                    let (class, ids) = if id & FreshClass::Local.tag() != 0 {
-                        (1, &local)
-                    } else {
-                        (3, &alpha)
-                    };
-                    out.byte(class)?;
-                    out.index(ids.binary_search(&id).map_err(|_| "missing fresh rank")?)?;
+                    let group = class_index(id)?;
+                    out.byte(group as u8 + 1)?;
+                    out.index(
+                        ranks[group]
+                            .binary_search(&id)
+                            .map_err(|_| "missing fresh rank")?,
+                    )?;
                 }
             }
             Ok(())
@@ -136,12 +137,8 @@ impl<'a> Index<'a> {
                     }
                     generation
                 }
-                tag @ (1 | 3) => {
-                    let class = if tag == 1 {
-                        FreshClass::Local
-                    } else {
-                        FreshClass::Alpha
-                    };
+                tag @ 1..=3 => {
+                    let class = FRESH[usize::from(tag - 1)];
                     let rank = data.index()?;
                     let bit = 1 << tag;
                     if rank >= count || ranks[rank] & bit != 0 {
@@ -150,7 +147,6 @@ impl<'a> Index<'a> {
                     ranks[rank] |= bit;
                     class.tag() | (rank as u64 + 1)
                 }
-                2 => return Err("unsupported sealed identity"),
                 _ => return Err("unknown symbol class"),
             };
             let symbol = (context, name, id);
@@ -202,4 +198,11 @@ impl<'a> Index<'a> {
         }
         Ok(protected)
     }
+}
+
+fn class_index(id: u64) -> Result<usize> {
+    FRESH
+        .iter()
+        .position(|class| id & !MAX_SERIAL == class.tag())
+        .ok_or("invalid identity tag or payload")
 }

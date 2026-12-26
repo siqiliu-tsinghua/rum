@@ -3,7 +3,7 @@
 
 use super::{Budget, Index, Kind, Phase, Result, Tree};
 
-pub(super) fn user_default(lhs: Tree<'_>, index: &Index<'_>, protected: &[bool]) -> Result<()> {
+pub(super) fn user_default(lhs: Tree<'_, '_>, index: &Index<'_>, protected: &[bool]) -> Result<()> {
     let target = lhs
         .call()
         .and_then(|(head, mut args, _)| {
@@ -23,7 +23,7 @@ pub(super) fn user_default(lhs: Tree<'_>, index: &Index<'_>, protected: &[bool])
     Ok(())
 }
 
-fn strip<'a>(mut tree: Tree<'a>, index: &Index<'_>) -> Tree<'a> {
+fn strip<'a>(mut tree: Tree<'a, 'a>, index: &Index<'_>) -> Tree<'a, 'a> {
     while let Some((head, args, 1)) = tree.call() {
         if head.system(index) != Some("HoldPattern") {
             break;
@@ -33,12 +33,12 @@ fn strip<'a>(mut tree: Tree<'a>, index: &Index<'_>) -> Tree<'a> {
     tree
 }
 
-fn position(tree: Tree<'_>) -> Option<usize> {
+fn position(tree: Tree<'_, '_>) -> Option<usize> {
     tree.symbol().or_else(|| tree.call()?.0.symbol())
 }
 
 pub(super) fn matches(
-    lhs: Tree<'_>,
+    lhs: Tree<'_, '_>,
     owner: usize,
     kind: Kind,
     index: &Index<'_>,
@@ -95,7 +95,7 @@ pub(super) fn matches(
     Ok(false)
 }
 
-fn upset(mut arg: Tree<'_>, index: &Index<'_>) -> Option<usize> {
+fn upset(mut arg: Tree<'_, '_>, index: &Index<'_>) -> Option<usize> {
     while let Some((head, mut args, arity)) = arg.call() {
         match (head.system(index), arity) {
             (Some("Pattern"), 2) if Tree::pop(&mut args)?.symbol().is_some() => arg = Tree(args),
