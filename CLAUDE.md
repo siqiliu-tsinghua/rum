@@ -16,7 +16,8 @@ this file under 200 lines; it is read on every call.
   uncommitted, and report with copied verdict lines. They do not commit,
   branch or push, and a report is not evidence until I reproduce it.
 - **Dual-agent collaboration is an iron rule (user ruling 2026-12-19)**:
-  the worker (`pi` preferred while it has credits, `cdx`/`grk` fallback)
+  the worker (`cdx` primary; after a cdx content-filter hit, `mst` GLM first
+  and `grk` only if GLM has no quota; user ruling 2026-12-26)
   owns the first draft — implementation, tests and local verification — and
   I own independent review/QA, gate reproduction, measurement, commit and
   push. Design, implementation, tests and decisions all require a second
