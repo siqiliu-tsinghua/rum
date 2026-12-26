@@ -27,7 +27,7 @@ pub(in crate::runtime) struct Budget {
 }
 
 impl Budget {
-    // The encoder checks sealed wrappers against the same borrowed grammar
+    // The encoder checks all sections against the same borrowed grammar
     // without creating a staging session or installing any symbols.
     pub(super) fn checking(deadline: Deadline) -> Self {
         Self {
@@ -188,7 +188,7 @@ impl Budget {
         Ok(())
     }
 
-    pub(super) fn vec<T>(&self, count: usize) -> Result<Vec<T>> {
+    pub(in crate::runtime) fn vec<T>(&self, count: usize) -> Result<Vec<T>> {
         self.slots::<T>(count)?;
         let mut out = Vec::new();
         out.try_reserve_exact(count).map_err(|_| ALLOCATION)?;

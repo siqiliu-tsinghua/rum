@@ -3,6 +3,7 @@
 
 use super::*;
 
+mod attached;
 mod bounded;
 mod caps;
 mod hostile;
@@ -156,7 +157,7 @@ fn header_section_lengths_counts_overflow_and_unsupported_sections() {
         (24, u32::MAX, "string too long"),
         (53, 0, "trailing bytes"),
         (70, 1, "unsupported snapshot section"),
-        (102, 1, "unsupported snapshot section"),
+        (102, 1, "truncated image"),
     ] {
         let mut edited = bytes.clone();
         edited[offset..offset + 4].copy_from_slice(&word.to_le_bytes());

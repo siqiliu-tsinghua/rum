@@ -1,7 +1,7 @@
 //! Rows are grouped by (owner, kind). Within a group, position is the
 //! evaluator's dispatch precedence, including ties and Default's append order.
 
-use super::budget::{Budget, Phase};
+use super::budget::{Budget, Deadline, Phase};
 use super::symbols::{Index, Key, key};
 use super::values::{self, Decoder, Node, Nodes};
 use super::wire::{MAX_ROWS, Section, Writer};
@@ -39,14 +39,19 @@ pub(super) struct Row<'a> {
 }
 
 impl<'a> Row<'a> {
-    pub(super) fn collect(&self, nodes: &mut Nodes, keys: &mut BTreeSet<Key<'a>>) -> Result<()> {
+    pub(super) fn collect(
+        &self,
+        nodes: &mut Nodes,
+        keys: &mut BTreeSet<Key<'a>>,
+        deadline: &Deadline,
+    ) -> Result<()> {
         keys.insert(key(self.owner));
         if let Some(lhs) = self.lhs {
-            nodes.collect(lhs, keys)?;
+            nodes.collect(lhs, keys, deadline)?;
         }
-        nodes.collect(self.rhs, keys)?;
+        nodes.collect(self.rhs, keys, deadline)?;
         for guard in self.guards {
-            nodes.collect(guard, keys)?;
+            nodes.collect(guard, keys, deadline)?;
         }
         Ok(())
     }

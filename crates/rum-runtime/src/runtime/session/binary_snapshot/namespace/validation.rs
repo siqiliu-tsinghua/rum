@@ -2,6 +2,7 @@
 
 use super::super::{
     Result, SYSTEM_CONTEXT, Session,
+    attachments::Attached,
     budget::{ALLOCATION, Budget, Phase},
     symbols::{Index, valid_context},
     wire::MAX_ROWS,
@@ -11,19 +12,28 @@ use crate::runtime::scoping::identity::{FreshClass, MAX_SERIAL};
 use crate::runtime::{Attribute, Symbol, SymbolDefinition};
 
 impl Namespace<'_> {
+    pub(in crate::runtime::session::binary_snapshot) fn reserved(&self, i: usize) -> bool {
+        self.links[EMPTY].binary_search(&i).is_ok()
+    }
+
     pub(in crate::runtime::session::binary_snapshot) fn validate(
         &self,
         index: &Index<'_>,
         owners: &[bool],
+        attached: &Attached<'_>,
         used: &mut [bool],
         target: Option<(&Session, &[bool])>,
-        budget: Option<&Budget>,
+        budget: &Budget,
     ) -> Result<()> {
-        let poll = || budget.map_or(Ok(()), |b| b.poll(Phase::Validate));
+        let poll = || budget.poll(Phase::Validate);
         self.high
             .checked_add(MAX_ROWS as u64 + 1)
             .ok_or("gensym counter overflow")?;
-        let contexts = self.contexts(index, owners, budget)?;
+        let persisted = owners
+            .iter()
+            .enumerate()
+            .map(|(i, &owner)| owner || attached.contains(i));
+        let contexts = self.contexts(index, persisted, Some(budget))?;
         for &prefix in &self.packages {
             poll()?;
             if !valid_context(prefix) || prefix == SYSTEM_CONTEXT || !covers(prefix, &contexts) {
@@ -31,13 +41,7 @@ impl Namespace<'_> {
             }
         }
         // ACTIVE links are sorted by symbol index, hence by spelling.
-        let mut generations = Vec::new();
-        if let Some(b) = budget {
-            b.slots::<((&str, &str), u64)>(self.links[ACTIVE].len())?;
-        }
-        generations
-            .try_reserve_exact(self.links[ACTIVE].len())
-            .map_err(|_| ALLOCATION)?;
+        let mut generations = budget.vec(self.links[ACTIVE].len())?;
         for (tag, links) in self.links.iter().enumerate() {
             for &i in links {
                 poll()?;
@@ -67,7 +71,8 @@ impl Namespace<'_> {
                     EMPTY if owners[i] => return Err("reservation also has a definition"),
                     REMOVED
                         if owners[i]
-                            || self.links[EMPTY].binary_search(&i).is_ok()
+                            || attached.contains(i)
+                            || self.reserved(i)
                             || self.links[STUB].binary_search(&i).is_ok() =>
                     {
                         return Err("removed symbol has state");

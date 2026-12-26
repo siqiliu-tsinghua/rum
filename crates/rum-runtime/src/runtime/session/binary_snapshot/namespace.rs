@@ -82,7 +82,7 @@ impl<'a> Namespace<'a> {
         for group in &mut result.links {
             group.sort_unstable();
         }
-        let contexts = result.contexts(index, owners, None)?;
+        let contexts = result.contexts(index, owners.iter().copied(), None)?;
         result.packages = session
             .loaded_packages
             .iter()
@@ -97,7 +97,7 @@ impl<'a> Namespace<'a> {
     fn contexts<'b>(
         &self,
         index: &Index<'b>,
-        owners: &[bool],
+        owners: impl ExactSizeIterator<Item = bool>,
         budget: Option<&Budget>,
     ) -> Result<Vec<&'b str>> {
         let mut contexts = Vec::new();
@@ -107,7 +107,7 @@ impl<'a> Namespace<'a> {
         contexts
             .try_reserve_exact(owners.len())
             .map_err(|_| ALLOCATION)?;
-        for (i, &owner) in owners.iter().enumerate() {
+        for (i, owner) in owners.enumerate() {
             if let Some(budget) = budget {
                 budget.poll(Phase::Validate)?;
             }

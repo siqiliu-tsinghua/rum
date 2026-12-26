@@ -3,7 +3,8 @@
 //! The last field is one prefix value, the unrewritten DefinePackage call.
 
 use super::{
-    Result, SYSTEM_CONTEXT, Session, Symbol,
+    Namespace, Result, SYSTEM_CONTEXT, Session, Symbol,
+    attachments::Attached,
     budget::{Budget, Phase},
     rows::Pending,
     symbols::{Index, valid_context},
@@ -24,6 +25,7 @@ pub(super) use capture::{capture, write};
 pub(super) struct Captured<'a> {
     pub(super) records: Vec<&'a SourceUnit>,
     private: std::collections::HashSet<Symbol>,
+    pub(super) exports: std::collections::HashSet<Symbol>,
 }
 
 pub(super) struct Units<'a> {
@@ -43,11 +45,9 @@ fn sealed(id: u64) -> bool {
     FreshClass::from_fresh_id(id) == Some(FreshClass::Sealed)
 }
 
-pub(super) fn require_no_seals(index: &Index<'_>, budget: Option<&Budget>) -> Result<()> {
+fn require_no_seals(index: &Index<'_>, budget: &Budget) -> Result<()> {
     for &(_, _, id) in &index.keys {
-        if let Some(b) = budget {
-            b.poll(Phase::Units)?;
-        }
+        budget.poll(Phase::Units)?;
         if sealed(id) {
             return Err("unsupported sealed identity");
         }
@@ -65,7 +65,7 @@ impl<'a> Units<'a> {
     ) -> Result<Self> {
         if section.count == 0 || section.data.rest().is_empty() {
             section.require_empty()?;
-            require_no_seals(index, Some(budget))?;
+            require_no_seals(index, budget)?;
             return Ok(Self {
                 records: Vec::new(),
                 attributes: Vec::new(),
@@ -141,19 +141,38 @@ impl<'a> Units<'a> {
         index: &Index<'a>,
         rows: &mut Vec<Pending<'a>>,
         owners: &mut [bool],
+        namespace: &Namespace<'_>,
+        attached: &Attached<'_>,
         budget: &Budget,
     ) -> Result<()> {
+        budget.scratch(|| self.links(index, rows, owners, namespace, attached, budget))?;
         if self.records.is_empty() {
             return Ok(());
         }
-        budget.scratch(|| self.links(index, rows, budget))?;
         wrapper::derive(self, index, rows, owners, budget)
     }
 
     // An unowned row can hold leaks from any units. A unit's own rows
     // may refer only to its own seal. The symbol index, never a spelling,
     // determines the process handle used throughout the frozen values.
-    fn links(&self, index: &Index<'_>, rows: &[Pending<'_>], budget: &Budget) -> Result<()> {
+    fn links(
+        &self,
+        index: &Index<'_>,
+        rows: &[Pending<'_>],
+        owners: &[bool],
+        namespace: &Namespace<'_>,
+        attached: &Attached<'_>,
+        budget: &Budget,
+    ) -> Result<()> {
+        if self.records.is_empty() {
+            for (owner, _) in attached.links() {
+                budget.poll(Phase::Relink)?;
+                if !owners[owner] && !namespace.reserved(owner) {
+                    return Err("unattached metadata owner");
+                }
+            }
+            return Ok(());
+        }
         let mut units = budget.vec(index.keys.len())?;
         units.resize(index.keys.len(), None);
         for (unit, record) in self.records.iter().enumerate() {
@@ -175,6 +194,28 @@ impl<'a> Units<'a> {
                 return Err("orphaned sealed symbol");
             }
         }
+        let check = |unit, node| -> Result<()> {
+            budget.poll(Phase::Relink)?;
+            if let Node::Symbol(i) = node {
+                if sealed(index.get(i)?.2) && units[i] != Some(unit) {
+                    return Err("cross-unit sealed reference");
+                }
+            }
+            Ok(())
+        };
+        for (owner, links) in attached.links() {
+            budget.poll(Phase::Relink)?;
+            if sealed(index.get(owner)?.2) {
+                return Err("private metadata owner");
+            }
+            if let Some(unit) = units[owner] {
+                for node in links {
+                    check(unit, node)?;
+                }
+            } else if !owners[owner] && !namespace.reserved(owner) {
+                return Err("unattached metadata owner");
+            }
+        }
         for row in rows {
             budget.poll(Phase::Relink)?;
             let mut owner = row.owner;
@@ -189,13 +230,8 @@ impl<'a> Units<'a> {
                 return Err("private state in definition section");
             }
             if let Some(unit) = units[owner] {
-                for token in &row.tokens {
-                    budget.poll(Phase::Relink)?;
-                    if let Node::Symbol(i) = *token {
-                        if sealed(index.get(i)?.2) && units[i] != Some(unit) {
-                            return Err("cross-unit sealed reference");
-                        }
-                    }
+                for &node in &row.tokens {
+                    check(unit, node)?;
                 }
             }
         }

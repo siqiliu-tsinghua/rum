@@ -10,7 +10,6 @@ use super::units::Captured;
 use super::wire::MAX_ROWS;
 use super::{Result, Session, Symbol};
 use crate::runtime::SymbolDefinition;
-use std::collections::BTreeSet;
 
 fn installed_own(session: &Session, owner: &Symbol, definition: &SymbolDefinition) -> bool {
     owner.is_system()
@@ -48,11 +47,6 @@ fn installed_prefix(
 pub(super) fn rows<'a>(session: &'a Session, units: &Captured<'_>) -> Result<Vec<Row<'a>>> {
     let mut definitions: Vec<_> = session.definitions.iter().collect();
     definitions.sort_unstable_by_key(|(owner, _)| **owner);
-    let messages: BTreeSet<_> = session
-        .message_definitions
-        .keys()
-        .map(|k| k.symbol)
-        .collect();
     let mut rows = Vec::new();
     for (owner, definition) in definitions {
         if units.private_owner(owner)?
@@ -62,17 +56,6 @@ pub(super) fn rows<'a>(session: &'a Session, units: &Captured<'_>) -> Result<Vec
             continue;
         }
         let installed = installed_prefix(session, owner, definition)?;
-        let catalog_attributes = owner.is_system()
-            && session
-                .builtin_spec_for_symbol(owner)
-                .is_some_and(|spec| session.attributes.get(owner) == Some(&spec.attributes));
-        if (!catalog_attributes && session.attributes.contains_key(owner))
-            || session.options.contains_key(owner)
-            || session.syntax_information.contains_key(owner)
-            || messages.contains(owner)
-        {
-            return Err("attached definition metadata is not supported");
-        }
         let own = match (&definition.own_value, &definition.delayed_own_value) {
             (None, None) if definition.own_value_guards.is_none() => None,
             (Some(rhs), None) => Some((false, rhs)),

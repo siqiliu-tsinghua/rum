@@ -89,18 +89,21 @@ impl FrozenDefinition {
     }
 }
 
-// The normal definition proxy uses the displayed key length. Charge it
-// as each slot is created, without rendering or re-walking the whole map.
+// Several session proxies use the displayed key length. Compute it
+// without rendering or re-walking the whole map.
+pub(super) fn displayed(owner: Symbol) -> usize {
+    if owner.is_global() || owner.is_system() {
+        owner.name().len()
+    } else {
+        owner.context().len() + owner.name().len()
+    }
+}
+
 pub(super) fn definition_slot(stage: &mut Session, owner: Symbol) -> &mut SymbolDefinition {
     if !stage.definitions.contains_key(&owner) {
-        let prefix = if owner.is_global() || owner.is_system() {
-            0
-        } else {
-            owner.context().len()
-        };
         stage.charge_memory_owner(
             MemoryOwner::Definitions,
-            size_of::<SymbolDefinition>() + prefix + owner.name().len(),
+            size_of::<SymbolDefinition>() + displayed(owner),
         );
     }
     stage.definitions.entry(owner).or_default()
@@ -184,7 +187,17 @@ fn metadata(stage: &mut Session, budget: &Budget) -> Result<()> {
     stage.charge_memory_owner(MemoryOwner::Definitions, rebuilt);
     budget.check_running(stage)?;
     budget.poll(Phase::Metadata)?;
-    let count = stage.message_definitions.len();
+    // A single owner can have many tags. Reserve by distinct keys of
+    // the derived table, including any pre-existing target templates.
+    let mut count = 0;
+    let mut previous = None;
+    for key in stage.message_definitions.keys() {
+        budget.poll(Phase::Metadata)?;
+        if previous != Some(key.symbol) {
+            count += 1;
+            previous = Some(key.symbol);
+        }
+    }
     if count > stage.message_symbol_counts.capacity() {
         budget.table::<(Symbol, u32)>(count)?;
     }

@@ -8,6 +8,8 @@ use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::runtime::session::binary_snapshot) enum Phase {
+    Capture,
+    Write,
     Baseline,
     Symbols,
     Namespace,
@@ -30,6 +32,8 @@ pub(in crate::runtime::session::binary_snapshot) enum Phase {
     Inspect,
     Matcher,
     Index,
+    Attached,
+    AttachedInstall,
     Metadata,
     Finish,
 }

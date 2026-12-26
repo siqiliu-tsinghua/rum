@@ -3,6 +3,7 @@ use crate::runtime::test_builtins::session_with_test_control_builtins as session
 use crate::runtime::{Attribute, Capability, CapabilityPolicy, system_expr};
 
 mod defaults;
+mod metadata;
 mod ranks;
 mod refusals;
 

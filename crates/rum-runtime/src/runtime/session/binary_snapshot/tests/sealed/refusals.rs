@@ -122,7 +122,7 @@ fn cross_unit_refs_are_rejected_in_declared_rows_but_supported_in_leaks() {
 }
 
 #[test]
-fn export_metadata_is_unsupported_including_declared_but_undefined_names() {
+fn export_metadata_survives_including_declared_but_undefined_names() {
     for metadata in [
         "SetAttributes[P`f, Listable]",
         "SetAttributes[P`PackageScope`g, Protected]",
@@ -135,13 +135,25 @@ fn export_metadata_is_unsupported_including_declared_but_undefined_names() {
             &mut s,
             r#"DefinePackage["P`", Public[{f}], PackageScope[{g}], state = 3]"#,
         );
-        assert!(encode(&s).is_ok());
+        let baseline = encode(&s).unwrap();
         eval(&mut s, metadata);
+        let bytes = encode(&s).unwrap();
+        assert_ne!(bytes, baseline, "{metadata}");
+        let restored = import(&bytes, session()).unwrap();
+        for owner in [Symbol::new("P`", "f"), Symbol::new("P`PackageScope`", "g")] {
+            assert!(!restored.definitions.contains_key(&owner));
+            assert_eq!(restored.attributes.get(&owner), s.attributes.get(&owner));
+        }
+        assert_eq!(restored.options, s.options, "{metadata}");
         assert_eq!(
-            encode(&s),
-            Err("attached definition metadata is not supported"),
+            restored.syntax_information, s.syntax_information,
             "{metadata}"
         );
+        assert_eq!(
+            restored.message_definitions, s.message_definitions,
+            "{metadata}"
+        );
+        assert_eq!(encode(&restored).unwrap(), bytes);
     }
 }
 

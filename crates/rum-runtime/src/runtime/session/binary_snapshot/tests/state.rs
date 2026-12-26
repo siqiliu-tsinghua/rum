@@ -86,7 +86,7 @@ fn gc_reconstructs_the_escaped_module_root_but_never_sweeps_unique() {
 }
 
 #[test]
-fn attached_metadata_is_refused_and_standalone_metadata_is_outside_the_image() {
+fn attached_metadata_survives_and_standalone_metadata_is_outside_the_image() {
     let clean = encode(&session()).unwrap();
     for statement in [
         "SetAttributes[f, Listable]",
@@ -99,15 +99,28 @@ fn attached_metadata_is_refused_and_standalone_metadata_is_outside_the_image() {
         eval(&mut s, statement);
         assert_eq!(encode(&s).unwrap(), clean, "{statement}");
         eval(&mut s, "f[a_] := a");
+        let bytes = encode(&s).unwrap();
+        let restored = import(&bytes, session()).unwrap();
+        assert_eq!(restored.attributes, s.attributes, "{statement}");
+        assert_eq!(restored.options, s.options, "{statement}");
         assert_eq!(
-            encode(&s),
-            Err("attached definition metadata is not supported"),
+            restored.syntax_information, s.syntax_information,
             "{statement}"
         );
+        assert_eq!(
+            restored.message_definitions, s.message_definitions,
+            "{statement}"
+        );
+        assert_eq!(restored.message_symbol_counts, s.message_symbol_counts);
+        assert_eq!(encode(&restored).unwrap(), bytes);
     }
     let mut s = session();
-    eval(&mut s, "Unique[x, Listable]");
-    assert!(encode(&s).is_err(), "attributed reservation");
+    let x = as_symbol(&eval(&mut s, "Unique[x, Listable]"));
+    let bytes = encode(&s).unwrap();
+    let restored = import(&bytes, session()).unwrap();
+    assert!(restored.definitions[&x].is_empty());
+    assert!(restored.attributes[&x].contains(Attribute::Listable));
+    assert_eq!(encode(&restored).unwrap(), bytes);
 }
 
 #[test]

@@ -1,16 +1,15 @@
-//! Check dispatch precedence and rule identity on save, using the same
-//! helpers as the evaluator. Import does this on borrowed records instead.
+//! Check stored rule targets and precedence against the evaluator helpers.
+//! Only the borrowed image validator checks alpha-equivalent duplicates.
+//! The evaluator's normalization would intern synthetic names during save.
 
 use super::super::{
-    Atom, Expr, Result, Session, Symbol,
+    Atom, Expr, Result, Symbol,
     rows::{Kind, Row},
 };
 use crate::runtime::{
-    TaggedDefinitionTarget, classify_tagged_definition, collect_pattern_name_mapping,
-    collect_upset_target_symbols, definition_specificity, is_system_symbol_name,
-    substitute_pattern_name_mapping,
+    TaggedDefinitionTarget, classify_tagged_definition, collect_upset_target_symbols,
+    definition_specificity, is_system_symbol_name,
 };
-use std::collections::{BTreeMap, HashSet};
 
 pub(super) fn user_default(lhs: &Expr) -> Option<&Symbol> {
     let Expr::Call { head, args } = lhs else {
@@ -25,40 +24,22 @@ pub(super) fn user_default(lhs: &Expr) -> Option<&Symbol> {
     (!target.is_system()).then_some(target)
 }
 
-// Dispatch order and uniqueness are per (owner, kind). Equal-specificity
-// rows stay in wire order. Rule identity includes alpha-renamed guards.
+// Equal-specificity rows stay in wire order within each (owner, kind).
 #[derive(Default)]
 pub(in crate::runtime::session::binary_snapshot) struct Dispatch {
     group: Option<(Symbol, Kind)>,
     last: Option<usize>,
-    keys: HashSet<(Expr, Vec<Expr>)>,
 }
 
 impl Dispatch {
     pub(in crate::runtime::session::binary_snapshot) fn validate(
         &mut self,
-        session: &Session,
         row: &Row<'_>,
     ) -> Result<()> {
         let owner = *row.owner;
         if self.group != Some((owner, row.kind)) {
             self.group = Some((owner, row.kind));
             self.last = None;
-            self.keys = HashSet::new();
-        }
-        if owner.is_system() {
-            let target = row
-                .lhs
-                .and_then(user_default)
-                .ok_or("invalid user default")?;
-            if owner.name() != "Default"
-                || row.kind != Kind::Down
-                || session.symbol_is_protected(target)
-            {
-                return Err("System or protected override");
-            }
-        } else if session.symbol_is_protected(&owner) {
-            return Err("protected definition");
         }
         let Some(lhs) = row.lhs else {
             return if row.kind == Kind::Own {
@@ -84,21 +65,6 @@ impl Dispatch {
                 return Err("invalid definition dispatch order");
             }
             self.last = Some(specificity);
-        }
-        let mut mapping = BTreeMap::new();
-        collect_pattern_name_mapping(lhs, &mut mapping, &mut 0);
-        let normalize = |value: &Expr| {
-            if mapping.is_empty() {
-                value.clone()
-            } else {
-                substitute_pattern_name_mapping(value, &mapping)
-            }
-        };
-        if !self
-            .keys
-            .insert((normalize(lhs), row.guards.iter().map(normalize).collect()))
-        {
-            return Err("duplicate rule identity");
         }
         Ok(())
     }

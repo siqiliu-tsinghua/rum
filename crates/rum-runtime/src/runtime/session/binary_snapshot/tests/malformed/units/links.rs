@@ -181,7 +181,7 @@ fn declared_names_must_be_disjoint_even_with_different_target_contexts() {
     reject(&f.bytes(), "overlapping package tiers");
 }
 
-fn pair() -> Frame {
+pub(super) fn pair() -> Frame {
     let make = |context: &str, i| {
         unit(
             context,

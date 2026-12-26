@@ -1,7 +1,7 @@
 //! Prefix value encoding. Calls count their head as a child in addition
 //! to their arity. Traversals count occurrences even for shared subtrees.
 
-use super::budget::{ALLOCATION, Budget, Phase};
+use super::budget::{ALLOCATION, Budget, Deadline, Phase};
 use super::symbols::{Index, Key, key};
 use super::wire::{MAX_INTEGER, MAX_ROWS, Reader, Writer};
 use super::{Atom, BigInt, Expr, Rational, Result};
@@ -28,8 +28,10 @@ impl Nodes {
         &mut self,
         value: &'a Expr,
         keys: &mut BTreeSet<Key<'a>>,
+        deadline: &Deadline,
     ) -> Result<()> {
         walk(value, |node, depth| {
+            deadline.poll(Phase::Capture)?;
             self.charge(depth)?;
             if let Expr::Atom(Atom::Symbol(symbol)) = node {
                 keys.insert(key(symbol));

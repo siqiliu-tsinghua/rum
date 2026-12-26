@@ -1,7 +1,7 @@
 //! V1 framing. Section lengths exclude their two u32 fields. The header
 //! length includes the entire image, including the header itself.
 
-use super::Result;
+use super::{Deadline, Phase, Result};
 
 const MAGIC: &[u8; 8] = b"\xffRUMSNAP";
 const VERSION: u16 = 1;
@@ -11,14 +11,16 @@ pub(super) const MAX_ROWS: usize = 65_536;
 const MAX_TEXT: usize = 64 * 1024;
 pub(super) const MAX_INTEGER: usize = 4096;
 
-pub(super) struct Writer {
+pub(super) struct Writer<'a> {
+    deadline: &'a Deadline,
     bytes: Vec<u8>,
     rows: usize,
 }
 
-impl Writer {
-    pub(super) fn new() -> Result<Self> {
+impl<'a> Writer<'a> {
+    pub(super) fn new(deadline: &'a Deadline) -> Result<Self> {
         let mut out = Self {
+            deadline,
             bytes: Vec::new(),
             rows: 0,
         };
@@ -55,6 +57,7 @@ impl Writer {
     }
 
     fn put(&mut self, bytes: &[u8]) -> Result<()> {
+        self.deadline.poll(Phase::Write)?;
         if bytes.len() > MAX_BYTES - self.bytes.len() {
             return Err("image too large");
         }
@@ -75,6 +78,10 @@ impl Writer {
                 .map_err(|_| "index overflow")?
                 .to_le_bytes(),
         )
+    }
+
+    pub(super) fn mask(&mut self, value: u16) -> Result<()> {
+        self.put(&value.to_le_bytes())
     }
 
     pub(super) fn counter(&mut self, value: u64) -> Result<()> {
@@ -141,6 +148,10 @@ impl<'a> Reader<'a> {
 
     pub(super) fn index(&mut self) -> Result<usize> {
         Ok(u32::from_le_bytes(self.fixed()?) as usize)
+    }
+
+    pub(super) fn mask(&mut self) -> Result<u16> {
+        Ok(u16::from_le_bytes(self.fixed()?))
     }
 
     pub(super) fn counter(&mut self) -> Result<u64> {

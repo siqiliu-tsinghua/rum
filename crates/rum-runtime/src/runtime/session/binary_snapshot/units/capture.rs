@@ -1,7 +1,7 @@
 //! Serialize the registration, never the live contents of private slots.
 
 use super::super::{
-    budget::ALLOCATION,
+    budget::{ALLOCATION, Deadline},
     symbols::{Key, key},
     values::{self, Nodes},
     wire::{MAX_ROWS, Writer},
@@ -13,6 +13,7 @@ use std::collections::{BTreeSet, HashSet};
 pub(in crate::runtime::session::binary_snapshot) fn capture<'a>(
     session: &'a Session,
     nodes: &mut Nodes,
+    deadline: &Deadline,
     keys: &mut BTreeSet<Key<'a>>,
 ) -> Result<Captured<'a>> {
     let count = session.sealed_units.len();
@@ -67,11 +68,12 @@ pub(in crate::runtime::session::binary_snapshot) fn capture<'a>(
         if keys.len() > MAX_ROWS {
             return Err("too many symbols");
         }
-        nodes.collect(&unit.held_wrapper, keys)?;
+        nodes.collect(&unit.held_wrapper, keys, deadline)?;
     }
     let captured = Captured {
         records: units,
         private: slots,
+        exports,
     };
     for s in session
         .removed_symbols
@@ -79,18 +81,6 @@ pub(in crate::runtime::session::binary_snapshot) fn capture<'a>(
         .chain(&session.gc_candidate_gensyms)
     {
         captured.private_owner(s)?;
-    }
-    for s in session
-        .attributes
-        .keys()
-        .chain(session.options.keys())
-        .chain(session.syntax_information.keys())
-        .chain(session.message_definitions.keys().map(|k| &k.symbol))
-    {
-        captured.private_owner(s)?;
-        if exports.contains(s) {
-            return Err("attached definition metadata is not supported");
-        }
     }
     Ok(captured)
 }

@@ -1,6 +1,7 @@
 use super::*;
 use crate::runtime::GLOBAL_CONTEXT;
 
+mod attached;
 mod canonical;
 mod definitions;
 mod generations;

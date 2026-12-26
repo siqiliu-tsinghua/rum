@@ -168,32 +168,35 @@ impl<'a> Index<'a> {
         Ok(Self { keys })
     }
 
+    // Legitimate handles always precede the new interval. A manufactured
+    // future handle cannot be assumed disjoint from its remapped namesake.
+    pub(super) fn existing(&self, s: &Symbol) -> Result<Option<usize>> {
+        let (context, name, id) = key(s);
+        if id <= MAX_SERIAL {
+            return Ok(self.index(key(s)).ok());
+        }
+        if let Some(class) = FreshClass::from_fresh_id(id) {
+            if id & MAX_SERIAL > class.last_serial() {
+                let i = self
+                    .keys
+                    .partition_point(|k| *k < (context, name, class.tag()));
+                if self.keys.get(i).is_some_and(|&(c, n, rank)| {
+                    (c, n) == (context, name) && rank & !MAX_SERIAL == class.tag()
+                }) {
+                    return Err("unallocated fresh identity");
+                }
+            }
+        }
+        Ok(None)
+    }
+
     // Outside System, protection comes only from explicit target attributes.
     pub(super) fn protected(&self, stage: &Session, budget: &Budget) -> Result<Vec<bool>> {
         let mut protected = budget.flags(self.keys.len())?;
         for (s, attributes) in &stage.attributes {
             budget.poll(Phase::Validate)?;
-            if !attributes.contains(Attribute::Protected) {
-                continue;
-            }
-            let (context, name, id) = key(s);
-            if id <= MAX_SERIAL {
-                if let Ok(i) = self.index(key(s)) {
-                    protected[i] = true;
-                }
-            } else if let Some(class) = FreshClass::from_fresh_id(id) {
-                // Legitimate handles always precede the new interval. A
-                // manufactured future handle cannot be assumed disjoint.
-                if id & MAX_SERIAL > class.last_serial() {
-                    let i = self
-                        .keys
-                        .partition_point(|k| *k < (context, name, class.tag()));
-                    if self.keys.get(i).is_some_and(|&(c, n, rank)| {
-                        (c, n) == (context, name) && rank & !MAX_SERIAL == class.tag()
-                    }) {
-                        return Err("unallocated fresh identity");
-                    }
-                }
+            if let Some(i) = self.existing(s)? {
+                protected[i] = attributes.contains(Attribute::Protected);
             }
         }
         Ok(protected)

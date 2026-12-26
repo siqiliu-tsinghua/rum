@@ -3,6 +3,7 @@
 
 use super::*;
 
+mod attached;
 mod limits;
 mod links;
 mod staging;

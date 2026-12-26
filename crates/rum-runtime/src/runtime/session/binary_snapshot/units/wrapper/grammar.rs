@@ -62,9 +62,9 @@ pub(super) fn attributes(
             continue;
         }
         let b = bindings.writable(target.symbol().ok_or("invalid package attribute target")?)?;
-        if !b.private {
-            return Err("attached definition metadata is not supported");
-        }
+        // Keep the registration-time state for later grammar checks.
+        // Only private defaults are installed here. Live export attributes
+        // come from section 5, including a subsequent clear.
         any = true;
         for attr in attributes.iter() {
             b.attributes.insert(attr);

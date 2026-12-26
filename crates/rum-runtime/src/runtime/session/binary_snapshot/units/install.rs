@@ -2,15 +2,16 @@
 //! the same occurrences as render_source_unit_memory_proxy_bytes during
 //! the polled rebuild, including vector capacity and the private keys.
 
-use super::super::{
-    budget::{ALLOCATION, MEMORY},
-    materialize::Builder,
-};
-use super::{AttributeSet, Budget, Phase, Result, Session, SourceUnit, Symbol, Units};
+use super::super::{budget::MEMORY, materialize::Builder};
+use super::{Budget, Phase, Result, Session, SourceUnit, Symbol, Units};
 use crate::runtime::debug_tools::resources::MemoryOwner;
 use std::collections::BTreeMap;
 
 impl Units<'_> {
+    pub(in crate::runtime::session::binary_snapshot) fn attribute_count(&self) -> usize {
+        self.attributes.len()
+    }
+
     pub(in crate::runtime::session::binary_snapshot) fn reserve(
         &self,
         stage: &mut Session,
@@ -25,19 +26,6 @@ impl Units<'_> {
             .next_source_unit_epoch
             .checked_add(count as u64)
             .ok_or("sealed unit epoch exhausted")?;
-        let additional = self.attributes.len();
-        let required = stage
-            .attributes
-            .len()
-            .checked_add(additional)
-            .ok_or(MEMORY)?;
-        if required > stage.attributes.capacity() {
-            budget.table::<(Symbol, AttributeSet)>(required)?;
-        }
-        stage
-            .attributes
-            .try_reserve(additional)
-            .map_err(|_| ALLOCATION)?;
         let records = budget.vec::<SourceUnit>(count)?;
         stage.release_memory_owner(
             MemoryOwner::SealedUnits,
