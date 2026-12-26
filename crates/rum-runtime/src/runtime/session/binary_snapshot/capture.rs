@@ -1,6 +1,10 @@
 //! Select visible state. Installation records describe the target's own
 //! baseline. A partially supported payload must never look like a success.
 
+mod dispatch;
+pub(super) use dispatch::Dispatch;
+
+use super::budget::{Deadline, Phase};
 use super::rows::{Kind, Row};
 use super::wire::MAX_ROWS;
 use super::{Result, Session, Symbol};
@@ -126,7 +130,7 @@ pub(super) fn rows(session: &Session) -> Result<Vec<Row<'_>>> {
     Ok(rows)
 }
 
-pub(super) fn require_fresh(stage: &Session) -> Result<()> {
+pub(super) fn require_fresh(stage: &Session, deadline: &Deadline) -> Result<()> {
     if stage.active_accepted_request.is_some()
         || stage.pending_input_request.is_some()
         || !stage.pending_suspension.is_none()
@@ -137,12 +141,16 @@ pub(super) fn require_fresh(stage: &Session) -> Result<()> {
         || !stage.symbol_generations.is_empty()
         || !stage.gc_candidate_gensyms.is_empty()
         || stage.next_generated_symbol_id != 0
-        || stage.definitions.iter().any(|(owner, definition)| {
-            !installed_own(stage, owner, definition)
-                && !stage.is_installed_system_down_values_symbol(owner)
-        })
     {
         return Err("staging session contains user state");
+    }
+    for (owner, definition) in &stage.definitions {
+        deadline.poll(Phase::Baseline)?;
+        if !installed_own(stage, owner, definition)
+            && !stage.is_installed_system_down_values_symbol(owner)
+        {
+            return Err("staging session contains user state");
+        }
     }
     Ok(())
 }

@@ -5,6 +5,7 @@ mod canonical;
 mod definitions;
 mod generations;
 mod malformed;
+mod reconstruction;
 mod state;
 
 fn named(name: &str) -> Symbol {

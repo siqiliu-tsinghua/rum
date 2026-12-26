@@ -1,13 +1,14 @@
 //! Rows are grouped by (owner, kind). Within a group, position is the
 //! evaluator's dispatch precedence, including ties and Default's append order.
 
+use super::budget::{Budget, Phase};
 use super::symbols::{Index, Key, key};
-use super::values::{self, Nodes, Value};
+use super::values::{self, Decoder, Node, Nodes};
 use super::wire::{MAX_ROWS, Section, Writer};
 use super::{Expr, Result, SYSTEM_CONTEXT, Symbol};
 use std::collections::BTreeSet;
 
-#[derive(Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
+#[derive(Clone, Copy, Hash, Eq, PartialEq, Ord, PartialOrd)]
 #[repr(u8)]
 pub(super) enum Kind {
     Own = 0,
@@ -70,20 +71,22 @@ pub(super) struct Pending<'a> {
     pub(super) owner: usize,
     pub(super) kind: Kind,
     pub(super) delayed: bool,
-    pub(super) lhs: Option<Value<'a>>,
-    pub(super) rhs: Value<'a>,
-    pub(super) guards: Vec<Value<'a>>,
+    pub(super) tokens: Vec<Node<'a>>,
+    pub(super) guards: usize,
 }
 
 pub(super) fn read<'a>(
     Section { count, mut data }: Section<'a>,
     index: &Index<'_>,
     used: &mut [bool],
+    owners: &mut [bool],
+    budget: &Budget,
 ) -> Result<Vec<Pending<'a>>> {
-    let mut nodes = Nodes::default();
+    let mut decoder = Decoder::default();
     let mut previous = None;
-    let mut rows = Vec::new();
+    let mut rows = budget.vec(count)?;
     for _ in 0..count {
+        budget.poll(Phase::Value)?;
         let owner = data.index()?;
         let (context, name, _) = index.get(owner)?;
         let kind = Kind::read(data.byte()?)?;
@@ -98,28 +101,25 @@ pub(super) fn read<'a>(
         previous = Some((owner, kind));
         used[owner] = true;
         let delayed = data.boolean()?;
-        let lhs = (kind != Kind::Own)
-            .then(|| Value::read(&mut data, &mut nodes, used))
-            .transpose()?;
-        if lhs
-            .as_ref()
-            .is_some_and(|lhs| !lhs.possible_rule_for(owner))
-        {
-            return Err("frozen lhs does not match definition owner or kind");
+        owners[owner] = true;
+        let mut tokens = Vec::new();
+        if kind != Kind::Own {
+            decoder.read(&mut data, &mut tokens, used, budget)?;
         }
-        let rhs = Value::read(&mut data, &mut nodes, used)?;
-        let count = data.index()?;
-        // Never allocate from an untrusted count. Each guard consumes nodes.
-        let mut guards = Vec::new();
-        for _ in 0..count {
-            guards.push(Value::read(&mut data, &mut nodes, used)?);
+        decoder.read(&mut data, &mut tokens, used, budget)?;
+        let guards = data.index()?;
+        // The shortest possible value is a one-byte tag and a u32.
+        if guards > data.rest().len() / 5 {
+            return Err("truncated image");
+        }
+        for _ in 0..guards {
+            decoder.read(&mut data, &mut tokens, used, budget)?;
         }
         rows.push(Pending {
             owner,
             kind,
             delayed,
-            lhs,
-            rhs,
+            tokens,
             guards,
         });
     }

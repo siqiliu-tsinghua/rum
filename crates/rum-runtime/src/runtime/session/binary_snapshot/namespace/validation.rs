@@ -2,12 +2,13 @@
 
 use super::super::{
     Result, SYSTEM_CONTEXT, Session,
+    budget::{ALLOCATION, Budget, Phase},
     symbols::{Index, valid_context},
     wire::MAX_ROWS,
 };
 use super::{ACTIVE, EMPTY, GC, Namespace, REMOVED, STUB, covers};
 use crate::runtime::scoping::identity::{FreshClass, MAX_SERIAL};
-use std::collections::BTreeMap;
+use crate::runtime::{Attribute, Symbol, SymbolDefinition};
 
 impl Namespace<'_> {
     pub(in crate::runtime::session::binary_snapshot) fn validate(
@@ -15,33 +16,50 @@ impl Namespace<'_> {
         index: &Index<'_>,
         owners: &[bool],
         used: &mut [bool],
-        target: Option<&Session>,
+        target: Option<(&Session, &[bool], &Budget)>,
     ) -> Result<()> {
-        // Leave room to skip every possible reservation in an imported image.
+        let budget = target.map(|(_, _, budget)| budget);
+        let poll = || budget.map_or(Ok(()), |b| b.poll(Phase::Validate));
         self.high
             .checked_add(MAX_ROWS as u64 + 1)
             .ok_or("gensym counter overflow")?;
-        let contexts = self.contexts(index, owners)?;
+        let contexts = self.contexts(index, owners, budget)?;
         for &prefix in &self.packages {
+            poll()?;
             if !valid_context(prefix) || prefix == SYSTEM_CONTEXT || !covers(prefix, &contexts) {
                 return Err("invalid or unrelated package prefix");
             }
         }
-        let mut generations = BTreeMap::new();
+        // ACTIVE links are sorted by symbol index, hence by spelling.
+        let mut generations = Vec::new();
+        if let Some(b) = budget {
+            b.slots::<((&str, &str), u64)>(self.links[ACTIVE].len())?;
+        }
+        generations
+            .try_reserve_exact(self.links[ACTIVE].len())
+            .map_err(|_| ALLOCATION)?;
         for (tag, links) in self.links.iter().enumerate() {
             for &i in links {
+                poll()?;
                 let (context, name, id) = index.get(i)?;
                 if context == SYSTEM_CONTEXT {
                     return Err("System namespace override");
+                }
+                if target.is_some_and(|(_, protected, _)| protected[i]) {
+                    return Err("protected namespace override");
                 }
                 match tag {
                     ACTIVE => {
                         if id == 0 || id > MAX_SERIAL {
                             return Err("invalid active generation");
                         }
-                        if generations.insert((context, name), id).is_some() {
+                        if generations
+                            .last()
+                            .is_some_and(|&(key, _)| key == (context, name))
+                        {
                             return Err("duplicate active generation");
                         }
+                        generations.push(((context, name), id));
                     }
                     EMPTY if owners[i] => return Err("reservation also has a definition"),
                     REMOVED
@@ -63,13 +81,18 @@ impl Namespace<'_> {
                 }
             }
         }
-        // An active generation changes lookup for the target's *plain*
-        // spelling. Checking only the incoming handle would miss this.
-        if let Some(stage) = target {
-            for name in stage.attributes.keys() {
+        let generation = |key| {
+            generations
+                .binary_search_by_key(&key, |&(k, _)| k)
+                .map_or(0, |i| generations[i].1)
+        };
+        // Changing resolution of a protected plain spelling is also a write.
+        if let Some((stage, ..)) = target {
+            for (name, attributes) in &stage.attributes {
+                poll()?;
                 if name.identity().is_none()
-                    && generations.contains_key(&(name.context(), name.name()))
-                    && stage.symbol_is_protected(name)
+                    && generation((name.context(), name.name())) != 0
+                    && attributes.contains(Attribute::Protected)
                 {
                     return Err("protected namespace override");
                 }
@@ -79,15 +102,41 @@ impl Namespace<'_> {
             return Err("unreachable symbol");
         }
         for (i, &(context, name, id)) in index.keys.iter().enumerate() {
+            poll()?;
             if id > MAX_SERIAL {
                 continue;
             }
-            let active = generations.get(&(context, name)).copied().unwrap_or(0);
+            let active = generation((context, name));
             if id > active || (id == active && self.links[REMOVED].binary_search(&i).is_ok()) {
                 return Err("inconsistent generation");
             }
         }
         Ok(())
+    }
+
+    pub(in crate::runtime::session::binary_snapshot) fn reserve_owners(
+        &self,
+        stage: &mut Session,
+        owners: &[bool],
+        budget: &Budget,
+    ) -> Result<()> {
+        let mut additional = self.links[EMPTY].len();
+        for &owner in owners {
+            budget.poll(Phase::Validate)?;
+            additional += usize::from(owner);
+        }
+        let required = stage
+            .definitions
+            .len()
+            .checked_add(additional)
+            .ok_or(super::super::budget::MEMORY)?;
+        if required > stage.definitions.capacity() {
+            budget.table::<(Symbol, SymbolDefinition)>(required)?;
+        }
+        stage
+            .definitions
+            .try_reserve(additional)
+            .map_err(|_| ALLOCATION)
     }
 }
 

@@ -1,0 +1,227 @@
+//! Definition checks on borrowed prefix records. No lookup constructs a
+//! Symbol, including the canonical names used for alpha equivalence.
+
+use super::budget::{ALLOCATION, Budget, Phase};
+use super::rows::{Kind, Pending};
+use super::symbols::Index;
+use super::values::Node;
+use super::{Result, SYSTEM_CONTEXT};
+use std::collections::HashMap;
+use std::hash::{BuildHasher, Hash, Hasher};
+
+mod targets;
+
+#[derive(Clone, Copy)]
+struct Tree<'a>(&'a [Node<'a>]);
+
+impl<'a> Tree<'a> {
+    fn pop(forest: &mut &'a [Node<'a>]) -> Option<Self> {
+        let (tree, rest) = forest.split_at_checked(forest.first()?.span())?;
+        *forest = rest;
+        Some(Self(tree))
+    }
+
+    fn symbol(self) -> Option<usize> {
+        match self.0.first()? {
+            Node::Symbol(i) => Some(*i),
+            _ => None,
+        }
+    }
+
+    fn call(self) -> Option<(Self, &'a [Node<'a>], usize)> {
+        let (Node::Call { arity, .. }, mut args) = self.0.split_first()? else {
+            return None;
+        };
+        Some((Self::pop(&mut args)?, args, *arity))
+    }
+
+    fn system(self, index: &Index<'a>) -> Option<&'a str> {
+        let &(context, name, _) = index.keys.get(self.symbol()?)?;
+        (context == SYSTEM_CONTEXT).then_some(name)
+    }
+}
+
+// A proof of validation travels with the rows to the sealed store.
+pub(super) struct Checked<'a>(Vec<Pending<'a>>);
+
+impl<'a> Checked<'a> {
+    pub(super) fn into_rows(self) -> Vec<Pending<'a>> {
+        self.0
+    }
+}
+
+pub(super) fn definitions<'a>(
+    rows: Vec<Pending<'a>>,
+    index: &Index<'a>,
+    protected: &[bool],
+    budget: &Budget,
+) -> Result<Checked<'a>> {
+    let mut names = budget.vec(index.keys.len())?;
+    names.resize(index.keys.len(), (0usize, 0usize));
+    let mut pending = Vec::new();
+    let mut group = None;
+    let mut last = None;
+    type Key = (usize, Kind, u64);
+    type Bucket<'a> = Vec<Vec<Node<'a>>>;
+    let mut keys: HashMap<Key, Bucket<'_>> = HashMap::new();
+    budget.table::<(Key, Bucket<'_>)>(rows.len())?;
+    keys.try_reserve(rows.len()).map_err(|_| ALLOCATION)?;
+    for (number, row) in rows.iter().enumerate() {
+        budget.poll(Phase::Dispatch)?;
+        let owner = row.owner;
+        if group != Some((owner, row.kind)) {
+            group = Some((owner, row.kind));
+            last = None;
+        }
+        let system = index.get(owner)?.0 == SYSTEM_CONTEXT;
+        if !system && protected[owner] {
+            return Err("protected definition");
+        }
+        if row.kind == Kind::Own {
+            continue;
+        }
+        let mut rest = row.tokens.as_slice();
+        let lhs = Tree::pop(&mut rest).ok_or("missing rule lhs")?;
+        Tree::pop(&mut rest).ok_or("missing rule rhs")?;
+        if system {
+            targets::user_default(lhs, index, protected)?;
+        }
+        if !targets::matches(lhs, owner, row.kind, index, budget)? {
+            return Err("frozen lhs does not match definition owner or kind");
+        }
+        if !system {
+            let score = specificity(lhs, index, &mut pending, budget)?;
+            if last.is_some_and(|previous| previous < score) {
+                return Err("invalid definition dispatch order");
+            }
+            last = Some(score);
+        }
+        let identity = normalize(lhs, rest, index, &mut names, number + 1, budget)?;
+        // Hash and compare explicitly. One rule can contain almost a
+        // million nodes, even if this group has only two entries.
+        let mut hash = keys.hasher().build_hasher();
+        for token in &identity {
+            budget.poll(Phase::Identity)?;
+            token.hash(&mut hash);
+        }
+        let collisions = keys.entry((owner, row.kind, hash.finish())).or_default();
+        'candidate: for earlier in collisions.iter() {
+            budget.poll(Phase::Identity)?;
+            if earlier.len() != identity.len() {
+                continue;
+            }
+            for (a, b) in earlier.iter().zip(&identity) {
+                budget.poll(Phase::Identity)?;
+                if a != b {
+                    continue 'candidate;
+                }
+            }
+            return Err("duplicate rule identity");
+        }
+        budget.push(collisions, identity)?;
+    }
+    Ok(Checked(rows))
+}
+
+// Walk the same selected children as definition_specificity. The maximum
+// score is four times the expanded node count.
+fn specificity<'a>(
+    lhs: Tree<'a>,
+    index: &Index<'a>,
+    pending: &mut Vec<&'a [Node<'a>]>,
+    budget: &Budget,
+) -> Result<usize> {
+    let mut score = 0;
+    budget.push(pending, lhs.0)?;
+    while let Some(mut forest) = pending.pop() {
+        while let Some(tree) = Tree::pop(&mut forest) {
+            budget.poll(Phase::Dispatch)?;
+            let Some((head, mut args, arity)) = tree.call() else {
+                score += 4;
+                continue;
+            };
+            let children = match head.system(index) {
+                Some("Pattern") if arity == 2 => {
+                    Tree::pop(&mut args);
+                    args
+                }
+                Some("Blank") => {
+                    score += if arity == 0 { 1 } else { 2 };
+                    continue;
+                }
+                Some(
+                    name @ ("Optional" | "Repeated" | "RepeatedNull" | "Condition" | "PatternTest"),
+                ) if arity != 0 => {
+                    score += usize::from(matches!(name, "Condition" | "PatternTest"));
+                    Tree::pop(&mut args).ok_or("missing call argument")?.0
+                }
+                _ => {
+                    score += 3;
+                    &tree.0[1..]
+                }
+            };
+            if !forest.is_empty() {
+                budget.push(pending, forest)?;
+            }
+            forest = children;
+        }
+    }
+    Ok(score)
+}
+
+// Row stamps avoid clearing a symbol-sized map for each rule. Symbols in
+// the literal Pattern`pN namespace must still compare equal to the canonical
+// substitutions of the same spelling. Virtual indices never reach the wire.
+fn normalize<'a>(
+    lhs: Tree<'a>,
+    guards: &'a [Node<'a>],
+    index: &Index<'a>,
+    names: &mut [(usize, usize)],
+    stamp: usize,
+    budget: &Budget,
+) -> Result<Vec<Node<'a>>> {
+    let mut ordinal = 0;
+    let mut rest = lhs.0;
+    while !rest.is_empty() {
+        budget.poll(Phase::Dispatch)?;
+        if let Some((head, mut args, 2)) = Tree(rest).call() {
+            if head.system(index) == Some("Pattern") {
+                let name = Tree::pop(&mut args).ok_or("missing pattern name")?;
+                if let Some(i) = name.symbol() {
+                    if names[i].0 != stamp {
+                        ordinal += 1;
+                        names[i] = (stamp, names.len() + ordinal);
+                    }
+                }
+                rest = args;
+                continue;
+            }
+        }
+        rest = &rest[1..];
+    }
+    let mut identity = budget.vec(lhs.0.len() + guards.len())?;
+    for &token in lhs.0.iter().chain(guards) {
+        budget.poll(Phase::Dispatch)?;
+        identity.push(match token {
+            Node::Symbol(i) if names[i].0 == stamp => Node::Symbol(names[i].1),
+            Node::Symbol(i) => {
+                if let ("Pattern`", name, 0) = index.get(i)? {
+                    if let Some(n) = name
+                        .strip_prefix('p')
+                        .filter(|s| !s.starts_with('0'))
+                        .and_then(|s| s.parse::<usize>().ok())
+                        .filter(|&n| n <= names.len())
+                    {
+                        Node::Symbol(names.len() + n)
+                    } else {
+                        token
+                    }
+                } else {
+                    token
+                }
+            }
+            _ => token,
+        });
+    }
+    Ok(identity)
+}

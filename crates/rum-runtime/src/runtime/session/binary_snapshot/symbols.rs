@@ -1,10 +1,15 @@
 //! Keys use borrowed text. On input a tagged payload is rank + 1 until
 //! validation succeeds and the whole class interval has been reserved.
 
+use super::budget::{Budget, Phase};
 use super::wire::{MAX_ROWS, Section, Writer};
-use super::{Result, SYSTEM_CONTEXT, Symbol};
+use super::{Result, SYSTEM_CONTEXT, Session, Symbol};
+use crate::runtime::Attribute;
 use crate::runtime::scoping::identity::{FreshClass, MAX_SERIAL};
 use std::collections::BTreeSet;
+
+mod intern;
+pub(super) use intern::intern;
 
 pub(super) type Key<'a> = (&'a str, &'a str, u64);
 
@@ -115,10 +120,12 @@ impl<'a> Index<'a> {
         })
     }
 
-    pub(super) fn read(Section { count, mut data }: Section<'a>) -> Result<Self> {
-        let mut keys = Vec::new();
-        let mut ranks = BTreeSet::new();
+    pub(super) fn read(Section { count, mut data }: Section<'a>, budget: &Budget) -> Result<Self> {
+        let mut keys = budget.vec(count)?;
+        let mut ranks = budget.vec(count)?;
+        ranks.resize(count, 0u8);
         for _ in 0..count {
+            budget.poll(Phase::Symbols)?;
             let context = data.text()?;
             let name = data.text()?;
             let id = match data.byte()? {
@@ -136,9 +143,11 @@ impl<'a> Index<'a> {
                         FreshClass::Alpha
                     };
                     let rank = data.index()?;
-                    if rank >= count || !ranks.insert((class, rank)) {
+                    let bit = 1 << tag;
+                    if rank >= count || ranks[rank] & bit != 0 {
                         return Err("invalid or duplicate fresh rank");
                     }
+                    ranks[rank] |= bit;
                     class.tag() | (rank as u64 + 1)
                 }
                 2 => return Err("unsupported sealed identity"),
@@ -152,40 +161,45 @@ impl<'a> Index<'a> {
             keys.push(symbol);
         }
         data.finish()?;
-        for class in [FreshClass::Local, FreshClass::Alpha] {
-            let sequence = ranks.range((class, 0)..=(class, usize::MAX));
-            if sequence
-                .enumerate()
-                .any(|(expected, &(_, rank))| rank != expected)
-            {
+        let mut previous = u8::MAX;
+        for mask in ranks {
+            budget.poll(Phase::Symbols)?;
+            if mask & !previous != 0 {
                 return Err("non-contiguous fresh ranks");
             }
+            previous = mask;
         }
         Ok(Self { keys })
     }
 
-    pub(super) fn intern(mut self) -> Result<Vec<Symbol>> {
-        for class in [FreshClass::Local, FreshClass::Alpha] {
-            let count = self
-                .keys
-                .iter()
-                .filter(|row| row.2 & class.tag() != 0)
-                .count();
-            if count == 0 {
+    // Outside System, protection comes only from explicit target attributes.
+    pub(super) fn protected(&self, stage: &Session, budget: &Budget) -> Result<Vec<bool>> {
+        let mut protected = budget.flags(self.keys.len())?;
+        for (s, attributes) in &stage.attributes {
+            budget.poll(Phase::Validate)?;
+            if !attributes.contains(Attribute::Protected) {
                 continue;
             }
-            let block = class
-                .reserve(count as u64)
-                .ok_or("fresh identity space exhausted")?;
-            for (_, _, id) in &mut self.keys {
-                if *id & class.tag() != 0 {
-                    let rank = (*id & MAX_SERIAL)
-                        .checked_sub(1)
-                        .ok_or("missing fresh payload")?;
-                    *id = block.identity(rank).ok_or("invalid reserved rank")?;
+            let (context, name, id) = key(s);
+            if id <= MAX_SERIAL {
+                if let Ok(i) = self.index(key(s)) {
+                    protected[i] = true;
+                }
+            } else if let Some(class) = FreshClass::from_fresh_id(id) {
+                // Legitimate handles always precede the new interval. A
+                // manufactured future handle cannot be assumed disjoint.
+                if id & MAX_SERIAL > class.last_serial() {
+                    let i = self
+                        .keys
+                        .partition_point(|k| *k < (context, name, class.tag()));
+                    if self.keys.get(i).is_some_and(|&(c, n, rank)| {
+                        (c, n) == (context, name) && rank & !MAX_SERIAL == class.tag()
+                    }) {
+                        return Err("unallocated fresh identity");
+                    }
                 }
             }
         }
-        Symbol::intern_snapshot_symbols(&self.keys).ok_or("symbol interner capacity exhausted")
+        Ok(protected)
     }
 }

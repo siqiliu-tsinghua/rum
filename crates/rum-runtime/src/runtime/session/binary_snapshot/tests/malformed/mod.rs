@@ -3,8 +3,12 @@
 
 use super::*;
 
+mod bounded;
+mod caps;
+mod hostile;
 mod links;
 mod numbers;
+mod rebuild;
 
 type Bytes = Vec<u8>;
 

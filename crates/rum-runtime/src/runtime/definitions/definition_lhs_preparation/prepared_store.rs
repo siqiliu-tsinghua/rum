@@ -350,37 +350,40 @@ impl Session {
         &mut self,
         token: session::binary_snapshot::FrozenDefinition,
     ) {
-        let (target, lhs, rhs, guards, delayed) = token.into_parts();
-        match target {
-            TaggedDefinitionTarget::OwnValue(symbol) => self
-                .definitions
-                .entry(symbol)
-                .or_default()
-                .store_own_value(rhs, guards, delayed),
-            TaggedDefinitionTarget::DownValue(symbol) => {
-                let entry = compile_down_value(self, lhs, rhs, guards, delayed);
-                self.definitions
-                    .entry(symbol)
-                    .or_default()
-                    .down_values
-                    .push(entry);
-            }
-            TaggedDefinitionTarget::UpValue(symbol) => {
-                let entry = compile_up_value(self, lhs, rhs, guards, delayed);
-                self.definitions
-                    .entry(symbol)
-                    .or_default()
-                    .up_values
-                    .push(entry);
-            }
-            TaggedDefinitionTarget::SubValue(symbol) => {
-                let entry = compile_sub_value(self, lhs, rhs, guards, delayed);
-                self.definitions
-                    .entry(symbol)
-                    .or_default()
-                    .sub_values
-                    .push(entry);
-            }
+        use session::binary_snapshot::FrozenValue;
+        let (symbol, value, rhs, guards, delayed) = token.into_parts();
+        let definition = self.definitions.entry(symbol).or_default();
+        let matcher_attribute_revision = self.attribute_revision;
+        match value {
+            FrozenValue::Own => definition.store_own_value(rhs, guards, delayed),
+            FrozenValue::Down(rule, lhs_is_ground) => definition.down_values.push(DownValue {
+                lhs: rule.lhs,
+                rhs,
+                delayed,
+                guards,
+                lhs_is_ground,
+                rhs_may_splice_without_bindings: rule.may_splice,
+                matcher: rule.matcher,
+                matcher_attribute_revision,
+            }),
+            FrozenValue::Up(rule) => definition.up_values.push(UpValue {
+                lhs: rule.lhs,
+                rhs,
+                delayed,
+                guards,
+                rhs_may_splice_without_bindings: rule.may_splice,
+                matcher: rule.matcher,
+                matcher_attribute_revision,
+            }),
+            FrozenValue::Sub(rule) => definition.sub_values.push(SubValue {
+                lhs: rule.lhs,
+                rhs,
+                delayed,
+                guards,
+                rhs_may_splice_without_bindings: rule.may_splice,
+                matcher: rule.matcher,
+                matcher_attribute_revision,
+            }),
         }
     }
 }

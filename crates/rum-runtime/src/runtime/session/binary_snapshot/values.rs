@@ -1,9 +1,10 @@
 //! Prefix value encoding. Calls count their head as a child in addition
 //! to their arity. Traversals count occurrences even for shared subtrees.
 
+use super::budget::{ALLOCATION, Budget, Phase};
 use super::symbols::{Index, Key, key};
 use super::wire::{MAX_INTEGER, Reader, Writer};
-use super::{Atom, BigInt, Expr, Rational, Result, Symbol};
+use super::{Atom, BigInt, Expr, Rational, Result};
 use num_integer::Integer;
 use num_traits::{One, Signed, Zero};
 use std::collections::BTreeSet;
@@ -39,13 +40,18 @@ impl Nodes {
 }
 
 fn walk<'a>(value: &'a Expr, mut visit: impl FnMut(&'a Expr, usize) -> Result<()>) -> Result<()> {
-    let mut pending = vec![(value, 1)];
+    let mut pending = Vec::new();
+    pending.try_reserve(1).map_err(|_| ALLOCATION)?;
+    pending.push((value, 1));
     while let Some((expr, depth)) = pending.pop() {
         visit(expr, depth)?;
         if let Expr::Call { head, args } = expr {
             if args.len() >= MAX_NODES - pending.len() {
                 return Err("too many call arguments");
             }
+            pending
+                .try_reserve(args.len() + 1)
+                .map_err(|_| ALLOCATION)?;
             pending.extend(args.iter().rev().map(|arg| (arg, depth + 1)));
             pending.push((head, depth + 1));
         }
@@ -92,16 +98,6 @@ fn write_integer(out: &mut Writer, n: &BigInt) -> Result<()> {
     }
 }
 
-fn read_integer(input: &mut Reader<'_>) -> Result<BigInt> {
-    let negative = input.boolean()?;
-    let magnitude = input.magnitude()?;
-    if magnitude.last() == Some(&0) || (negative && magnitude.is_empty()) {
-        return Err("non-minimal integer");
-    }
-    let sign = BigInt::from(if negative { -1 } else { 1 }).sign();
-    Ok(BigInt::from_bytes_le(sign, magnitude))
-}
-
 fn check_rational(n: &BigInt, d: &BigInt) -> Result<()> {
     if d <= &BigInt::one() || !n.gcd(d).is_one() {
         return Err("non-canonical rational");
@@ -109,44 +105,47 @@ fn check_rational(n: &BigInt, d: &BigInt) -> Result<()> {
     Ok(())
 }
 
-// Keep strings borrowed and symbol indices unresolved until the whole
-// image has passed wire and link validation. Flat storage avoids recursive
-// cleanup on truncated inputs, including incomplete compound heads.
-enum Node<'a> {
+// A row holds one flat prefix stream for lhs, rhs and every guard. Calls
+// record their subtree length, so validation can skip an entire child in
+// O(1). Even a truncated million-child call owns only the tokens read.
+#[derive(Clone, Copy, Hash, PartialEq, Eq)]
+pub(super) enum Node<'a> {
     Symbol(usize),
     String(&'a str),
-    Integer(BigInt),
-    Rational(Rational),
-    Call(usize),
+    Number(&'a [u8]),
+    Call { arity: usize, span: usize },
 }
 
-pub(super) struct Value<'a>(Vec<Node<'a>>);
-
-impl<'a> Value<'a> {
-    // Reject links to an unrelated owner before interning any text.
-    // Exact tag position and dispatch checks follow on the rebuilt tree.
-    pub(super) fn possible_rule_for(&self, owner: usize) -> bool {
-        matches!(self.0.first(), Some(Node::Call(_)))
-            && self
-                .0
-                .iter()
-                .any(|node| matches!(node, Node::Symbol(i) if *i == owner))
+impl Node<'_> {
+    pub(super) fn span(&self) -> usize {
+        match self {
+            Self::Call { span, .. } => *span,
+            _ => 1,
+        }
     }
+}
 
-    pub(super) fn read(
+#[derive(Default)]
+pub(super) struct Decoder {
+    nodes: Nodes,
+    // (index of call, children still needed). Reuse across every value.
+    open: Vec<(usize, usize)>,
+}
+
+impl Decoder {
+    pub(super) fn read<'a>(
+        &mut self,
         input: &mut Reader<'a>,
-        nodes: &mut Nodes,
+        tokens: &mut Vec<Node<'a>>,
         used: &mut [bool],
-    ) -> Result<Self> {
-        let mut remaining = vec![1usize];
-        let mut tokens = Vec::new();
-        while let Some(left) = remaining.last_mut() {
-            if *left == 0 {
-                remaining.pop();
-                continue;
-            }
-            *left -= 1;
-            nodes.charge(remaining.len())?;
+        budget: &Budget,
+    ) -> Result<()> {
+        loop {
+            budget.poll(Phase::Value)?;
+            let depth = self.open.len() + 1;
+            self.nodes.charge(depth)?;
+            budget.depth(depth)?;
+            let start = input.rest();
             let node = match input.byte()? {
                 0 => {
                     let index = input.index()?;
@@ -154,51 +153,87 @@ impl<'a> Value<'a> {
                     Node::Symbol(index)
                 }
                 1 => Node::String(input.text()?),
-                2 => Node::Integer(read_integer(input)?),
-                3 => {
-                    let n = read_integer(input)?;
-                    let d = read_integer(input)?;
-                    check_rational(&n, &d)?;
-                    Node::Rational(Rational::new(n, d).ok_or("invalid rational")?)
+                tag @ (2 | 3) => {
+                    let (negative, n, bits) = integer(input)?;
+                    if tag == 3 {
+                        let (minus, d, more) = integer(input)?;
+                        budget.integer(bits + more)?;
+                        budget.number(bits.div_ceil(64) + more.div_ceil(64), || {
+                            check_rational(&number(negative, n), &number(minus, d))
+                        })?;
+                    } else {
+                        budget.integer(bits)?;
+                    }
+                    Node::Number(&start[..start.len() - input.rest().len()])
                 }
                 4 => {
                     let arity = input.index()?;
-                    if arity >= MAX_NODES - nodes.0 {
+                    if arity >= MAX_NODES - self.nodes.0 {
                         return Err("too many call arguments");
                     }
-                    remaining.push(arity + 1);
-                    Node::Call(arity)
+                    budget.push(&mut self.open, (tokens.len(), arity + 1))?;
+                    Node::Call { arity, span: 0 }
                 }
                 _ => return Err("unknown value tag"),
             };
-            tokens.push(node);
+            budget.push(tokens, node)?;
+            if matches!(node, Node::Call { .. }) {
+                continue;
+            }
+            loop {
+                let Some((index, left)) = self.open.last_mut() else {
+                    return Ok(());
+                };
+                *left -= 1;
+                if *left != 0 {
+                    break;
+                }
+                let length = tokens.len() - *index;
+                let Node::Call { span, .. } = &mut tokens[*index] else {
+                    return Err("invalid call span");
+                };
+                *span = length;
+                self.open.pop();
+            }
         }
-        Ok(Self(tokens))
     }
+}
 
-    pub(super) fn into_expr(self, symbols: &[Symbol]) -> Result<Expr> {
-        let mut stack = Vec::new();
-        for token in self.0.into_iter().rev() {
-            let expr = match token {
-                Node::Symbol(i) => {
-                    Expr::Atom(Atom::Symbol(*symbols.get(i).ok_or("invalid symbol link")?))
-                }
-                Node::String(text) => Expr::string(text),
-                Node::Integer(n) => Expr::integer(n),
-                Node::Rational(r) => Expr::rational(r),
-                Node::Call(arity) => {
-                    let head = stack.pop().ok_or("missing call head")?;
-                    let start = stack.len().checked_sub(arity).ok_or("missing arguments")?;
-                    let mut args = stack.split_off(start);
-                    args.reverse();
-                    Expr::call(head, args)
-                }
-            };
-            stack.push(expr);
+fn integer<'a>(input: &mut Reader<'a>) -> Result<(bool, &'a [u8], usize)> {
+    let negative = input.boolean()?;
+    let magnitude = input.magnitude()?;
+    if magnitude.last() == Some(&0) || (negative && magnitude.is_empty()) {
+        return Err("non-minimal integer");
+    }
+    let bits = magnitude.len() * 8 - magnitude.last().map_or(0, |b| b.leading_zeros() as usize);
+    Ok((negative, magnitude, bits))
+}
+
+fn number(negative: bool, magnitude: &[u8]) -> BigInt {
+    let sign = BigInt::from(if negative { -1 } else { 1 }).sign();
+    BigInt::from_bytes_le(sign, magnitude)
+}
+
+pub(super) fn materialize_number(bytes: &[u8], budget: &Budget) -> Result<Expr> {
+    let mut input = Reader::new(bytes);
+    let tag = input.byte()?;
+    let (negative, magnitude, _) = integer(&mut input)?;
+    if tag == 2 {
+        if magnitude.len() >= 8 {
+            budget.charge(size_of::<BigInt>() + magnitude.len().next_multiple_of(8))?;
         }
-        if stack.len() != 1 {
-            return Err("invalid expression size");
-        }
-        stack.pop().ok_or("missing expression")
+        Ok(Expr::integer(number(negative, magnitude)))
+    } else {
+        let (minus, d, _) = integer(&mut input)?;
+        budget.charge(
+            size_of::<Rational>()
+                + magnitude.len().next_multiple_of(8)
+                + d.len().next_multiple_of(8),
+        )?;
+        budget.number(magnitude.len().div_ceil(8) + d.len().div_ceil(8), || {
+            let r = Rational::new(number(negative, magnitude), number(minus, d))
+                .ok_or("invalid rational")?;
+            Ok(Expr::rational(r))
+        })
     }
 }

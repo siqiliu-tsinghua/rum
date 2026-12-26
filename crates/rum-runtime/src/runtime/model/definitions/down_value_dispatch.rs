@@ -5,6 +5,8 @@ use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher;
 use std::sync::OnceLock;
 
+mod snapshot;
+
 const DOWN_VALUE_DISPATCH_INDEX_THRESHOLD: usize = 32;
 const NO_DOWN_VALUE_INDEX: usize = usize::MAX;
 

@@ -108,6 +108,14 @@ fn add_rows(current: usize, count: usize) -> Result<usize> {
 pub(super) struct Reader<'a>(&'a [u8]);
 
 impl<'a> Reader<'a> {
+    pub(super) fn new(bytes: &'a [u8]) -> Self {
+        Self(bytes)
+    }
+
+    pub(super) fn rest(&self) -> &'a [u8] {
+        self.0
+    }
+
     fn take(&mut self, count: usize) -> Result<&'a [u8]> {
         let (prefix, rest) = self.0.split_at_checked(count).ok_or("truncated image")?;
         self.0 = rest;

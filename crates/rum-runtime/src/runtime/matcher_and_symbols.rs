@@ -471,7 +471,7 @@ fn compile_repeated_pattern(
     })
 }
 
-fn parse_repeated_bounds(expr: &Expr) -> Option<(usize, Option<usize>)> {
+pub(super) fn parse_repeated_bounds(expr: &Expr) -> Option<(usize, Option<usize>)> {
     if let Some(count) = expr_as_non_negative_usize(expr) {
         return Some((count, Some(count)));
     }

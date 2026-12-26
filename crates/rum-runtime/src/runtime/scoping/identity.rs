@@ -2,6 +2,7 @@
 //! counters belong to the process, so a session rollback cannot recycle IDs.
 
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Instant;
 
 pub(in crate::runtime) const MAX_SERIAL: u64 = (1 << 61) - 1;
 
@@ -56,6 +57,14 @@ impl FreshClass {
         Some(id)
     }
 
+    pub(in crate::runtime) fn reserve_before(
+        self,
+        count: u64,
+        until: Instant,
+    ) -> Option<Reservation> {
+        reserve_while(self.counter(), self, count, || Instant::now() < until)
+    }
+
     pub(in crate::runtime) fn reserve(self, count: u64) -> Option<Reservation> {
         reserve(self.counter(), self, count)
     }
@@ -74,10 +83,22 @@ impl Reservation {
 }
 
 fn reserve(counter: &AtomicU64, class: FreshClass, count: u64) -> Option<Reservation> {
+    reserve_while(counter, class, count, || true)
+}
+
+fn reserve_while(
+    counter: &AtomicU64,
+    class: FreshClass,
+    count: u64,
+    mut allowed: impl FnMut() -> bool,
+) -> Option<Reservation> {
     // These counters publish no other data. Atomic modification order alone
     // makes single mints and whole imported intervals mutually exclusive.
     let previous = counter
         .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |last| {
+            if !allowed() {
+                return None;
+            }
             last.checked_add(count).filter(|end| *end <= MAX_SERIAL)
         })
         .ok()?;

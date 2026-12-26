@@ -231,7 +231,7 @@ fn power_base(expr: &Expr) -> Option<&Expr> {
 }
 
 #[inline]
-fn power_args(expr: &Expr) -> Option<&[Expr; 2]> {
+pub(super) fn power_args(expr: &Expr) -> Option<&[Expr; 2]> {
     match expr {
         Expr::Call { head, args } if is_system_symbol_name(head, "Power") && args.len() == 2 => {
             args.as_slice().try_into().ok()
@@ -258,7 +258,7 @@ fn compare_call_head_canonical(lhs: &Expr, rhs: &Expr) -> std::cmp::Ordering {
 }
 
 #[inline]
-fn compare_call_head_symbols(lhs: &Symbol, rhs: &Symbol) -> std::cmp::Ordering {
+pub(super) fn compare_call_head_symbols(lhs: &Symbol, rhs: &Symbol) -> std::cmp::Ordering {
     if lhs == rhs {
         return std::cmp::Ordering::Equal;
     }

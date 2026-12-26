@@ -1,189 +1,203 @@
-//! Validation and bulk rebuild for v1. Frozen rows carry their original
+//! Bulk rebuild for v1. Frozen rows carry their original
 //! guards and dispatch position. No source-language assignment is involved.
 
-use super::rows::{Kind, Pending, Row};
-use super::{Atom, Expr, Result, Session, Symbol};
-use crate::runtime::{
-    TaggedDefinitionTarget, classify_tagged_definition, collect_pattern_name_mapping,
-    collect_upset_target_symbols, definition_specificity, is_system_symbol_name,
-    substitute_pattern_name_mapping,
-};
-use std::collections::{BTreeMap, HashSet};
-
-fn user_default(lhs: &Expr) -> Option<&Symbol> {
-    let Expr::Call { head, args } = lhs else {
-        return None;
-    };
-    if !is_system_symbol_name(head, "Default") {
-        return None;
-    }
-    let Expr::Atom(Atom::Symbol(target)) = args.first()? else {
-        return None;
-    };
-    (!target.is_system()).then_some(target)
-}
-
-// Dispatch order and uniqueness are per (owner, kind). Equal-specificity
-// rows stay in wire order. Rule identity includes alpha-renamed guards.
-#[derive(Default)]
-pub(super) struct Dispatch {
-    group: Option<(Symbol, Kind)>,
-    last: Option<usize>,
-    keys: HashSet<(Expr, Vec<Expr>)>,
-}
-
-impl Dispatch {
-    pub(super) fn validate(
-        &mut self,
-        session: &Session,
-        row: &Row<'_>,
-    ) -> Result<TaggedDefinitionTarget> {
-        let owner = *row.owner;
-        if self.group != Some((owner, row.kind)) {
-            self.group = Some((owner, row.kind));
-            self.last = None;
-            self.keys = HashSet::new();
-        }
-        if owner.is_system() {
-            let target = row
-                .lhs
-                .and_then(user_default)
-                .ok_or("invalid user default")?;
-            if owner.name() != "Default"
-                || row.kind != Kind::Down
-                || session.symbol_is_protected(target)
-            {
-                return Err("System or protected override");
-            }
-        } else if session.symbol_is_protected(&owner) {
-            return Err("protected definition");
-        }
-        let Some(lhs) = row.lhs else {
-            return if row.kind == Kind::Own {
-                Ok(TaggedDefinitionTarget::OwnValue(owner))
-            } else {
-                Err("missing rule lhs")
-            };
-        };
-        let expected = match row.kind {
-            Kind::Own => return Err("unexpected own lhs"),
-            Kind::Up => TaggedDefinitionTarget::UpValue(owner),
-            Kind::Down => TaggedDefinitionTarget::DownValue(owner),
-            Kind::Sub => TaggedDefinitionTarget::SubValue(owner),
-        };
-        if classify_tagged_definition(&owner, lhs) != Ok(expected.clone())
-            && !(row.kind == Kind::Up && collect_upset_target_symbols(lhs).contains(&owner))
-        {
-            return Err("frozen lhs does not match definition owner or kind");
-        }
-        if !owner.is_system() {
-            let specificity = definition_specificity(lhs);
-            if self.last.is_some_and(|last| last < specificity) {
-                return Err("invalid definition dispatch order");
-            }
-            self.last = Some(specificity);
-        }
-        let mut mapping = BTreeMap::new();
-        collect_pattern_name_mapping(lhs, &mut mapping, &mut 0);
-        let normalize = |value: &Expr| {
-            if mapping.is_empty() {
-                value.clone()
-            } else {
-                substitute_pattern_name_mapping(value, &mapping)
-            }
-        };
-        if !self
-            .keys
-            .insert((normalize(lhs), row.guards.iter().map(normalize).collect()))
-        {
-            return Err("duplicate rule identity");
-        }
-        Ok(expected)
-    }
-}
-
-// Field privacy confines construction to this module. Each token is
-// consumed once, after every row has passed the same checks used for save.
+use super::budget::{ALLOCATION, Budget, Phase};
+use super::matcher::Compiler;
+use super::materialize::Builder;
+use super::rows::{Kind, Pending};
+use super::validate::Checked;
+use super::{Expr, Result, Session, Symbol};
+use crate::runtime::debug_tools::resources::MemoryOwner;
+use crate::runtime::{DownValue, MatcherNode, SubValue, SymbolDefinition, UpValue};
+// Only a validated batch reaches this module. Field privacy prevents
+// conversion of an arbitrary compiled matcher into a store token.
 pub(in crate::runtime) struct FrozenDefinition {
-    target: TaggedDefinitionTarget,
+    owner: Symbol,
+    value: FrozenValue,
     delayed: bool,
-    lhs: Expr,
     rhs: Expr,
     guards: Box<[Expr]>,
 }
 
+pub(in crate::runtime) enum FrozenValue {
+    Own,
+    Down(Rule, bool),
+    Up(Rule),
+    Sub(Rule),
+}
+
+pub(in crate::runtime) struct Rule {
+    pub(in crate::runtime) lhs: Expr,
+    pub(in crate::runtime) matcher: MatcherNode,
+    pub(in crate::runtime) may_splice: bool,
+}
+
 impl FrozenDefinition {
     fn checked(
-        session: &Session,
+        stage: &Session,
         pending: Pending<'_>,
         symbols: &[Symbol],
-        order: &mut Dispatch,
+        builder: &mut Builder,
+        compiler: &mut Compiler,
+        budget: &Budget,
     ) -> Result<Self> {
         let owner = *symbols
             .get(pending.owner)
             .ok_or("invalid definition owner")?;
-        let lhs = pending
-            .lhs
-            .map(|value| value.into_expr(symbols))
+        let capacity = pending.tokens.capacity();
+        let mut tokens = pending.tokens.into_iter();
+        let lhs = (pending.kind != Kind::Own)
+            .then(|| builder.value(&mut tokens, symbols, budget))
             .transpose()?;
-        let rhs = pending.rhs.into_expr(symbols)?;
-        let guards: Box<[_]> = pending
-            .guards
-            .into_iter()
-            .map(|value| value.into_expr(symbols))
-            .collect::<Result<_>>()?;
-        let kind = pending.kind;
-        let delayed = pending.delayed;
-        let target = order.validate(
-            session,
-            &Row {
-                owner: &owner,
-                kind,
-                delayed,
-                lhs: lhs.as_ref(),
-                rhs: &rhs,
-                guards: &guards,
-            },
-        )?;
-        let lhs = lhs.unwrap_or(Expr::Atom(Atom::Symbol(owner)));
+        let rhs = builder.value(&mut tokens, symbols, budget)?;
+        let mut guards = budget.vec(pending.guards)?;
+        for _ in 0..pending.guards {
+            guards.push(builder.value(&mut tokens, symbols, budget)?);
+        }
+        budget.release_vec(tokens, capacity)?;
+        let value = if let Some(lhs) = lhs {
+            let normalized = super::normalize::changed(stage, &lhs, budget)?;
+            let may_splice = budget.may_splice(&rhs)?;
+            let ground = pending.kind == Kind::Down && guards.is_empty() && budget.ground(&lhs)?;
+            let matcher =
+                compiler.compile(&lhs, normalized.as_ref().unwrap_or(&lhs), &guards, budget)?;
+            let rule = Rule {
+                lhs,
+                matcher,
+                may_splice,
+            };
+            match pending.kind {
+                Kind::Down => FrozenValue::Down(rule, ground),
+                Kind::Up => FrozenValue::Up(rule),
+                Kind::Sub => FrozenValue::Sub(rule),
+                Kind::Own => return Err("unexpected own lhs"),
+            }
+        } else {
+            FrozenValue::Own
+        };
         Ok(Self {
-            target,
-            delayed,
-            lhs,
+            owner,
+            value,
+            delayed: pending.delayed,
             rhs,
-            guards,
+            guards: guards.into_boxed_slice(),
         })
     }
 
-    pub(in crate::runtime) fn into_parts(
-        self,
-    ) -> (TaggedDefinitionTarget, Expr, Expr, Box<[Expr]>, bool) {
-        (self.target, self.lhs, self.rhs, self.guards, self.delayed)
+    pub(in crate::runtime) fn into_parts(self) -> (Symbol, FrozenValue, Expr, Box<[Expr]>, bool) {
+        (self.owner, self.value, self.rhs, self.guards, self.delayed)
     }
+}
+
+// The normal definition proxy uses the displayed key length. Charge it
+// as each slot is created, without rendering or re-walking the whole map.
+pub(super) fn definition_slot(stage: &mut Session, owner: Symbol) -> &mut SymbolDefinition {
+    if !stage.definitions.contains_key(&owner) {
+        let prefix = if owner.is_global() || owner.is_system() {
+            0
+        } else {
+            owner.context().len()
+        };
+        stage.charge_memory_owner(
+            MemoryOwner::Definitions,
+            size_of::<SymbolDefinition>() + prefix + owner.name().len(),
+        );
+    }
+    stage.definitions.entry(owner).or_default()
+}
+
+fn reserve<T>(values: &mut Vec<T>, n: usize, budget: &Budget) -> Result<()> {
+    budget.slots::<T>(n)?;
+    values.try_reserve_exact(n).map_err(|_| ALLOCATION)
 }
 
 pub(super) fn definitions(
     stage: &mut Session,
-    rows: Vec<Pending<'_>>,
+    checked: Checked<'_>,
     symbols: &[Symbol],
+    budget: &Budget,
 ) -> Result<()> {
-    let mut order = Dispatch::default();
-    let checked = rows
-        .into_iter()
-        .map(|row| FrozenDefinition::checked(stage, row, symbols, &mut order))
-        .collect::<Result<Vec<_>>>()?;
-    drop(order);
-    stage.bump_attribute_revision();
-    for row in checked {
-        stage.store_frozen_definition(row);
+    let mut builder = Builder::default();
+    let mut compiler = Compiler::default();
+    let mut rows = checked.into_rows().into_iter();
+    while let Some(row) = rows.as_slice().first() {
+        budget.poll(Phase::DefinitionInstall)?;
+        let mut count = 0;
+        for next in rows.as_slice() {
+            budget.poll(Phase::DefinitionInstall)?;
+            if (next.owner, next.kind) != (row.owner, row.kind) {
+                break;
+            }
+            count += 1;
+        }
+        let owner = symbols[row.owner];
+        let definition = definition_slot(stage, owner);
+        match row.kind {
+            Kind::Own => (),
+            Kind::Down => reserve(&mut definition.down_values, count, budget)?,
+            Kind::Up => reserve(&mut definition.up_values, count, budget)?,
+            Kind::Sub => reserve(&mut definition.sub_values, count, budget)?,
+        }
+        let shell = match row.kind {
+            Kind::Own => 0,
+            Kind::Down => size_of::<DownValue>(),
+            Kind::Up => size_of::<UpValue>(),
+            Kind::Sub => size_of::<SubValue>(),
+        };
+        for pending in rows.by_ref().take(count) {
+            budget.poll(Phase::DefinitionInstall)?;
+            let row = FrozenDefinition::checked(
+                stage,
+                pending,
+                symbols,
+                &mut builder,
+                &mut compiler,
+                budget,
+            )?;
+            stage.store_frozen_definition(row);
+            let charge = builder
+                .take_charge()
+                .checked_add(shell)
+                .ok_or(super::budget::MEMORY)?;
+            stage.charge_memory_owner(MemoryOwner::Definitions, charge);
+            budget.check_running(stage)?;
+        }
     }
+    metadata(stage, budget)
+}
+
+fn metadata(stage: &mut Session, budget: &Budget) -> Result<()> {
+    let mut prior = 0usize;
+    let mut rebuilt = 0usize;
+    stage.has_up_value_definitions = false;
     for (owner, definition) in &mut stage.definitions {
-        definition.note_down_values_rebuilt(owner);
-        definition.note_up_values_rebuilt();
-        definition.note_sub_values_rebuilt();
+        prior = prior
+            .checked_add(definition.down_value_dispatch_memory_proxy_bytes())
+            .ok_or(super::budget::MEMORY)?;
+        definition.rebuild_snapshot_dispatch(owner, budget)?;
+        rebuilt = rebuilt
+            .checked_add(definition.down_value_dispatch_memory_proxy_bytes())
+            .ok_or(super::budget::MEMORY)?;
+        stage.has_up_value_definitions |= !definition.up_values.is_empty();
     }
-    stage.refresh_has_up_value_definitions();
-    stage.rebuild_message_symbol_counts();
-    stage.bump_evaluation_epoch();
-    Ok(())
+    stage.release_memory_owner(MemoryOwner::Definitions, prior);
+    stage.charge_memory_owner(MemoryOwner::Definitions, rebuilt);
+    budget.check_running(stage)?;
+    budget.poll(Phase::Metadata)?;
+    let count = stage.message_definitions.len();
+    if count > stage.message_symbol_counts.capacity() {
+        budget.table::<(Symbol, u32)>(count)?;
+    }
+    stage.message_symbol_counts.clear();
+    stage
+        .message_symbol_counts
+        .try_reserve(count)
+        .map_err(|_| ALLOCATION)?;
+    for key in stage.message_definitions.keys() {
+        budget.poll(Phase::Metadata)?;
+        let n = stage.message_symbol_counts.entry(key.symbol).or_default();
+        *n = n.checked_add(1).ok_or("message count overflow")?;
+    }
+    stage.refresh_memory_owner(MemoryOwner::MessageSymbolCounts);
+    budget.poll(Phase::Metadata)
 }
