@@ -65,7 +65,7 @@ impl Session {
                 continue;
             }
 
-            self.remove_symbol_state(&symbol);
+            self.remove_symbol_state(&symbol)?;
         }
 
         Ok(system_expr("Null"))
@@ -214,8 +214,11 @@ impl Session {
         }
     }
 
-    pub(in crate::runtime) fn remove_symbol_state(&mut self, symbol: &Symbol) {
-        self.mark_symbol_removed(symbol);
+    pub(in crate::runtime) fn remove_symbol_state(
+        &mut self,
+        symbol: &Symbol,
+    ) -> Result<(), EvalError> {
+        self.mark_symbol_removed(symbol)?;
         self.clear_symbol_state(symbol, true, true, true, true, true);
         if self.declared_stubs.remove(symbol) {
             self.refresh_memory_owner(
@@ -223,9 +226,27 @@ impl Session {
             );
             self.bump_evaluation_epoch_for_symbol(symbol);
         }
+        Ok(())
     }
 
-    fn mark_symbol_removed(&mut self, symbol: &Symbol) {
+    fn mark_symbol_removed(&mut self, symbol: &Symbol) -> Result<(), EvalError> {
+        use scoping::identity::MAX_SERIAL;
+
+        let removed = symbol.identity().unwrap_or(0);
+        if !symbol.is_system() && removed <= MAX_SERIAL {
+            let key = symbol_generation_key(symbol.context(), symbol.name());
+            let current = self.symbol_generations.get(&key).copied().unwrap_or(0);
+            let last = current.max(removed);
+            if last >= MAX_SERIAL {
+                return Err(EvalError::VmError(
+                    "named symbol generation exhausted".into(),
+                ));
+            }
+            self.symbol_generations.insert(key, last + 1);
+            self.refresh_memory_owner(
+                crate::runtime::debug_tools::resources::MemoryOwner::SymbolGenerations,
+            );
+        }
         if self.removed_symbols.insert(*symbol) {
             self.refresh_memory_owner(
                 crate::runtime::debug_tools::resources::MemoryOwner::RemovedSymbols,
@@ -233,22 +254,7 @@ impl Session {
             self.bump_evaluation_epoch_for_symbol(symbol);
         }
 
-        if symbol.context() == SYSTEM_CONTEXT {
-            return;
-        }
-
-        if crate::runtime::scoping::packages::symbol_is_sealed_private(symbol) {
-            return;
-        }
-
-        let key = symbol_generation_key(symbol.context(), symbol.name());
-        let current_generation = self.symbol_generations.get(&key).copied().unwrap_or(0);
-        let removed_generation = symbol.identity().unwrap_or(0);
-        self.symbol_generations
-            .insert(key, current_generation.max(removed_generation) + 1);
-        self.refresh_memory_owner(
-            crate::runtime::debug_tools::resources::MemoryOwner::SymbolGenerations,
-        );
+        Ok(())
     }
 
     pub(in crate::runtime) fn remove_default_values_for_symbol(&mut self, symbol: &Symbol) -> bool {

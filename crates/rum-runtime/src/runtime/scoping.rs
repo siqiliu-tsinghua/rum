@@ -2,6 +2,7 @@ use super::*;
 
 mod callable;
 mod gensym_gc;
+pub(in crate::runtime) mod identity;
 mod lexical;
 pub(in crate::runtime) mod packages;
 mod unique;

@@ -1,6 +1,7 @@
 use super::descriptors::{Checks, Fixture, Variant, accept};
 use super::fixtures::primary::descriptors;
 use super::support::{observe::Observation, session};
+use rum_core::{Atom, Expr, Symbol};
 use rum_runtime::{EvalTerminationReason, SessionRequestError};
 use std::collections::BTreeSet;
 
@@ -23,6 +24,20 @@ pub(super) fn cancel_at(
             output = s.resume_eval_request_with_input(&p.answer);
         }
     }
+    let private = (f.id == "DefinePackage.body").then(|| {
+        // This fixture creates exactly one private slot before either pause.
+        // Observe its actual handle before the cancellation clears the unit.
+        let entries = s.inspect_definition_catalog("OraclePackage`peek").unwrap();
+        assert_eq!(entries.len(), 1);
+        let Expr::Atom(Atom::Symbol(secret)) = entries[0].rhs else {
+            panic!("expected a private symbol in peek's RHS")
+        };
+        assert_eq!(
+            s.definition_own_value(&secret),
+            Some(Expr::small_integer(37))
+        );
+        secret
+    });
     s.request_cancel_handle().cancel();
     let cancelled = s
         .finish_cancelled_pending_evaluation_request()
@@ -35,10 +50,29 @@ pub(super) fn cancel_at(
     assert!(s.pending_input_request().is_none());
     assert!(s.resume_eval_request_with_input("unowned").is_err());
     session::empty_queue(&mut s).unwrap();
-    let state: Vec<_> = std::iter::once("Global`log")
+    let mut state: Vec<_> = std::iter::once("Global`log")
         .chain(f.projections.iter().map(String::as_str))
         .map(|src| s.eval_request(src).unwrap().value)
         .collect();
+    if let Some(secret) = private {
+        // D1 records the first sealed slot as marker | 1. Check the real
+        // alias, class, cleanup and process uniqueness before projecting just
+        // this slot onto its original fixture ordinal for both comparisons.
+        static SEEN: std::sync::Mutex<BTreeSet<u64>> = std::sync::Mutex::new(BTreeSet::new());
+        assert_eq!(f.projections.last().unwrap(), "OraclePackage`peek[]");
+        let observed = state.last_mut().unwrap();
+        assert_eq!(*observed, Expr::Atom(Atom::Symbol(secret)));
+        assert_eq!(s.definition_own_value(&secret), None);
+        let id = secret.identity().unwrap();
+        assert_eq!(id >> 61, 0b010);
+        assert_ne!(id & ((1 << 61) - 1), 0);
+        assert!(SEEN.lock().unwrap().insert(id), "recycled seal {id}");
+        *observed = Expr::Atom(Atom::Symbol(Symbol::with_identity(
+            secret.context(),
+            secret.name(),
+            (1 << 62) | 1,
+        )));
+    }
     let done = Observation::from_output(&Ok(cancelled));
     super::frozen::cancel(f, index, &pauses, &done, &state);
     (pauses, done, state)

@@ -1,5 +1,5 @@
 # class	file	whole item	SHA-256 of resolved instances, scope and syntax
-bridge	C/expr.rs	&'aSharedArgs::into_iter	5e5965615339fdebff3d35fc9ad5932353e82e0abb9e827dce495ce1d993323d
+bridge	C/expr.rs	&'aSharedArgs::into_iter	d9fb04adfa8a1c60f5cda69f88faea7af6c367ab869a02edd2fb874b30b4801a
 bridge	R/accounting_mode/counter.rs	AccountingShadow	75ba396fe25b3b2220e72d19e2f131c53aaa7d98b707fe8f1895889a4c351e2b
 bridge	R/accounting_mode/counter.rs	AtomicUsize::trace_roots	e7833f23163fcfffbe034c31217906a8f605876b6c2160dd67a857ac006570e1
 bridge	R/accounting_mode/counter.rs	Counter	43f5881286540c701f604f9d690c141bbee1613d4658ee831e86aaf1f63b2daa

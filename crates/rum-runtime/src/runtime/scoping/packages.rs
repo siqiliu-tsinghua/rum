@@ -5,7 +5,7 @@ use super::*;
 use crate::runtime::kernel_api::{FrameRootTrace, FrameRootVisitor};
 use std::sync::Arc;
 
-pub(in crate::runtime) const SEALED_IDENTITY_MARKER: u64 = 1 << 62;
+pub(in crate::runtime) const SEALED_IDENTITY_MARKER: u64 = identity::FreshClass::Sealed.tag();
 
 pub(in crate::runtime) fn symbol_is_sealed_private(symbol: &Symbol) -> bool {
     symbol
@@ -227,6 +227,62 @@ struct PackageDeclarations {
     package_scope: Vec<Symbol>,
 }
 
+// The reservation stays out of line so DefinePackage's atomic interval does
+// not join the ordinary evaluation codegen units.
+#[inline(never)]
+#[cold]
+fn assign_sealed_private_symbols(
+    bound: &BTreeSet<Symbol>,
+    private_context: &str,
+    public_names: &BTreeSet<String>,
+    package_scope_names: &BTreeSet<String>,
+    rewrites: &mut SymbolExprMap,
+    private_index: &mut BTreeMap<String, Symbol>,
+) -> Result<(), EvalError> {
+    let is_exported = |source: &Symbol| {
+        public_names.contains(source.name()) || package_scope_names.contains(source.name())
+    };
+    let private_count =
+        u64::try_from(bound.iter().filter(|source| !is_exported(source)).count())
+            .map_err(|_| EvalError::VmError("sealed symbol identity space exhausted".into()))?;
+    // Reserve every private symbol together. A failed unit must not keep an
+    // ID that the next, smaller unit could have used.
+    let reserved = if private_count == 0 {
+        None
+    } else {
+        Some(
+            identity::FreshClass::Sealed
+                .reserve(private_count)
+                .ok_or_else(|| {
+                    EvalError::VmError("sealed symbol identity space exhausted".into())
+                })?,
+        )
+    };
+    let mut rank = 0;
+    for source in bound {
+        if is_exported(source) {
+            continue;
+        }
+        let id = reserved
+            .as_ref()
+            .and_then(|block| block.identity(rank))
+            .ok_or_else(|| EvalError::VmError("sealed symbol identity space exhausted".into()))?;
+        rank += 1;
+        let target = Symbol::with_identity(private_context, source.name(), id);
+        rewrites.insert(*source, Expr::Atom(Atom::Symbol(target)));
+        private_index.insert(target.name().to_string(), target);
+    }
+    debug_assert_eq!(rank, private_count);
+    #[cfg(test)]
+    if let Some(id) = reserved
+        .as_ref()
+        .and_then(|block| block.identity(private_count - 1))
+    {
+        identity::LAST_SEALED_MINT.set(Some(id));
+    }
+    Ok(())
+}
+
 impl Session {
     pub(in crate::runtime) fn sealed_symbols_visible(&self) -> bool {
         self.capability_policy.allows(Capability::Diagnostic)
@@ -282,15 +338,14 @@ impl Session {
 
         let private_context = format!("{package_context}Private`");
         let mut private_index = BTreeMap::new();
-        for source in bound {
-            if public_names.contains(source.name()) || package_scope_names.contains(source.name()) {
-                continue;
-            }
-
-            let target = self.allocate_sealed_symbol(&private_context, source.name());
-            rewrites.insert(source, Expr::Atom(Atom::Symbol(target)));
-            private_index.insert(target.name().to_string(), target);
-        }
+        assign_sealed_private_symbols(
+            &bound,
+            &private_context,
+            &public_names,
+            &package_scope_names,
+            &mut rewrites,
+            &mut private_index,
+        )?;
 
         let forms = body_forms
             .iter()
@@ -422,18 +477,6 @@ impl Session {
         self.sealed_units
             .iter()
             .find(|unit| unit.private_index.values().any(|sealed| sealed == symbol))
-    }
-
-    fn allocate_sealed_symbol(&mut self, private_context: &str, name: &str) -> Symbol {
-        // Session-scoped counter: identities must be distinct within one
-        // session's lifetime (nothing in-language survives a reset), so
-        // numeric reuse across independent sessions is permitted.
-        self.next_sealed_symbol_id += 1;
-        Symbol::with_identity(
-            private_context,
-            name,
-            SEALED_IDENTITY_MARKER | self.next_sealed_symbol_id,
-        )
     }
 
     fn resume_package_install(

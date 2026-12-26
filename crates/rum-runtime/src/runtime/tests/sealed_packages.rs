@@ -1,4 +1,5 @@
 use super::*;
+use crate::runtime::scoping::identity::LAST_SEALED_MINT;
 
 const PROBE_PACKAGE: &str =
     "DefinePackage[\"Pkg`\", Public[{f}], f[x_] := helper[x] + 1; helper[x_] := x * 2]";
@@ -251,7 +252,7 @@ fn remove_sealed_writes_no_generation() {
     let sealed = register_probe_package(&mut session);
     let key = ("Pkg`Private`".to_string(), "helper".to_string());
 
-    session.remove_symbol_state(&sealed);
+    session.remove_symbol_state(&sealed).unwrap();
 
     assert!(!session.symbol_generations.contains_key(&key));
     let spelled = session
@@ -264,6 +265,7 @@ fn remove_sealed_writes_no_generation() {
 #[test]
 fn registration_failure_cleans_sealed_state() {
     let mut session = sealed_package_session();
+    LAST_SEALED_MINT.set(None);
     let outcome = session
         .eval_text(
             "DefinePackage[\"Broken`\", Public[{f}], f[] := helper; helper = 41; Throw[\"boom\"]]",
@@ -275,7 +277,9 @@ fn registration_failure_cleans_sealed_state() {
     let minted = Symbol::with_identity(
         "Broken`Private`",
         "helper",
-        crate::runtime::scoping::packages::SEALED_IDENTITY_MARKER | session.next_sealed_symbol_id,
+        LAST_SEALED_MINT
+            .get()
+            .expect("helper was minted before the throw"),
     );
     assert!(!session.definitions.contains_key(&minted));
     assert!(!session.attributes.contains_key(&minted));
@@ -333,6 +337,7 @@ fn re_registration_replaces_in_place() {
 #[test]
 fn declaration_validation() {
     let mut session = sealed_package_session();
+    LAST_SEALED_MINT.set(None);
     let duplicate = session
         .eval_text("DefinePackage[\"Dup`\", Public[{f}], Public[{g}], f = 1]")
         .unwrap();
@@ -344,7 +349,7 @@ fn declaration_validation() {
     assert_failed_message(&foreign, "decl");
 
     assert!(session.sealed_units.is_empty());
-    assert_eq!(session.next_sealed_symbol_id, 0);
+    assert_eq!(LAST_SEALED_MINT.get(), None);
     assert_eq!(session.next_source_unit_epoch, 0);
 }
 
@@ -372,19 +377,20 @@ fn context_validation_returns_the_call_inert() {
 fn internal_snapshot_round_trips_registry() {
     let mut session = sealed_package_session();
     let before_units = session.sealed_units.clone();
-    let before_sealed_id = session.next_sealed_symbol_id;
     let before_epoch = session.next_source_unit_epoch;
     let snapshot = session.capture_loader_snapshot();
 
-    register_probe_package(&mut session);
+    let first = register_probe_package(&mut session);
     assert_ne!(session.sealed_units, before_units);
-    assert!(session.next_sealed_symbol_id > before_sealed_id);
+    assert_eq!(first.identity(), LAST_SEALED_MINT.get());
     assert!(session.next_source_unit_epoch > before_epoch);
 
     session.restore_loader_snapshot(snapshot);
     assert_eq!(session.sealed_units, before_units);
-    assert_eq!(session.next_sealed_symbol_id, before_sealed_id);
     assert_eq!(session.next_source_unit_epoch, before_epoch);
+    assert!(!session.definitions.contains_key(&first));
+    let second = register_probe_package(&mut session);
+    assert!(second > first, "loader rollback cannot recycle process IDs");
 }
 
 #[test]

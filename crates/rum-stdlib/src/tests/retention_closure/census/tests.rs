@@ -1006,12 +1006,22 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
     // Its RET002 site moves with it. The number of rejected edges is unchanged.
     // Projecting settled operands through a held update adds three methods
     // on settled::application::HeldUpdate and 31 RET002 sites.
+    // 2026-12-26: slice 1 moves the sealed private loop out of counted
+    // eval_define_package into assign_sealed_private_symbols. C3b does not
+    // inventory that helper, so its rejected sites leave this frontier.
+    // The loop had 13 RET002 sites: the for-iterator, the `||` export test,
+    // four method calls inside that test, source.name() at the mint,
+    // rewrites.insert, Expr::Atom, Atom::Symbol, private_index.insert, and
+    // name()/to_string(). allocate_sealed_symbol was a resolved inherent
+    // call and was not counted. The counted body replaces the loop with one
+    // resolved call and one `?` Try rejection. Net RET002 8040 -> 8028.
+    // Bodies stay 751.
     assert_eq!(bodies, 751);
     assert_eq!(
         rejected,
         BTreeMap::from([
             (Kind::RET001, 48),
-            (Kind::RET002, 8040),
+            (Kind::RET002, 8028),
             (Kind::RET003, 250)
         ])
     );

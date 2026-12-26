@@ -655,6 +655,9 @@ pub(super) fn admit_route(
         .map(|()| handler))
 }
 
+// Keep this predicate in the caller. A codegen-unit split otherwise leaves it
+// as a call on ordinary dispatch and regresses the default-path benchmarks.
+#[inline(always)]
 pub(super) fn attributes_match(
     session: &Session,
     symbol: Symbol,

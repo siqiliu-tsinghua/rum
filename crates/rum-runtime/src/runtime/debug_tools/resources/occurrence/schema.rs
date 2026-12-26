@@ -146,7 +146,6 @@ session_memory_field_decisions! {
         sequence(monitor_scopes, monitor),
     next_generated_symbol_id => Exempt("fixed-size value already covered by size_of::<Session>()"),
     next_request_generation => Exempt("fixed-size value already covered by size_of::<Session>()"),
-    next_sealed_symbol_id => Exempt("fixed-size value already covered by size_of::<Session>()"),
     next_source_unit_epoch => Exempt("fixed-size value already covered by size_of::<Session>()"),
     once_values => Accounted("owned String keys and Expr values") =
         sum(once_values.iter().map(|(key, value)| Bytes::Exact(key.capacity()).add(expression(value)))),

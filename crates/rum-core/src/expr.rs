@@ -145,18 +145,27 @@ fn intern_symbol_text(context: &str, name: &str) -> &'static SymbolText {
     let mut interner = symbol_interner()
         .lock()
         .expect("symbol interner lock should not be poisoned");
-    let SymbolInterner { strings, pairs } = &mut *interner;
+    intern_pair(&mut interner, context, name).expect("interned symbol count should fit in u32")
+}
+
+#[inline(always)]
+fn intern_pair(
+    interner: &mut SymbolInterner,
+    context: &str,
+    name: &str,
+) -> Result<&'static SymbolText, std::num::TryFromIntError> {
+    let SymbolInterner { strings, pairs } = interner;
     let context = intern_text(strings, context);
     let name = intern_text(strings, name);
     let key = (context.as_ptr() as usize, name.as_ptr() as usize);
-    let next_id = u32::try_from(pairs.len()).expect("interned symbol count should fit in u32");
-    pairs.entry(key).or_insert_with(|| {
+    let next_id = u32::try_from(pairs.len())?;
+    Ok(pairs.entry(key).or_insert_with(|| {
         Box::leak(Box::new(SymbolText {
             id: next_id,
             context,
             name,
         }))
-    })
+    }))
 }
 
 fn canonical_system_symbols() -> &'static HashMap<&'static str, Symbol, FastBuildHasher> {
@@ -180,6 +189,11 @@ impl Symbol {
         }
     }
 
+    /// Reconstruct a trusted nonzero identity, including during serde decode.
+    /// Named generations occupy the low 61 bits. Bits 61, 62 and 63 are
+    /// mutually exclusive runtime tags for local, sealed and alpha identities
+    /// with nonzero payloads. Callers must respect these reservations. The
+    /// tags are internal and do not form part of a guest symbol's spelling.
     pub fn with_identity(context: impl AsRef<str>, name: impl AsRef<str>, identity: u64) -> Self {
         let text = intern_symbol_text(context.as_ref(), name.as_ref());
         let identity = NonZeroU64::new(identity).expect("symbol identity must be non-zero");
@@ -1015,6 +1029,7 @@ fn pow_bigint(base: &BigInt, exponent: &BigInt) -> BigInt {
 }
 
 mod equality;
+mod snapshot;
 
 #[cfg(test)]
 mod tests {

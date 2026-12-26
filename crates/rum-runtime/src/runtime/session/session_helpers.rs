@@ -186,7 +186,6 @@ impl Session {
             exception_types: self.exception_types.clone(),
             next_generated_symbol_id: self.next_generated_symbol_id,
             sealed_units: self.sealed_units.clone(),
-            next_sealed_symbol_id: self.next_sealed_symbol_id,
             next_source_unit_epoch: self.next_source_unit_epoch,
             trace_events: self.trace_events.clone(),
             disabled_message_selectors: self.disabled_message_selectors.clone(),
@@ -256,7 +255,6 @@ impl Session {
         self.next_generated_symbol_id = snapshot.next_generated_symbol_id;
         self.sealed_units = snapshot.sealed_units;
         self.refresh_memory_owner(crate::runtime::debug_tools::resources::MemoryOwner::SealedUnits);
-        self.next_sealed_symbol_id = snapshot.next_sealed_symbol_id;
         self.next_source_unit_epoch = snapshot.next_source_unit_epoch;
         self.trace_events = snapshot.trace_events;
         self.refresh_memory_owner(crate::runtime::debug_tools::resources::MemoryOwner::TraceEvents);

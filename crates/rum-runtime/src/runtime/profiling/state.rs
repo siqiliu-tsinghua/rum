@@ -15,7 +15,8 @@ pub(super) const RULE_RHS_TIMING_ENV: &str = "RUM_PROFILE_RULE_RHS_TIMING";
 pub(super) const DEFINITION_RULE_TIMING_ENV: &str = "RUM_PROFILE_DEFINITION_RULE_TIMING";
 pub(super) const BUILTIN_TIMING_ENV: &str = "RUM_PROFILE_BUILTIN_TIMING";
 pub(super) const PRESENCE_REUSE_MIN_NODES: u64 = 1024;
-pub(super) const RULE_RHS_ALPHA_ID_MARKER: u64 = 1_u64 << 63;
+pub(super) const RULE_RHS_ALPHA_ID_MARKER: u64 =
+    crate::runtime::scoping::identity::FreshClass::Alpha.tag();
 
 pub(super) static LEXICAL_PROFILE_ENABLED: AtomicU8 = AtomicU8::new(0);
 pub(super) static LEXICAL_PROFILE_ACTIVE: AtomicU8 = AtomicU8::new(0);

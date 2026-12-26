@@ -282,25 +282,12 @@ fn store(session: &mut Session, prepared: PreparedDefinitionStore, rhs: Expr, de
             symbol
         }
         TaggedDefinitionTarget::DownValue(symbol) => {
+            let (stored_rhs, guards) = split_definition_rhs_guards(rhs.clone());
             let stores_default_value =
                 symbol.context() == SYSTEM_CONTEXT && symbol.name() == heads::patterns::DEFAULT;
-            let (stored_rhs, guards) = split_definition_rhs_guards(rhs.clone());
-            let rhs_may_splice_without_bindings = rule_rhs_may_splice_without_bindings(&stored_rhs);
-            let matcher = session.compile_down_value_matcher(&lhs, &guards);
-            let matcher_attribute_revision = session.attribute_revision;
-            let lhs_is_ground =
-                guards.is_empty() && !expr_contains_pattern_syntax(strip_hold_pattern(&lhs));
+            let down_value = compile_down_value(session, lhs.clone(), stored_rhs, guards, delayed);
+            let lhs_is_ground = down_value.lhs_is_ground;
             let definition = session.definitions.entry(symbol).or_default();
-            let down_value = DownValue {
-                lhs: lhs.clone(),
-                rhs: stored_rhs,
-                guards,
-                delayed,
-                lhs_is_ground,
-                rhs_may_splice_without_bindings,
-                matcher,
-                matcher_attribute_revision,
-            };
             if stores_default_value {
                 replace_or_append_default_value(&mut definition.down_values, &lhs, down_value);
                 definition.note_down_values_rebuilt(&symbol);
@@ -324,23 +311,9 @@ fn store(session: &mut Session, prepared: PreparedDefinitionStore, rhs: Expr, de
         }
         TaggedDefinitionTarget::SubValue(symbol) => {
             let (stored_rhs, guards) = split_definition_rhs_guards(rhs.clone());
-            let rhs_may_splice_without_bindings = rule_rhs_may_splice_without_bindings(&stored_rhs);
-            let matcher = session.compile_down_value_matcher(&lhs, &guards);
-            let matcher_attribute_revision = session.attribute_revision;
+            let entry = compile_sub_value(session, lhs.clone(), stored_rhs, guards, delayed);
             let definition = session.definitions.entry(symbol).or_default();
-            replace_or_insert_sub_value(
-                definition,
-                &lhs,
-                SubValue {
-                    lhs: lhs.clone(),
-                    rhs: stored_rhs,
-                    delayed,
-                    rhs_may_splice_without_bindings,
-                    matcher,
-                    matcher_attribute_revision,
-                    guards,
-                },
-            );
+            replace_or_insert_sub_value(definition, &lhs, entry);
             session.push_definition_stored_trace(&symbol, DefinitionKind::SubValue, || {
                 Expr::call(
                     system_expr(if delayed { "SetDelayed" } else { "Set" }),
@@ -351,23 +324,9 @@ fn store(session: &mut Session, prepared: PreparedDefinitionStore, rhs: Expr, de
         }
         TaggedDefinitionTarget::UpValue(symbol) => {
             let (stored_rhs, guards) = split_definition_rhs_guards(rhs.clone());
-            let rhs_may_splice_without_bindings = rule_rhs_may_splice_without_bindings(&stored_rhs);
-            let matcher = session.compile_down_value_matcher(&lhs, &guards);
-            let matcher_attribute_revision = session.attribute_revision;
+            let entry = compile_up_value(session, lhs.clone(), stored_rhs, guards, delayed);
             let definition = session.definitions.entry(symbol).or_default();
-            replace_or_insert_up_value(
-                definition,
-                &lhs,
-                UpValue {
-                    lhs: lhs.clone(),
-                    rhs: stored_rhs,
-                    delayed,
-                    rhs_may_splice_without_bindings,
-                    matcher,
-                    matcher_attribute_revision,
-                    guards,
-                },
-            );
+            replace_or_insert_up_value(definition, &lhs, entry);
             session.has_up_value_definitions = true;
             session.push_definition_stored_trace(&symbol, DefinitionKind::UpValue, || {
                 Expr::call(
@@ -381,6 +340,109 @@ fn store(session: &mut Session, prepared: PreparedDefinitionStore, rhs: Expr, de
 
     session.installed_system_own_values.remove(&symbol);
     session.bump_evaluation_epoch_for_symbol(&symbol);
+}
+
+impl Session {
+    // The binary reader checks the frozen owner, dispatch group, order and
+    // guards before issuing this single-use token. Rebuild dispatch metadata
+    // once per table after the batch. Never prepare the lhs or split the rhs.
+    pub(in crate::runtime) fn store_frozen_definition(
+        &mut self,
+        token: session::binary_snapshot::FrozenDefinition,
+    ) {
+        let (target, lhs, rhs, guards, delayed) = token.into_parts();
+        match target {
+            TaggedDefinitionTarget::OwnValue(symbol) => self
+                .definitions
+                .entry(symbol)
+                .or_default()
+                .store_own_value(rhs, guards, delayed),
+            TaggedDefinitionTarget::DownValue(symbol) => {
+                let entry = compile_down_value(self, lhs, rhs, guards, delayed);
+                self.definitions
+                    .entry(symbol)
+                    .or_default()
+                    .down_values
+                    .push(entry);
+            }
+            TaggedDefinitionTarget::UpValue(symbol) => {
+                let entry = compile_up_value(self, lhs, rhs, guards, delayed);
+                self.definitions
+                    .entry(symbol)
+                    .or_default()
+                    .up_values
+                    .push(entry);
+            }
+            TaggedDefinitionTarget::SubValue(symbol) => {
+                let entry = compile_sub_value(self, lhs, rhs, guards, delayed);
+                self.definitions
+                    .entry(symbol)
+                    .or_default()
+                    .sub_values
+                    .push(entry);
+            }
+        }
+    }
+}
+
+// Keep all derived fields identical between ordinary assignment and bulk
+// restore. Only the sealed store can turn raw parts into dispatch entries.
+#[inline]
+fn compile_down_value(
+    session: &Session,
+    lhs: Expr,
+    rhs: Expr,
+    guards: Box<[Expr]>,
+    delayed: bool,
+) -> DownValue {
+    DownValue {
+        rhs_may_splice_without_bindings: rule_rhs_may_splice_without_bindings(&rhs),
+        matcher: session.compile_down_value_matcher(&lhs, &guards),
+        matcher_attribute_revision: session.attribute_revision,
+        lhs_is_ground: guards.is_empty() && !expr_contains_pattern_syntax(strip_hold_pattern(&lhs)),
+        lhs,
+        rhs,
+        delayed,
+        guards,
+    }
+}
+
+#[inline]
+fn compile_up_value(
+    session: &Session,
+    lhs: Expr,
+    rhs: Expr,
+    guards: Box<[Expr]>,
+    delayed: bool,
+) -> UpValue {
+    UpValue {
+        rhs_may_splice_without_bindings: rule_rhs_may_splice_without_bindings(&rhs),
+        matcher: session.compile_down_value_matcher(&lhs, &guards),
+        matcher_attribute_revision: session.attribute_revision,
+        lhs,
+        rhs,
+        delayed,
+        guards,
+    }
+}
+
+#[inline]
+fn compile_sub_value(
+    session: &Session,
+    lhs: Expr,
+    rhs: Expr,
+    guards: Box<[Expr]>,
+    delayed: bool,
+) -> SubValue {
+    SubValue {
+        rhs_may_splice_without_bindings: rule_rhs_may_splice_without_bindings(&rhs),
+        matcher: session.compile_down_value_matcher(&lhs, &guards),
+        matcher_attribute_revision: session.attribute_revision,
+        lhs,
+        rhs,
+        delayed,
+        guards,
+    }
 }
 
 fn store_trusted_system_down_value(
@@ -623,7 +685,7 @@ where
     (index, false)
 }
 
-fn definition_specificity(expr: &Expr) -> usize {
+pub(in crate::runtime) fn definition_specificity(expr: &Expr) -> usize {
     match expr {
         Expr::Atom(_) => 4,
         Expr::Call { head, args } if is_system_symbol_name(head, "Pattern") && args.len() == 2 => {

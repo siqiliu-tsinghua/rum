@@ -58,7 +58,7 @@ crates/rum-runtime/src/runtime/vm/bytecode/feedback.rs:198	extended	bb0f22e0fce8
 crates/rum-runtime/src/runtime/vm/dispatch.rs:94	vm_build_spec	7ede29b664eeed58
 crates/rum-runtime/src/runtime/vm/dispatch.rs:493	general_call	f238fc258abddfa2
 crates/rum-runtime/src/runtime/vm/dispatch.rs:619	admit_route	a84e5c521cdd5ef0
-crates/rum-runtime/src/runtime/vm/dispatch.rs:658	attributes_match	d61a7bc73f56ea4b
+crates/rum-runtime/src/runtime/vm/dispatch.rs:661	attributes_match	28fb9a7076056382
 crates/rum-runtime/src/runtime/vm/guest/build.rs:99	redirect_build	b4b389fd2f5c7611
 crates/rum-runtime/src/runtime/vm/guest/build.rs:227	build	90122ad7846b97d7
 crates/rum-runtime/src/runtime/vm/guest/build.rs:255	complete_build	5dcf98ba97cf7fe9

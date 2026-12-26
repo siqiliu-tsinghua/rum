@@ -82,7 +82,6 @@ pub struct Session {
     pub(in crate::runtime) message_symbol_counts: SymbolCountMap,
     pub(in crate::runtime) next_generated_symbol_id: u64,
     pub(in crate::runtime) sealed_units: Vec<SourceUnit>,
-    pub(in crate::runtime) next_sealed_symbol_id: u64,
     pub(in crate::runtime) next_source_unit_epoch: u64,
     // Transient execution state; intentionally absent from loader/rollback snapshots.
     pub(in crate::runtime) restoring_snapshot: bool,

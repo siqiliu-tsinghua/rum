@@ -24,9 +24,6 @@ static RULE_RHS_REBUILT_FRESH_HEAD_ARGS_COUNT: AtomicU64 = AtomicU64::new(0);
 static RULE_RHS_PRESERVED_EXISTING_ARG_COUNT: AtomicU64 = AtomicU64::new(0);
 static RULE_RHS_PRESERVED_EXISTING_CALL_ARG_COUNT: AtomicU64 = AtomicU64::new(0);
 static RULE_RHS_SPLICE_FROM_BINDING_COUNT: AtomicU64 = AtomicU64::new(0);
-static RULE_RHS_ALPHA_RENAME_ID: AtomicU64 = AtomicU64::new(0);
-
-const RULE_RHS_ALPHA_ID_MARKER: u64 = 1_u64 << 63;
 
 pub(in crate::runtime) fn bind_pattern_name(
     name: &Symbol,
@@ -667,12 +664,12 @@ fn alpha_renames_with_fresh_locals(
 }
 
 fn fresh_rule_rhs_alpha_symbol(symbol: &Symbol) -> Symbol {
-    let id = RULE_RHS_ALPHA_RENAME_ID.fetch_add(1, Ordering::Relaxed) + 1;
-    Symbol::with_identity(
-        symbol.context(),
-        symbol.name(),
-        RULE_RHS_ALPHA_ID_MARKER | id,
-    )
+    // Substitution has no error channel. Exhaustion must stop it before it
+    // can capture a binding by reusing an identity.
+    let id = scoping::identity::FreshClass::Alpha
+        .mint()
+        .expect("rule RHS alpha identity space exhausted");
+    Symbol::with_identity(symbol.context(), symbol.name(), id)
 }
 
 fn record_rule_rhs_binding_hit(value: &Expr) {
@@ -967,6 +964,8 @@ pub(crate) fn observe_sharing_profile(out: &mut crate::runtime::profiling::Logic
     );
     out.telemetry.insert(
         "RULE_RHS_ALPHA_RENAME_ID".into(),
-        RULE_RHS_ALPHA_RENAME_ID.load(Ordering::Relaxed).to_string(),
+        scoping::identity::FreshClass::Alpha
+            .last_serial()
+            .to_string(),
     );
 }

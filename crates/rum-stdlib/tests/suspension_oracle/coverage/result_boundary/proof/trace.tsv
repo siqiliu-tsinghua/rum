@@ -1,6 +1,6 @@
 # class	file	whole item	SHA-256 of resolved instances, scope and syntax
-trace	C/expr.rs	Rational::denominator	b57aed6156b0ac85e8885e1b2d7c372a4e7a5ed0b0efb57a9fe207db2dc140bd
-trace	C/expr.rs	Rational::numerator	f75d71b7b1dc461f9f0252096f5e6b7f005a2ed29a69668766d09b2467c4359f
+trace	C/expr.rs	Rational::denominator	533fe770e85bb00241b1a2a528978fec35f0868dec3ce79fa5414c4a923f6fc4
+trace	C/expr.rs	Rational::numerator	c5cb4ae55a22d9ba1d551e2d67ac596b86cac1cbcc656cf04e1020ae5d7d90f0
 trace	R/accounting_mode/lease.rs	FrozenCapacityVisitor::visit_expr	537a495f9d3f20a3b786afe6c5516c1c8fa852cf6c4c9cc84ed19f4c43c3d0b6
 trace	R/accounting_mode/lease.rs	FrozenCapacityVisitor::visit_retained_capacity	0e97581a84e1d3edee1284e341e4a9091ba89bee8681958f540671f4a929abc8
 trace	R/accounting_mode/lease.rs	FrozenCapacityVisitor::visit_symbol	1e797f584cb75ec7ebf9b8139a1d9f82419fddf67dc0690ece0e7b06af7995b5

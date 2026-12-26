@@ -3,6 +3,7 @@ use crate::runtime::kernel_api::{ContinueToken, ResumeStop, SlotWitness, slot_wi
 mod prepared_store;
 mod resume_frames;
 mod syntax_policy;
+pub(in crate::runtime) use prepared_store::definition_specificity;
 pub(super) use prepared_store::{
     PreparedDefinitionAssignment, PreparedDefinitionStore, PreparedUnsetDefinitionTarget,
 };

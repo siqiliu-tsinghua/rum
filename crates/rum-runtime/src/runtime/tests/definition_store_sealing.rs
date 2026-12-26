@@ -156,6 +156,26 @@ fn definition_store_and_targeted_removal_are_sealed_behind_prepared_tokens() {
 }
 
 #[test]
+fn only_the_binary_validator_can_handoff_frozen_rows() {
+    let workspace = workspace_root();
+    let mut files = Vec::new();
+    collect_production_rust_sources(&workspace.join("crates/rum-runtime/src"), &mut files);
+    collect_production_rust_sources(&workspace.join("crates/rum-stdlib/src"), &mut files);
+    let validator = "crates/rum-runtime/src/runtime/session/binary_snapshot/install.rs";
+    for marker in ["FrozenDefinition::checked(", ".store_frozen_definition("] {
+        assert_eq!(
+            call_inventory(&workspace, &files, marker),
+            vec![(validator.to_owned(), 1)],
+            "the frozen store needs a validated private token"
+        );
+    }
+    assert_eq!(
+        call_inventory(&workspace, &files, "FrozenDefinition {"),
+        vec![(validator.to_owned(), 2)], // type and impl, no outside literal
+    );
+}
+
+#[test]
 fn prepared_store_and_removal_call_site_inventory_is_closed() {
     let workspace = workspace_root();
     let mut files = Vec::new();
