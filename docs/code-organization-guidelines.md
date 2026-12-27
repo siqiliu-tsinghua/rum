@@ -170,8 +170,14 @@ A split moves code; it does not change it. When executing a split:
   compiling unchanged
 - write the SPLIT MAP first (target module → one-line responsibility →
   approximate size) and keep the intra-directory dependencies a DAG
-- hot-path files additionally need a microbench A/B even though same-crate
-  module boundaries do not block inlining — measured, not assumed
+- hot-path files additionally need a microbench A/B: moving code across
+  same-crate module boundaries can still change release codegen-unit (CGU)
+  partitioning, cross-CGU inlining and link layout — measured, not assumed
+  neutral
+- earlier splits were made before this CGU/layout caveat was understood, so
+  they may already carry split-caused performance losses; when revisiting the
+  performance line, consider merging code where that yields better CGUs and
+  layout
 
 ## Function Design For Testability
 
