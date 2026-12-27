@@ -6,6 +6,8 @@ use crate::runtime::BuiltinDispatch;
 use std::{collections::HashMap, hash::BuildHasherDefault, sync::OnceLock};
 
 mod leaves;
+mod registrations;
+pub use registrations::BuiltinRegistrations;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Owner {

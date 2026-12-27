@@ -10,10 +10,11 @@ use syn::{ImplItem, Item, spanned::Spanned};
 
 pub(super) const RT: &str = "crates/rum-runtime/src/runtime/";
 pub(super) const LIB: &str = "crates/rum-stdlib/src/";
+const BRIDGE: &str = "crates/rum-snapshot/src/";
 const CORE: &str = "crates/rum-core/src/";
 
 pub(super) fn short(file: &str) -> String {
-    for (root, prefix) in [(RT, "R/"), (LIB, "S/"), (CORE, "C/")] {
+    for (root, prefix) in [(RT, "R/"), (LIB, "S/"), (CORE, "C/"), (BRIDGE, "B/")] {
         if let Some(file) = file.strip_prefix(root) {
             return format!("{prefix}{file}");
         }
@@ -24,6 +25,7 @@ pub(super) fn short(file: &str) -> String {
 pub(super) fn read(file: &str) -> String {
     let (prefix, rest) = file.split_once('/').unwrap();
     let root = match prefix {
+        "B" => BRIDGE,
         "C" => CORE,
         "D" => "crates/rum-derive/src/",
         "R" => RT,

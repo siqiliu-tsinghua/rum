@@ -4,21 +4,20 @@
 use super::{Deadline, Phase, Result};
 
 const MAGIC: &[u8; 8] = b"\xffRUMSNAP";
-const VERSION: u16 = 1;
 const TOTAL_OFFSET: usize = 12;
 const MAX_BYTES: usize = 16 * 1024 * 1024;
 pub(super) const MAX_ROWS: usize = 65_536;
 const MAX_TEXT: usize = 64 * 1024;
 pub(super) const MAX_INTEGER: usize = 4096;
 
-pub(super) struct Writer<'a> {
-    deadline: &'a Deadline,
+pub(super) struct Writer<'a, const VERSION: u16> {
+    deadline: &'a Deadline<VERSION>,
     bytes: Vec<u8>,
     rows: usize,
 }
 
-impl<'a> Writer<'a> {
-    pub(super) fn new(deadline: &'a Deadline) -> Result<Self> {
+impl<'a, const VERSION: u16> Writer<'a, VERSION> {
+    pub(super) fn new(deadline: &'a Deadline<VERSION>) -> Result<Self> {
         let mut out = Self {
             deadline,
             bytes: Vec::new(),
@@ -105,6 +104,7 @@ impl<'a> Writer<'a> {
     }
 }
 
+#[inline]
 fn add_rows(current: usize, count: usize) -> Result<usize> {
     current
         .checked_add(count)
@@ -112,9 +112,9 @@ fn add_rows(current: usize, count: usize) -> Result<usize> {
         .ok_or("too many rows")
 }
 
-pub(super) struct Reader<'a>(&'a [u8]);
+pub(super) struct Reader<'a, const VERSION: u16>(&'a [u8]);
 
-impl<'a> Reader<'a> {
+impl<'a, const VERSION: u16> Reader<'a, VERSION> {
     pub(super) fn new(bytes: &'a [u8]) -> Self {
         Self(bytes)
     }
@@ -183,12 +183,12 @@ impl<'a> Reader<'a> {
     }
 }
 
-pub(super) struct Section<'a> {
+pub(super) struct Section<'a, const VERSION: u16> {
     pub(super) count: usize,
-    pub(super) data: Reader<'a>,
+    pub(super) data: Reader<'a, VERSION>,
 }
 
-impl Section<'_> {
+impl<const VERSION: u16> Section<'_, VERSION> {
     pub(super) fn require_empty(self) -> Result<()> {
         if self.count != 0 {
             return Err("unsupported snapshot section");
@@ -197,11 +197,11 @@ impl Section<'_> {
     }
 }
 
-pub(super) fn sections(bytes: &[u8]) -> Result<[Section<'_>; 5]> {
+pub(super) fn sections<const VERSION: u16>(bytes: &[u8]) -> Result<[Section<'_, VERSION>; 5]> {
     if bytes.len() > MAX_BYTES {
         return Err("image too large");
     }
-    let mut source = Reader(bytes);
+    let mut source = Reader::<VERSION>(bytes);
     if source.take(MAGIC.len())? != MAGIC {
         return Err("wrong snapshot magic");
     }

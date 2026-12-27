@@ -18,6 +18,7 @@ pub(super) enum Kind {
 }
 
 impl Kind {
+    #[inline]
     fn read(tag: u8) -> Result<Self> {
         match tag {
             0 => Ok(Self::Own),
@@ -39,11 +40,11 @@ pub(super) struct Row<'a> {
 }
 
 impl<'a> Row<'a> {
-    pub(super) fn collect(
+    pub(super) fn collect<const VERSION: u16>(
         &self,
         nodes: &mut Nodes,
         keys: &mut BTreeSet<Key<'a>>,
-        deadline: &Deadline,
+        deadline: &Deadline<VERSION>,
     ) -> Result<()> {
         keys.insert(key(self.owner));
         if let Some(lhs) = self.lhs {
@@ -56,7 +57,11 @@ impl<'a> Row<'a> {
         Ok(())
     }
 
-    pub(super) fn write(&self, index: &Index<'_>, out: &mut Writer) -> Result<()> {
+    pub(super) fn write<const VERSION: u16>(
+        &self,
+        index: &Index<'_>,
+        out: &mut Writer<'_, VERSION>,
+    ) -> Result<()> {
         out.index(index.index(key(self.owner))?)?;
         out.byte(self.kind as u8)?;
         out.byte(u8::from(self.delayed))?;
@@ -80,13 +85,13 @@ pub(super) struct Pending<'a> {
     pub(super) guards: usize,
 }
 
-pub(super) fn read<'a>(
-    Section { count, mut data }: Section<'a>,
+pub(super) fn read<'a, const VERSION: u16>(
+    Section { count, mut data }: Section<'a, VERSION>,
     decoder: &mut Decoder,
     index: &Index<'_>,
     used: &mut [bool],
     owners: &mut [bool],
-    budget: &Budget,
+    budget: &Budget<VERSION>,
 ) -> Result<Vec<Pending<'a>>> {
     let mut previous = None;
     let mut rows = budget.vec(count)?;
@@ -132,7 +137,11 @@ pub(super) fn read<'a>(
     Ok(rows)
 }
 
-pub(super) fn write(rows: &[Row<'_>], index: &Index<'_>, out: &mut Writer) -> Result<()> {
+pub(super) fn write<const VERSION: u16>(
+    rows: &[Row<'_>],
+    index: &Index<'_>,
+    out: &mut Writer<'_, VERSION>,
+) -> Result<()> {
     if rows.len() > MAX_ROWS {
         return Err("too many definition rows");
     }

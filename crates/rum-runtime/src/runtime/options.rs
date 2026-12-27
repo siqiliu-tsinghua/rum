@@ -316,9 +316,9 @@ pub(in crate::runtime) use builtins::VmOptions;
 // Section 5 already checked uniqueness by symbol index. Keep storage private
 // and build once in wire order, without assignment or a second deduplication.
 impl SymbolOptions {
-    pub(super) fn from_snapshot(
+    pub(super) fn from_snapshot<const VERSION: u16>(
         items: impl ExactSizeIterator<Item = Result<(Symbol, Expr, bool), &'static str>>,
-        budget: &session::binary_snapshot::Budget,
+        budget: &session::binary_snapshot::Budget<VERSION>,
     ) -> Result<Self, &'static str> {
         let mut entries = budget.vec(items.len())?;
         for item in items {

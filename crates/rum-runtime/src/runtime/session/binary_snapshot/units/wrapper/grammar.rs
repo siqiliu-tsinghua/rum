@@ -5,7 +5,11 @@ use super::{
     Attribute, AttributeSet, Binding, Bindings, Budget, Index, Kind, Node, Phase, Result, Tree,
 };
 
-pub(super) fn literal(tree: Tree<'_, '_>, index: &Index<'_>, budget: &Budget) -> Result<bool> {
+pub(super) fn literal<const VERSION: u16>(
+    tree: Tree<'_, '_>,
+    index: &Index<'_>,
+    budget: &Budget<VERSION>,
+) -> Result<bool> {
     let mut rest = tree.0;
     while let Some((token, tail)) = rest.split_first() {
         budget.poll(Phase::Wrapper)?;
@@ -19,10 +23,12 @@ pub(super) fn literal(tree: Tree<'_, '_>, index: &Index<'_>, budget: &Budget) ->
     Ok(true)
 }
 
+#[inline]
 fn constant(tree: Tree<'_, '_>, index: &Index<'_>) -> bool {
     matches!(tree.system(index), Some("True" | "False" | "Null"))
 }
 
+#[inline]
 fn items<'tree, 'a>(tree: Tree<'tree, 'a>, index: &Index<'_>) -> &'tree [Node<'a>] {
     match tree.call() {
         Some((head, args, _)) if head.system(index) == Some("List") => args,
@@ -30,12 +36,12 @@ fn items<'tree, 'a>(tree: Tree<'tree, 'a>, index: &Index<'_>) -> &'tree [Node<'a
     }
 }
 
-pub(super) fn attributes(
+pub(super) fn attributes<const VERSION: u16>(
     lhs: Tree<'_, '_>,
     rhs: Tree<'_, '_>,
     index: &Index<'_>,
     bindings: &mut Bindings,
-    budget: &Budget,
+    budget: &Budget<VERSION>,
 ) -> Result<()> {
     let mut attributes = AttributeSet::empty();
     let mut specs = items(rhs, index);
@@ -46,7 +52,7 @@ pub(super) fn attributes(
             _ => spec.system(index),
         };
         attributes.insert(
-            name.and_then(Attribute::from_name)
+            name.and_then(Attribute::parse_name)
                 .ok_or("dynamic package attributes")?,
         );
     }
@@ -78,12 +84,14 @@ pub(super) fn attributes(
 
 // Ordinary preparation can normalize arguments even without evaluating
 // the rule body. Only reconstruct LHSs whose order and shape are fixed.
+#[inline]
 fn changes_arguments(b: Binding) -> bool {
     [Attribute::Orderless, Attribute::Flat, Attribute::Listable]
         .into_iter()
         .any(|a| b.attributes.contains(a))
 }
 
+#[inline]
 fn static_type(t: Tree<'_, '_>, index: &Index<'_>, bindings: &Bindings) -> bool {
     matches!(
         t.system(index),
@@ -94,11 +102,11 @@ fn static_type(t: Tree<'_, '_>, index: &Index<'_>, bindings: &Bindings) -> bool 
         .is_some_and(|b| b.private && !b.own)
 }
 
-pub(super) fn target(
+pub(super) fn target<const VERSION: u16>(
     mut lhs: Tree<'_, '_>,
     index: &Index<'_>,
     bindings: &Bindings,
-    budget: &Budget,
+    budget: &Budget<VERSION>,
 ) -> Result<(usize, Kind)> {
     if let Some(i) = lhs.symbol() {
         return Ok((i, Kind::Own));
@@ -134,12 +142,12 @@ pub(super) fn target(
     Err("unsupported package lhs")
 }
 
-fn patterns(
+fn patterns<const VERSION: u16>(
     args: &[Node<'_>],
     computed_head: bool,
     index: &Index<'_>,
     bindings: &Bindings,
-    budget: &Budget,
+    budget: &Budget<VERSION>,
 ) -> Result<()> {
     let mut pending = budget.stack();
     let mut rest = args;

@@ -4,11 +4,11 @@
 mod validation;
 
 use super::budget::{ALLOCATION, Budget, Phase};
+use super::symbols::has_sealed_marker;
 use super::symbols::{Index, Key, key};
 use super::wire::{Section, Writer};
 use super::{Result, Session, Symbol};
 use crate::runtime::debug_tools::resources::MemoryOwner;
-use crate::runtime::scoping::packages::symbol_is_sealed_private;
 use std::collections::{BTreeSet, HashSet};
 
 const ACTIVE: usize = 0;
@@ -26,18 +26,20 @@ pub(super) struct Namespace<'a> {
     packages: Vec<&'a str>,
 }
 
+#[inline]
 pub(super) fn collect<'a>(session: &'a Session, symbols: &mut BTreeSet<Key<'a>>) {
     for ((context, name), &generation) in &session.symbol_generations {
         symbols.insert((context, name, generation));
     }
     symbols.extend(session.declared_stubs.iter().map(key));
     for (symbol, definition) in &session.definitions {
-        if definition.is_empty() && !symbol_is_sealed_private(symbol) {
+        if definition.is_empty() && !has_sealed_marker(symbol) {
             symbols.insert(key(symbol));
         }
     }
 }
 
+#[inline]
 fn covers(prefix: &str, contexts: &[&str]) -> bool {
     !prefix.ends_with("`Private`")
         && contexts
@@ -46,7 +48,7 @@ fn covers(prefix: &str, contexts: &[&str]) -> bool {
 }
 
 impl<'a> Namespace<'a> {
-    pub(super) fn capture(
+    pub(super) fn capture<const VERSION: u16>(
         session: &'a Session,
         index: &Index<'_>,
         owners: &[bool],
@@ -62,12 +64,12 @@ impl<'a> Namespace<'a> {
             result.links[STUB].push(index.index(key(s))?);
         }
         for (s, definition) in &session.definitions {
-            if definition.is_empty() && !symbol_is_sealed_private(s) {
+            if definition.is_empty() && !has_sealed_marker(s) {
                 result.links[EMPTY].push(index.index(key(s))?);
             }
         }
         for s in &session.removed_symbols {
-            if symbol_is_sealed_private(s) {
+            if has_sealed_marker(s) {
                 continue;
             }
             if let Ok(i) = index.index(key(s)) {
@@ -82,7 +84,7 @@ impl<'a> Namespace<'a> {
         for group in &mut result.links {
             group.sort_unstable();
         }
-        let contexts = result.contexts(index, owners.iter().copied(), None)?;
+        let contexts = result.contexts::<VERSION>(index, owners.iter().copied(), None)?;
         result.packages = session
             .loaded_packages
             .iter()
@@ -94,11 +96,11 @@ impl<'a> Namespace<'a> {
         Ok(result)
     }
 
-    fn contexts<'b>(
+    fn contexts<'b, const VERSION: u16>(
         &self,
         index: &Index<'b>,
         owners: impl ExactSizeIterator<Item = bool>,
-        budget: Option<&Budget>,
+        budget: Option<&Budget<VERSION>>,
     ) -> Result<Vec<&'b str>> {
         let mut contexts = Vec::new();
         if let Some(budget) = budget {
@@ -118,7 +120,7 @@ impl<'a> Namespace<'a> {
         Ok(contexts)
     }
 
-    pub(super) fn write(&self, out: &mut Writer) -> Result<()> {
+    pub(super) fn write<const VERSION: u16>(&self, out: &mut Writer<'_, VERSION>) -> Result<()> {
         let count = self.links.iter().map(Vec::len).sum::<usize>() + 1 + self.packages.len();
         out.section(count, |out| {
             for (tag, links) in self.links.iter().enumerate() {
@@ -137,7 +139,10 @@ impl<'a> Namespace<'a> {
         })
     }
 
-    pub(super) fn read(Section { count, mut data }: Section<'a>, budget: &Budget) -> Result<Self> {
+    pub(super) fn read<const VERSION: u16>(
+        Section { count, mut data }: Section<'a, VERSION>,
+        budget: &Budget<VERSION>,
+    ) -> Result<Self> {
         let mut result = Self::default();
         let mut last = None;
         for _ in 0..count {
@@ -174,11 +179,11 @@ impl<'a> Namespace<'a> {
         Ok(result)
     }
 
-    pub(super) fn install(
+    pub(super) fn install<const VERSION: u16>(
         self,
         stage: &mut Session,
         symbols: &[Symbol],
-        budget: &Budget,
+        budget: &Budget<VERSION>,
     ) -> Result<()> {
         budget.poll(Phase::NamespaceInstall)?;
         // BTreeMap grows by fixed-size nodes, with no reserve API.
@@ -220,7 +225,7 @@ impl<'a> Namespace<'a> {
             budget.poll(Phase::NamespaceInstall)?;
             candidates.insert(symbols[i]);
         }
-        stage.restore_gc_candidate_gensyms(candidates);
+        stage.install_gc_candidate_gensyms(candidates);
         stage.next_generated_symbol_id = self.high;
         if !self.packages.is_empty() {
             self.install_packages(stage, budget)?;
@@ -238,7 +243,11 @@ impl<'a> Namespace<'a> {
         Ok(())
     }
 
-    fn install_packages(&self, stage: &mut Session, budget: &Budget) -> Result<()> {
+    fn install_packages<const VERSION: u16>(
+        &self,
+        stage: &mut Session,
+        budget: &Budget<VERSION>,
+    ) -> Result<()> {
         let mut path = budget.vec(self.packages.len() + stage.context_path.len())?;
         let mut packages = budget.vec(self.packages.len() + stage.loaded_packages.len())?;
         // Only the trusted baseline can be unsorted. Merge the already

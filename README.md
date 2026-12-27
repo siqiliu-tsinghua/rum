@@ -39,7 +39,7 @@ The core language slice is substantial and tested:
   operators, strings, predicates, logic, and control flow
 - `rum-host` is the Rust embedding boundary: typed outcomes, interrupt/cancel,
   monotonic elapsed-time timeout, panic isolation with session poisoning and recovery,
-  `reset()`, snapshot / restore-from-bytes, and a sandbox capability policy
+  `reset()`, binary v1 snapshots with atomic restore, and a sandbox capability policy
   (`HostConfig::sandboxed()`)
 - `rum-cli` and `rum-repl` are usable developer tools; `rum-jupyter` is an
   optional host-backed adapter
@@ -79,18 +79,17 @@ with no path to the sealed binding. Introspection is capability-gated:
 sandboxed sessions see no trace that a private even exists, while trusted
 sessions keep a full debug view.
 
-Encapsulation this strong usually costs persistence — a boundary held by
-unforgeable identities cannot be written into a text image, so systems in
-this position historically split into a "strict" mode (real boundary, state
-that cannot be checkpointed) and a "stable" mode (checkpointable state,
-boundary demoted back to convention). `rum` refuses the split: a snapshot
-records each sealed package as its registration form and restore re-runs
-the registration, minting fresh identities; sealed values that leaked into
-ordinary variables are re-linked to those fresh identities by a
-restore-only marker, and a snapshot fails loudly rather than emit a sealed
-reference it cannot re-link. One mode carries both properties: a boundary
-stronger than the convention, and checkpoint/restore that keeps it sealed
-across every round trip.
+A [binary host snapshot](docs/guide/embedding.md#snapshot-and-restore)
+preserves this boundary. Restore reconstructs each supported sealed unit
+from data, gives it fresh identities and reconnects saved references to
+those identities. A private counter initialized to zero and advanced to 42
+starts at zero again. Current public and package-scope definitions survive.
+Dynamic initializers and references with no current owner fail explicitly.
+
+Host restore accepts only binary v1 images. It replaces the session after
+validation and reconstruction without evaluating source or running installer
+callbacks. Treat saved rules as untrusted code when later used under the
+target's capability policy. Rebuild older snapshots from trusted originals.
 
 See the language guide's Sealed Packages section for the full contract.
 

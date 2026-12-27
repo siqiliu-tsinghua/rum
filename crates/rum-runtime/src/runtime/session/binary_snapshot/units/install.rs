@@ -8,14 +8,15 @@ use crate::runtime::debug_tools::resources::MemoryOwner;
 use std::collections::BTreeMap;
 
 impl Units<'_> {
+    #[inline]
     pub(in crate::runtime::session::binary_snapshot) fn attribute_count(&self) -> usize {
         self.attributes.len()
     }
 
-    pub(in crate::runtime::session::binary_snapshot) fn reserve(
+    pub(in crate::runtime::session::binary_snapshot) fn reserve<const VERSION: u16>(
         &self,
         stage: &mut Session,
-        budget: &Budget,
+        budget: &Budget<VERSION>,
     ) -> Result<()> {
         if self.records.is_empty() {
             return Ok(());
@@ -39,11 +40,11 @@ impl Units<'_> {
         budget.check_running(stage)
     }
 
-    pub(in crate::runtime::session::binary_snapshot) fn install(
+    pub(in crate::runtime::session::binary_snapshot) fn install<const VERSION: u16>(
         self,
         stage: &mut Session,
         symbols: &[Symbol],
-        budget: &Budget,
+        budget: &Budget<VERSION>,
     ) -> Result<()> {
         for (i, attributes) in self.attributes {
             budget.poll(Phase::UnitInstall)?;
@@ -98,15 +99,16 @@ impl Units<'_> {
     }
 }
 
+#[inline]
 fn spelling(s: Symbol) -> usize {
     s.context().len() + s.name().len()
 }
 
-fn tier(
+fn tier<const VERSION: u16>(
     links: Vec<usize>,
     symbols: &[Symbol],
     held: &mut usize,
-    budget: &Budget,
+    budget: &Budget<VERSION>,
 ) -> Result<Vec<Symbol>> {
     let mut tier = budget.vec(links.len())?;
     *held = held

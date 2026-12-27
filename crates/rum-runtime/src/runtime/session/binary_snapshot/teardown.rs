@@ -26,20 +26,26 @@ pub(super) struct Cleanup {
 }
 
 impl Cleanup {
+    #[inline]
     pub(super) fn note_depth(&self, depth: usize) {
         self.depth.set(self.depth.get().max(depth));
     }
 
     // A call clone only increments the two Arc counters. No atom payload
     // is cloned, even if the head or an argument is a large string.
-    pub(super) fn keep(&self, value: &Expr, depth: usize, budget: &Budget) -> Result<()> {
+    pub(super) fn keep<const VERSION: u16>(
+        &self,
+        value: &Expr,
+        depth: usize,
+        budget: &Budget<VERSION>,
+    ) -> Result<()> {
         if depth > SHALLOW && matches!(value, Expr::Call { .. }) {
             budget.push(&mut self.calls.borrow_mut(), value.clone())?;
         }
         Ok(())
     }
 
-    pub(super) fn prepare(&self, budget: &Budget) -> Result<()> {
+    pub(super) fn prepare<const VERSION: u16>(&self, budget: &Budget<VERSION>) -> Result<()> {
         let depth = self.depth.get();
         let mut pending = self.work.borrow_mut();
         if depth > SHALLOW && pending.capacity() == 0 {
@@ -51,6 +57,7 @@ impl Cleanup {
         Ok(())
     }
 
+    #[inline]
     pub(super) fn stage(&self, stage: &mut Session) {
         if self.work.borrow().capacity() == 0 {
             return;
@@ -72,6 +79,7 @@ impl Cleanup {
         }
     }
 
+    #[inline]
     pub(super) fn matcher(&self, root: &mut MatcherNode) {
         use MatcherNode::*;
         let mut pending = self.work.borrow_mut();

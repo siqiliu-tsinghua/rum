@@ -157,7 +157,8 @@ impl HostFailureCode {
     /// for every other failure code.
     ///
     /// Panics poison the session boundary, and a poisoned-session failure
-    /// reports that prior state. All other failures leave the session usable.
+    /// reports that prior state. Reset or a successful binary restore clears
+    /// poison. Other failures do not change an existing poison flag.
     pub const fn requires_reset(self) -> bool {
         matches!(self, Self::Panic | Self::Poisoned)
     }

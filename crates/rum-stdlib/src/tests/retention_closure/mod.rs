@@ -15,6 +15,7 @@ mod model;
 mod mutations;
 mod obligations;
 mod regions;
+mod registration_values;
 mod resolve;
 mod source;
 mod typed_resume_macro;

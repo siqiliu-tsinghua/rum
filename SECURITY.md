@@ -40,6 +40,22 @@ dependencies) are additionally gated at the effect, so they fail closed when
 and a Wolfram-Language-conformance feature. Isolation comes from the capability
 policy plus the resource limits below, not from `Protected`.
 
+### Binary host snapshots
+
+`HostSession::restore_from_bytes` accepts binary v1 only. It rejects source
+even when empty. Validation and reconstruction run in a fresh session with
+the target's configured policy, providers, limits, optional core and builtin
+registrations captured at build or reset. Import runs no guest code or
+installer callbacks. A complete image replaces the live session atomically.
+An ordinary failure preserves pending work, handles and poison state.
+
+**Treat imported rules as untrusted code.** A definition can invoke a
+capability-gated builtin later, including during an otherwise ordinary
+evaluation. The target's policy and providers govern that use. Choose the
+target's authority before loading an image. Binary validation does not
+authenticate its origin. Rebuild from trusted originals when migrating.
+Keep the old binary and a matching backup for rollback.
+
 ### Always-on resource limits
 
 Every session enforces these by default; they bound the *shape* of a
@@ -91,11 +107,22 @@ accumulate across guest evaluation remain open work. Pair the ceiling with an
 OS-level process memory limit; see
 `docs/guide/resource-limits-and-sandbox.md` ("What the ceiling does not see").
 
+### Snapshot resource limits
+
+[Binary v1](docs/guide/embedding.md#snapshot-and-restore) bounds the image
+at 16 MiB, modeled staging at 128 MiB and expression depth at 128. Import
+honors tighter target memory, integer, stack and positive recursion limits.
+The two-second monotonic codec deadline is cooperative. Allow for both
+sessions during staging and use OS limits for hard isolation. New interned
+text persists for the process lifetime and fresh identity ranges can be
+consumed even if a later import step fails. Bound repeated imports as well
+as individual images.
+
 ### Isolation
 
-Evaluation is crash-only and per-request isolated: a panic during evaluation is
-caught and converted into a structured failure, a session can be reset, and a
-poisoned session is reported as requiring reset rather than silently continuing.
+A panic caught during evaluation or restore becomes a structured failure
+and poisons the session. Reset or successful binary restore clears poison.
+Both discard pending work without guest cleanup and invalidate old handles.
 
 ## Out of scope
 

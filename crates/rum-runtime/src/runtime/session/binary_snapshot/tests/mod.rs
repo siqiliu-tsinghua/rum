@@ -1,10 +1,21 @@
 use super::*;
 use crate::runtime::GLOBAL_CONTEXT;
 
+type Deadline = super::Deadline<1>;
+
+fn encode(session: &Session) -> Result<Vec<u8>> {
+    session.encode_binary_snapshot()
+}
+
+fn import(bytes: &[u8], stage: Session) -> Result<Session> {
+    stage.import_binary_snapshot(bytes)
+}
+
 mod attached;
 mod canonical;
 mod definitions;
 mod generations;
+mod isolation;
 mod malformed;
 mod reconstruction;
 mod sealed;

@@ -1299,6 +1299,7 @@ fn vm_loop_and_lazy_retention_edges_are_inventoried() {
             || path.ends_with("/vm/bytecode/branches.rs")
             || path.ends_with("/vm/bytecode.rs")
             || f.id.ends_with("::native_stack_headroom")
+            || f.id.ends_with("::stack_bytes_remaining")
             || path.ends_with("/lazy/vm.rs")
             || path.contains("/lazy/vm/")
             || path.ends_with("/vm/guest/arithmetic.rs")
@@ -1376,7 +1377,9 @@ fn vm_loop_and_lazy_retention_edges_are_inventoried() {
     // Shared iterator reentry removes three helpers. The loop and compiler edits remove 15 RET002 overall.
     // The operand interval removes an addition and moves one length read.
     // Explicit error propagation in argument removes one implicit Try site.
-    assert_eq!(bodies, 181);
+    // The native stack marker now lives in a shared helper. Keep its
+    // six unresolved operations in this inventory with the caller.
+    assert_eq!(bodies, 182);
     assert_eq!(
         rejected,
         BTreeMap::from([(Kind::RET001, 22), (Kind::RET002, 1636), (Kind::RET003, 67)])

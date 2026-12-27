@@ -4,16 +4,15 @@
 
 use super::budget::{Budget, Phase, Stack};
 use super::{Expr, Result, Symbol};
-use crate::runtime::{
-    DefinitionConditionMatcher, MatcherArg, MatcherNode, pattern_alternatives, pattern_blank_head,
-    pattern_condition, pattern_except, pattern_named_pattern, pattern_optional, pattern_test,
-    pattern_verbatim_inner, strip_hold_pattern,
-};
+use crate::runtime::{DefinitionConditionMatcher, MatcherArg, MatcherNode, strip_hold_pattern};
+pub(in crate::runtime) use syntax::{Pattern, pattern};
 
 mod arguments;
 mod inspect;
 mod sequence;
+mod syntax;
 
+#[inline]
 pub(super) fn blank() -> MatcherNode {
     MatcherNode::Blank {
         head_constraint: None,
@@ -36,12 +35,12 @@ pub(super) struct Compiler {
 }
 
 impl Compiler {
-    pub(super) fn compile(
+    pub(super) fn compile<const VERSION: u16>(
         &mut self,
         lhs: &Expr,
         normalized: &Expr,
         guards: &[Expr],
-        budget: &Budget,
+        budget: &Budget<VERSION>,
     ) -> Result<MatcherNode> {
         budget.cleanup.prepare(budget)?;
         let mut root = if guards.is_empty() {
@@ -69,7 +68,12 @@ impl Compiler {
         Ok(root)
     }
 
-    fn fill(&mut self, normalized: &Expr, result: &mut MatcherNode, budget: &Budget) -> Result<()> {
+    fn fill<const VERSION: u16>(
+        &mut self,
+        normalized: &Expr,
+        result: &mut MatcherNode,
+        budget: &Budget<VERSION>,
+    ) -> Result<()> {
         let mut pending = budget.stack();
         let mut position = 1;
         pending.push(Work::Node(normalized, result))?;
@@ -111,7 +115,11 @@ impl Compiler {
     }
 }
 
-fn slots<T>(budget: &Budget, n: usize, init: impl Fn() -> T) -> Result<Vec<T>> {
+fn slots<T, const VERSION: u16>(
+    budget: &Budget<VERSION>,
+    n: usize,
+    init: impl Fn() -> T,
+) -> Result<Vec<T>> {
     let mut slots = budget.rebuilt_vec(n)?;
     for _ in 0..n {
         budget.poll(Phase::Matcher)?;
@@ -120,26 +128,27 @@ fn slots<T>(budget: &Budget, n: usize, init: impl Fn() -> T) -> Result<Vec<T>> {
     Ok(slots)
 }
 
-fn node<'a>(
+fn node<'a, const VERSION: u16>(
     expr: &'a Expr,
     slot: &'a mut MatcherNode,
     position: &mut usize,
-    pending: &mut Stack<'_, Work<'a>>,
-    budget: &Budget,
+    pending: &mut Stack<'_, Work<'a>, VERSION>,
+    budget: &Budget<VERSION>,
 ) -> Result<()> {
     use MatcherNode::*;
     let mut expr = strip_hold_pattern(expr);
-    while let Some((inner, _)) = pattern_optional(expr) {
+    while let Some(Pattern::Optional(inner, _)) = pattern(expr) {
         expr = strip_hold_pattern(inner);
     }
-    if let Some(inner) = pattern_verbatim_inner(expr) {
+    let shape = pattern(expr);
+    if let Some(Pattern::Verbatim(inner)) = shape {
         *slot = Exact(budget.copy_expr(inner)?);
     } else if let Some(items) = inspect::entries(expr, budget, Phase::Matcher)? {
         *slot = KeyValuePattern(slots(budget, items.len(), || (blank(), blank(), false))?);
         if let KeyValuePattern(entries) = slot {
             pending.push(Work::Pairs(items, entries))?;
         }
-    } else if let Some((name, child)) = pattern_named_pattern(expr) {
+    } else if let Some(Pattern::Named(name, child)) = shape {
         *slot = Named {
             name: *name,
             inner: budget.rebuilt_box(blank())?,
@@ -147,7 +156,7 @@ fn node<'a>(
         if let Named { inner, .. } = slot {
             pending.push(Work::Node(child, inner))?;
         }
-    } else if let Some((child, test)) = pattern_condition(expr) {
+    } else if let Some(Pattern::Condition(child, test)) = shape {
         *slot = Condition {
             inner: budget.rebuilt_box(blank())?,
             condition: budget.copy_expr(test)?,
@@ -155,7 +164,7 @@ fn node<'a>(
         if let Condition { inner, .. } = slot {
             pending.push(Work::Node(child, inner))?;
         }
-    } else if let Some((child, predicate)) = pattern_test(expr) {
+    } else if let Some(Pattern::Test(child, predicate)) = shape {
         *slot = PatternTest {
             inner: budget.rebuilt_box(blank())?,
             test: budget.copy_expr(predicate)?,
@@ -163,7 +172,7 @@ fn node<'a>(
         if let PatternTest { inner, .. } = slot {
             pending.push(Work::Node(child, inner))?;
         }
-    } else if let Some((excluded_expr, other)) = pattern_except(expr) {
+    } else if let Some(Pattern::Except(excluded_expr, other)) = shape {
         *slot = Except {
             excluded: budget.rebuilt_box(blank())?,
             inner: budget.rebuilt_box(blank())?,
@@ -174,12 +183,12 @@ fn node<'a>(
             }
             pending.push(Work::Node(excluded_expr, excluded))?;
         }
-    } else if let Some(items) = pattern_alternatives(expr) {
+    } else if let Some(Pattern::Alternatives(items)) = shape {
         *slot = Alternatives(slots(budget, items.len(), blank)?);
         if let Alternatives(alternatives) = slot {
             pending.push(Work::Alternatives(items, alternatives))?;
         }
-    } else if let Some(constraint) = pattern_blank_head(expr) {
+    } else if let Some(Pattern::Blank(constraint)) = shape {
         *slot = Blank {
             head_constraint: constraint.map(|h| budget.copy_expr(h)).transpose()?,
         };

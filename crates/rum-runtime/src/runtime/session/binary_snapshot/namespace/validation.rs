@@ -12,18 +12,19 @@ use crate::runtime::scoping::identity::{FreshClass, MAX_SERIAL};
 use crate::runtime::{Attribute, Symbol, SymbolDefinition};
 
 impl Namespace<'_> {
+    #[inline]
     pub(in crate::runtime::session::binary_snapshot) fn reserved(&self, i: usize) -> bool {
         self.links[EMPTY].binary_search(&i).is_ok()
     }
 
-    pub(in crate::runtime::session::binary_snapshot) fn validate(
+    pub(in crate::runtime::session::binary_snapshot) fn validate<const VERSION: u16>(
         &self,
         index: &Index<'_>,
         owners: &[bool],
         attached: &Attached<'_>,
         used: &mut [bool],
         target: Option<(&Session, &[bool])>,
-        budget: &Budget,
+        budget: &Budget<VERSION>,
     ) -> Result<()> {
         let poll = || budget.poll(Phase::Validate);
         self.high
@@ -122,11 +123,11 @@ impl Namespace<'_> {
         Ok(())
     }
 
-    pub(in crate::runtime::session::binary_snapshot) fn reserve_owners(
+    pub(in crate::runtime::session::binary_snapshot) fn reserve_owners<const VERSION: u16>(
         &self,
         stage: &mut Session,
         owners: &[bool],
-        budget: &Budget,
+        budget: &Budget<VERSION>,
     ) -> Result<()> {
         let mut additional = self.links[EMPTY].len();
         for &owner in owners {
@@ -148,6 +149,7 @@ impl Namespace<'_> {
     }
 }
 
+#[inline]
 fn valid_candidate(name: &str, id: u64, high: u64) -> bool {
     if id > MAX_SERIAL {
         return FreshClass::from_fresh_id(id) == Some(FreshClass::Local);

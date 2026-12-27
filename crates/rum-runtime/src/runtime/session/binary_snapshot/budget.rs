@@ -4,7 +4,7 @@
 //! retained rebuild storage when checking the session proxy.
 
 use super::{Result, Session};
-use crate::runtime::native_stack_guard::native_stack_headroom;
+use crate::runtime::native_stack_guard::snapshot_stack_headroom;
 use std::cell::Cell;
 mod deadline;
 mod rebuild;
@@ -15,8 +15,8 @@ pub(super) const MEMORY: &str = "restored definitions exceed memory limit";
 pub(super) const TIMEOUT: &str = "snapshot import deadline exceeded";
 pub(super) const ALLOCATION: &str = "snapshot allocation failed";
 
-pub(in crate::runtime) struct Budget {
-    pub(super) deadline: Deadline,
+pub(in crate::runtime) struct Budget<const VERSION: u16> {
+    pub(super) deadline: Deadline<VERSION>,
     pub(super) cleanup: super::teardown::Cleanup,
     limit: usize,
     allocated: Cell<usize>,
@@ -26,10 +26,10 @@ pub(in crate::runtime) struct Budget {
     integer_words: usize,
 }
 
-impl Budget {
+impl<const VERSION: u16> Budget<VERSION> {
     // The encoder checks all sections against the same borrowed grammar
     // without creating a staging session or installing any symbols.
-    pub(super) fn checking(deadline: Deadline) -> Self {
+    pub(super) fn checking(deadline: Deadline<VERSION>) -> Self {
         Self {
             deadline,
             cleanup: Default::default(),
@@ -42,7 +42,7 @@ impl Budget {
         }
     }
 
-    pub(super) fn arm(stage: &mut Session, deadline: Deadline) -> Result<Self> {
+    pub(super) fn arm(stage: &mut Session, deadline: Deadline<VERSION>) -> Result<Self> {
         deadline.poll(Phase::Baseline)?;
         let limits = stage.resource_limits;
         let limit = stage
@@ -60,7 +60,10 @@ impl Budget {
             return Err(MEMORY);
         }
         stage.current_memory_limit = Some(limit);
-        stage.note_accounting_arm();
+        stage
+            .accounting_context()
+            .and_then(|context| context.arm_stage())
+            .ok_or(MEMORY)?;
         let baseline = stage
             .checkpoint_memory_proxy_bytes()
             .filter(|&n| n <= limit)
@@ -124,7 +127,7 @@ impl Budget {
         let reserve = depth
             .checked_mul(4096)
             .ok_or("snapshot native stack limit")?;
-        if native_stack_headroom(self.native).is_none_or(|n| n < reserve) {
+        if snapshot_stack_headroom::<VERSION>(self.native).is_none_or(|n| n < reserve) {
             return Err("snapshot native stack limit");
         }
         Ok(())
@@ -242,8 +245,8 @@ impl Budget {
     }
 }
 
-impl Budget {
-    pub(super) fn stack<T>(&self) -> Stack<'_, T> {
+impl<const VERSION: u16> Budget<VERSION> {
+    pub(super) fn stack<T>(&self) -> Stack<'_, T, VERSION> {
         Stack {
             budget: self,
             items: Vec::new(),
@@ -252,12 +255,12 @@ impl Budget {
 }
 
 // Reclaim scratch space for the next rule, including on early return.
-pub(super) struct Stack<'a, T> {
-    budget: &'a Budget,
+pub(super) struct Stack<'a, T, const VERSION: u16> {
+    budget: &'a Budget<VERSION>,
     items: Vec<T>,
 }
 
-impl<T> Stack<'_, T> {
+impl<T, const VERSION: u16> Stack<'_, T, VERSION> {
     pub(super) fn push(&mut self, item: T) -> Result<()> {
         self.budget.push(&mut self.items, item)
     }
@@ -271,7 +274,7 @@ impl<T> Stack<'_, T> {
     }
 }
 
-impl<T> Drop for Stack<'_, T> {
+impl<T, const VERSION: u16> Drop for Stack<'_, T, VERSION> {
     fn drop(&mut self) {
         let bytes = self.items.capacity().saturating_mul(size_of::<T>());
         let allocated = &self.budget.allocated;

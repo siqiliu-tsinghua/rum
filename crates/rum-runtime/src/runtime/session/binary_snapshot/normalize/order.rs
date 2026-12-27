@@ -14,6 +14,7 @@ enum Next<'a> {
     Tie(Ordering),
 }
 
+#[inline]
 pub(super) fn negative(power: Option<&[Expr; 2]>) -> Option<&Expr> {
     let [_, exponent] = power?;
     let is_negative = match exponent {
@@ -27,6 +28,7 @@ pub(super) fn negative(power: Option<&[Expr; 2]>) -> Option<&Expr> {
 
 // Canonical rational order compares two cross products. Bound these
 // intermediates too, even if both input atoms fit the target separately.
+#[inline]
 fn width(expr: &Expr) -> Option<(usize, usize)> {
     match expr {
         Expr::Atom(Atom::Integer(IntValue::Small(n))) => {
@@ -41,7 +43,7 @@ fn width(expr: &Expr) -> Option<(usize, usize)> {
     }
 }
 
-fn leaf(lhs: &Expr, rhs: &Expr, budget: &Budget) -> Result<Ordering> {
+fn leaf<const VERSION: u16>(lhs: &Expr, rhs: &Expr, budget: &Budget<VERSION>) -> Result<Ordering> {
     if let (Some((a, b)), Some((c, d))) = (width(lhs), width(rhs)) {
         if b > 1 || d > 1 {
             for (n, denominator) in [(a, d), (c, b)] {
@@ -56,10 +58,10 @@ fn leaf(lhs: &Expr, rhs: &Expr, budget: &Budget) -> Result<Ordering> {
     Ok(compare_expr_canonical(lhs, rhs))
 }
 
-pub(super) fn compare<'a>(
+pub(super) fn compare<'a, const VERSION: u16>(
     mut lhs: &'a Expr,
     mut rhs: &'a Expr,
-    budget: &Budget,
+    budget: &Budget<VERSION>,
 ) -> Result<Ordering> {
     let mut stack = budget.stack();
     loop {
@@ -125,7 +127,11 @@ pub(super) fn compare<'a>(
 
 // Structural equality for a Flat call's possibly compound Function head.
 // The general graph comparison may memoize arbitrary pairs of nodes.
-pub(super) fn same_head<'a>(mut lhs: &'a Expr, mut rhs: &'a Expr, budget: &Budget) -> Result<bool> {
+pub(super) fn same_head<'a, const VERSION: u16>(
+    mut lhs: &'a Expr,
+    mut rhs: &'a Expr,
+    budget: &Budget<VERSION>,
+) -> Result<bool> {
     let mut stack = budget.stack();
     loop {
         budget.poll(Phase::Compare)?;

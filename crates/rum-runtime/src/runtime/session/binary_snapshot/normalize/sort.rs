@@ -5,7 +5,7 @@ use super::order::{compare, negative};
 use super::{Budget, Expr, Phase, Result};
 use crate::runtime::power_args;
 
-pub(super) fn sort(args: &mut [Expr], budget: &Budget) -> Result<()> {
+pub(super) fn sort<const VERSION: u16>(args: &mut [Expr], budget: &Budget<VERSION>) -> Result<()> {
     let n = args.len();
     // In rum's canonical order a negative power compares by base, but
     // two ordinary terms can compare by rank. Mixed powers can therefore
@@ -69,7 +69,7 @@ pub(super) fn sort(args: &mut [Expr], budget: &Budget) -> Result<()> {
     verify(args, budget)
 }
 
-fn whole_run(args: &mut [Expr], budget: &Budget) -> Result<bool> {
+fn whole_run<const VERSION: u16>(args: &mut [Expr], budget: &Budget<VERSION>) -> Result<bool> {
     let descending = compare(&args[1], &args[0], budget)?.is_lt();
     for pair in args[1..].windows(2) {
         if compare(&pair[1], &pair[0], budget)?.is_lt() != descending {
@@ -89,7 +89,7 @@ fn whole_run(args: &mut [Expr], budget: &Budget) -> Result<bool> {
 // and every pair involving a negative power, including nested powers.
 // Reject a cycle instead of publishing an arbitrary merge permutation.
 // The common case is linear. Each exceptional pair polls the clock.
-fn verify(args: &[Expr], budget: &Budget) -> Result<()> {
+fn verify<const VERSION: u16>(args: &[Expr], budget: &Budget<VERSION>) -> Result<()> {
     const INVALID: &str = "inconsistent canonical order";
     let mut prior = None;
     for (i, arg) in args.iter().enumerate() {
@@ -112,7 +112,10 @@ fn verify(args: &[Expr], budget: &Budget) -> Result<()> {
     Ok(())
 }
 
-fn has_negative_power(mut expr: &Expr, budget: &Budget) -> Result<bool> {
+fn has_negative_power<const VERSION: u16>(
+    mut expr: &Expr,
+    budget: &Budget<VERSION>,
+) -> Result<bool> {
     let mut stack = budget.stack();
     loop {
         budget.poll(Phase::Compare)?;

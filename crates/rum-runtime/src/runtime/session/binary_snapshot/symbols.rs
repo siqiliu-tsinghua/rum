@@ -16,6 +16,14 @@ pub(super) type Key<'a> = (&'a str, &'a str, u64);
 // Wire class n uses FRESH[n - 1]. Rank sets are independent of spelling.
 const FRESH: [FreshClass; 3] = [FreshClass::Local, FreshClass::Sealed, FreshClass::Alpha];
 
+// Even malformed mixed tags containing the sealed bit must be
+// accounted for as private before omission.
+#[inline]
+pub(super) fn has_sealed_marker(symbol: &Symbol) -> bool {
+    symbol.identity().unwrap_or(0) & FreshClass::Sealed.tag() != 0
+}
+
+#[inline]
 pub(super) fn key(symbol: &Symbol) -> Key<'_> {
     (
         symbol.context(),
@@ -24,6 +32,7 @@ pub(super) fn key(symbol: &Symbol) -> Key<'_> {
     )
 }
 
+#[inline]
 fn valid_part(text: &str) -> bool {
     let mut chars = text.chars();
     chars
@@ -32,12 +41,14 @@ fn valid_part(text: &str) -> bool {
         && chars.all(|ch| ch.is_alphanumeric() || ch == '$')
 }
 
+#[inline]
 pub(super) fn valid_context(context: &str) -> bool {
     context
         .strip_suffix('`')
         .is_some_and(|body| body.split('`').all(valid_part))
 }
 
+#[inline]
 fn validate((context, name, id): Key<'_>) -> Result<Option<FreshClass>> {
     if !valid_context(context) || !valid_part(name) {
         return Err("invalid symbol text");
@@ -58,6 +69,7 @@ pub(super) struct Index<'a> {
 }
 
 impl<'a> Index<'a> {
+    #[inline]
     pub(super) fn sorted(keys: BTreeSet<Key<'a>>) -> Result<Self> {
         if keys.len() > MAX_ROWS {
             return Err("too many symbols");
@@ -70,15 +82,17 @@ impl<'a> Index<'a> {
         Ok(Self { keys: sorted })
     }
 
+    #[inline]
     pub(super) fn index(&self, key: Key<'_>) -> Result<usize> {
         self.keys.binary_search(&key).map_err(|_| "missing symbol")
     }
 
+    #[inline]
     pub(super) fn get(&self, i: usize) -> Result<Key<'a>> {
         self.keys.get(i).copied().ok_or("invalid symbol link")
     }
 
-    pub(super) fn write(&self, out: &mut Writer) -> Result<()> {
+    pub(super) fn write<const VERSION: u16>(&self, out: &mut Writer<'_, VERSION>) -> Result<()> {
         // Rank by allocation order within each class across *all* spellings.
         // Interner IDs, allocation gaps and occurrence order are irrelevant.
         let mut ranks = FRESH.map(|_| Vec::new());
@@ -121,7 +135,10 @@ impl<'a> Index<'a> {
         })
     }
 
-    pub(super) fn read(Section { count, mut data }: Section<'a>, budget: &Budget) -> Result<Self> {
+    pub(super) fn read<const VERSION: u16>(
+        Section { count, mut data }: Section<'a, VERSION>,
+        budget: &Budget<VERSION>,
+    ) -> Result<Self> {
         let mut keys = budget.vec(count)?;
         let mut ranks = budget.vec(count)?;
         ranks.resize(count, 0u8);
@@ -170,6 +187,7 @@ impl<'a> Index<'a> {
 
     // Legitimate handles always precede the new interval. A manufactured
     // future handle cannot be assumed disjoint from its remapped namesake.
+    #[inline]
     pub(super) fn existing(&self, s: &Symbol) -> Result<Option<usize>> {
         let (context, name, id) = key(s);
         if id <= MAX_SERIAL {
@@ -191,7 +209,11 @@ impl<'a> Index<'a> {
     }
 
     // Outside System, protection comes only from explicit target attributes.
-    pub(super) fn protected(&self, stage: &Session, budget: &Budget) -> Result<Vec<bool>> {
+    pub(super) fn protected<const VERSION: u16>(
+        &self,
+        stage: &Session,
+        budget: &Budget<VERSION>,
+    ) -> Result<Vec<bool>> {
         let mut protected = budget.flags(self.keys.len())?;
         for (s, attributes) in &stage.attributes {
             budget.poll(Phase::Validate)?;
@@ -203,6 +225,7 @@ impl<'a> Index<'a> {
     }
 }
 
+#[inline]
 fn class_index(id: u64) -> Result<usize> {
     FRESH
         .iter()

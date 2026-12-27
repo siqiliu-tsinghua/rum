@@ -347,6 +347,7 @@ fn ascii_symbol_name_char_key(byte: u8) -> u32 {
     }
 }
 
+#[inline]
 fn compare_symbol_names_unicode(lhs: &str, rhs: &str) -> std::cmp::Ordering {
     let mut lhs_chars = lhs.chars();
     let mut rhs_chars = rhs.chars();

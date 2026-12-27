@@ -1,5 +1,7 @@
 use super::*;
 
+type Deadline = super::Deadline<1>;
+
 #[test]
 fn storage_arithmetic_and_retained_charges_fail_closed() {
     let mut stage = Session::new();

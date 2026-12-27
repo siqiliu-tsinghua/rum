@@ -1,28 +1,31 @@
 use super::{Budget, Compiler, Expr, MatcherArg, Phase, Result, Stack, Work, blank, sequence};
+use super::{Pattern, pattern};
 use crate::runtime::{
-    CompiledOptionalDefault as DefaultValue, CompiledOptionalPattern, pattern_optional,
-    pattern_orderless_sequence_items, pattern_sequence_items, strip_hold_pattern,
+    CompiledOptionalDefault as DefaultValue, CompiledOptionalPattern, strip_hold_pattern,
 };
 
-pub(super) fn slots(budget: &Budget, n: usize) -> Result<Vec<MatcherArg>> {
+pub(super) fn slots<const VERSION: u16>(
+    budget: &Budget<VERSION>,
+    n: usize,
+) -> Result<Vec<MatcherArg>> {
     super::slots(budget, n, || MatcherArg::Single(blank()))
 }
 
 impl Compiler {
-    pub(super) fn argument<'a>(
+    pub(super) fn argument<'a, const VERSION: u16>(
         &mut self,
         head: &'a Expr,
         expr: &'a Expr,
         mut slot: &'a mut MatcherArg,
         position: &mut usize,
-        pending: &mut Stack<'_, Work<'a>>,
-        budget: &Budget,
+        pending: &mut Stack<'_, Work<'a>, VERSION>,
+        budget: &Budget<VERSION>,
     ) -> Result<()> {
         let mut expr = strip_hold_pattern(expr);
-        let sequence = pattern_sequence_items(expr);
-        if let Some(items) = sequence.or_else(|| pattern_orderless_sequence_items(expr)) {
+        let shape = pattern(expr);
+        if let Some(Pattern::Sequence(items) | Pattern::Orderless(items)) = shape {
             let children = slots(budget, items.len())?;
-            *slot = if sequence.is_some() {
+            *slot = if matches!(shape, Some(Pattern::Sequence(_))) {
                 MatcherArg::PatternSequenceGroup(children)
             } else {
                 MatcherArg::OrderlessPatternSequenceGroup(children)
@@ -36,7 +39,7 @@ impl Compiler {
         }
 
         let mut first = true;
-        while let Some((child, default)) = pattern_optional(expr) {
+        while let Some(Pattern::Optional(child, default)) = pattern(expr) {
             budget.poll(Phase::Matcher)?;
             let default = match default {
                 Some(value) => DefaultValue::Explicit(budget.copy_expr(value)?),
@@ -51,10 +54,10 @@ impl Compiler {
                 inner: budget.rebuilt_box(MatcherArg::Single(blank()))?,
                 default,
             });
-            let MatcherArg::Optional(pattern) = slot else {
+            let MatcherArg::Optional(optional) = slot else {
                 return Err("missing optional pattern");
             };
-            slot = &mut pattern.inner;
+            slot = &mut optional.inner;
             expr = strip_hold_pattern(child);
         }
         *position += 1;

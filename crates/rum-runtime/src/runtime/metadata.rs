@@ -147,6 +147,11 @@ impl Attribute {
     }
 
     pub(super) fn from_name(name: &str) -> Option<Self> {
+        Self::parse_name(name)
+    }
+
+    #[inline(always)]
+    pub(super) fn parse_name(name: &str) -> Option<Self> {
         match name {
             "HoldAllComplete" => Some(Self::HoldAllComplete),
             "HoldAll" => Some(Self::HoldAll),

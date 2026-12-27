@@ -21,6 +21,7 @@ pub(in crate::runtime::session::binary_snapshot) struct Metadata<'a> {
     owners: Vec<(&'a Symbol, usize)>,
 }
 
+#[inline]
 fn messages(s: &Session, symbol: Symbol) -> impl Iterator<Item = (&str, &MessageDefinition)> {
     // Both the map and the wire sort by (owner, tag).
     let start = MessageNameKey {
@@ -33,12 +34,12 @@ fn messages(s: &Session, symbol: Symbol) -> impl Iterator<Item = (&str, &Message
         .map(|(k, v)| (k.tag.as_str(), v))
 }
 
-pub(in crate::runtime::session::binary_snapshot) fn capture<'a>(
+pub(in crate::runtime::session::binary_snapshot) fn capture<'a, const VERSION: u16>(
     source: &'a Session,
     units: &Captured<'_>,
     nodes: &mut Nodes,
     keys: &mut BTreeSet<Key<'a>>,
-    deadline: &Deadline,
+    deadline: &Deadline<VERSION>,
 ) -> Result<Metadata<'a>> {
     // Registration materializes nonempty catalog attributes. Options,
     // syntax and catalog templates are fallbacks, never stored overrides.
@@ -138,6 +139,7 @@ pub(in crate::runtime::session::binary_snapshot) fn capture<'a>(
 }
 
 impl Metadata<'_> {
+    #[inline]
     pub(in crate::runtime::session::binary_snapshot) fn mark(
         &self,
         index: &Index<'_>,
@@ -149,12 +151,12 @@ impl Metadata<'_> {
         Ok(())
     }
 
-    pub(in crate::runtime::session::binary_snapshot) fn write(
+    pub(in crate::runtime::session::binary_snapshot) fn write<const VERSION: u16>(
         &self,
         index: &Index<'_>,
-        out: &mut Writer,
+        out: &mut Writer<'_, VERSION>,
     ) -> Result<()> {
-        let optional = |out: &mut Writer, value: Option<&Expr>| {
+        let optional = |out: &mut Writer<'_, VERSION>, value: Option<&Expr>| {
             out.byte(u8::from(value.is_some()))?;
             if let Some(expr) = value {
                 values::write(expr, index, out)?;

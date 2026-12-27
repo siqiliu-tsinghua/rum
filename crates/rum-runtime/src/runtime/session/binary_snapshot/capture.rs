@@ -2,6 +2,7 @@
 //! baseline. A partially supported payload must never look like a success.
 
 mod dispatch;
+#[cfg(test)]
 pub(super) use dispatch::Dispatch;
 
 use super::budget::{Deadline, Phase};
@@ -11,6 +12,7 @@ use super::wire::MAX_ROWS;
 use super::{Result, Session, Symbol};
 use crate::runtime::SymbolDefinition;
 
+#[inline]
 fn installed_own(session: &Session, owner: &Symbol, definition: &SymbolDefinition) -> bool {
     owner.is_system()
         && session.installed_system_own_values.contains(owner)
@@ -24,6 +26,7 @@ fn installed_own(session: &Session, owner: &Symbol, definition: &SymbolDefinitio
 
 // An installed prefix may coexist with user Default[f, ...] rows. Its
 // original order and values are checked independently of the user suffix.
+#[inline]
 fn installed_prefix(
     session: &Session,
     owner: &Symbol,
@@ -44,6 +47,19 @@ fn installed_prefix(
     Ok(installed.len())
 }
 
+#[inline]
+fn installed_down(session: &Session, owner: &Symbol, definition: &SymbolDefinition) -> bool {
+    owner.is_system()
+        && definition.own_value.is_none()
+        && definition.delayed_own_value.is_none()
+        && definition.own_value_guards.is_none()
+        && definition.up_values.is_empty()
+        && definition.sub_values.is_empty()
+        && session.installed_system_down_values.contains_key(owner)
+        && installed_prefix(session, owner, definition) == Ok(definition.down_values.len())
+}
+
+#[inline]
 pub(super) fn rows<'a>(session: &'a Session, units: &Captured<'_>) -> Result<Vec<Row<'a>>> {
     let mut definitions: Vec<_> = session.definitions.iter().collect();
     definitions.sort_unstable_by_key(|(owner, _)| **owner);
@@ -51,7 +67,7 @@ pub(super) fn rows<'a>(session: &'a Session, units: &Captured<'_>) -> Result<Vec
     for (owner, definition) in definitions {
         if units.private_owner(owner)?
             || installed_own(session, owner, definition)
-            || session.is_installed_system_down_values_symbol(owner)
+            || installed_down(session, owner, definition)
         {
             continue;
         }
@@ -121,7 +137,10 @@ pub(super) fn rows<'a>(session: &'a Session, units: &Captured<'_>) -> Result<Vec
     Ok(rows)
 }
 
-pub(super) fn require_fresh(stage: &Session, deadline: &Deadline) -> Result<()> {
+pub(super) fn require_fresh<const VERSION: u16>(
+    stage: &Session,
+    deadline: &Deadline<VERSION>,
+) -> Result<()> {
     if stage.active_accepted_request.is_some()
         || stage.pending_input_request.is_some()
         || !stage.pending_suspension.is_none()
@@ -137,9 +156,7 @@ pub(super) fn require_fresh(stage: &Session, deadline: &Deadline) -> Result<()> 
     }
     for (owner, definition) in &stage.definitions {
         deadline.poll(Phase::Baseline)?;
-        if !installed_own(stage, owner, definition)
-            && !stage.is_installed_system_down_values_symbol(owner)
-        {
+        if !installed_own(stage, owner, definition) && !installed_down(stage, owner, definition) {
             return Err("staging session contains user state");
         }
     }

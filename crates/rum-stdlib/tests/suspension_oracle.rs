@@ -1,5 +1,5 @@
 // The host implementation uses crate-root paths; these aliases preserve those
-// paths while compiling its unchanged source for the restore boundary witness.
+// paths so the runtime source-restore witness can use the host defaults.
 #[path = "suspension_oracle/host_facade.rs"]
 mod host_facade;
 pub use host_facade::*;

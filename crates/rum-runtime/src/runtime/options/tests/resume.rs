@@ -338,3 +338,25 @@ fn option_reentry_domain_replacement_expires_resume() {
     session.install_option_reentry_domain(&[]);
     assert!(!session.check_option_resume::<ListConsumer>(session.option_domain_generation()));
 }
+
+#[test]
+fn installer_capture_keeps_plain_registration_separate_from_the_option_domain() {
+    let mut source = Session::with_config(Default::default());
+    source.register_option_reentry::<ListConsumer>();
+    let plain = crate::BuiltinRegistrations::capture(&source, false);
+    source.install_option_reentry_domain(HOST_DOMAIN);
+    let declared = crate::BuiltinRegistrations::capture(&source, false);
+    source.install_option_reentry_domain(&[]);
+    for (saved, key) in [(&plain, None), (&declared, Some("external::claimed"))] {
+        let mut stage = Session::with_config(Default::default());
+        saved.apply(&mut stage).unwrap();
+        assert_eq!(
+            stage.option_reentry_registration::<ListConsumer>(),
+            (true, key)
+        );
+        assert_eq!(
+            stage.check_option_resume::<ListConsumer>(stage.option_domain_generation()),
+            key.is_some()
+        );
+    }
+}

@@ -73,6 +73,7 @@ const BUILTINS: &[&str] = &[
 ];
 
 mod routes;
+pub use routes::BuiltinRegistrations;
 
 /// A replacement withdraws its instruction until the stdlib installs
 /// the binding again. Each new session owns a fresh registration table.

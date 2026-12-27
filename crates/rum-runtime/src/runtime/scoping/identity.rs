@@ -24,6 +24,7 @@ impl FreshClass {
 
     // Reject mixed tags and a tag with no payload. Named generations are
     // handled separately by the caller.
+    #[inline]
     pub(in crate::runtime) fn from_fresh_id(id: u64) -> Option<Self> {
         if id & MAX_SERIAL == 0 {
             return None;
@@ -33,7 +34,7 @@ impl FreshClass {
             .find(|class| id & !MAX_SERIAL == class.tag())
     }
 
-    fn counter(self) -> &'static AtomicU64 {
+    const fn counter(self) -> &'static AtomicU64 {
         static LOCAL: AtomicU64 = AtomicU64::new(0);
         static SEALED: AtomicU64 = AtomicU64::new(0);
         static ALPHA: AtomicU64 = AtomicU64::new(0);
@@ -44,8 +45,23 @@ impl FreshClass {
         }
     }
 
+    // Snapshot rank checks and interval reservations must refer to the
+    // same atomics as ordinary mints, even across the crate boundary.
+    // Keep the three storage locations private to the minting code.
+    #[cold]
+    #[inline(never)]
+    fn counters() -> &'static [&'static AtomicU64; 3] {
+        static ALL: [&AtomicU64; 3] = [
+            FreshClass::Local.counter(),
+            FreshClass::Sealed.counter(),
+            FreshClass::Alpha.counter(),
+        ];
+        &ALL
+    }
+
+    #[inline]
     pub(in crate::runtime) fn last_serial(self) -> u64 {
-        self.counter().load(Ordering::Relaxed)
+        Self::counters()[self as usize].load(Ordering::Relaxed)
     }
 
     pub(in crate::runtime) fn mint(self) -> Option<u64> {
@@ -57,12 +73,15 @@ impl FreshClass {
         Some(id)
     }
 
+    #[inline]
     pub(in crate::runtime) fn reserve_before(
         self,
         count: u64,
         until: Instant,
     ) -> Option<Reservation> {
-        reserve_while(self.counter(), self, count, || Instant::now() < until)
+        reserve_while(Self::counters()[self as usize], self, count, || {
+            Instant::now() < until
+        })
     }
 
     pub(in crate::runtime) fn reserve(self, count: u64) -> Option<Reservation> {

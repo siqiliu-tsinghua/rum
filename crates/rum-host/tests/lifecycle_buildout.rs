@@ -1,6 +1,6 @@
 use rum_host::{
     Capability, CapabilityPolicy, HostCompletenessStatus, HostConfig, HostEvalOutcome,
-    HostEvalRequest, HostEvalSuccess, HostFailureCode, HostIsCompleteRequest, HostSession,
+    HostEvalRequest, HostEvalSuccess, HostIsCompleteRequest, HostSession,
 };
 use rum_runtime::kernel_api::{
     BoundedDestruction, EntropyError, EntropyProvider, EntropySource, FileIo, FileIoError,
@@ -131,34 +131,50 @@ impl EntropySource for FixedEntropy {
 
 #[test]
 fn restore_from_snapshot_source_that_requests_input_returns_synthesized_failure() {
-    let mut session = HostSession::new();
+    use rum_runtime::{RuntimeInputRequest, Session, SessionRequestError};
 
+    let mut session = Session::with_config(Default::default());
+    rum_stdlib::install_core(&mut session);
     let failure = session
-        .restore_from_bytes(b"x=1\nInputString[\"name: \"]\nx=2")
+        .restore_snapshot_request("x=1\nInputString[\"name: \"]\nx=2")
         .expect_err("snapshot restore should reject input-requiring source");
 
-    assert_eq!(failure.code, HostFailureCode::Other);
     assert_eq!(
-        failure.message,
-        "snapshot restore unexpectedly requested input"
+        failure.error,
+        SessionRequestError::Other {
+            message: "snapshot restore unexpectedly requested input".into(),
+        }
     );
     assert!(failure.messages.is_empty());
     assert!(failure.prints.is_empty());
+    assert!(failure.trace.is_empty());
     assert!(session.pending_input_request().is_none());
-    match session.resume_with_input("unused") {
-        HostEvalOutcome::Failure(failure) => {
-            assert_eq!(failure.code, HostFailureCode::Other);
-            assert!(failure.message.contains("no suspended evaluation"));
+    assert_eq!(
+        session
+            .resume_eval_request_with_input("unused")
+            .unwrap_err()
+            .error,
+        SessionRequestError::Other {
+            message: "no suspended evaluation is waiting for host input".into(),
         }
-        other => panic!("terminal restore must retire its owner: {other:?}"),
+    );
+    for (form, expected) in [("x", "1"), ("6*7", "42")] {
+        let result = session.eval_request(form).unwrap();
+        assert!(result.termination.is_none());
+        assert_eq!(result.value.to_string(), expected);
     }
-    assert_success_text(session.eval("x"), "1");
-    assert_success_text(session.eval("6*7"), "42");
-    assert!(matches!(
-        session.eval("InputString[\"fresh\"]"),
-        HostEvalOutcome::InputRequired(_)
-    ));
-    assert_success_text(session.resume_with_input("ready"), "\"ready\"");
+    assert_eq!(
+        session
+            .eval_request("InputString[\"fresh\"]")
+            .unwrap_err()
+            .error,
+        SessionRequestError::InputRequired {
+            request: RuntimeInputRequest::new("fresh")
+        }
+    );
+    let result = session.resume_eval_request_with_input("ready").unwrap();
+    assert!(result.termination.is_none());
+    assert_eq!(result.value.to_string(), "\"ready\"");
 }
 
 #[test]
@@ -309,4 +325,55 @@ fn host_request_string_adapters_and_defaults_cover_public_facade() {
 
     let builder_session = rum_host::HostSessionBuilder::default().build();
     assert!(builder_session.configuration().install_core_builtins);
+}
+
+#[test]
+fn snapshot_never_reads_providers_and_later_calls_use_only_target_authority() {
+    let mut source = HostSession::new();
+    assert_success_text(source.eval("frozen=hook[]"), "hook[]");
+    assert_success_text(
+        source.eval(r#"hook[]:=(ReseedRandom[];Get["payload.rum"])"#),
+        "Null",
+    );
+    let bytes = source.snapshot_to_bytes().unwrap();
+    let files = Arc::new(InMemoryFileIo::new([("payload.rum", "41+1")]));
+    let entropy = FixedEntropy::new(&[1, 2, 3, 4, 5, 6, 7, 8]);
+    for trusted in [false, true] {
+        let mut config = if trusted {
+            HostConfig::default()
+        } else {
+            HostConfig::sandboxed()
+        };
+        config = config
+            .with_current_context("Target`")
+            .with_context_path(["System`", "Target`", "Global`"])
+            .with_package_search_paths(["target-root"])
+            .with_tracing(true)
+            .with_asserts_enabled(true)
+            .with_file_io(files.provider())
+            .with_entropy_source(entropy.provider());
+        let mut s = HostSession::builder().with_config(config.clone()).build();
+        s.restore_from_bytes(&bytes).unwrap();
+        assert_eq!(s.configuration(), config);
+        assert!(files.read_log().is_empty());
+        assert_eq!(entropy.fills(), 0);
+        let result = successful_eval(s.eval("Global`frozen"));
+        if trusted {
+            assert_eq!(result.value.text, "42");
+            assert!(result.messages.is_empty());
+            assert_eq!(files.read_log(), ["payload.rum"]);
+            assert_eq!(entropy.fills(), 1);
+        } else {
+            assert_eq!(result.value.text, "$Failed");
+            assert_eq!(result.messages.len(), 2);
+            assert!(
+                result
+                    .messages
+                    .iter()
+                    .all(|m| m.symbol == "General" && m.tag == "sandbox")
+            );
+            assert!(files.read_log().is_empty());
+            assert_eq!(entropy.fills(), 0);
+        }
+    }
 }

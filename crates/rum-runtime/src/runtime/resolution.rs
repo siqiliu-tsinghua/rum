@@ -174,14 +174,27 @@ impl Session {
         self.refresh_memory_owner(crate::runtime::debug_tools::resources::MemoryOwner::Attributes);
     }
 
+    // Keep cold invalidation coupled to regular epoch diagnostics and
+    // cache eviction without exporting the evaluator's internal call target.
+    #[cold]
+    #[inline(never)]
+    pub(super) fn invalidate_stage_epoch(&mut self) {
+        self.bump_evaluation_epoch();
+    }
+
     pub(super) fn bump_attribute_revision(&mut self) {
+        self.invalidate_attribute_sets();
+        self.bump_evaluation_epoch();
+    }
+
+    #[inline]
+    pub(super) fn invalidate_attribute_sets(&mut self) {
         self.attribute_revision = self.attribute_revision.saturating_add(1);
         self.attribute_set_cache.clear();
         self.refresh_memory_owner(crate::runtime::debug_tools::resources::MemoryOwner::Attributes);
         self.refresh_memory_owner(
             crate::runtime::debug_tools::resources::MemoryOwner::AttributeSetCache,
         );
-        self.bump_evaluation_epoch();
     }
 
     pub(super) fn resolve_load_target(&self, spec: &str) -> Result<PathBuf, EvalError> {

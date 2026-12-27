@@ -3,7 +3,7 @@
 //! `rum-host` wraps the broader `rum-runtime` request API in transport-friendly
 //! host types. Rust hosts should use this crate for session construction,
 //! evaluation, structured outcomes, resumable input, cancellation, timeouts,
-//! reset, snapshot/restore, downstream builtin-family installation, and
+//! reset, binary snapshots, downstream builtin-family installation, and
 //! capability policy configuration instead of depending directly on evaluator
 //! internals.
 //!
@@ -25,6 +25,27 @@
 //!         panic!("evaluation failed: {}", failure.message);
 //!     }
 //! }
+//! ```
+//!
+//! # Binary snapshots
+//!
+//! [`HostSession::snapshot_to_bytes`] exports a v1 definitions image.
+//! [`HostSession::restore_from_bytes`] rejects source and replaces the
+//! session only after a complete import. It runs no guest code or installer
+//! callbacks. Treat stored rules as untrusted code when evaluating them
+//! later under the target session's capability policy.
+//!
+//! ```
+//! use rum_host::{HostConfig, HostEvalOutcome, HostSession};
+//!
+//! let mut source = HostSession::new();
+//! assert!(matches!(source.eval("step[x_] := x + 1"), HostEvalOutcome::Success(_)));
+//! let image = source.snapshot_to_bytes().unwrap();
+//! let mut target = HostSession::builder().with_config(HostConfig::sandboxed()).build();
+//! target.restore_from_bytes(&image).unwrap();
+//! assert!(target.restore_from_bytes(b"step = 0").is_err());
+//! let HostEvalOutcome::Success(result) = target.eval("step[41]") else { panic!() };
+//! assert_eq!(result.value.text, "42");
 //! ```
 //!
 //! # Ordered prints and messages
@@ -69,6 +90,8 @@ mod entropy;
 mod file_io;
 mod model;
 mod session;
+
+use rum_snapshot as snapshot_bridge;
 
 pub use config::{BuiltinInstaller, HostConfig, HostResourceLimits};
 pub use entropy::StdEntropySource;

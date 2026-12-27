@@ -380,3 +380,34 @@ fn cancellation_via_each_evaluation_entrypoint_releases_the_suspended_timeout() 
         assert_timeout_cleared(&mut session);
     }
 }
+
+#[test]
+fn binary_restore_rejection_preserves_the_suspended_deadline_even_with_queued_input() {
+    for queued in [false, true] {
+        let mut s = HostSession::new();
+        assert_input(
+            s.eval_with_timeout(
+                r#"InputString["deadline"]; Do[poll = 1, 2000]; tail=99"#,
+                TIMEOUT,
+            ),
+            HostInputKind::InputString,
+            "deadline",
+        );
+        if queued {
+            s.queue_input_response("later");
+        }
+        wait_past_timeout();
+        let before = s.pending_input_request();
+        assert_eq!(
+            s.restore_from_bytes(b"").unwrap_err().code,
+            HostFailureCode::Other
+        );
+        assert_eq!(s.pending_input_request(), before);
+        assert_termination(
+            s.resume_with_input("late"),
+            HostTerminationReason::TimeConstraint,
+        );
+        assert_value(s.eval("tail"), "tail");
+        assert_timeout_cleared(&mut s);
+    }
+}

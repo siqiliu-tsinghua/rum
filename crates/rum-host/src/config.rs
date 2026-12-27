@@ -14,7 +14,9 @@ use crate::{StdEntropySource, StdFileIo};
 /// Installers receive the runtime kernel [`Session`] and may register builtin
 /// specs through the public kernel API. Host sessions apply installers in
 /// stored order after the optional core builtin installation whenever a session
-/// is built or reset.
+/// is built or reset. Binary restore uses the registrations and fallbacks
+/// captured at the last build or reset. It never calls the installer or
+/// repeats its other effects, such as evaluating guest definitions.
 #[derive(Clone)]
 pub struct BuiltinInstaller {
     inner: Arc<dyn Fn(&mut Session) + Send + Sync + 'static>,
@@ -149,9 +151,9 @@ pub struct HostConfig {
     pub tracing_enabled: bool,
     /// Whether runtime assertion checks are enabled.
     pub asserts_enabled: bool,
-    /// Whether `rum-stdlib` core builtins are installed when the session is built.
+    /// Whether to install `rum-stdlib` core builtins at build, reset and binary restore.
     pub install_core_builtins: bool,
-    /// Downstream builtin-family installers applied after the optional core install.
+    /// Ordered installers run after optional core installation at build and reset.
     pub builtin_installers: Vec<BuiltinInstaller>,
 }
 
@@ -300,9 +302,11 @@ impl HostConfig {
     ///
     /// Installers are cloned with the configuration, applied in insertion order
     /// after the optional core builtin installation, and re-applied by
-    /// [`crate::HostSession::reset`]. Snapshot images capture user definitions
-    /// only; installer-provided builtin handlers come from the restored
-    /// session's configuration.
+    /// [`crate::HostSession::reset`]. [`crate::HostSession::restore_from_bytes`]
+    /// uses the target's captured registrations, including fallback handlers,
+    /// attributes and messages. Callback code never travels in an image.
+    /// Any guest definitions created by an installer must be saved in the
+    /// image to survive restore.
     pub fn with_builtin_installer(
         mut self,
         installer: impl Fn(&mut Session) + Send + Sync + 'static,

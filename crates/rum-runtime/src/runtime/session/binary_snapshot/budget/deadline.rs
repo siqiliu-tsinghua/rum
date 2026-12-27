@@ -38,13 +38,13 @@ pub(in crate::runtime::session::binary_snapshot) enum Phase {
     Finish,
 }
 
-pub(in crate::runtime::session::binary_snapshot) struct Deadline {
+pub(in crate::runtime::session::binary_snapshot) struct Deadline<const VERSION: u16> {
     pub(in crate::runtime::session::binary_snapshot) until: Instant,
     #[cfg(test)]
     stop: Option<(Phase, Cell<usize>)>,
 }
 
-impl Deadline {
+impl<const VERSION: u16> Deadline<VERSION> {
     pub(in crate::runtime::session::binary_snapshot) fn start() -> Result<Self> {
         Ok(Self {
             until: Instant::now()

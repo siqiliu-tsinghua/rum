@@ -1,11 +1,10 @@
-//! Real public snapshot restore, with a tail observer of the child's typed
+//! Runtime source restore, with a tail observer of the child's typed
 //! InputRequired before restore turns it into its documented terminal failure.
 use super::super::descriptors::{Fixture, Variant};
 use super::primary::Descriptor;
-use crate::{HostEvalOutcome, HostFailureCode, HostSession};
 use rum_core::{Expr, SharedArgs};
 use rum_runtime::kernel_api::{BuiltinSpec, HoldAttribute, MemoryGrowthContract};
-use rum_runtime::{EvalError, RuntimeInputKind, RuntimeInputRequest, Session};
+use rum_runtime::{EvalError, RuntimeInputKind, RuntimeInputRequest, Session, SessionRequestError};
 use std::cell::RefCell;
 std::thread_local! {
     static OWNER: RefCell<Option<rum_runtime::RequestCancelHandle>> = const { RefCell::new(None) };
@@ -34,16 +33,13 @@ fn install_observer(s: &mut Session) {
     ));
     s.test_vm_bind_oracle_witness("OracleRestoreAttempt", Some(observed));
 }
-fn value(s: &mut HostSession, source: &str, expected: &str) {
-    match s.eval(source) {
-        HostEvalOutcome::Success(r) => {
-            assert_eq!(r.value.text, expected);
-            assert!(r.termination.is_none());
-            assert!(r.messages.is_empty());
-            assert!(r.prints.is_empty());
-        }
-        other => panic!("{source}: {other:?}"),
-    }
+fn value(s: &mut Session, source: &str, expected: &str) {
+    let r = s.eval_request(source).unwrap();
+    assert_eq!(r.value.to_string(), expected, "{source}");
+    assert!(r.termination.is_none());
+    assert!(r.messages.is_empty());
+    assert!(r.prints.is_empty());
+    assert!(r.trace.is_empty());
 }
 pub fn image(twice: bool) -> String {
     let second = if twice {
@@ -58,44 +54,51 @@ RestoreSealedReferences["OracleRestore`",HoldComplete[WithCleanup[WithCleanup[(A
 Global`after=99"#
     )
 }
-fn restore(caller: &mut Session, _: &Expr, args: &SharedArgs) -> Result<Expr, EvalError> {
-    let twice = args[0].to_string() == "2";
-    let builder = HostSession::builder();
-    let builder = {
-        assert!(caller.vm_pause_handle().is_some());
-        // restore_from_bytes rebuilds its session and reruns the installer.
-        // Pin the fresh inner session before installing its typed observer.
-        let providers = crate::HostConfig::default();
-        builder
-            .with_config(providers.clone())
-            .with_builtin_installer(move |s| {
-                use super::super::support::session;
+fn source_session() -> Session {
+    let mut s = super::super::support::session::new();
+    // Discard the oracle's seed. Only the image may supply this log.
+    let cleared = s
+        .eval_request("ClearAll[Global`log,Global`probe];ValueQ[Global`log]")
+        .unwrap();
+    assert_eq!(cleared.value, Expr::system_symbol("False"));
+    assert!(cleared.termination.is_none() && cleared.messages.is_empty());
+    assert!(cleared.prints.is_empty() && cleared.trace.is_empty());
+    let providers = crate::HostConfig::default();
+    s.apply_config(providers.runtime_config());
+    s.set_file_io(providers.file_io);
+    s.set_entropy_source(providers.entropy_source);
+    assert!(s.vm_pause_handle().is_some());
+    install_observer(&mut s);
+    s
+}
 
-                let config = s.configuration();
-                *s = session::new();
-                // The caller's seeded log must be cleared. The
-                // snapshot must supply its own log in the new host session.
-                let cleared = s
-                    .eval_request("ClearAll[Global`log,Global`probe];ValueQ[Global`log]")
-                    .unwrap();
-                assert!(cleared.termination.is_none() && cleared.messages.is_empty());
-                assert_eq!(cleared.value, Expr::system_symbol("False"));
-                s.apply_config(config);
-                s.set_file_io(providers.file_io.clone());
-                s.set_entropy_source(providers.entropy_source.clone());
-                assert!(s.vm_pause_handle().is_some());
-            })
-    };
-    let mut s = builder.with_builtin_installer(install_observer).build();
+fn assert_retirement(twice: bool, queue_first: bool) {
+    let mut s = source_session();
     value(&mut s, "Global`old=9", "9");
-    let old = s.cancel_handle();
+    let old = s.request_cancel_handle();
+    s = source_session();
+    if queue_first {
+        s.queue_input_response("first");
+    }
     let failure = s
-        .restore_from_bytes(image(twice).as_bytes())
+        .restore_snapshot_request(&image(twice))
         .expect_err("restore must retire input");
-    let expected = RuntimeInputRequest {
-        kind: RuntimeInputKind::InputString,
-        prompt: "restore:2".into(),
-        password: false,
+    let (expected, prints, log): (_, &[_], _) = if queue_first {
+        (
+            RuntimeInputRequest::new("restore:4").input(),
+            &["1", "2", "3"],
+            "List[1, 2, 3, 90, 91]",
+        )
+    } else {
+        (
+            RuntimeInputRequest {
+                kind: RuntimeInputKind::InputString,
+                prompt: "restore:2".into(),
+                password: false,
+            },
+            &["1", "2"],
+            "List[1, 2, 90, 91]",
+        )
     };
     ATTEMPTS.with(|rows| {
         assert_eq!(
@@ -104,36 +107,40 @@ fn restore(caller: &mut Session, _: &Expr, args: &SharedArgs) -> Result<Expr, Ev
             "actual child InputRequired; no second request"
         )
     });
-    assert_eq!(failure.code, HostFailureCode::Other);
     assert_eq!(
-        failure.message,
-        "snapshot restore unexpectedly requested input"
+        failure.error,
+        SessionRequestError::Other {
+            message: "snapshot restore unexpectedly requested input".into()
+        }
     );
-    assert_eq!(failure.prints, ["1", "2"]);
+    assert_eq!(failure.prints, prints);
     assert!(failure.messages.is_empty(), "{failure:?}");
     assert!(failure.trace.is_empty());
     assert!(s.pending_input_request().is_none());
-    match s.resume_with_input("unused") {
-        HostEvalOutcome::Failure(f) => {
-            assert_eq!(f.code, HostFailureCode::Other);
-            assert_eq!(
-                f.message,
-                "no suspended evaluation is waiting for host input"
-            );
+    assert_eq!(
+        s.resume_eval_request_with_input("unused")
+            .unwrap_err()
+            .error,
+        SessionRequestError::Other {
+            message: "no suspended evaluation is waiting for host input".into()
         }
-        other => panic!("retired restore resumed: {other:?}"),
-    }
+    );
     value(
         &mut s,
         "{Global`prefix,Global`log,Global`suffix,ValueQ[Global`after],ValueQ[Global`old],OracleRestore`get[]}",
-        "List[11, List[1, 2, 90, 91], 0, False, False, 73]",
+        &format!("List[11, {log}, 0, False, False, 73]"),
     );
     value(&mut s, "1+1", "2");
     // Retired request identity cannot cancel the next accepted request.
-    match s.eval("InputString[\"fresh restore\"]") {
-        HostEvalOutcome::InputRequired(r) => assert_eq!(r.request.prompt, "fresh restore"),
-        other => panic!("{other:?}"),
-    }
+    let fresh = RuntimeInputRequest::new("fresh restore");
+    let waiting = s
+        .eval_request("InputString[\"fresh restore\"]")
+        .unwrap_err();
+    assert_eq!(s.pending_input_request(), Some(&fresh));
+    assert_eq!(
+        waiting.error,
+        SessionRequestError::InputRequired { request: fresh }
+    );
     old.cancel();
     OWNER.with(|owner| {
         owner
@@ -142,20 +149,33 @@ fn restore(caller: &mut Session, _: &Expr, args: &SharedArgs) -> Result<Expr, Ev
             .expect("restore owner observed at child input")
             .cancel()
     });
-    match s.resume_with_input("fresh") {
-        HostEvalOutcome::Success(r) => {
-            assert_eq!(r.value.text, "\"fresh\"");
-            assert!(r.termination.is_none());
-        }
-        other => panic!("{other:?}"),
-    }
-    value(&mut s, "Global`log", "List[1, 2, 90, 91]");
+    let r = s.resume_eval_request_with_input("fresh").unwrap();
+    assert_eq!(r.value, Expr::string("fresh"));
+    assert!(r.termination.is_none());
+    assert!(r.messages.is_empty() && r.prints.is_empty() && r.trace.is_empty());
+    value(&mut s, "Global`log", log);
     ATTEMPTS.with(|rows| assert_eq!(*rows.borrow(), vec![expected]));
-    println!(
-        "RESTORE_BOUNDARY retired_twice={twice} child=InputString prompt=restore:2 cleanup=inner,outer pending=none resume=rejected fresh=PASS"
-    );
+    if queue_first {
+        println!(
+            "RESTORE_BOUNDARY queued_first=true child=Input prompt=restore:4 prints=1,2,3 cleanup=inner,outer pending=none resume=rejected fresh=PASS"
+        );
+    } else {
+        println!(
+            "RESTORE_BOUNDARY retired_twice={twice} child=InputString prompt=restore:2 cleanup=inner,outer pending=none resume=rejected fresh=PASS"
+        );
+    }
+}
+fn restore(caller: &mut Session, _: &Expr, args: &SharedArgs) -> Result<Expr, EvalError> {
+    assert!(caller.vm_pause_handle().is_some());
+    assert_retirement(args[0].to_string() == "2", false);
     Ok(Expr::small_integer(73))
 }
+
+#[test]
+fn source_restore_retires_the_second_child_after_a_queued_first_answer() {
+    assert_retirement(true, true);
+}
+
 fn configure(s: &mut Session) {
     s.register_builtin(BuiltinSpec::ordinary(
         "OracleRestoreBoundary",

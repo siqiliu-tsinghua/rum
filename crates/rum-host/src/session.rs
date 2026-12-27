@@ -5,6 +5,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::time::Duration;
 
+use super::snapshot_bridge;
 use crate::PrintSink;
 use crate::config::HostConfig;
 use crate::cursor::{completion_prefix, symbol_at_cursor};
@@ -19,6 +20,8 @@ use crate::model::{
 
 #[path = "session/ordered.rs"]
 mod ordered;
+#[path = "session/snapshot.rs"]
+mod snapshot;
 #[path = "session/vm.rs"]
 mod vm;
 #[cfg(test)]
@@ -78,9 +81,9 @@ impl HostSessionBuilder {
     /// Installers are applied in the order added, after the optional core
     /// builtin installation. They are part of the stored host configuration, so
     /// sessions built from cloned configurations keep them, and
-    /// [`HostSession::reset`] re-applies them. Snapshot images capture user
-    /// definitions only; installer-provided builtin handlers come from the
-    /// restored session's configuration.
+    /// [`HostSession::reset`] re-applies them. Build and reset capture builtin
+    /// registrations and fallbacks for [`HostSession::restore_from_bytes`].
+    /// Restore skips the callbacks and their other effects.
     pub fn with_builtin_installer(
         mut self,
         installer: impl Fn(&mut Session) + Send + Sync + 'static,
@@ -91,13 +94,12 @@ impl HostSessionBuilder {
 
     /// Builds a new host session from the builder configuration.
     pub fn build(self) -> HostSession {
-        let session = HostSession::build_inner_session(&self.config);
-        let install_core_builtins = self.config.install_core_builtins;
+        let (session, registrations) = HostSession::build_inner_session(&self.config);
 
         HostSession {
             session,
             config: self.config,
-            install_core_builtins,
+            registrations,
             poisoned: false,
             owns_eval_timeout: false,
         }
@@ -122,12 +124,12 @@ impl HostSessionBuilder {
 /// A native callback may transform a synchronous successful value. Its Rust
 /// return processing is never captured or replayed after the typed refusal;
 /// callers must handle or propagate that error. Ordinary source request/resume,
-/// non-resumable script/file batches, and terminal snapshot restore retain their
-/// respective input contracts.
+/// and non-resumable script/file batches retain their respective input
+/// contracts. Binary snapshot import never requests input.
 pub struct HostSession {
     session: Session,
     config: HostConfig,
-    install_core_builtins: bool,
+    registrations: Option<Box<rum_runtime::BuiltinRegistrations>>,
     poisoned: bool,
     // The runtime owns the deadline; this flag owns only its request lifetime.
     owns_eval_timeout: bool,
@@ -137,7 +139,7 @@ pub struct HostSession {
 ///
 /// A handle affects only the request generation that produced it. It is active
 /// from request acceptance through input suspension and resume, and becomes
-/// inert when that request completes or the session is reset. On an idle
+/// inert on completion, reset or successful binary restore. On an idle
 /// session the handle reserves the next evaluation request. A handle obtained
 /// while an earlier unticketed request waits adopts that wait's continuation:
 /// once its cancellation is accepted, the next resume or evaluation entrypoint
@@ -176,7 +178,7 @@ impl HostSession {
         HostSessionBuilder::new()
     }
 
-    fn build_inner_session(config: &HostConfig) -> Session {
+    fn configured_session(config: &HostConfig) -> Session {
         // Only the optional installer supplies a catalog, before any overrides.
         let mut session = Session::with_config(config.runtime_config());
         session.set_file_io(config.file_io.clone());
@@ -185,17 +187,30 @@ impl HostSession {
         if config.install_core_builtins {
             rum_stdlib::install_core(&mut session);
         }
-        for installer in &config.builtin_installers {
-            installer.install(&mut session);
-        }
-
         session
+    }
+
+    fn build_inner_session(
+        config: &HostConfig,
+    ) -> (Session, Option<Box<rum_runtime::BuiltinRegistrations>>) {
+        let mut session = Self::configured_session(config);
+        let registrations = (!config.builtin_installers.is_empty()).then(|| {
+            for installer in &config.builtin_installers {
+                installer.install(&mut session);
+            }
+            Box::new(snapshot_bridge::capture(
+                &session,
+                config.install_core_builtins,
+            ))
+        });
+        (session, registrations)
     }
 
     /// Rebuilds this session to its original post-construction state.
     ///
     /// This re-applies core builtins and downstream builtin installers from the
-    /// stored configuration, then drops all user state, including definitions,
+    /// stored configuration, captures fresh registrations for binary restore,
+    /// then drops the previous session's user state, including definitions,
     /// attributes, contexts, loaded packages, messages, gensyms, queued input
     /// responses, and any installed print sink. Reinstall the print sink after
     /// reset. Reset also invalidates any previously returned
@@ -204,81 +219,15 @@ impl HostSession {
     /// poisoned by a caught panic, reset clears the poisoned flag.
     /// Dropping a suspended request during reset runs no guest cleanup.
     pub fn reset(&mut self) {
-        self.session = Self::build_inner_session(&self.config);
+        (self.session, self.registrations) = Self::build_inner_session(&self.config);
         self.poisoned = false;
         self.owns_eval_timeout = false;
-    }
-
-    /// Serializes this session's WL-level user definitions to a text image.
-    ///
-    /// The image captures own values, delayed own values, down values, up values,
-    /// sub values, and attributes for symbols that have definitions. It does not
-    /// capture attribute-only symbols, `$` variables, options, messages,
-    /// installer-provided builtin handlers, the gensym counter, PRNG state, or
-    /// contexts beyond what the generated source re-establishes. This is a text
-    /// image, not a binary `.mx` dump.
-    pub fn snapshot_to_bytes(&self) -> Result<Vec<u8>, HostFailure> {
-        self.session
-            .snapshot_definitions_source()
-            .map(String::into_bytes)
-            .map_err(snapshot_encode_failure)
-    }
-
-    /// Replaces this session's user state by restoring a text snapshot image.
-    ///
-    /// The snapshot format is the UTF-8 source emitted by [`Self::snapshot_to_bytes`].
-    /// Restore decodes the bytes, resets the session to its original
-    /// post-construction state, then evaluates the snapshot source. The image
-    /// captures WL-level definitions and attributes for defined symbols; it does
-    /// not capture attribute-only symbols, `$` variables, options, messages,
-    /// installer-provided builtin handlers, the gensym counter, PRNG state, or
-    /// contexts beyond what the source re-establishes.
-    ///
-    /// Restoring is evaluation: the bytes are rum source and run in this
-    /// session under its capability policy. Untrusted bytes are therefore
-    /// untrusted code; a sandboxed session refuses the governed part exactly as
-    /// `eval` would, while an unrestricted session runs it with full authority.
-    /// Restore only bytes you trust, or into a session whose policy is the one
-    /// you want to enforce.
-    ///
-    /// If snapshot evaluation terminates early, restore returns a [`HostFailure`]
-    /// with [`HostFailureCode::Other`] and a message naming the termination reason.
-    /// Restore is not transactional: a failure after reset leaves any snapshot
-    /// state installed before the failure in place, so the session may be
-    /// partially populated. The prior state is not recovered and partial state
-    /// is not cleared. Invalid UTF-8 is rejected before reset, leaving the
-    /// session unchanged.
-    ///
-    /// If the snapshot requests input, restore returns an `Other` failure
-    /// after abandoning that restore's suspension, running its cleanup and
-    /// nested file rollbacks from inner to outer. The prompt and request owner
-    /// are retired; the partial state remains usable without a second reset.
-    pub fn restore_from_bytes(&mut self, bytes: &[u8]) -> Result<(), HostFailure> {
-        let source = std::str::from_utf8(bytes).map_err(snapshot_decode_failure)?;
-        self.reset();
-        if source.trim().is_empty() {
-            return Ok(());
-        }
-
-        self.guard(
-            |session| match session.session.restore_snapshot_request(source) {
-                Ok(response) => match response.termination {
-                    Some(reason) => Err(synthesized_host_failure(
-                        HostFailureCode::Other,
-                        format!("snapshot restore terminated: {}", reason.tag()),
-                    )),
-                    None => Ok(()),
-                },
-                Err(failure) => Err(host_failure_from_runtime(failure)),
-            },
-            |message| Err(panic_failure(message)),
-        )
     }
 
     /// Returns the current session configuration.
     ///
     /// The returned value reflects runtime configuration plus the host-level
-    /// core-builtin installation flag.
+    /// core-builtin installation flag, providers and installer callbacks.
     pub fn configuration(&self) -> HostConfig {
         let config = self.session.configuration();
 
@@ -292,7 +241,7 @@ impl HostSession {
             entropy_source: self.config.entropy_source.clone(),
             tracing_enabled: config.tracing_enabled,
             asserts_enabled: config.asserts_enabled,
-            install_core_builtins: self.install_core_builtins,
+            install_core_builtins: self.config.install_core_builtins,
             builtin_installers: self.config.builtin_installers.clone(),
         }
     }
@@ -306,8 +255,8 @@ impl HostSession {
     ///
     /// The sink runs on the evaluating thread and must not panic. A sink panic
     /// is caught like any other panic at the host boundary and poisons the
-    /// session. The sink does not survive [`Self::reset`]; reinstall it after a
-    /// reset.
+    /// session. Reinstall the sink after [`Self::reset`] or a successful
+    /// [`Self::restore_from_bytes`].
     ///
     /// Sinks declare [`crate::BoundedDestruction`] for their owned state. Wrap a
     /// closure with [`crate::ClosurePrintSink::assert_bounded_destruction`] to
@@ -424,8 +373,9 @@ impl HostSession {
     /// not currently resumable through [`Self::resume_with_input`]: that call
     /// returns a [`HostFailureCode::Other`] failure, and the remaining script
     /// forms are not evaluated. Once a script suspends, other evaluation
-    /// entrypoints are rejected; use [`Self::reset`], [`Self::restore_from_bytes`]
-    /// (which resets first), or replace the whole session.
+    /// entrypoints are rejected. Discard the wait with [`Self::reset`],
+    /// a successful [`Self::restore_from_bytes`], or a new session.
+    /// A rejected image leaves the wait in place.
     /// Alternatively, cancel the batch's request handle and re-enter to report
     /// cancellation and abandon it before starting a fresh request.
     pub fn eval_script(&mut self, source: &str) -> HostEvalOutcome {
@@ -608,10 +558,11 @@ impl HostSession {
     ///
     /// This is the intended way to pre-supply input for batch and script
     /// evaluation. Queue responses in consumption order before calling
-    /// [`Self::eval_script`] or [`Self::eval_file`]. [`Self::reset`] clears all
-    /// queued responses. Queuing a response while a continuation is already
-    /// pending does not resume or supersede it, and does not permit a new
-    /// evaluation request; use [`Self::resume_with_input`] for that continuation.
+    /// [`Self::eval_script`] or [`Self::eval_file`]. [`Self::reset`] and a
+    /// successful [`Self::restore_from_bytes`] clear all queued responses.
+    /// Queuing a response while a continuation is pending does not resume
+    /// or supersede it, or permit a new evaluation request. Use
+    /// [`Self::resume_with_input`] for that continuation.
     pub fn queue_input_response(&mut self, input: impl Into<String>) {
         self.session.queue_input_response(input);
     }
@@ -811,17 +762,6 @@ fn poisoned_failure() -> HostFailure {
         HostFailureCode::Poisoned,
         "host session is poisoned after a previously caught panic",
     )
-}
-
-fn snapshot_decode_failure(error: std::str::Utf8Error) -> HostFailure {
-    synthesized_host_failure(
-        HostFailureCode::Other,
-        format!("snapshot bytes are not valid UTF-8: {error}"),
-    )
-}
-
-fn snapshot_encode_failure(message: String) -> HostFailure {
-    synthesized_host_failure(HostFailureCode::Other, message)
 }
 
 fn panic_eval_outcome(message: String) -> HostEvalOutcome {

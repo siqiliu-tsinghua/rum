@@ -182,6 +182,7 @@ mod sealed_visibility;
 mod session_config;
 mod session_memory;
 mod session_requests;
+mod snapshot_registrations;
 mod structure_data;
 mod structured_exceptions;
 mod suspension_abandonment;

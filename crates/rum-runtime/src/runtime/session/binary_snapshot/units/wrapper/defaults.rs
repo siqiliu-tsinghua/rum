@@ -11,12 +11,12 @@ use std::{cmp::Reverse, collections::BinaryHeap};
 pub(super) struct Defaults<'a>(Vec<Option<Pending<'a>>>);
 
 impl<'a> Defaults<'a> {
-    pub(super) fn add(
+    pub(super) fn add<const VERSION: u16>(
         &mut self,
         assignment: Assignment<'_, 'a>,
         index: &Index<'_>,
         bindings: &Bindings,
-        budget: &Budget,
+        budget: &Budget<VERSION>,
     ) -> Result<()> {
         if self.0.len() == MAX_ROWS {
             return Err("too many private defaults");
@@ -58,12 +58,12 @@ impl<'a> Defaults<'a> {
         )
     }
 
-    pub(super) fn append(
+    pub(super) fn append<const VERSION: u16>(
         mut self,
         rows: &mut Vec<Pending<'a>>,
         owners: &mut [bool],
         index: &Index<'_>,
-        budget: &Budget,
+        budget: &Budget<VERSION>,
     ) -> Result<()> {
         // Poll between insertions and extractions. Source ordinal breaks
         // ties, just as insertion after equal specificity does at runtime.
@@ -97,12 +97,12 @@ impl<'a> Defaults<'a> {
     }
 }
 
-fn rewrite<'a>(
+fn rewrite<'a, const VERSION: u16>(
     source: &[Node<'a>],
     tokens: &mut Vec<Node<'a>>,
     index: &Index<'_>,
     bindings: &Bindings,
-    budget: &Budget,
+    budget: &Budget<VERSION>,
 ) -> Result<()> {
     for (n, &token) in source.iter().enumerate() {
         budget.poll(Phase::Relink)?;

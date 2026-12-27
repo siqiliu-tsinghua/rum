@@ -1,7 +1,7 @@
 use rum_host::{
     ClosurePrintSink, HostCancelHandle, HostConfig, HostDefinitionSummary, HostEvalOutcome,
-    HostEvalSuccess, HostFailure, HostFailureCode, HostInputKind, HostMessage, HostResourceLimits,
-    HostSession, HostStructuredOutputKind, HostTerminationReason, HostTyped,
+    HostEvalSuccess, HostFailureCode, HostInputKind, HostMessage, HostResourceLimits, HostSession,
+    HostStructuredOutputKind, HostTerminationReason, HostTyped,
 };
 use std::sync::mpsc;
 use std::thread;
@@ -274,10 +274,43 @@ fn snapshot_restore_preserves_package_contexts_and_replaces_prior_state() {
 }
 
 #[test]
-fn terminated_snapshot_restore_fails_while_unlimited_restore_succeeds() {
-    // Contract: HostSession::restore_from_bytes and the embedding guide's
-    // Snapshot And Restore section. Zero allowed evaluator depth rejects Set
-    // at its first evaluation, without timing, memory sampling, or threads.
+fn zero_recursion_terminates_source_restore_but_allows_binary_import() {
+    use rum_runtime::{EvalTerminationReason, RuntimeMessage, Session};
+
+    // Retain the source contract and the exact text for the same definition.
+    let mut runtime = Session::with_config(Default::default());
+    rum_stdlib::install_core(&mut runtime);
+    runtime.eval_request("a = 1").unwrap();
+    let text = runtime.snapshot_definitions_source().unwrap();
+    assert_eq!(text, "Set[a, 1]\n");
+    let mut unlimited = Session::with_config(Default::default());
+    rum_stdlib::install_core(&mut unlimited);
+    let loaded = unlimited.restore_snapshot_request(&text).unwrap();
+    assert_eq!(loaded.termination, None);
+    assert_eq!(
+        unlimited.definition_summaries(),
+        runtime.definition_summaries()
+    );
+    assert_eq!(unlimited.eval_request("a").unwrap().value.to_string(), "1");
+    let mut limited = Session::with_config(Default::default());
+    rum_stdlib::install_core(&mut limited);
+    limited.set_recursion_limit(0);
+    let terminated = limited.restore_snapshot_request(&text).unwrap();
+    assert_eq!(
+        terminated.termination,
+        Some(EvalTerminationReason::RecursionLimit)
+    );
+    assert_eq!(
+        terminated.messages,
+        [RuntimeMessage {
+            symbol: "General".into(),
+            tag: "reclim".into(),
+            text: "evaluation exceeded recursion limit (0)".into(),
+        }]
+    );
+    assert!(terminated.prints.is_empty() && terminated.trace.is_empty());
+    assert!(limited.definition_summaries().is_empty());
+
     let mut source = HostSession::new();
     let success = assert_success_text(source.eval("a = 1"), "1");
     assert_eq!(success.termination, None);
@@ -300,12 +333,11 @@ fn terminated_snapshot_restore_fails_while_unlimited_restore_succeeds() {
 
     // Prove this is a synthesized termination in an Ok runtime response, not
     // an unrelated syntax or request failure that restore already rejected.
-    let terminated = successful_eval(restored.eval_script(std::str::from_utf8(&bytes).unwrap()));
+    let terminated = successful_eval(restored.eval_script(&text));
     assert_eq!(
         terminated.termination,
         Some(HostTerminationReason::RecursionLimit),
-        "snapshot: {}; outcome: {terminated:?}",
-        std::str::from_utf8(&bytes).unwrap()
+        "snapshot: {text}; outcome: {terminated:?}"
     );
     assert_eq!(
         terminated.messages,
@@ -317,21 +349,14 @@ fn terminated_snapshot_restore_fails_while_unlimited_restore_succeeds() {
     );
     assert!(terminated.prints.is_empty());
 
-    assert_eq!(
-        restored.restore_from_bytes(&bytes),
-        Err(HostFailure {
-            code: HostFailureCode::Other,
-            exit_status: None,
-            message: "snapshot restore terminated: RecursionLimit".to_string(),
-            syntax_rendered: None,
-            messages: Vec::new(),
-            prints: Vec::new(),
-            trace: Vec::new(),
-            outputs: Vec::new(),
-        })
-    );
-
     assert!(restored.definitions().is_empty());
+    restored.restore_from_bytes(&bytes).unwrap();
+    assert_eq!(restored.definitions(), source.definitions());
+    assert_eq!(restored.configuration().resource_limits.recursion_limit, 0);
+    let after = successful_eval(restored.eval("a"));
+    assert_eq!(after.termination, terminated.termination);
+    assert_eq!(after.messages, terminated.messages);
+    assert!(after.prints.is_empty());
 }
 
 #[test]
@@ -341,10 +366,10 @@ fn restore_from_invalid_bytes_returns_failure_without_panic_or_state_loss() {
 
     let failure = session
         .restore_from_bytes(&[0xff, 0xfe, 0xfd])
-        .expect_err("invalid UTF-8 snapshot should fail");
+        .expect_err("incomplete binary header should fail");
 
     assert_eq!(failure.code, HostFailureCode::Other);
-    assert!(failure.message.contains("not valid UTF-8"));
+    assert_eq!(failure.message, "snapshot restore failed: truncated image");
     assert_success_text(session.eval("keep"), "11");
 }
 

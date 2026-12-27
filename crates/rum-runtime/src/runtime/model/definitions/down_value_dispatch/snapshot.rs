@@ -3,15 +3,15 @@
 //! hash and tagged indexes lazy. Bound both dimensions of the rebuild.
 
 use super::*;
-use crate::runtime::session::binary_snapshot::Budget;
+use crate::runtime::session::binary_snapshot::{Budget, Pattern, pattern};
 
 type Result<T> = std::result::Result<T, &'static str>;
 
 impl SymbolDefinition {
-    pub(in crate::runtime) fn rebuild_snapshot_dispatch(
+    pub(in crate::runtime) fn rebuild_snapshot_dispatch<const VERSION: u16>(
         &mut self,
         symbol: &Symbol,
-        budget: &Budget,
+        budget: &Budget<VERSION>,
     ) -> Result<()> {
         budget.index_step()?;
         if self.down_values.is_empty() {
@@ -46,10 +46,10 @@ impl SymbolDefinition {
     }
 }
 
-fn signature(
+fn signature<const VERSION: u16>(
     symbol: &Symbol,
     lhs: &Expr,
-    budget: &Budget,
+    budget: &Budget<VERSION>,
 ) -> Result<Option<DownValueShallowSignature>> {
     let Expr::Call { head, args } = strip_hold_pattern(lhs) else {
         return Ok(None);
@@ -68,21 +68,25 @@ fn signature(
     Ok(Some(DownValueShallowSignature { args: result }))
 }
 
-fn shallow_arg(mut expr: &Expr, budget: &Budget) -> Result<Option<DownValueShallowArg>> {
+fn shallow_arg<const VERSION: u16>(
+    mut expr: &Expr,
+    budget: &Budget<VERSION>,
+) -> Result<Option<DownValueShallowArg>> {
     use DownValueShallowArg::*;
     loop {
         expr = strip_hold_pattern(expr);
-        if let Some(inner) = pattern_verbatim_inner(expr) {
+        let shape = pattern(expr);
+        if let Some(Pattern::Verbatim(inner)) = shape {
             return Ok(Some(Exact(budget.copy_expr(inner)?)));
         }
-        if let Some((_, inner)) = pattern_named_pattern(expr) {
+        if let Some(Pattern::Named(_, inner)) = shape {
             expr = inner;
             continue;
         }
         if budget.variable_arity(expr) {
             return Ok(None);
         }
-        if let Some(constraint) = pattern_blank_head(expr) {
+        if let Some(Pattern::Blank(constraint)) = shape {
             return Ok(match constraint {
                 None => Some(Any),
                 Some(head) => expr_as_symbol(head).copied().map(Head),

@@ -1,7 +1,7 @@
 //! Compile the unchanged public host facade into this integration-test crate.
 //! rum-stdlib cannot import its downstream rum-host without changing the Cargo
-//! graph. Source reuse lets the boundary invoke the real restore_from_bytes
-//! implementation, with no copied restore logic or manifest changes.
+//! graph. The source-restore witness uses the real host defaults and providers
+//! to configure its runtime session. Restore itself is a runtime request.
 #![allow(dead_code, unused_imports)]
 #[path = "../../../rum-host/src/config.rs"]
 pub mod config;
@@ -15,6 +15,8 @@ mod file_io;
 pub mod model;
 #[path = "../../../rum-host/src/session.rs"]
 mod session;
+#[path = "../../../rum-snapshot/src/lib.rs"]
+mod snapshot_bridge;
 pub use config::*;
 pub use entropy::StdEntropySource;
 pub use file_io::StdFileIo;

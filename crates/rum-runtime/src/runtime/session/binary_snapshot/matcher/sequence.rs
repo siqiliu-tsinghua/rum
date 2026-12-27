@@ -2,12 +2,37 @@
 //! it is a sequence. Nested checks are stored from inside to outside.
 
 use super::super::{Budget, Phase, Result, symbols};
+use super::{Pattern, pattern};
 use crate::runtime::{
     Atom, CompiledSequencePattern, Expr, MatcherArg, MatcherNode, MatcherPatternHead as Head,
-    SYSTEM_CONTEXT, SequenceGreediness, SequencePatternCheck, Symbol, expr_as_symbol,
-    matcher_pattern_head, parse_repeated_bounds, pattern_condition, pattern_test,
-    strip_hold_pattern,
+    SYSTEM_CONTEXT, SequenceGreediness, SequencePatternCheck, Symbol, expr_as_non_negative_usize,
+    expr_as_symbol, is_system_symbol_name, matcher_pattern_head, strip_hold_pattern,
 };
+
+// The explicit bound is an integer, a singleton, or a closed or
+// unbounded pair. A malformed spec is an ordinary call.
+#[inline]
+fn bounds(spec: &Expr) -> Option<(usize, Option<usize>)> {
+    let parts = match spec {
+        Expr::Call { head, args } if is_system_symbol_name(head, "List") => args.as_slice(),
+        _ => std::slice::from_ref(spec),
+    };
+    match parts {
+        [one] => {
+            let count = expr_as_non_negative_usize(one)?;
+            Some((count, Some(count)))
+        }
+        [min, max] => {
+            let min = expr_as_non_negative_usize(min)?;
+            if is_system_symbol_name(max, "Infinity") {
+                return Some((min, None));
+            }
+            let max = expr_as_non_negative_usize(max)?;
+            (min <= max).then_some((min, Some(max)))
+        }
+        _ => None,
+    }
+}
 
 enum Base<'a> {
     Blank(Option<&'a Expr>),
@@ -25,6 +50,7 @@ pub(super) struct Sequence<'a> {
 
 // The normal OptionsPattern predicate recursively unwraps these two
 // constructs, including malformed Optional wrappers with extra arguments.
+#[inline]
 fn options(mut expr: &Expr) -> bool {
     loop {
         let Expr::Call { head, args } = strip_hold_pattern(expr) else {
@@ -40,6 +66,7 @@ fn options(mut expr: &Expr) -> bool {
 
 // All wrapper chains are bounded by MAX_DEPTH. Calling the ordinary
 // decompose_sequence_pattern here would recursively allocate a matcher.
+#[inline]
 pub(super) fn shape(mut expr: &Expr) -> Option<Sequence<'_>> {
     let mut name = None;
     let mut greediness = None;
@@ -78,7 +105,7 @@ pub(super) fn shape(mut expr: &Expr) -> Option<Sequence<'_>> {
             }
             (Head::Repeated | Head::RepeatedNull, [inner] | [inner, _]) => {
                 let bounds = match args.get(1) {
-                    Some(spec) => parse_repeated_bounds(spec)?,
+                    Some(spec) => bounds(spec)?,
                     None => (usize::from(system == Head::Repeated), None),
                 };
                 break (Base::Repeated(inner), bounds);
@@ -97,20 +124,20 @@ pub(super) fn shape(mut expr: &Expr) -> Option<Sequence<'_>> {
 }
 
 impl<'a> Sequence<'a> {
-    pub(super) fn build(
+    pub(super) fn build<const VERSION: u16>(
         self,
         mut expr: &Expr,
-        budget: &Budget,
+        budget: &Budget<VERSION>,
         options: &mut Option<[Symbol; 2]>,
     ) -> Result<(CompiledSequencePattern, Option<&'a Expr>)> {
         let mut checks = budget.rebuilt_vec(self.checks)?;
         while checks.len() < self.checks {
             budget.poll(Phase::Matcher)?;
             expr = strip_hold_pattern(expr);
-            if let Some((inner, test)) = pattern_test(expr) {
+            if let Some(Pattern::Test(inner, test)) = pattern(expr) {
                 checks.push(SequencePatternCheck::PatternTest(budget.copy_expr(test)?));
                 expr = inner;
-            } else if let Some((inner, condition)) = pattern_condition(expr) {
+            } else if let Some(Pattern::Condition(inner, condition)) = pattern(expr) {
                 checks.push(SequencePatternCheck::Condition(
                     budget.copy_expr(condition)?,
                 ));
@@ -147,7 +174,10 @@ impl<'a> Sequence<'a> {
     }
 }
 
-fn option_rules(options: &mut Option<[Symbol; 2]>, budget: &Budget) -> Result<MatcherNode> {
+fn option_rules<const VERSION: u16>(
+    options: &mut Option<[Symbol; 2]>,
+    budget: &Budget<VERSION>,
+) -> Result<MatcherNode> {
     if options.is_none() {
         let heads = [
             (SYSTEM_CONTEXT, "Rule", 0),

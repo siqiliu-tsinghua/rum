@@ -5,7 +5,7 @@ use super::super::{Atom, BigInt, Expr, Rational};
 use super::{Budget, MEMORY, Phase, Result};
 use rum_core::IntValue;
 
-impl Budget {
+impl<const VERSION: u16> Budget<VERSION> {
     // A single unsupported argument discards the entire signature vector.
     // In that case neither it nor any of its argument copies are retained.
     pub(in crate::runtime) fn signatures<T>(
@@ -58,6 +58,7 @@ impl Budget {
 
 // Round each magnitude separately. The normal accounting proxy uses
 // signed byte counts, which may be smaller than the allocated limbs.
+#[inline]
 fn limbs(value: &BigInt) -> Result<usize> {
     usize::try_from(value.bits().div_ceil(64))
         .ok()

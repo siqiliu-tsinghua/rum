@@ -16,6 +16,7 @@ from catalog import catalog
 from challenges import compile_controls
 from closure import certify
 from ir import Graph, require
+from snapshot import check_isolation, snapshot_witness
 from mir import check_mir
 from shape import boundary_nodes
 from falsify import controls
@@ -95,7 +96,9 @@ def proof():
     for hashed in (True, False):
         print('feature', 'hash' if hashed else 'no-hash', sep='\t')
         units = build(hashed)
-        graph = Graph(units.values())
+        witness = snapshot_witness(units['rum_runtime'], ORACLE, FLAGS)
+        graph = Graph([*units.values(), witness])
+        check_isolation(graph.units[units['rum_runtime']], graph.units[witness])
         handlers = catalog(graph, units, e1, hashed)
         certify(graph, handlers)
         check_mir(units, handlers)

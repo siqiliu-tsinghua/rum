@@ -142,6 +142,7 @@ fn definition_store_and_targeted_removal_are_sealed_behind_prepared_tokens() {
         fs::read_to_string(workspace.join("crates/rum-runtime/src/runtime/session/session_api.rs"))
             .expect("sealing gate should read the trusted catalog token module");
     assert!(!session_api_source.contains("pub fn new(name: &str, lhs: Expr)"));
+    let replay = "crates/rum-runtime/src/runtime/vm/routes/registrations/system_values.rs";
     assert_eq!(
         call_inventory(&workspace, &files, "install_system_down_value("),
         vec![
@@ -149,10 +150,23 @@ fn definition_store_and_targeted_removal_are_sealed_behind_prepared_tokens() {
                 "crates/rum-runtime/src/runtime/session/session_api.rs".to_string(),
                 1,
             ),
+            (replay.to_string(), 1),
             ("crates/rum-stdlib/src/lib.rs".to_string(), 2),
         ],
-        "the typed trusted installer must remain confined to its API declaration and static catalog seeding"
+        "only catalog seeding and one typed target replay may call the trusted installer"
     );
+    for constructor in [
+        "TrustedSystemDownValueLhs::default_for_plus(",
+        "TrustedSystemDownValueLhs::default_for_times(",
+    ] {
+        assert_eq!(
+            call_inventory(&workspace, &files, constructor),
+            vec![
+                (replay.to_owned(), 1),
+                ("crates/rum-stdlib/src/lib.rs".to_owned(), 1)
+            ],
+        );
+    }
 }
 
 #[test]

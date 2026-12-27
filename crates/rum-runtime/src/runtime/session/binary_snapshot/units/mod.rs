@@ -41,11 +41,12 @@ struct Unit<'a> {
     wrapper: Vec<Node<'a>>,
 }
 
+#[inline]
 fn sealed(id: u64) -> bool {
     FreshClass::from_fresh_id(id) == Some(FreshClass::Sealed)
 }
 
-fn require_no_seals(index: &Index<'_>, budget: &Budget) -> Result<()> {
+fn require_no_seals<const VERSION: u16>(index: &Index<'_>, budget: &Budget<VERSION>) -> Result<()> {
     for &(_, _, id) in &index.keys {
         budget.poll(Phase::Units)?;
         if sealed(id) {
@@ -56,12 +57,12 @@ fn require_no_seals(index: &Index<'_>, budget: &Budget) -> Result<()> {
 }
 
 impl<'a> Units<'a> {
-    pub(super) fn read(
-        section: Section<'a>,
+    pub(super) fn read<const VERSION: u16>(
+        section: Section<'a, VERSION>,
         decoder: &mut Decoder,
         index: &Index<'a>,
         used: &mut [bool],
-        budget: &Budget,
+        budget: &Budget<VERSION>,
     ) -> Result<Self> {
         if section.count == 0 || section.data.rest().is_empty() {
             section.require_empty()?;
@@ -136,14 +137,14 @@ impl<'a> Units<'a> {
         })
     }
 
-    pub(super) fn check(
+    pub(super) fn check<const VERSION: u16>(
         &mut self,
         index: &Index<'a>,
         rows: &mut Vec<Pending<'a>>,
         owners: &mut [bool],
         namespace: &Namespace<'_>,
         attached: &Attached<'_>,
-        budget: &Budget,
+        budget: &Budget<VERSION>,
     ) -> Result<()> {
         budget.scratch(|| self.links(index, rows, owners, namespace, attached, budget))?;
         if self.records.is_empty() {
@@ -155,14 +156,14 @@ impl<'a> Units<'a> {
     // An unowned row can hold leaks from any units. A unit's own rows
     // may refer only to its own seal. The symbol index, never a spelling,
     // determines the process handle used throughout the frozen values.
-    fn links(
+    fn links<const VERSION: u16>(
         &self,
         index: &Index<'_>,
         rows: &[Pending<'_>],
         owners: &[bool],
         namespace: &Namespace<'_>,
         attached: &Attached<'_>,
-        budget: &Budget,
+        budget: &Budget<VERSION>,
     ) -> Result<()> {
         if self.records.is_empty() {
             for (owner, _) in attached.links() {

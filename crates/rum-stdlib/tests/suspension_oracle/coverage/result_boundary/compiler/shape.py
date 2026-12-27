@@ -67,7 +67,7 @@ def boundary_nodes(graph, pins):
         _, path, _ = row.split('\t')
         prefix, file = path.split('/', 1)
         if prefix != 'D':  # proc macro input is checked separately
-            files.add({'S': STDLIB, 'R': RUNTIME}[prefix] + file)
+            files.add({'S': STDLIB, 'R': RUNTIME, 'B': 'crates/rum-snapshot/src/'}[prefix] + file)
     selected = {n for n in graph.nodes if n.file in files}
     callers = defaultdict(list)
     for caller in graph.nodes:

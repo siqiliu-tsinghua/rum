@@ -1,5 +1,6 @@
 //! Serialize the registration, never the live contents of private slots.
 
+use super::super::symbols::has_sealed_marker;
 use super::super::{
     budget::{ALLOCATION, Deadline},
     symbols::{Key, key},
@@ -7,13 +8,12 @@ use super::super::{
     wire::{MAX_ROWS, Writer},
 };
 use super::{Captured, Index, Result, Session, SourceUnit, Symbol};
-use crate::runtime::scoping::packages::symbol_is_sealed_private;
 use std::collections::{BTreeSet, HashSet};
 
-pub(in crate::runtime::session::binary_snapshot) fn capture<'a>(
+pub(in crate::runtime::session::binary_snapshot) fn capture<'a, const VERSION: u16>(
     session: &'a Session,
     nodes: &mut Nodes,
-    deadline: &Deadline,
+    deadline: &Deadline<VERSION>,
     keys: &mut BTreeSet<Key<'a>>,
 ) -> Result<Captured<'a>> {
     let count = session.sealed_units.len();
@@ -55,7 +55,7 @@ pub(in crate::runtime::session::binary_snapshot) fn capture<'a>(
         for (name, s) in &unit.private_index {
             let id = s.identity().ok_or("missing sealed identity")?;
             if name != s.name()
-                || !symbol_is_sealed_private(s)
+                || !has_sealed_marker(s)
                 || !slots.insert(*s)
                 || last.is_some_and(|prev| prev != id)
             {
@@ -87,11 +87,12 @@ pub(in crate::runtime::session::binary_snapshot) fn capture<'a>(
 
 impl Captured<'_> {
     // Even an omitted private mutation must belong to a current slot.
+    #[inline]
     pub(in crate::runtime::session::binary_snapshot) fn private_owner(
         &self,
         symbol: &Symbol,
     ) -> Result<bool> {
-        let private = symbol_is_sealed_private(symbol);
+        let private = has_sealed_marker(symbol);
         if private && !self.private.contains(symbol) {
             return Err("orphaned sealed owner");
         }
@@ -99,10 +100,10 @@ impl Captured<'_> {
     }
 }
 
-pub(in crate::runtime::session::binary_snapshot) fn write(
+pub(in crate::runtime::session::binary_snapshot) fn write<const VERSION: u16>(
     units: &[&SourceUnit],
     index: &Index<'_>,
-    out: &mut Writer,
+    out: &mut Writer<'_, VERSION>,
 ) -> Result<()> {
     out.section(units.len(), |out| {
         for unit in units {

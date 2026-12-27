@@ -26,10 +26,12 @@ mod capture;
 mod install;
 pub(super) use capture::capture;
 
+#[inline]
 fn mask(attributes: AttributeSet) -> u16 {
     attributes.iter().fold(0, |bits, attr| bits | attr.bit())
 }
 
+#[inline]
 fn attributes(bits: u16) -> Result<AttributeSet> {
     let mut set = AttributeSet::empty();
     for attr in ALL_ATTRIBUTES {
@@ -62,10 +64,12 @@ struct Record<'a> {
 pub(super) struct Attached<'a>(Vec<Record<'a>>);
 
 impl<'a> Attached<'a> {
+    #[inline]
     pub(super) fn contains(&self, i: usize) -> bool {
         self.0.binary_search_by_key(&i, |r| r.owner).is_ok()
     }
 
+    #[inline]
     pub(super) fn links(
         &self,
     ) -> impl Iterator<Item = (usize, impl Iterator<Item = Node<'a>> + '_)> {
@@ -75,13 +79,13 @@ impl<'a> Attached<'a> {
         })
     }
 
-    pub(super) fn read(
-        Section { count, mut data }: Section<'a>,
+    pub(super) fn read<const VERSION: u16>(
+        Section { count, mut data }: Section<'a, VERSION>,
         decoder: &mut Decoder,
         index: &Index<'a>,
         used: &mut [bool],
         protected: &[bool],
-        budget: &Budget,
+        budget: &Budget<VERSION>,
     ) -> Result<Self> {
         // Fixed fields alone take 15 bytes. Don't reserve for a bogus count.
         if count > data.rest().len() / 15 {

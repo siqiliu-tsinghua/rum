@@ -34,11 +34,13 @@ struct Bindings {
 }
 
 impl Bindings {
+    #[inline]
     fn get(&self, source: usize) -> Option<Binding> {
         let b = self.entries[source];
         (b.stamp == self.stamp).then_some(b)
     }
 
+    #[inline]
     fn writable(&mut self, source: usize) -> Result<&mut Binding> {
         let binding = &mut self.entries[source];
         if binding.stamp != self.stamp {
@@ -51,12 +53,12 @@ impl Bindings {
     }
 }
 
-pub(super) fn derive<'a>(
+pub(super) fn derive<'a, const VERSION: u16>(
     units: &mut Units<'a>,
     index: &Index<'a>,
     rows: &mut Vec<Pending<'a>>,
     owners: &mut [bool],
-    budget: &Budget,
+    budget: &Budget<VERSION>,
 ) -> Result<()> {
     let mut entries = budget.vec(index.keys.len())?;
     entries.resize(index.keys.len(), Binding::default());
@@ -110,10 +112,10 @@ pub(super) fn derive<'a>(
 
 // A declaration witnesses the original current context. No context lookup,
 // parsing or symbol construction is needed to check the binding set.
-fn declarations<'tree, 'a>(
+fn declarations<'tree, 'a, const VERSION: u16>(
     unit: &'tree Unit<'a>,
     index: &Index<'a>,
-    budget: &Budget,
+    budget: &Budget<VERSION>,
 ) -> Result<(&'a str, &'tree [Node<'a>])> {
     for &token in &unit.wrapper {
         budget.poll(Phase::Wrapper)?;
@@ -172,12 +174,12 @@ fn declarations<'tree, 'a>(
     Ok((context.ok_or("sealed packages are not supported")?, args))
 }
 
-fn forms<'a>(
+fn forms<'a, const VERSION: u16>(
     arg: Tree<'_, 'a>,
     index: &Index<'a>,
     bindings: &mut Bindings,
     defaults: &mut Defaults<'a>,
-    budget: &Budget,
+    budget: &Budget<VERSION>,
 ) -> Result<()> {
     let mut forms = arg.0;
     while !forms.is_empty() {

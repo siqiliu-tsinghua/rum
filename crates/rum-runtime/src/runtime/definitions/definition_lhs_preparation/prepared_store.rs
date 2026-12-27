@@ -346,6 +346,7 @@ impl Session {
     // The binary reader checks the frozen owner, dispatch group, order and
     // guards before issuing this single-use token. Rebuild dispatch metadata
     // once per table after the batch. Never prepare the lhs or split the rhs.
+    #[inline]
     pub(in crate::runtime) fn store_frozen_definition(
         &mut self,
         token: session::binary_snapshot::FrozenDefinition,
@@ -355,7 +356,14 @@ impl Session {
         let definition = self.definitions.entry(symbol).or_default();
         let matcher_attribute_revision = self.attribute_revision;
         match value {
-            FrozenValue::Own => definition.store_own_value(rhs, guards, delayed),
+            FrozenValue::Own => {
+                (definition.own_value, definition.delayed_own_value) = if delayed {
+                    (None, Some(rhs))
+                } else {
+                    (Some(rhs), None)
+                };
+                definition.own_value_guards = (!guards.is_empty()).then_some(guards);
+            }
             FrozenValue::Down(rule, lhs_is_ground) => definition.down_values.push(DownValue {
                 lhs: rule.lhs,
                 rhs,

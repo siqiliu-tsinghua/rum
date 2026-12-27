@@ -1,10 +1,11 @@
 //! Private v1 definitions image. The caller owns a fresh staging session.
-//! Source snapshots and the host lifecycle do not enter this module.
+//! Only the two cold Session methods cross the crate boundary.
 
 use crate::runtime::{Atom, BigInt, Expr, Rational, SYSTEM_CONTEXT, Session, Symbol};
 pub(in crate::runtime) use budget::Budget;
 use budget::{Deadline, Phase};
 pub(in crate::runtime) use install::{FrozenDefinition, FrozenValue};
+pub(in crate::runtime) use matcher::{Pattern, pattern};
 use namespace::Namespace;
 use std::collections::BTreeSet;
 use symbols::{Index, key};
@@ -27,34 +28,55 @@ mod wire;
 
 type Result<T> = std::result::Result<T, &'static str>;
 
-// Host integration is deliberately deferred. Compile both paths in normal
-// builds to exercise the production representation.
-#[cfg_attr(not(test), allow(dead_code))]
-pub(in crate::runtime) fn encode(session: &Session) -> Result<Vec<u8>> {
-    encode_until(session, Deadline::start()?)
+// Only these concrete entry points select the wire version. Keep the
+// private codec generic through its leaves so its callers instantiate it
+// downstream, outside the runtime's codegen units.
+impl Session {
+    #[doc(hidden)]
+    #[cold]
+    #[inline]
+    pub fn encode_binary_snapshot(&self) -> Result<Vec<u8>> {
+        encode::<1>(self)
+    }
+
+    /// Consume a fresh, configured stage. Only a complete import returns it.
+    #[doc(hidden)]
+    #[cold]
+    #[inline]
+    pub fn import_binary_snapshot(self, bytes: &[u8]) -> Result<Self> {
+        import::<1>(bytes, self)
+    }
 }
 
-fn encode_until(session: &Session, deadline: Deadline) -> Result<Vec<u8>> {
+fn encode<const VERSION: u16>(session: &Session) -> Result<Vec<u8>> {
+    encode_until(session, Deadline::<VERSION>::start()?)
+}
+
+fn encode_until<const VERSION: u16>(
+    session: &Session,
+    deadline: Deadline<VERSION>,
+) -> Result<Vec<u8>> {
     let _entry = crate::runtime::native_stack_guard::NativeStackEntry::enter();
-    let bytes = write(session, &deadline)?;
+    let budget = Budget::checking(deadline);
+    let bytes = budget.scratch(|| write(session, &budget))?;
     // Release writer scratch, then check the entire borrowed image exactly
     // as on import. A saved Protected bit is data, not target protection.
-    let budget = Budget::checking(deadline);
     read(&bytes, None, &budget)?;
     budget.poll(Phase::Finish)?;
     Ok(bytes)
 }
 
-fn write(session: &Session, deadline: &Deadline) -> Result<Vec<u8>> {
+fn write<const VERSION: u16>(session: &Session, budget: &Budget<VERSION>) -> Result<Vec<u8>> {
+    let deadline = &budget.deadline;
     deadline.poll(Phase::Capture)?;
     let mut keys = BTreeSet::new();
     let mut nodes = values::Nodes::default();
     let units = units::capture(session, &mut nodes, deadline, &mut keys)?;
     let rows = capture::rows(session, &units)?;
-    let mut order = capture::Dispatch::default();
+    let mut order = validate::Order::default();
     for row in &rows {
         row.collect(&mut nodes, &mut keys, deadline)?;
-        order.validate(row)?;
+        order.validate(row, budget)?;
     }
     let attached = attachments::capture(session, &units, &mut nodes, &mut keys, deadline)?;
     namespace::collect(session, &mut keys);
@@ -68,7 +90,7 @@ fn write(session: &Session, deadline: &Deadline) -> Result<Vec<u8>> {
         owners[index.index(key(row.owner))?] = true;
     }
     attached.mark(&index, &mut owners)?;
-    let namespace = Namespace::capture(session, &index, &owners)?;
+    let namespace = Namespace::capture::<VERSION>(session, &index, &owners)?;
     let mut out = wire::Writer::new(deadline)?;
     index.write(&mut out)?;
     namespace.write(&mut out)?;
@@ -78,12 +100,15 @@ fn write(session: &Session, deadline: &Deadline) -> Result<Vec<u8>> {
     out.finish()
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
-pub(in crate::runtime) fn import(bytes: &[u8], stage: Session) -> Result<Session> {
-    import_until(bytes, stage, Deadline::start()?)
+fn import<const VERSION: u16>(bytes: &[u8], stage: Session) -> Result<Session> {
+    import_until(bytes, stage, Deadline::<VERSION>::start()?)
 }
 
-fn import_until(bytes: &[u8], mut stage: Session, deadline: Deadline) -> Result<Session> {
+fn import_until<const VERSION: u16>(
+    bytes: &[u8],
+    mut stage: Session,
+    deadline: Deadline<VERSION>,
+) -> Result<Session> {
     let _entry = crate::runtime::native_stack_guard::NativeStackEntry::enter();
     deadline.poll(Phase::Baseline)?;
     capture::require_fresh(&stage, &deadline)?;
@@ -113,7 +138,11 @@ struct Image<'a> {
     attached: attachments::Attached<'a>,
 }
 
-fn read<'a>(bytes: &'a [u8], stage: Option<&Session>, budget: &Budget) -> Result<Image<'a>> {
+fn read<'a, const VERSION: u16>(
+    bytes: &'a [u8],
+    stage: Option<&Session>,
+    budget: &Budget<VERSION>,
+) -> Result<Image<'a>> {
     let [symbols, namespace, units, definitions, metadata] = wire::sections(bytes)?;
     let index = Index::read(symbols, budget)?;
     let namespace = Namespace::read(namespace, budget)?;
@@ -173,7 +202,11 @@ fn read<'a>(bytes: &'a [u8], stage: Option<&Session>, budget: &Budget) -> Result
     })
 }
 
-fn restore(bytes: &[u8], stage: &mut Session, budget: &Budget) -> Result<()> {
+fn restore<const VERSION: u16>(
+    bytes: &[u8],
+    stage: &mut Session,
+    budget: &Budget<VERSION>,
+) -> Result<()> {
     let Image {
         index,
         namespace,
@@ -188,7 +221,8 @@ fn restore(bytes: &[u8], stage: &mut Session, budget: &Budget) -> Result<()> {
     let symbols = index.intern(budget)?;
     // Invalidate caches before creating any new definition slots. The
     // cold rebuild never consults or populates the evaluation caches.
-    stage.bump_attribute_revision();
+    stage.invalidate_attribute_sets();
+    stage.invalidate_stage_epoch();
     namespace.install(stage, &symbols, budget)?;
     units.install(stage, &symbols, budget)?;
     attached.install(stage, &symbols, budget)?;

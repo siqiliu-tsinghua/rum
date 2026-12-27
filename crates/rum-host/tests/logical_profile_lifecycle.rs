@@ -266,7 +266,19 @@ fn logical_native_lifecycle() {
     println!("LP02_NATIVE profile-reset active-call closed-once");
 
     Session::logical_profile_test_reset(&lease);
-    assert!(a.restore_from_bytes(b"LpSpan[InputString[]]").is_err());
+    let mut source = Session::with_config(Default::default());
+    rum_stdlib::install_core(&mut source);
+    install(&mut source);
+    let failure = source
+        .restore_snapshot_request("LpSpan[InputString[]]")
+        .unwrap_err();
+    assert_eq!(
+        failure.error,
+        rum_runtime::SessionRequestError::Other {
+            message: "snapshot restore unexpectedly requested input".into(),
+        }
+    );
+    assert!(source.pending_input_request().is_none());
     closed([1, 0, 0, 0, 0, 0, 0, 0, 1, 0]);
     // Retention keeps production phase records open until the resumed path
     // completes them, so a failed restore retires that whole open tree; this

@@ -4,7 +4,6 @@
 use super::budget::{Budget, MEMORY, Phase};
 use super::values::{Node, materialize_number};
 use super::{Atom, Expr, Result, Symbol};
-use crate::runtime::debug_tools::resources::retained_atom_extra_bytes;
 
 struct Frame {
     head: Option<Expr>,
@@ -19,26 +18,33 @@ pub(super) struct Builder {
 }
 
 impl Builder {
+    #[inline]
     pub(super) fn take_charge(&mut self) -> usize {
         std::mem::take(&mut self.held)
     }
 
-    pub(super) fn value<'a>(
+    pub(super) fn value<'a, const VERSION: u16>(
         &mut self,
         tokens: &mut impl Iterator<Item = Node<'a>>,
         symbols: &[Symbol],
-        budget: &Budget,
+        budget: &Budget<VERSION>,
     ) -> Result<Expr> {
         for token in tokens {
             budget.poll(Phase::Materialize)?;
             // Match the session occurrence proxy in the already polled
             // walk. Each occurrence pays for its inline Expr, even a head.
             self.held = self.held.checked_add(size_of::<Expr>()).ok_or(MEMORY)?;
-            let mut value = match token {
+            let (mut value, extra) = match token {
                 Node::Symbol(i) => {
-                    Expr::Atom(Atom::Symbol(*symbols.get(i).ok_or("invalid symbol link")?))
+                    let symbol = *symbols.get(i).ok_or("invalid symbol link")?;
+                    let bytes = symbol.context().len() + symbol.name().len();
+                    (Expr::Atom(Atom::Symbol(symbol)), bytes)
                 }
-                Node::String(text) => Expr::string(budget.text(text)?),
+                Node::String(text) => {
+                    let owned = budget.text(text)?;
+                    let bytes = owned.capacity();
+                    (Expr::string(owned), bytes)
+                }
                 Node::Number(bytes) => materialize_number(bytes, budget)?,
                 Node::Call { arity, .. } => {
                     // SharedExpr and SharedArgs each include two Arc counters.
@@ -54,12 +60,7 @@ impl Builder {
                     continue;
                 }
             };
-            if let Expr::Atom(atom) = &value {
-                self.held = self
-                    .held
-                    .checked_add(retained_atom_extra_bytes(atom))
-                    .ok_or(MEMORY)?;
-            }
+            self.held = self.held.checked_add(extra).ok_or(MEMORY)?;
             loop {
                 let Some(frame) = self.stack.last_mut() else {
                     return Ok(value);

@@ -8,12 +8,17 @@ use std::collections::{BTreeMap, BTreeSet};
 mod admission;
 #[cfg(test)]
 mod controls;
+mod snapshot;
 mod transfer;
 
 type Group = (&'static str, &'static str, &'static str);
 
 fn groups() -> impl Iterator<Item = Group> {
-    admission::GROUPS.iter().chain(transfer::GROUPS).copied()
+    admission::GROUPS
+        .iter()
+        .chain(transfer::GROUPS)
+        .chain(snapshot::GROUPS)
+        .copied()
 }
 
 fn signature(unit: &Unit, names: &str) -> Result<String, String> {

@@ -92,7 +92,17 @@ Downstream builtin families install through
 `HostSession::builder().with_builtin_installer(...)`. Installers receive the
 runtime kernel session, run in builder order after the optional core builtin
 install, are retained by cloned `HostConfig` values, and are re-applied by
-`reset()`. Capability policy still gates these builtins at dispatch, so a
+`reset()`. Build and reset capture the resulting registrations and fallbacks
+for binary restore. They include immediate, unguarded system constants and
+the trusted `Default[Plus]` and `Default[Times]` values. For example, a target
+that installs `rum_stdlib::install_core` through a callback with automatic core
+disabled keeps `UppercaseLetters` and both defaults across restore. These
+values come from the target and stay outside the image. Restore skips the
+callbacks and their other effects such as guest evaluation, variable
+assignments or queuing input.
+A handler absent from the target cannot arrive in an image.
+
+Capability policy still gates these builtins at dispatch, so a
 sandboxed session can run a downstream `Pure` builtin while denying a
 downstream `FileRead` or `FileWrite` builtin.
 
@@ -334,9 +344,10 @@ Recoverable resource-limit outcomes often appear as successful values containing
 
 ### Failure Classification
 
-Use `failure.code.requires_reset()` to decide whether a session must be reset
-after a failure. It returns true for caught panics and poisoned-session failures;
-other failure codes leave the session usable. For `HostFailureCode::Exit`, read
+Use `failure.code.requires_reset()` to identify caught panics and
+poisoned-session failures. Recover with `reset()` or a successful binary
+restore. An ordinary restore failure leaves any existing poison in place.
+For `HostFailureCode::Exit`, read
 `failure.exit_status` to obtain the requested process status.
 
 For successful evaluations, compare `success.termination` with
@@ -452,10 +463,9 @@ script-shaped request is not resumable through `resume_with_input`: that call
 returns `Failure` with `HostFailureCode::Other`, and forms after the suspended
 form are not evaluated. New evaluation requests are also rejected while that
 script suspension remains installed. Because the script has no resumable host
-checkpoint, the ordinary escape routes are `reset()`, `restore_from_bytes()`
-(which resets after decoding; see [Snapshot And Restore](#snapshot-and-restore)
-for termination failures and partial state), or replacing the whole
-`HostSession`. Request-scoped cancellation is a second escape: cancel the
+checkpoint, use `reset()`, a [successful binary restore](#snapshot-and-restore),
+or a new `HostSession` to discard the wait. A failed import preserves the
+wait. For request-scoped cancellation, cancel the
 handle accepted for the script, then re-enter through `resume_with_input` or a
 guest-code evaluation entrypoint.
 That re-entry reports cancellation for the old script without converting its
@@ -507,9 +517,9 @@ explicit state as request data rather than relying on implicit session state to
 carry over. When explicit carry-over is wanted, use snapshot and restore
 instead.
 
-A text snapshot captures user definitions, but not the gensym counter or PRNG
-state. Reset-between-requests therefore provides the stronger determinism
-guarantee.
+Binary snapshots carry user definitions, name reservations and the generated
+name counter. Both reset and successful import start a fresh PRNG stream.
+A reset also reruns any configured installers, which can advance that stream.
 
 The lifecycle is crash-only: a host process may be terminated at any instant.
 The kernel keeps no temporary files, as enforced by the `std::fs` hygiene test,
@@ -518,29 +528,98 @@ and a relaunched host starts clean.
 
 ## Snapshot And Restore
 
-`snapshot_to_bytes()` serializes user definitions and attributes for defined
-symbols to a UTF-8 source image.
+Use `HostSession::snapshot_to_bytes()` to export a binary v1 definitions
+image in memory. Pass the bytes to `HostSession::restore_from_bytes(bytes)`
+on the same or another host. Neither operation needs filesystem access.
+Restore rejects all source, including an empty byte slice. Use a snapshot
+of a fresh session to import an empty image.
 
-`restore_from_bytes(bytes)` decodes the image, resets the session, and evaluates
-the source. If evaluation terminates early, restore returns a `HostFailure`
-with `HostFailureCode::Other` and a message naming the termination reason.
-Restore is not transactional: a failure after reset leaves any snapshot state
-installed before the failure in place, so the session may be partially
-populated. The prior state is not recovered and partial state is not cleared.
-Invalid UTF-8 is rejected before reset, leaving the session unchanged.
+### What travels
 
-If snapshot evaluation requests input, `restore_from_bytes` returns an `Other`
-failure after abandoning that restore's suspension exactly once. Cleanup and
-nested file rollbacks run from inner to outer; the prompt, continuation and
-request identity are retired. Definitions installed before the failed load
-remain, and the session accepts a fresh evaluation without a second reset.
+- The image contains visible own, up, down and sub values, including delayed
+  rules, frozen left sides, guards, dispatch order and lazy expressions. A
+  defined `$mine` travels with its value. Defined owners carry attributes,
+  ordered options, syntax information and immediate or delayed message
+  templates. Standalone attributes and metadata are omitted.
+- Named generations, reachable removals, empty reservations and the generated
+  name high-water mark survive. Same-spelling generations stay distinct.
+  Repeated references share one identity within a load. Fresh identities
+  are allocated anew on each import.
+- Supported [sealed packages](scoping-and-contexts.md#sealed-packages) keep
+  current public and package-scope definitions. Private state starts at its
+  registration defaults. Dynamic initializers, ambiguous units and orphaned
+  references fail with a descriptive error.
+- The target supplies `$Context`, `$Path` and its initial `$ContextPath`.
+  Sorted nonprivate package prefixes covering saved owners are prepended
+  to the path and merged into `$Packages`. Unrelated source contexts, PRNG
+  position, installed handlers, emitted messages, queues, caches and
+  continuations stay out of the image.
 
-This is an in-memory text image, not a binary snapshot.
+A blocked file can expose definitions installed so far. Export captures
+those visible definitions without resuming, rolling back or finishing the
+file. A restored session has no corresponding file request.
 
-It does not capture attribute-only symbols, `$` variables, options, messages,
-the gensym counter, or unrelated context state.
+### Import and failure
 
-Use this when the host wants persistence without filesystem capability.
+Restore builds a fresh session with the target's configured limits, providers,
+capability policy, optional core and registrations captured at build or reset.
+It validates the image, merges user `Default` rules with installed defaults and
+rebuilds runtime indices. It never parses source, evaluates rules, runs
+installers, calls guest handlers or requests input. Treat stored rules as
+untrusted code when used later. They run with the **target's** authority.
+
+Only a complete import replaces the live session. Success discards suspended
+work without guest cleanup, invalidates old cancellation handles and clears
+poison, queued input and the print sink. Obtain a new handle and reinstall
+the sink as needed. Ordinary export and import failures return
+`HostFailureCode::Other` with a reason and empty messages, prints, trace and
+outputs. Definitions, pending work, deadline, handles, poison and sink stay
+intact. Process-wide interned text and allocated identity ranges can survive
+a late failure. A caught panic at the restore boundary poisons the session.
+
+### Format and limits
+
+A v1 image starts with byte `0xff` and ASCII `RUMSNAP`, followed by a
+little-endian 16-bit version of 1, 16-bit flags of 0 and a 32-bit total byte
+length. Five length- and count-prefixed sections hold symbols, namespace,
+sealed units, definitions and metadata. Unknown versions, flags or tags,
+truncation, trailing bytes, noncanonical rows, invalid links and attempts
+to overwrite protected target state are errors.
+
+| Bound | v1 maximum |
+| --- | --- |
+| Encoded image | 16 MiB |
+| Section rows in total | 65,536 |
+| Expanded expression nodes | 1,000,000 |
+| Expression depth | 128 |
+| UTF-8 text per field | 64 KiB |
+| Integer magnitude | 4 KiB |
+| Modeled staging memory | 128 MiB |
+| Cooperative monotonic deadline per codec operation | 2 seconds |
+
+Import also honors tighter target limits. `eval_memory_limit` includes the
+staging baseline, even at zero. Integer work is counted in 64-bit words.
+The native stack check reserves 4 KiB per level for safe teardown. A
+positive `recursion_limit` further bounds depth. Zero disables evaluation
+and still allows import. The codec polls its deadline during validation,
+lock waits and reconstruction. Use process memory and time limits for hard
+isolation. The staging budget does not bound the whole process or the live
+session retained until the swap.
+
+### Source dumps and upgrades
+
+The lower-level `rum_runtime::Session` methods `snapshot_definitions_source`,
+`restore_snapshot_request` and `eval_snapshot_restore_request` still work
+with executable source. Both restore calls evaluate in the caller's session
+and can leave partial definitions. On unqueued input the batch entry
+`eval_snapshot_restore_request` can leave a blocked request. The terminal
+entry `restore_snapshot_request` abandons its own wait, runs cleanup and
+nested file rollbacks from inner to outer, and returns an input failure.
+Neither entry is a fallback for the host API. `DumpSave` and `Get` still
+write and evaluate source.
+
+To migrate, rebuild from trusted originals and save a new image. Keep the
+old binary and a matching backup for rollback.
 
 ## Sandbox Configuration
 

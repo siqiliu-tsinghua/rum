@@ -114,6 +114,21 @@ impl Session {
         self.rearm_gensym_gc_watermark();
     }
 
+    #[inline]
+    pub(in crate::runtime) fn install_gc_candidate_gensyms(
+        &mut self,
+        candidates: std::collections::HashSet<Symbol>,
+    ) {
+        // The stage was required to have no candidates. Its existing
+        // watermark is the process threshold for an empty generation.
+        debug_assert!(self.gc_candidate_gensyms.is_empty());
+        self.gensym_gc_watermark = self.gensym_gc_watermark.saturating_add(candidates.len());
+        self.gc_candidate_gensyms = candidates;
+        self.refresh_memory_owner(
+            crate::runtime::debug_tools::resources::MemoryOwner::GcCandidateGensyms,
+        );
+    }
+
     fn rearm_gensym_gc_watermark(&mut self) {
         self.refresh_memory_owner(
             crate::runtime::debug_tools::resources::MemoryOwner::GcCandidateGensyms,

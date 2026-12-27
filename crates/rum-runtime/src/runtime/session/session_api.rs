@@ -71,6 +71,9 @@ impl Session {
         session
     }
 
+    /// Evaluate a textual definitions dump as a script in this session.
+    /// This source API can execute guest code, install partial state and
+    /// leave blocked input. The host's binary restore never calls it.
     pub fn eval_snapshot_restore_request(
         &mut self,
         source: &str,
@@ -83,8 +86,8 @@ impl Session {
         result
     }
 
-    /// Restores source for a host that reports input as a terminal restore
-    /// failure. Already installed state is preserved, while any suspension
+    /// Evaluate a source dump in the current session, treating unqueued input
+    /// as a terminal failure. State already installed is preserved. A wait
     /// created by this restore is abandoned before the failure is returned.
     ///
     /// Unlike the batch `eval_snapshot_restore_request` entry, this leaves no
@@ -450,13 +453,14 @@ impl Session {
         summaries
     }
 
-    /// Renders this session's WL-level user definitions as textual dump source.
+    /// Render user definitions as executable `rum` source for
+    /// [`Self::restore_snapshot_request`] or [`Self::eval_snapshot_restore_request`].
     ///
-    /// The image captures own values, delayed own values, down values, up values,
-    /// sub values, and attributes for symbols that have definitions. It does not
-    /// capture attribute-only symbols, `$` variables, options, messages, the
-    /// gensym counter, PRNG state, or contexts beyond what the generated source
-    /// re-establishes. This is a text image, not a binary `.mx` dump.
+    /// Includes defined symbols such as `$mine` and their attached attributes,
+    /// options, syntax information and message templates. Standalone metadata,
+    /// the gensym counter and PRNG position are omitted. Text replay can lose
+    /// identity distinctions and execute stored expressions. The binary host
+    /// snapshot API does not accept this source.
     pub fn snapshot_definitions_source(&self) -> Result<String, String> {
         let mut symbols = self
             .definitions

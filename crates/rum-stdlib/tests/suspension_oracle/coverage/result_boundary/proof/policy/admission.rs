@@ -11,19 +11,25 @@ pub(super) const GROUPS: &[Group] = &[
     ("Install", "R/metadata.rs",
         "BuiltinDispatch BuiltinFn BuiltinSpec BuiltinSpec::new BuiltinSpec::ordinary
          BuiltinSpec::ordinary_with_hold BuiltinSpec::ordinary_with_attributes
-         BuiltinSpec::with_fallback_dispatch"),
+         BuiltinSpec::with_fallback_dispatch Attribute::parse_name"),
     ("Install", "R/session/session_state.rs",
         "Session::empty Session::default SuspendedBuiltinSpec SuspendedBuiltinSpec::from"),
     ("Install", "R/session/session_api.rs",
-        "Session::new Session::with_config Session::register_builtin Session::registered_builtin_specs"),
+        "Session::new Session::with_config Session::register_builtin Session::registered_builtin_specs
+         Session::install_system_own_value Session::install_system_down_value
+         TrustedSystemDownValueLhs::default_for_plus TrustedSystemDownValueLhs::default_for_times
+         TrustedSystemDownValueLhs::arithmetic_default TrustedSystemDownValueLhs::new"),
     ("Install", "R/vm/mod.rs",
         "BUILTINS Engine Session::registering_builtin Session::bind_core_vm_builtins
          Session::install_vm_feedback_driver Session::vm_witness_admitted error"),
     ("Grant", "R/vm/routes.rs", "*"),
+    ("Grant", "R/vm/routes/registrations.rs", "*"),
+    ("Grant", "R/vm/routes/registrations/system_values.rs", "*"),
     ("Grant", "R/vm/bytecode/guards.rs", "*"),
     ("Grant", "R/vm/bytecode/reads.rs", "*"),
     ("Grant", "R/resolution.rs",
-        "Session::builtin_dispatch_spec_for_symbol Session::cached_builtin_dispatch_spec_for_symbol"),
+        "Session::builtin_dispatch_spec_for_symbol Session::cached_builtin_dispatch_spec_for_symbol
+         Session::bump_attribute_revision Session::invalidate_attribute_sets Session::invalidate_stage_epoch"),
     ("Grant", "R/vm/dispatch.rs",
         "Session::vm_build_target Session::vm_build_spec admitted admitted_symbol
          canonical_eager_handler admit_route attributes_match Session::extension_spec

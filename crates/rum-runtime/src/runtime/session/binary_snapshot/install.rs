@@ -33,13 +33,13 @@ pub(in crate::runtime) struct Rule {
 }
 
 impl FrozenDefinition {
-    fn checked(
+    fn checked<const VERSION: u16>(
         stage: &Session,
         pending: Pending<'_>,
         symbols: &[Symbol],
         builder: &mut Builder,
         compiler: &mut Compiler,
-        budget: &Budget,
+        budget: &Budget<VERSION>,
     ) -> Result<Self> {
         let owner = *symbols
             .get(pending.owner)
@@ -84,6 +84,7 @@ impl FrozenDefinition {
         })
     }
 
+    #[inline]
     pub(in crate::runtime) fn into_parts(self) -> (Symbol, FrozenValue, Expr, Box<[Expr]>, bool) {
         (self.owner, self.value, self.rhs, self.guards, self.delayed)
     }
@@ -91,6 +92,7 @@ impl FrozenDefinition {
 
 // Several session proxies use the displayed key length. Compute it
 // without rendering or re-walking the whole map.
+#[inline]
 pub(super) fn displayed(owner: Symbol) -> usize {
     if owner.is_global() || owner.is_system() {
         owner.name().len()
@@ -99,6 +101,7 @@ pub(super) fn displayed(owner: Symbol) -> usize {
     }
 }
 
+#[inline]
 pub(super) fn definition_slot(stage: &mut Session, owner: Symbol) -> &mut SymbolDefinition {
     if !stage.definitions.contains_key(&owner) {
         stage.charge_memory_owner(
@@ -109,16 +112,20 @@ pub(super) fn definition_slot(stage: &mut Session, owner: Symbol) -> &mut Symbol
     stage.definitions.entry(owner).or_default()
 }
 
-fn reserve<T>(values: &mut Vec<T>, n: usize, budget: &Budget) -> Result<()> {
+fn reserve<T, const VERSION: u16>(
+    values: &mut Vec<T>,
+    n: usize,
+    budget: &Budget<VERSION>,
+) -> Result<()> {
     budget.slots::<T>(n)?;
     values.try_reserve_exact(n).map_err(|_| ALLOCATION)
 }
 
-pub(super) fn definitions(
+pub(super) fn definitions<const VERSION: u16>(
     stage: &mut Session,
     checked: Checked<'_>,
     symbols: &[Symbol],
-    budget: &Budget,
+    budget: &Budget<VERSION>,
 ) -> Result<()> {
     let mut builder = Builder::default();
     let mut compiler = Compiler::default();
@@ -169,7 +176,7 @@ pub(super) fn definitions(
     metadata(stage, budget)
 }
 
-fn metadata(stage: &mut Session, budget: &Budget) -> Result<()> {
+fn metadata<const VERSION: u16>(stage: &mut Session, budget: &Budget<VERSION>) -> Result<()> {
     let mut prior = 0usize;
     let mut rebuilt = 0usize;
     stage.has_up_value_definitions = false;

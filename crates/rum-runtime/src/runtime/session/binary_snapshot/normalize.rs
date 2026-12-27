@@ -16,7 +16,11 @@ struct Frame<'a> {
     changed_args: Option<Vec<Expr>>,
 }
 
-pub(super) fn changed(stage: &Session, mut expr: &Expr, budget: &Budget) -> Result<Option<Expr>> {
+pub(super) fn changed<const VERSION: u16>(
+    stage: &Session,
+    mut expr: &Expr,
+    budget: &Budget<VERSION>,
+) -> Result<Option<Expr>> {
     let mut parents = budget.stack();
     loop {
         budget.poll(Phase::Normalize)?;
@@ -66,7 +70,11 @@ pub(super) fn changed(stage: &Session, mut expr: &Expr, budget: &Budget) -> Resu
     }
 }
 
-fn copy_args(result: &mut Vec<Expr>, args: &[Expr], budget: &Budget) -> Result<()> {
+fn copy_args<const VERSION: u16>(
+    result: &mut Vec<Expr>,
+    args: &[Expr],
+    budget: &Budget<VERSION>,
+) -> Result<()> {
     for arg in args {
         budget.poll(Phase::Normalize)?;
         result.push(budget.copy_expr(arg)?);
@@ -75,7 +83,11 @@ fn copy_args(result: &mut Vec<Expr>, args: &[Expr], budget: &Budget) -> Result<(
 }
 
 impl Frame<'_> {
-    fn finish(mut self, stage: &Session, budget: &Budget) -> Result<Option<Expr>> {
+    fn finish<const VERSION: u16>(
+        mut self,
+        stage: &Session,
+        budget: &Budget<VERSION>,
+    ) -> Result<Option<Expr>> {
         budget.poll(Phase::Normalize)?;
         let head = self.changed_head.as_ref().unwrap_or(self.head);
         let attrs = attributes(stage, head, budget)?;
@@ -154,8 +166,12 @@ impl Frame<'_> {
 
 // Avoid growing the process-wide dense symbol cache or entering the normal
 // interner for catalog keys. Only Flat and Orderless affect this walk.
-fn attributes(stage: &Session, head: &Expr, budget: &Budget) -> Result<AttributeSet> {
-    use crate::runtime::{default_builtin_dispatch_spec, stdlib_builtin_attribute_specs};
+fn attributes<const VERSION: u16>(
+    stage: &Session,
+    head: &Expr,
+    budget: &Budget<VERSION>,
+) -> Result<AttributeSet> {
+    use crate::runtime::{core_builtin_specs, stdlib_builtin_attribute_specs};
     let empty = AttributeSet::empty();
     if let Some(symbol) = expr_as_symbol(head) {
         if let Some(attrs) = stage.attributes.get(symbol) {
@@ -164,7 +180,12 @@ fn attributes(stage: &Session, head: &Expr, budget: &Budget) -> Result<Attribute
         if !symbol.is_system() {
             return Ok(empty);
         }
-        if let Some(spec) = default_builtin_dispatch_spec(symbol.name()) {
+        // The catalog map also gives the last declaration precedence.
+        if let Some(spec) = core_builtin_specs()
+            .iter()
+            .rev()
+            .find(|s| s.name == symbol.name())
+        {
             return Ok(spec.attributes);
         }
         let specs = stdlib_builtin_attribute_specs();
@@ -191,7 +212,14 @@ fn attributes(stage: &Session, head: &Expr, budget: &Budget) -> Result<Attribute
     let mut attrs = empty;
     for expr in list {
         budget.poll(Phase::Normalize)?;
-        let Some(attr) = Attribute::from_expr(expr) else {
+        let attr = match expr {
+            Expr::Atom(super::Atom::Symbol(symbol)) if symbol.is_system() => {
+                Attribute::parse_name(symbol.name())
+            }
+            Expr::Atom(super::Atom::String(name)) => Attribute::parse_name(name),
+            _ => None,
+        };
+        let Some(attr) = attr else {
             return Ok(empty);
         };
         attrs.insert(attr);
@@ -199,7 +227,7 @@ fn attributes(stage: &Session, head: &Expr, budget: &Budget) -> Result<Attribute
     Ok(attrs)
 }
 
-fn parameters(expr: &Expr, budget: &Budget) -> Result<bool> {
+fn parameters<const VERSION: u16>(expr: &Expr, budget: &Budget<VERSION>) -> Result<bool> {
     if let Expr::Call { head, args } = expr {
         if is_system_symbol_name(head, "List") {
             for arg in args {

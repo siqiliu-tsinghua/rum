@@ -68,6 +68,107 @@ fn installation_and_preparation_are_not_interchangeable() {
         ],
     );
     reject(
+        "Grant",
+        "R/vm/routes/registrations.rs",
+        &[
+            (
+                "promoted installer fallback",
+                "bindings.slots[slot].grant = grant;",
+                "bindings.slots[slot].grant = Grant::Extension;",
+            ),
+            (
+                "skipped installer values",
+                "values.apply::<VERSION>(stage)",
+                "Ok(())",
+            ),
+        ],
+    );
+    reject(
+        "Grant",
+        "R/vm/routes/registrations/system_values.rs",
+        &[
+            (
+                "wrong trusted default",
+                "TrustedSystemDownValueLhs::default_for_plus()",
+                "TrustedSystemDownValueLhs::default_for_times()",
+            ),
+            (
+                "skipped default charge",
+                "stage.refresh_memory_owner(MemoryOwner::InstalledSystemDownValues);",
+                "",
+            ),
+        ],
+    );
+    reject(
+        "Grant",
+        "B/lib.rs",
+        &[("lost grant replay", "registrations.apply(stage)", "Ok(())")],
+    );
+    reject(
+        "Grant",
+        "R/session/binary_snapshot/mod.rs",
+        &[
+            ("other writer", "encode::<1>(self)", "encode::<2>(self)"),
+            (
+                "other reader",
+                "import::<1>(bytes, self)",
+                "import::<2>(bytes, self)",
+            ),
+            (
+                "occupied stage",
+                "capture::require_fresh(&stage, &deadline)?;",
+                "",
+            ),
+            ("unchecked save", "read(&bytes, None, &budget)?;", ""),
+            ("unchecked live rule", "order.validate(row, budget)?;", ""),
+        ],
+    );
+    reject(
+        "Grant",
+        "R/session/binary_snapshot/capture.rs",
+        &[(
+            "untrusted down value",
+            "!installed_down(stage, owner, definition)",
+            "false",
+        )],
+    );
+    reject(
+        "Install",
+        "R/session/binary_snapshot/install.rs",
+        &[(
+            "lost checked store",
+            "stage.store_frozen_definition(row);",
+            "",
+        )],
+    );
+    reject(
+        "Install",
+        "R/session/binary_snapshot/materialize.rs",
+        &[(
+            "free string storage",
+            "let bytes = owned.capacity();",
+            "let bytes = 0;",
+        )],
+    );
+    reject(
+        "Install",
+        "R/scoping/identity.rs",
+        &[(
+            "split counter",
+            "FreshClass::Alpha.counter(),",
+            "FreshClass::Local.counter(),",
+        )],
+    );
+    reject(
+        "Install",
+        "R/session/binary_snapshot/validate.rs",
+        &[(
+            "reversed precedence",
+            "previous < score",
+            "previous > score",
+        )],
+    );
+    reject(
         "Schedule",
         "R/vm/feedback.rs",
         &[

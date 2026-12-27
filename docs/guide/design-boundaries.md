@@ -92,9 +92,12 @@ It is not a binary session image.
 That is why the file can be inspected with ordinary text tools and restored
 with `Get`.
 
-The host snapshot APIs also use a UTF-8 source image.
-
-A binary snapshot format is deferred work.
+[Host snapshots](embedding.md#snapshot-and-restore) use a binary v1 image
+with indexed symbol identities. Restore accepts no source, stages the image
+under the target configuration and swaps sessions only on complete success.
+This preserves distinct generations with the same spelling and avoids
+executing stored expressions during import. The runtime source dump and
+source restore APIs remain available for explicit source replay.
 
 ## Filesystem Is A Capability
 
@@ -138,9 +141,10 @@ before xoshiro256** state expansion. `SeedRandom[0]` matches the fresh-session
 default stream. `BlockRandom[body]` evaluates `body` and restores the prior
 PRNG state afterward.
 
-Host snapshots are textual definition images and do not capture PRNG state.
-Restoring a snapshot starts from the session configuration's current PRNG
-state after reset, not from the source session's random stream position.
+Binary host snapshots retain the generated name counter and omit PRNG
+position. A successful restore starts the fresh session's default stream.
+It skips installer callbacks, including any random draws they made at build
+or reset.
 
 The session PRNG is not cryptographic. It is for reproducible symbolic scripts,
 sampling, and session-local identifiers. Never generate secrets with

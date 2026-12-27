@@ -10,17 +10,21 @@ use std::collections::HashMap;
 use std::hash::{BuildHasher, Hash, Hasher};
 
 mod targets;
+mod term;
+use term::Term;
 
 #[derive(Clone, Copy)]
 pub(super) struct Tree<'a, 'wire>(pub(super) &'a [Node<'wire>]);
 
 impl<'a, 'wire> Tree<'a, 'wire> {
+    #[inline]
     pub(super) fn pop(forest: &mut &'a [Node<'wire>]) -> Option<Self> {
         let (tree, rest) = forest.split_at_checked(forest.first()?.span())?;
         *forest = rest;
         Some(Self(tree))
     }
 
+    #[inline]
     pub(super) fn symbol(self) -> Option<usize> {
         match self.0.first()? {
             Node::Symbol(i) => Some(*i),
@@ -28,6 +32,7 @@ impl<'a, 'wire> Tree<'a, 'wire> {
         }
     }
 
+    #[inline]
     pub(super) fn call(self) -> Option<(Self, &'a [Node<'wire>], usize)> {
         let (Node::Call { arity, .. }, mut args) = self.0.split_first()? else {
             return None;
@@ -35,6 +40,7 @@ impl<'a, 'wire> Tree<'a, 'wire> {
         Some((Self::pop(&mut args)?, args, *arity))
     }
 
+    #[inline]
     pub(super) fn system<'s>(self, index: &Index<'s>) -> Option<&'s str> {
         let &(context, name, _) = index.keys.get(self.symbol()?)?;
         (context == SYSTEM_CONTEXT).then_some(name)
@@ -45,22 +51,21 @@ impl<'a, 'wire> Tree<'a, 'wire> {
 pub(super) struct Checked<'a>(Vec<Pending<'a>>);
 
 impl<'a> Checked<'a> {
+    #[inline]
     pub(super) fn into_rows(self) -> Vec<Pending<'a>> {
         self.0
     }
 }
 
-pub(super) fn definitions<'a>(
+pub(super) fn definitions<'a, const VERSION: u16>(
     rows: Vec<Pending<'a>>,
     index: &Index<'a>,
     protected: &[bool],
-    budget: &Budget,
+    budget: &Budget<VERSION>,
 ) -> Result<Checked<'a>> {
     let mut names = budget.vec(index.keys.len())?;
     names.resize(index.keys.len(), (0usize, 0usize));
-    let mut pending = Vec::new();
-    let mut group = None;
-    let mut last = None;
+    let mut order = Dispatch::default();
     type Key = (usize, Kind, u64);
     type Bucket<'a> = Vec<Vec<Node<'a>>>;
     let mut keys: HashMap<Key, Bucket<'_>> = HashMap::new();
@@ -69,10 +74,6 @@ pub(super) fn definitions<'a>(
     for (number, row) in rows.iter().enumerate() {
         budget.poll(Phase::Dispatch)?;
         let owner = row.owner;
-        if group != Some((owner, row.kind)) {
-            group = Some((owner, row.kind));
-            last = None;
-        }
         let system = index.get(owner)?.0 == SYSTEM_CONTEXT;
         if !system && protected[owner] {
             return Err("protected definition");
@@ -86,16 +87,7 @@ pub(super) fn definitions<'a>(
         if system {
             targets::user_default(lhs, index, protected)?;
         }
-        if !targets::matches(lhs, owner, row.kind, index, budget)? {
-            return Err("frozen lhs does not match definition owner or kind");
-        }
-        if !system {
-            let score = specificity(lhs, index, &mut pending, budget)?;
-            if last.is_some_and(|previous| previous < score) {
-                return Err("invalid definition dispatch order");
-            }
-            last = Some(score);
-        }
+        order.rule(owner, row.kind, lhs, system, index, budget)?;
         let identity = normalize(lhs, rest, index, &mut names, number + 1, budget)?;
         // Hash and compare explicitly. One rule can contain almost a
         // million nodes, even if this group has only two entries.
@@ -125,25 +117,97 @@ pub(super) fn definitions<'a>(
 
 // Walk the same selected children as definition_specificity. The maximum
 // score is four times the expanded node count.
-pub(super) fn specificity<'a>(
+pub(super) fn specificity<'a, const VERSION: u16>(
     lhs: Tree<'a, 'a>,
     index: &Index<'a>,
     pending: &mut Vec<&'a [Node<'a>]>,
-    budget: &Budget,
+    budget: &Budget<VERSION>,
+) -> Result<usize> {
+    score(lhs, index, pending, budget)
+}
+
+// Both input streams group rules by (owner, kind). Within each group
+// equal scores keep their original order. System defaults are unsorted.
+pub(super) struct Dispatch<'a, K, Item> {
+    last: Option<(K, Kind, usize)>,
+    pending: Vec<&'a [Item]>,
+}
+
+impl<K, Item> Default for Dispatch<'_, K, Item> {
+    fn default() -> Self {
+        Self {
+            last: None,
+            pending: Vec::new(),
+        }
+    }
+}
+
+impl<'a, K: Copy + Eq, Item> Dispatch<'a, K, Item> {
+    fn rule<T: Term<'a, Key = K, Item = Item>, const VERSION: u16>(
+        &mut self,
+        owner: T::Key,
+        kind: Kind,
+        lhs: T,
+        system: bool,
+        index: &T::Symbols,
+        budget: &Budget<VERSION>,
+    ) -> Result<()> {
+        if !targets::matches(lhs, owner, kind, index, budget)? {
+            return Err("frozen lhs does not match definition owner or kind");
+        }
+        if !system {
+            let score = score(lhs, index, &mut self.pending, budget)?;
+            if self.last.is_some_and(|(key, group, previous)| {
+                key == owner && group == kind && previous < score
+            }) {
+                return Err("invalid definition dispatch order");
+            }
+            self.last = Some((owner, kind, score));
+        }
+        Ok(())
+    }
+}
+
+// Validate each live rule as soon as its value walk has established the
+// node and depth bounds. Invalid metadata must not mask a malformed rule.
+pub(super) type Order<'a> = Dispatch<'a, super::Symbol, super::Expr>;
+
+impl<'a> Order<'a> {
+    pub(super) fn validate<const VERSION: u16>(
+        &mut self,
+        row: &super::rows::Row<'a>,
+        budget: &Budget<VERSION>,
+    ) -> Result<()> {
+        match (row.kind, row.lhs) {
+            (Kind::Own, None) => Ok(()),
+            (Kind::Own, Some(_)) => Err("unexpected own lhs"),
+            (_, None) => Err("missing rule lhs"),
+            (kind, Some(lhs)) => {
+                self.rule(*row.owner, kind, lhs, row.owner.is_system(), &(), budget)
+            }
+        }
+    }
+}
+
+fn score<'a, T: Term<'a>, const VERSION: u16>(
+    lhs: T,
+    index: &T::Symbols,
+    pending: &mut Vec<&'a [T::Item]>,
+    budget: &Budget<VERSION>,
 ) -> Result<usize> {
     let mut score = 0;
-    budget.push(pending, lhs.0)?;
+    budget.push(pending, lhs.slice())?;
     while let Some(mut forest) = pending.pop() {
-        while let Some(tree) = Tree::pop(&mut forest) {
+        while let Some(tree) = T::pop(&mut forest) {
             budget.poll(Phase::Dispatch)?;
             let Some((head, mut args, arity)) = tree.call() else {
                 score += 4;
                 continue;
             };
-            let children = match head.system(index) {
+            let (children, rest) = match head.system(index) {
                 Some("Pattern") if arity == 2 => {
-                    Tree::pop(&mut args);
-                    args
+                    T::pop(&mut args);
+                    (args, &[][..])
                 }
                 Some("Blank") => {
                     score += if arity == 0 { 1 } else { 2 };
@@ -153,15 +217,21 @@ pub(super) fn specificity<'a>(
                     name @ ("Optional" | "Repeated" | "RepeatedNull" | "Condition" | "PatternTest"),
                 ) if arity != 0 => {
                     score += usize::from(matches!(name, "Condition" | "PatternTest"));
-                    Tree::pop(&mut args).ok_or("missing call argument")?.0
+                    (
+                        T::pop(&mut args).ok_or("missing call argument")?.slice(),
+                        &[][..],
+                    )
                 }
                 _ => {
                     score += 3;
-                    &tree.0[1..]
+                    tree.children(head, args)
                 }
             };
             if !forest.is_empty() {
                 budget.push(pending, forest)?;
+            }
+            if !rest.is_empty() {
+                budget.push(pending, rest)?;
             }
             forest = children;
         }
@@ -172,13 +242,13 @@ pub(super) fn specificity<'a>(
 // Row stamps avoid clearing a symbol-sized map for each rule. Symbols in
 // the literal Pattern`pN namespace must still compare equal to the canonical
 // substitutions of the same spelling. Virtual indices never reach the wire.
-fn normalize<'a>(
+fn normalize<'a, const VERSION: u16>(
     lhs: Tree<'a, 'a>,
     guards: &'a [Node<'a>],
     index: &Index<'a>,
     names: &mut [(usize, usize)],
     stamp: usize,
-    budget: &Budget,
+    budget: &Budget<VERSION>,
 ) -> Result<Vec<Node<'a>>> {
     let mut ordinal = 0;
     let mut rest = lhs.0;

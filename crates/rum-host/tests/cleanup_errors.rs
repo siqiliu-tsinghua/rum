@@ -399,19 +399,26 @@ fn b3k7_checkpoint_rollback_discard_stays_silent() {
 
 #[test]
 fn b3k8_failed_snapshot_restore_stays_silent() {
-    let mut s = HostSession::new();
+    let mut s = rum_runtime::Session::with_config(Default::default());
+    rum_stdlib::install_core(&mut s);
     let failure = s
-        .restore_from_bytes(
-            b"marker630 = 0; WithCleanup[InputString[\"snap\"], (marker630 = 1; Throw[630])]",
+        .restore_snapshot_request(
+            r#"marker630 = 0; WithCleanup[InputString["snap"], (marker630 = 1; Throw[630])]"#,
         )
         .expect_err("snapshot input should fail the restore");
-    eprintln!("DIR630B3 snapshot: {}", describe_failure(&failure));
-    assert_eq!(text(&mut s, "marker630"), "1", "control did not fire");
-    assert!(
-        failure.messages.is_empty(),
-        "{:?}",
-        tags_of(&failure.messages)
+    eprintln!("DIR630B3 snapshot: {failure:?}");
+    assert_eq!(
+        failure.error,
+        rum_runtime::SessionRequestError::Other {
+            message: "snapshot restore unexpectedly requested input".into(),
+        }
     );
+    assert!(s.pending_input_request().is_none());
+    let marker = s.eval_request("marker630").unwrap();
+    assert!(marker.termination.is_none());
+    assert_eq!(marker.value.to_string(), "1", "control did not fire");
+    assert!(failure.messages.is_empty(), "{failure:?}");
+    assert!(failure.prints.is_empty() && failure.trace.is_empty());
 }
 
 #[test]

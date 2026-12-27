@@ -654,6 +654,7 @@ version = "0.4.1"
 dependencies = [
  "rum-core",
  "rum-runtime",
+ "rum-snapshot",
  "rum-stdlib",
 ]
 
@@ -693,6 +694,13 @@ dependencies = [
  "rum-derive",
  "rum-syntax",
  "thiserror 2.0.18",
+]
+
+[[package]]
+name = "rum-snapshot"
+version = "0.4.1"
+dependencies = [
+ "rum-runtime",
 ]
 
 [[package]]

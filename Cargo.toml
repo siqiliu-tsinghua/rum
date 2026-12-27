@@ -8,6 +8,7 @@ members = [
     "crates/rum-jupyter",
     "crates/rum-repl",
     "crates/rum-runtime",
+    "crates/rum-snapshot",
     "crates/rum-stdlib",
     "crates/rum-syntax",
     "crates/rum-terminal",

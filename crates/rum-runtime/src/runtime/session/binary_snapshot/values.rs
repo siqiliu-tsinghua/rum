@@ -16,6 +16,7 @@ const MAX_DEPTH: usize = 128;
 pub(super) struct Nodes(usize);
 
 impl Nodes {
+    #[inline]
     fn charge(&mut self, depth: usize) -> Result<()> {
         if depth > MAX_DEPTH || self.0 == MAX_NODES {
             return Err("expression depth or node limit");
@@ -24,11 +25,11 @@ impl Nodes {
         Ok(())
     }
 
-    pub(super) fn collect<'a>(
+    pub(super) fn collect<'a, const VERSION: u16>(
         &mut self,
         value: &'a Expr,
         keys: &mut BTreeSet<Key<'a>>,
-        deadline: &Deadline,
+        deadline: &Deadline<VERSION>,
     ) -> Result<()> {
         walk(value, |node, depth| {
             deadline.poll(Phase::Capture)?;
@@ -64,7 +65,11 @@ fn walk<'a>(value: &'a Expr, mut visit: impl FnMut(&'a Expr, usize) -> Result<()
     Ok(())
 }
 
-pub(super) fn write(value: &Expr, index: &Index<'_>, out: &mut Writer) -> Result<()> {
+pub(super) fn write<const VERSION: u16>(
+    value: &Expr,
+    index: &Index<'_>,
+    out: &mut Writer<'_, VERSION>,
+) -> Result<()> {
     walk(value, |node, _| match node {
         Expr::Atom(Atom::Symbol(s)) => {
             out.byte(0)?;
@@ -91,7 +96,7 @@ pub(super) fn write(value: &Expr, index: &Index<'_>, out: &mut Writer) -> Result
     })
 }
 
-fn write_integer(out: &mut Writer, n: &BigInt) -> Result<()> {
+fn write_integer<const VERSION: u16>(out: &mut Writer<'_, VERSION>, n: &BigInt) -> Result<()> {
     if n.bits() > (MAX_INTEGER * 8) as u64 {
         return Err("integer too large");
     }
@@ -103,6 +108,7 @@ fn write_integer(out: &mut Writer, n: &BigInt) -> Result<()> {
     }
 }
 
+#[inline]
 fn check_rational(n: &BigInt, d: &BigInt) -> Result<()> {
     if d <= &BigInt::one() || !n.gcd(d).is_one() {
         return Err("non-canonical rational");
@@ -122,6 +128,7 @@ pub(super) enum Node<'a> {
 }
 
 impl Node<'_> {
+    #[inline]
     pub(super) fn span(&self) -> usize {
         match self {
             Self::Call { span, .. } => *span,
@@ -138,12 +145,12 @@ pub(super) struct Decoder {
 }
 
 impl Decoder {
-    pub(super) fn read<'a>(
+    pub(super) fn read<'a, const VERSION: u16>(
         &mut self,
-        input: &mut Reader<'a>,
+        input: &mut Reader<'a, VERSION>,
         tokens: &mut Vec<Node<'a>>,
         used: &mut [bool],
-        budget: &Budget,
+        budget: &Budget<VERSION>,
     ) -> Result<()> {
         loop {
             budget.poll(Phase::Value)?;
@@ -204,7 +211,9 @@ impl Decoder {
     }
 }
 
-fn integer<'a>(input: &mut Reader<'a>) -> Result<(bool, &'a [u8], usize)> {
+fn integer<'a, const VERSION: u16>(
+    input: &mut Reader<'a, VERSION>,
+) -> Result<(bool, &'a [u8], usize)> {
     let negative = input.boolean()?;
     let magnitude = input.magnitude()?;
     if magnitude.last() == Some(&0) || (negative && magnitude.is_empty()) {
@@ -214,20 +223,45 @@ fn integer<'a>(input: &mut Reader<'a>) -> Result<(bool, &'a [u8], usize)> {
     Ok((negative, magnitude, bits))
 }
 
+#[inline]
 fn number(negative: bool, magnitude: &[u8]) -> BigInt {
     let sign = BigInt::from(if negative { -1 } else { 1 }).sign();
     BigInt::from_bytes_le(sign, magnitude)
 }
 
-pub(super) fn materialize_number(bytes: &[u8], budget: &Budget) -> Result<Expr> {
-    let mut input = Reader::new(bytes);
+// The session charges the minimal signed representation. V1 stores a
+// separate sign and a minimal little-endian magnitude (at most 4 KiB).
+// With the high bit set, only an exact negative power of two fits without
+// an extra sign byte. Zero has an empty magnitude and one signed byte.
+#[inline]
+fn signed_len(negative: bool, magnitude: &[u8]) -> usize {
+    let Some((&top, rest)) = magnitude.split_last() else {
+        return 1;
+    };
+    let fits = top < 0x80 || (negative && top == 0x80 && rest.iter().all(|&byte| byte == 0));
+    magnitude.len() + usize::from(!fits)
+}
+
+// Return the retained payload alongside the value. The allocation budget
+// still pays separately for the rounded limbs built by the decoder.
+pub(super) fn materialize_number<const VERSION: u16>(
+    bytes: &[u8],
+    budget: &Budget<VERSION>,
+) -> Result<(Expr, usize)> {
+    let mut input = Reader::<VERSION>::new(bytes);
     let tag = input.byte()?;
     let (negative, magnitude, _) = integer(&mut input)?;
     if tag == 2 {
         if magnitude.len() >= 8 {
             budget.charge(size_of::<BigInt>() + magnitude.len().next_multiple_of(8))?;
         }
-        Ok(Expr::integer(number(negative, magnitude)))
+        let expr = Expr::integer(number(negative, magnitude));
+        let extra = if matches!(expr, Expr::Atom(Atom::Integer(rum_core::IntValue::Big(_)))) {
+            size_of::<BigInt>() + signed_len(negative, magnitude)
+        } else {
+            0
+        };
+        Ok((expr, extra))
     } else {
         let (minus, d, _) = integer(&mut input)?;
         budget.charge(
@@ -238,7 +272,10 @@ pub(super) fn materialize_number(bytes: &[u8], budget: &Budget) -> Result<Expr> 
         budget.number(magnitude.len().div_ceil(8) + d.len().div_ceil(8), || {
             let r = Rational::new(number(negative, magnitude), number(minus, d))
                 .ok_or("invalid rational")?;
-            Ok(Expr::rational(r))
+            // The checked, reduced denominator is greater than one.
+            let extra =
+                size_of::<Rational>() + signed_len(negative, magnitude) + signed_len(minus, d);
+            Ok((Expr::rational(r), extra))
         })
     }
 }

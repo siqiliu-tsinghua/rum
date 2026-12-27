@@ -1,3 +1,5 @@
+#[path = "installer/snapshot.rs"]
+mod snapshot;
 use rum_core::{BigInt, Expr, SharedArgs};
 use rum_host::{HostConfig, HostEvalOutcome, HostEvalSuccess, HostSession};
 use rum_runtime::kernel_api::MemoryGrowthContract;

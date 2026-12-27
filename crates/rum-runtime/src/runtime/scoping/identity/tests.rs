@@ -6,6 +6,31 @@ use std::sync::atomic::{AtomicU64, Ordering};
 const CLASSES: [FreshClass; 3] = [FreshClass::Local, FreshClass::Sealed, FreshClass::Alpha];
 
 #[test]
+fn timed_reservations_and_ordinary_mints_share_each_class_counter() {
+    use std::time::{Duration, Instant};
+    for class in CLASSES {
+        assert!(std::ptr::eq(
+            class.counter(),
+            FreshClass::counters()[class as usize]
+        ));
+        assert!(class.reserve_before(1, Instant::now()).is_none());
+        let minted = class.mint().unwrap();
+        let before = class.last_serial();
+        assert!(before >= minted & MAX_SERIAL);
+        let reserved = class
+            .reserve_before(3, Instant::now() + Duration::from_secs(2))
+            .unwrap();
+        let first = reserved.identity(0).unwrap();
+        let last = reserved.identity(2).unwrap();
+        assert_eq!(FreshClass::from_fresh_id(first), Some(class));
+        assert!(first > (class.tag() | before));
+        assert_eq!(last, first + 2);
+        assert!(class.last_serial() >= (last & MAX_SERIAL));
+        assert!(class.mint().unwrap() > last);
+    }
+}
+
+#[test]
 fn named_generations_compare_across_sessions_but_resolve_locally() {
     let mut left = Session::new();
     let mut right = Session::new();

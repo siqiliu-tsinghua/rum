@@ -193,6 +193,18 @@ pub fn run_with_native_stack_guard<R>(
 /// thread's current outermost entry even after a host resumes on a new stack.
 #[inline(never)]
 pub(in crate::runtime) fn native_stack_headroom(limit: usize) -> Option<usize> {
+    stack_bytes_remaining(limit)
+}
+
+#[inline(never)]
+pub(in crate::runtime) fn snapshot_stack_headroom<const VERSION: u16>(
+    limit: usize,
+) -> Option<usize> {
+    stack_bytes_remaining(limit)
+}
+
+#[inline(always)]
+fn stack_bytes_remaining(limit: usize) -> Option<usize> {
     let marker = 0_u8;
     let current = (&marker as *const u8) as usize;
     let base = THREAD_NATIVE_STACK_BASE.with(Cell::get);

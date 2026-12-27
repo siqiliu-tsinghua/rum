@@ -167,9 +167,18 @@ That limitation is documented in the embedding guide.
 
 `With` performs lexical substitution, `Module` mints fresh session identities,
 and `Block` dynamically restores the documented symbol-state categories.
-`DefinePackage` builds a sealed unit whose private symbols are not entered into
-ordinary name-resolution tables; snapshot restore re-registers the unit and
-re-links permitted leaked references.
+`DefinePackage` keeps sealed private symbols outside ordinary name-resolution
+tables. Binary v1 restore reconstructs supported units with fresh identities,
+structurally derived private defaults and current public and package-scope
+state. It relinks saved references without executing the registration form.
+
+The host imports frozen rules into a fresh stage under target limits, policy,
+providers, optional core and previously captured installer registrations.
+It rebuilds matchers and indices without parsing source, preparing left sides
+or dispatching guest code. A complete import retires the old request without
+guest cleanup. Ordinary failure preserves the live session. The runtime
+source restore entries still evaluate in place and retain their existing
+input and partial-install behavior. See [Snapshot And Restore](guide/embedding.md#snapshot-and-restore).
 
 Assignment supports symbols, definition forms, associations, exact `Part`
 targets, and positional list `Part` targets. Incremental mutation uses

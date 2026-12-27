@@ -141,6 +141,9 @@ fn default_vm_construction_and_reset_keep_engine_and_wake_channels() {
         assert_eq!(pause_then_input(&mut session, name), expected);
     }
 
+    let mut source = HostSession::new();
+    assert_eq!(successful_eval(source.eval("restored=42")).value.text, "42");
+    let restored = source.snapshot_to_bytes().unwrap();
     for (name, mut host) in [
         ("HostSession::new", HostSession::new()),
         ("HostSession::default", HostSession::default()),
@@ -162,7 +165,7 @@ fn default_vm_construction_and_reset_keep_engine_and_wake_channels() {
             if phase == "reset" {
                 host.reset();
             } else {
-                host.restore_from_bytes(b"restored=42").unwrap();
+                host.restore_from_bytes(&restored).unwrap();
                 assert_eq!(successful_eval(host.eval("restored")).value.text, "42");
             }
             assert!(host.pending_input_request().is_none());

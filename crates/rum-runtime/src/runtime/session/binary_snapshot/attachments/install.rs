@@ -16,7 +16,7 @@ use crate::runtime::{
 
 // BTreeMap has no reserve API. Include the initial root and allowance for
 // internal pointers and half-full nodes, as for the namespace tables.
-fn tree<K, V>(n: usize, budget: &Budget) -> Result<()> {
+fn tree<K, V, const VERSION: u16>(n: usize, budget: &Budget<VERSION>) -> Result<()> {
     if n != 0 {
         budget.slots::<(K, V, usize)>(n.checked_mul(3).ok_or(MEMORY)?.max(12))?;
     }
@@ -24,11 +24,11 @@ fn tree<K, V>(n: usize, budget: &Budget) -> Result<()> {
 }
 
 impl Attached<'_> {
-    pub(in crate::runtime::session::binary_snapshot) fn check_target(
+    pub(in crate::runtime::session::binary_snapshot) fn check_target<const VERSION: u16>(
         &self,
         stage: &Session,
         index: &Index<'_>,
-        budget: &Budget,
+        budget: &Budget<VERSION>,
     ) -> Result<()> {
         if self.0.is_empty() {
             return Ok(());
@@ -50,11 +50,11 @@ impl Attached<'_> {
         Ok(())
     }
 
-    pub(in crate::runtime::session::binary_snapshot) fn reserve(
+    pub(in crate::runtime::session::binary_snapshot) fn reserve<const VERSION: u16>(
         &self,
         stage: &mut Session,
         private: usize,
-        budget: &Budget,
+        budget: &Budget<VERSION>,
     ) -> Result<()> {
         let mut attrs = private;
         let mut options = 0;
@@ -75,16 +75,16 @@ impl Attached<'_> {
             .attributes
             .try_reserve(attrs)
             .map_err(|_| ALLOCATION)?;
-        tree::<Symbol, SymbolOptions>(options, budget)?;
-        tree::<Symbol, Expr>(syntax, budget)?;
-        tree::<MessageNameKey, MessageDefinition>(messages, budget)
+        tree::<Symbol, SymbolOptions, VERSION>(options, budget)?;
+        tree::<Symbol, Expr, VERSION>(syntax, budget)?;
+        tree::<MessageNameKey, MessageDefinition, VERSION>(messages, budget)
     }
 
-    pub(in crate::runtime::session::binary_snapshot) fn install(
+    pub(in crate::runtime::session::binary_snapshot) fn install<const VERSION: u16>(
         self,
         stage: &mut Session,
         symbols: &[Symbol],
-        budget: &Budget,
+        budget: &Budget<VERSION>,
     ) -> Result<()> {
         let mut builder = Builder::default();
         for row in self.0 {

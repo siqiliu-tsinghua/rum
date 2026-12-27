@@ -180,13 +180,17 @@ $ cargo run -q -p rum-cli -- --eval 'DefinePackage["Counter`", Public[{Bump, Pee
 List["Counter`Private`total"]
 ```
 
-Snapshots persist a sealed package as its registration form: restore
-re-runs `DefinePackage`, minting fresh identities, so the seal survives
-every round trip. Private state mutated after registration resets to its
-as-registered values; public and package-scope state persists as usual.
-Sealed values that leaked into ordinary variables re-link to the fresh
-identities on restore, and a snapshot fails loudly rather than write a
-sealed reference it cannot re-link.
+Binary host snapshots derive private defaults from the unit's checked
+registration form. Supported forms use literal initializers, static
+attributes and inert delayed rules. Import builds fresh unit epochs and
+private slots without running `DefinePackage`. It keeps current public and
+package-scope definitions and resets private mutations to their registration
+defaults. A counter initialized to zero and advanced to 42 returns to zero.
+
+Saved private references, including those in heads, guards and metadata,
+link to the fresh slots. An ordinary symbol with the same spelling stays
+distinct. The `Diagnostic` boundary still applies. Dynamic initializers,
+ambiguous units and stale or orphaned links are errors on save and load.
 
 ## Context Variables
 
@@ -229,19 +233,17 @@ Loading it into a fresh session restores that definition.
 
 ## Host Snapshots
 
-`rum-host` also provides `snapshot_to_bytes()` and `restore_from_bytes()`.
+`rum-host` provides `snapshot_to_bytes()` and `restore_from_bytes()` for
+in-memory persistence. The binary v1 image preserves defined symbols,
+including defined `$` names, their attached attributes, options, syntax
+information and message templates, plus name generations, reservations and
+the generated name counter. Standalone metadata is omitted.
 
-Those APIs avoid the filesystem and use a UTF-8 source image of user
-definitions and attributes for defined symbols.
-
-They do not capture every session detail: attribute-only symbols, `$`
-variables, options, messages, the gensym counter, and unrelated context state
-are outside the current snapshot image.
-
-Sealed packages are captured as their `DefinePackage` registration forms
-(restore re-registers them; see Sealed Packages above), so `snapshot_to_bytes`
-is fallible: it refuses, with a descriptive failure, a session whose state
-holds a sealed reference that no current unit can re-link.
+Restore starts from the target's configured `$Context`, `$ContextPath` and
+`$Path`. It prepends sorted nonprivate package prefixes covering saved
+owners to `$ContextPath` and merges them into `$Packages`. Unrelated source
+contexts are omitted. The [embedding guide](embedding.md#snapshot-and-restore)
+covers atomic replacement, source rejection and image limits.
 
 ## Practical Guidance
 

@@ -1,8 +1,10 @@
 //! Borrowed counterparts of classify_tagged_definition and the UpSet
 //! target walk. HoldPattern is transparent at different sites in each.
 
+use super::term::Term;
 use super::{Budget, Index, Kind, Phase, Result, Tree};
 
+#[inline]
 pub(super) fn user_default(lhs: Tree<'_, '_>, index: &Index<'_>, protected: &[bool]) -> Result<()> {
     let target = lhs
         .call()
@@ -23,31 +25,34 @@ pub(super) fn user_default(lhs: Tree<'_, '_>, index: &Index<'_>, protected: &[bo
     Ok(())
 }
 
-fn strip<'a>(mut tree: Tree<'a, 'a>, index: &Index<'_>) -> Tree<'a, 'a> {
-    while let Some((head, args, 1)) = tree.call() {
+fn strip<'a, T: Term<'a>>(mut tree: T, index: &T::Symbols) -> T {
+    while let Some((head, mut args, 1)) = tree.call() {
         if head.system(index) != Some("HoldPattern") {
             break;
         }
-        tree = Tree(args);
+        let Some(inner) = T::pop(&mut args) else {
+            break;
+        };
+        tree = inner;
     }
     tree
 }
 
-fn position(tree: Tree<'_, '_>) -> Option<usize> {
+fn position<'a, T: Term<'a>>(tree: T) -> Option<T::Key> {
     tree.symbol().or_else(|| tree.call()?.0.symbol())
 }
 
-pub(super) fn matches(
-    lhs: Tree<'_, '_>,
-    owner: usize,
+pub(super) fn matches<'a, T: Term<'a>, const VERSION: u16>(
+    lhs: T,
+    owner: T::Key,
     kind: Kind,
-    index: &Index<'_>,
-    budget: &Budget,
+    index: &T::Symbols,
+    budget: &Budget<VERSION>,
 ) -> Result<bool> {
     let mut current = strip(lhs, index);
     while let Some((head, mut args, arity)) = current.call() {
         if head.system(index) == Some("Condition") && arity > 0 {
-            current = strip(Tree::pop(&mut args).ok_or("missing condition")?, index);
+            current = strip(T::pop(&mut args).ok_or("missing condition")?, index);
             continue;
         }
         if kind == Kind::Down {
@@ -66,7 +71,7 @@ pub(super) fn matches(
                 base = nested;
             }
             if base.symbol() != Some(owner) {
-                while let Some(arg) = Tree::pop(&mut args) {
+                while let Some(arg) = T::pop(&mut args) {
                     budget.poll(Phase::Dispatch)?;
                     if position(arg) == Some(owner) {
                         return Ok(true);
@@ -80,10 +85,10 @@ pub(super) fn matches(
         let mut current = strip(lhs, index);
         while let Some((head, mut args, arity)) = current.call() {
             if head.system(index) == Some("Condition") && arity > 0 {
-                current = Tree::pop(&mut args).ok_or("missing condition")?;
+                current = T::pop(&mut args).ok_or("missing condition")?;
                 continue;
             }
-            while let Some(arg) = Tree::pop(&mut args) {
+            while let Some(arg) = T::pop(&mut args) {
                 budget.poll(Phase::Dispatch)?;
                 if upset(arg, index) == Some(owner) {
                     return Ok(true);
@@ -95,11 +100,13 @@ pub(super) fn matches(
     Ok(false)
 }
 
-fn upset(mut arg: Tree<'_, '_>, index: &Index<'_>) -> Option<usize> {
+fn upset<'a, T: Term<'a>>(mut arg: T, index: &T::Symbols) -> Option<T::Key> {
     while let Some((head, mut args, arity)) = arg.call() {
         match (head.system(index), arity) {
-            (Some("Pattern"), 2) if Tree::pop(&mut args)?.symbol().is_some() => arg = Tree(args),
-            (Some("Condition"), 2) | (Some("Optional"), 1 | 2) => arg = Tree::pop(&mut args)?,
+            (Some("Pattern"), 2) if T::pop(&mut args)?.symbol().is_some() => {
+                arg = T::pop(&mut args)?
+            }
+            (Some("Condition"), 2) | (Some("Optional"), 1 | 2) => arg = T::pop(&mut args)?,
             (Some("Blank"), 0 | 1) | (Some("BlankSequence" | "BlankNullSequence"), _) => {
                 return None;
             }

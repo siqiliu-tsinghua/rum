@@ -79,6 +79,8 @@ mod suspension;
 mod test_builtins;
 mod tree_walkers;
 mod vm;
+#[doc(hidden)]
+pub use vm::BuiltinRegistrations;
 pub use vm::VmPauseHandle;
 
 #[allow(unused_imports)]

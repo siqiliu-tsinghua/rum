@@ -9,17 +9,17 @@ model lives in [SECURITY.md](../SECURITY.md).
 
 ## Embedding Boundary
 
-Rust applications should embed `rum` through `rum-host`, not by depending on
-evaluator internals. `HostSession` owns:
+Rust applications embed `rum` through `rum-host`. The `HostSession` API
+supports the following operations.
 
-- source, script, file, and typed-call evaluation;
-- structured values, messages, prints, traces, termination reasons, and
-  failures;
-- input suspension/resume, cancellation, elapsed-time deadlines, reset, and
-  snapshot/restore;
-- parser, lowering, completion, inspection, and completeness requests used by
-  adapters;
-- downstream builtin-family installation through stored `BuiltinInstaller`
+- Evaluate source, scripts, files and typed calls.
+- Collect structured values, messages, prints, traces, termination reasons
+  and failures.
+- Suspend and resume input, cancel requests and set elapsed-time deadlines.
+- Reset a session, save binary v1 snapshots and restore them atomically.
+- Use the parser, lowering, completion, inspection and completeness requests
+  that adapters use.
+- Install downstream builtin families through stored `BuiltinInstaller`
   callbacks.
 
 `rum-cli`, `rum-repl`, and `rum-jupyter` all consume this same facade. Protocol,
@@ -98,8 +98,8 @@ may be triggered from another thread. Normal cancellation, timeout, and
 resource-limit outcomes leave the session usable.
 
 Every public guest-code entrypoint catches Rust panics at the host boundary. A
-caught panic becomes `HostFailureCode::Panic` and poisons the session; later
-requests return `Poisoned` until `reset()`. Use
+caught panic becomes `HostFailureCode::Panic` and poisons the session. Later
+guest requests return `Poisoned` until `reset()` or successful binary restore. Use
 `HostFailureCode::requires_reset()` instead of matching error text. This boundary
 does not catch process-aborting failures such as a native stack overflow.
 Meeting the declared-stack precondition is what lets the byte guard return an
@@ -107,14 +107,14 @@ in-band stack-limit outcome before that boundary is reached.
 
 ## Lifecycle And Isolation
 
-`HostSession::reset()` rebuilds the runtime from the stored `HostConfig`. It:
+`HostSession::reset()` rebuilds the runtime from the stored `HostConfig`.
+It preserves configured limits, contexts, providers and capability policy.
+It reinstalls the selected core and downstream builtin families and captures
+the resulting registrations and fallbacks for binary restore.
 
-- clears user definitions, attributes, options, messages, loaded-package state,
-  queued input, gensym and PRNG advancement, and an installed print sink;
-- clears poison state;
-- re-installs the selected core and downstream builtin families;
-- preserves configured limits, contexts, providers, and capability policy;
-- invalidates cancellation handles obtained before the reset.
+Reset clears user definitions, attributes, options, messages, loaded-package
+state, queued input, poison and the print sink. It restarts the generated
+name counter and PRNG and invalidates all earlier cancellation handles.
 
 `$Context` and `$ContextPath` are session state, not request-local. A request
 that changes them — including one terminated by timeout, cancellation,
@@ -123,19 +123,33 @@ the next request sees that state. `reset()` restores the configured
 `current_context` and `context_path`. A host that needs request isolation must
 reset or restore before the next request.
 
-`snapshot_to_bytes()` emits a UTF-8 rum source image of user definitions and
-the attributes attached to defined symbols. `restore_from_bytes()` resets the
-target session and evaluates that image. The format is textual, not binary, and
-does not capture the PRNG position, gensym counter, messages, options,
-attribute-only symbols, or arbitrary session internals. Sealed packages are
-restored by re-registration and leaked sealed references are re-linked or
-rejected rather than serialized as forgeable names.
+`snapshot_to_bytes()` encodes a binary v1 image of visible definitions,
+including any partial state visible while a file is blocked. The image
+preserves symbol identities, reservations, the generated name counter and
+attached attributes, options, syntax information and message templates.
+Standalone metadata, PRNG position, queued input, handlers and pending work
+are omitted. Supported sealed units keep current public and package-scope
+state. Their private defaults are derived structurally from the registration
+form. Dynamic or ambiguous units and orphaned links fail explicitly.
 
-Restoring is therefore evaluation: the bytes are rum source and run under the
-target session's capability policy. Untrusted bytes are untrusted code; a
-sandboxed session refuses the governed part exactly as `eval` would, while an
-unrestricted session runs it with full authority. Restore only bytes you trust,
-or restore into a session whose policy is the one you want to enforce.
+`restore_from_bytes()` rejects source, including empty input. It stages a
+fresh session with the target's configured limits, providers, policy,
+optional core and registrations captured at build or reset. It runs no
+installer callbacks or guest code and never requests input. Other effects
+of an installer, such as evaluating guest definitions, are skipped. Treat
+stored rules as untrusted code on later use under the target's policy.
+
+A complete import swaps sessions and retires old handles and suspended work
+without guest cleanup. It clears poison, queued input and the print sink.
+Ordinary snapshot failures return `HostFailureCode::Other` with a reason
+and empty output channels. The target retains all state, including deadlines,
+handles, pending requests, poison and the sink. Process-wide interned names
+and fresh identity reservations can outlive a failed stage. A caught panic
+during restore poisons the session.
+
+See [Snapshot And Restore](guide/embedding.md#snapshot-and-restore) for the
+wire header, image limits and migration. Rebuild from trusted originals.
+Keep the previous binary and a matching backup for rollback.
 
 `HostSession` is `Send` and intentionally not a concurrently shared mutable
 object. Move one session to one worker thread and use one session per worker for
@@ -195,9 +209,11 @@ propagate it: its Rust frame and return processing are never replayed.
 The ordinary source/Expr request drivers, including accepted requests, keep
 their input/resume protocol. Lower-level `lower_text`/`evaluate` calls retain
 their existing contract. Script/file request batches remain non-resumable after
-empty-queue input; queued input is supported. Terminal snapshot restore reports
-`Other` with "snapshot restore unexpectedly requested input", retires its
-suspension, and preserves state installed before the failed input. Ordinary guest
+empty-queue input. Queued input is supported. The separate runtime source
+API `Session::restore_snapshot_request` reports `Other` with "snapshot restore
+unexpectedly requested input", retires its own suspension, runs cleanup and
+preserves state already installed. `eval_snapshot_restore_request` keeps the
+batch input behavior. Binary host restore never uses either API. Ordinary guest
 `TestReport` capture and `Get` loading still resume; their own failure handling
 also applies when guest code calls a native builtin that receives the new error.
 
@@ -250,8 +266,11 @@ documented order, on every one of those exits.
 - The modeled-memory ceiling is not an allocator or RSS meter. Treat a process
   boundary, OS quota, or external watchdog as the hard limit when hostile work
   must not threaten other tenants.
-- Binary snapshots remain deferred until session-image size justifies a new
-  compatibility format.
+- Binary v1 caps images at 16 MiB and modeled staging at 128 MiB. Its
+  two-second monotonic deadline is cooperative. Import honors tighter target
+  memory, stack, integer and positive recursion limits. Zero recursion stops
+  evaluation and still allows import. Plan for the live session and the
+  staging session to coexist until the swap.
 - Broader filesystem, process, compression, and language-binding integrations
   belong in downstream crates built through `rum-host`; they do not expand the
   kernel's ambient-authority surface.

@@ -6,7 +6,7 @@ use rum_core::expr::SymbolText;
 
 // Charge the batch as if every distinct pair and both of its strings
 // were new. Existing, unrelated process tables are outside the stage.
-fn preflight(keys: &[Key<'_>], budget: &Budget) -> Result<()> {
+fn preflight<const VERSION: u16>(keys: &[Key<'_>], budget: &Budget<VERSION>) -> Result<()> {
     budget.slots::<Symbol>(keys.len())?;
     let mut previous = None;
     let mut pairs = 0usize;
@@ -24,9 +24,9 @@ fn preflight(keys: &[Key<'_>], budget: &Budget) -> Result<()> {
 }
 
 impl Index<'_> {
-    pub(in crate::runtime::session::binary_snapshot) fn intern(
+    pub(in crate::runtime::session::binary_snapshot) fn intern<const VERSION: u16>(
         mut self,
-        budget: &Budget,
+        budget: &Budget<VERSION>,
     ) -> Result<Vec<Symbol>> {
         let mut counts = FRESH.map(|class| (class, 0u64));
         preflight(&self.keys, budget)?;
@@ -67,15 +67,15 @@ impl Index<'_> {
     }
 }
 
-pub(in crate::runtime::session::binary_snapshot) fn intern(
+pub(in crate::runtime::session::binary_snapshot) fn intern<const VERSION: u16>(
     keys: &[Key<'_>],
-    budget: &Budget,
+    budget: &Budget<VERSION>,
 ) -> Result<Vec<Symbol>> {
     preflight(keys, budget)?;
     commit(keys, budget)
 }
 
-fn commit(keys: &[Key<'_>], budget: &Budget) -> Result<Vec<Symbol>> {
+fn commit<const VERSION: u16>(keys: &[Key<'_>], budget: &Budget<VERSION>) -> Result<Vec<Symbol>> {
     budget.poll(Phase::Intern)?;
     let result = Symbol::intern_snapshot_symbols((keys, budget.deadline.until));
     budget.poll(Phase::Intern)?;

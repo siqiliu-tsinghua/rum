@@ -124,6 +124,27 @@ pub struct AccountingContext<'a> {
 }
 
 impl AccountingContext<'_> {
+    /// Cold reconstruction can populate the empty ledger through the same
+    /// maintained owners used by mutations. No guest or request entry runs.
+    #[inline]
+    pub(in crate::runtime) fn arm_stage(self) -> Option<()> {
+        use crate::runtime::debug_tools::resources::MemoryOwner;
+
+        self.shadow.0.arms.fetch_add(1, Ordering::Relaxed);
+        let session = self.session;
+        let route = session.accounting_route.as_mut()?;
+        route.owner_bytes.fill(Some(0));
+        route.total_bytes = Some(size_of::<Session>());
+        for owner in MemoryOwner::ALL {
+            session.refresh_memory_owner(owner);
+        }
+        let route = session.accounting_route.as_mut()?;
+        // The stack uses its own slot outside the ordinary owner deltas.
+        route.evaluation_stack_bytes =
+            route.owner_bytes[MemoryOwner::EvaluationStack as usize].take();
+        Some(())
+    }
+
     pub fn evaluate(&mut self, expr: Expr) -> Result<Expr, EvalError> {
         // Restore the explicit frame/callback token at this legacy Session entry.
         // No global, TLS, or expression-pointer lookup participates in routing.

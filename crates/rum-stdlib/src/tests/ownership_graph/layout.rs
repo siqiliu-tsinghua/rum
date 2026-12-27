@@ -38,9 +38,9 @@ fn relocated_coordinates_still_require_each_site_and_macro_end() {
     let site = wrong_end
         .iter_mut()
         .find(|row| {
-            row.contains(API) && row.ends_with("571\t21\tunexpanded macro vec! (ends at 574:22)")
+            row.contains(API) && row.ends_with("575\t21\tunexpanded macro vec! (ends at 578:22)")
         })
         .unwrap();
-    *site = site.replace("574:22", "572:22");
+    *site = site.replace("578:22", "576:22");
     assert!(evidence::compare(&macros, &wrong_end).is_err());
 }

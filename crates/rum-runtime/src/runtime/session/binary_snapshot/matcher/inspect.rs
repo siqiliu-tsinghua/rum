@@ -3,12 +3,10 @@
 //! canonical rule expressions. These probes must stay on borrowed values.
 
 use super::{Budget, Expr, Phase, Result, sequence};
-use crate::runtime::{
-    is_system_symbol_name, pattern_alternatives, pattern_blank_head, pattern_condition,
-    pattern_except, pattern_named_pattern, pattern_optional, pattern_orderless_sequence_items,
-    pattern_sequence_items, pattern_test, pattern_verbatim_inner, sequence_items,
-};
+use super::{Pattern, pattern};
+use crate::runtime::is_system_symbol_name;
 
+#[inline]
 pub(super) fn pair(item: &Expr) -> Option<(&Expr, &Expr, bool)> {
     let Expr::Call { head, args } = item else {
         return None;
@@ -20,9 +18,9 @@ pub(super) fn pair(item: &Expr) -> Option<(&Expr, &Expr, bool)> {
     (delayed || is_system_symbol_name(head, "Rule")).then_some((key, value, delayed))
 }
 
-pub(super) fn entries<'a>(
+pub(super) fn entries<'a, const VERSION: u16>(
     expr: &'a Expr,
-    budget: &Budget,
+    budget: &Budget<VERSION>,
     phase: Phase,
 ) -> Result<Option<&'a [Expr]>> {
     let Expr::Call { head, args } = expr else {
@@ -52,12 +50,13 @@ pub(super) fn entries<'a>(
     Ok(Some(args))
 }
 
-impl Budget {
+impl<const VERSION: u16> Budget<VERSION> {
     pub(in crate::runtime) fn variable_arity(&self, expr: &Expr) -> bool {
         sequence::shape(expr).is_some()
-            || pattern_sequence_items(expr).is_some()
-            || pattern_orderless_sequence_items(expr).is_some()
-            || pattern_optional(expr).is_some()
+            || matches!(
+                pattern(expr),
+                Some(Pattern::Sequence(_) | Pattern::Orderless(_) | Pattern::Optional(..))
+            )
     }
 
     pub(in crate::runtime) fn pattern_syntax(&self, expr: &Expr) -> Result<bool> {
@@ -85,15 +84,9 @@ impl Budget {
             self.poll(phase)?;
             if let Expr::Call { head, args } = expr {
                 if !splicing
-                    && (pattern_verbatim_inner(expr).is_some()
-                        || pattern_named_pattern(expr).is_some()
-                        || pattern_condition(expr).is_some()
-                        || pattern_test(expr).is_some()
-                        || pattern_except(expr).is_some()
-                        || pattern_alternatives(expr).is_some()
+                    && (pattern(expr).is_some()
                         || entries(expr, self, phase)?.is_some()
-                        || pattern_blank_head(expr).is_some()
-                        || self.variable_arity(expr))
+                        || sequence::shape(expr).is_some())
                 {
                     return Ok(true);
                 }
@@ -102,7 +95,9 @@ impl Budget {
                 }
                 expr = head;
             } else if let Some((arg, rest)) = pending.pop().and_then(|args| args.split_first()) {
-                if splicing && sequence_items(arg).is_some() {
+                if splicing
+                    && matches!(arg, Expr::Call { head, .. } if is_system_symbol_name(head, "Sequence"))
+                {
                     return Ok(true);
                 }
                 if !rest.is_empty() {
