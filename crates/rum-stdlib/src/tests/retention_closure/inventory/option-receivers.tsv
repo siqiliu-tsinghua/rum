@@ -302,7 +302,7 @@ rum_runtime::runtime::model::session::Session::symbol_is_atom_evaluation_stable	
 rum_runtime::runtime::model::session::Session::take_accounted_pending_suspension_for_abandon	crates/rum-runtime/src/runtime/suspension/core.rs
 rum_runtime::runtime::model::session::Session::take_accounted_pending_suspension_for_resume	crates/rum-runtime/src/runtime/suspension/core.rs
 rum_runtime::runtime::model::session::Session::take_active_accepted_request	crates/rum-runtime/src/runtime/session/session_helpers.rs
-rum_runtime::runtime::model::session::Session::take_pending_report_owner	crates/rum-runtime/src/runtime/session/session_requests.rs
+rum_runtime::runtime::model::session::Session::take_pending_report_owner	crates/rum-runtime/src/runtime/session/session_requests/checkpoint.rs
 rum_runtime::runtime::model::session::Session::truncate_accounted_evaluation_stack	crates/rum-runtime/src/runtime/debug_tools/resources/maintained.rs
 rum_runtime::runtime::model::session::Session::unwind_continuation_fault	crates/rum-runtime/src/runtime/suspension/core/fault.rs
 rum_runtime::runtime::model::session::Session::vm_begin_package	crates/rum-runtime/src/runtime/builtins_context_loader/vm.rs

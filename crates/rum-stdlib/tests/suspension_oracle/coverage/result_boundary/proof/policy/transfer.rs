@@ -140,9 +140,14 @@ pub(super) const GROUPS: &[Group] = &[
     // exclusive writer. Each new emission site must propagate queue failure
     // through its actual owner, including display and retirement cleanups.
     ("Publish", "R/session/session_requests.rs", "*"),
+    ("Publish", "R/session/session_requests/batch.rs", "*"),
+    ("Publish", "R/session/session_requests/checkpoint.rs", "*"),
+    ("Publish", "R/session/session_requests/eval.rs", "*"),
     ("Publish", "R/session/session_requests/ordered.rs", "*"),
     ("Publish", "R/session/session_requests/publication.rs", "*"),
+    ("Publish", "R/session/session_requests/resume.rs", "*"),
     ("Publish", "R/session/session_requests/retirement.rs", "*"),
+    ("Publish", "R/session/session_requests/tickets.rs", "*"),
     ("Publish", "R/model/ordered.rs", "*"),
     ("Publish", "R/model/output_log.rs",
         "OutputMark OutputStamp OutputLog OutputMark::from_clock OutputStamp::mark

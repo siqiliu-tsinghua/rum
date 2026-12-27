@@ -78,7 +78,7 @@ MUTANTS = [
            "if through <= from || !self.has_after(from)", "if through <= from",
            "runtime::session::session_requests::publication::ordered_empty_pause_skips_history_searches",
            "Q1 empty pause must not search history", 2, 0),
-    Mutant("clock-empty", KERNEL + "session/session_requests.rs",
+    Mutant("clock-empty", KERNEL + "session/session_requests/checkpoint.rs",
            "if self.output_mark() == report.mark", "if false && self.output_mark() == report.mark",
            ORDER + "empty::ordered_empty_input_request_keeps_older_history_outside_its_cut",
            "Q1 zero-output request history", 2, 0),

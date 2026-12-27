@@ -5,6 +5,14 @@ use super::{Unit, groups, signature};
 use std::collections::BTreeMap;
 
 fn reject(policy: &str, file: &str, changes: &[(&str, &str, &str)]) {
+    // The two request controls now target separate publication policy files.
+    if file == "R/session/session_requests.rs" {
+        assert_eq!(changes.len(), 2);
+        let (owner, stop) = changes.split_at(1);
+        reject(policy, "R/session/session_requests/resume.rs", owner);
+        reject(policy, "R/session/session_requests/checkpoint.rs", stop);
+        return;
+    }
     let (_, _, names) = groups()
         .find(|&(p, f, _)| p == policy && f == file)
         .unwrap();
