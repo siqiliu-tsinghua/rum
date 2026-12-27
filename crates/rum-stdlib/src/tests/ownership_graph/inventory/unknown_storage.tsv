@@ -89,13 +89,13 @@ UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/context.rs	441
 UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/context.rs	447	20	rum_runtime::runtime::profiling::logical::context::ExecutionScope._registration: unresolved conditional storage: crate :: runtime :: profiling :: lease :: ThreadRegistration
 UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/context.rs	625	1	module brief713_execution_scope has 0 source candidates
 UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/context.rs	629	1	module brief713_generation has 0 source candidates
-UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/epoch.rs	17	1	module synchronous_families has 0 source candidates
-UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/epoch.rs	43	23	rum_runtime::runtime::profiling::logical::epoch::Epoch.lease_generation: unresolved conditional storage: u64
-UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/epoch.rs	45	35	rum_runtime::runtime::profiling::logical::epoch::Epoch.valid: foreign representation std::sync::atomic::AtomicBool: AtomicBool
-UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/epoch.rs	46	38	rum_runtime::runtime::profiling::logical::epoch::Epoch.contexts: foreign representation std::sync::atomic::AtomicUsize: AtomicUsize
-UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/epoch.rs	47	36	rum_runtime::runtime::profiling::logical::epoch::Epoch.faults: foreign representation std::sync::atomic::AtomicU64: AtomicU64
-UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/epoch.rs	63	18	rum_runtime::runtime::profiling::logical::epoch::Data.event_birth: foreign representation std::time::Instant: Instant
-UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/epoch.rs	1394	1	module brief713_context_drop has 0 source candidates
+UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/epoch.rs	24	1	module synchronous_families has 0 source candidates
+UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/epoch.rs	40	23	rum_runtime::runtime::profiling::logical::epoch::Epoch.lease_generation: unresolved conditional storage: u64
+UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/epoch.rs	42	35	rum_runtime::runtime::profiling::logical::epoch::Epoch.valid: foreign representation std::sync::atomic::AtomicBool: AtomicBool
+UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/epoch.rs	43	38	rum_runtime::runtime::profiling::logical::epoch::Epoch.contexts: foreign representation std::sync::atomic::AtomicUsize: AtomicUsize
+UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/epoch.rs	44	36	rum_runtime::runtime::profiling::logical::epoch::Epoch.faults: foreign representation std::sync::atomic::AtomicU64: AtomicU64
+UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/epoch.rs	60	18	rum_runtime::runtime::profiling::logical::epoch::Data.event_birth: foreign representation std::time::Instant: Instant
+UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/epoch.rs	220	1	module brief713_context_drop has 0 source candidates
 UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/mod.rs	51	6	ambiguous conditional definition rum_runtime::runtime::profiling::logical::BoundaryStorage
 UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/mod.rs	309	12	rum_runtime::runtime::profiling::logical::DefinitionRuleRecord.start/std::option::Option[Own]/arg0: foreign representation std::time::Instant: std :: time :: Instant
 UnknownConstruct	crates/rum-runtime/src/runtime/profiling/logical/mod.rs	620	12	rum_runtime::runtime::profiling::logical::LogicalProfileTestLease.inner: unresolved conditional storage: super :: lease :: TestLease

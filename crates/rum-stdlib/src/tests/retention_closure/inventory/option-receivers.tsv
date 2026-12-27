@@ -340,11 +340,11 @@ rum_runtime::runtime::profiling::logical::complete_phase	crates/rum-runtime/src/
 rum_runtime::runtime::profiling::logical::completion::take_deferred_definition_boundary	crates/rum-runtime/src/runtime/profiling/logical/completion.rs
 rum_runtime::runtime::profiling::logical::context::execution_control	crates/rum-runtime/src/runtime/profiling/logical/context.rs
 rum_runtime::runtime::profiling::logical::epoch::Epoch::new_unleased	crates/rum-runtime/src/runtime/profiling/logical/epoch.rs
-rum_runtime::runtime::profiling::logical::epoch::current	crates/rum-runtime/src/runtime/profiling/logical/epoch.rs
-rum_runtime::runtime::profiling::logical::epoch::current_admitted	crates/rum-runtime/src/runtime/profiling/logical/epoch.rs
-rum_runtime::runtime::profiling::logical::epoch::current_slot	crates/rum-runtime/src/runtime/profiling/logical/epoch.rs
-rum_runtime::runtime::profiling::logical::epoch::existing	crates/rum-runtime/src/runtime/profiling/logical/epoch.rs
-rum_runtime::runtime::profiling::logical::epoch::existing_admitted	crates/rum-runtime/src/runtime/profiling/logical/epoch.rs
+rum_runtime::runtime::profiling::logical::epoch::current::current	crates/rum-runtime/src/runtime/profiling/logical/epoch/current.rs
+rum_runtime::runtime::profiling::logical::epoch::current::current_admitted	crates/rum-runtime/src/runtime/profiling/logical/epoch/current.rs
+rum_runtime::runtime::profiling::logical::epoch::current::current_slot	crates/rum-runtime/src/runtime/profiling/logical/epoch/current.rs
+rum_runtime::runtime::profiling::logical::epoch::current::existing	crates/rum-runtime/src/runtime/profiling/logical/epoch/current.rs
+rum_runtime::runtime::profiling::logical::epoch::current::existing_admitted	crates/rum-runtime/src/runtime/profiling/logical/epoch/current.rs
 rum_runtime::runtime::profiling::logical::epoch::next_id	crates/rum-runtime/src/runtime/profiling/logical/epoch.rs
 rum_runtime::runtime::profiling::logical::executing_epoch	crates/rum-runtime/src/runtime/profiling/logical/mod.rs
 rum_runtime::runtime::profiling::logical::open_phase	crates/rum-runtime/src/runtime/profiling/logical/mod.rs
