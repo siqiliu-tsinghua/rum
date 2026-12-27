@@ -149,11 +149,10 @@ fn brief713_prior_boundary_cannot_settle_current_lease_rows() {
             .unwrap()
             .into(),
     });
-    drop(previous);
-
-    // The handoff retires the old record path before a replacement epoch is
-    // constructed. The retained boundary still owes its own storage refund.
+    // Sample under the old lease. As soon as we release it, another test
+    // can acquire the next lease and retire the record path.
     let handoff_bytes = old.test_budget_bytes();
+    drop(previous);
     let current = lease::lease();
     let handoff_refunded = handoff_bytes
         .checked_sub(old.test_budget_bytes())
