@@ -119,6 +119,7 @@ def masked_eof(t):
     t.send(b"\x04")
     reply = t.until(b"cleaned")
     assert t.process.wait(timeout=3) == 0
+    reply += t.drain()
     assert reply.count(b"input cancelled") == 1
     assert reply.count(b"cleaned") == 1
     assert b"remainder" not in reply
