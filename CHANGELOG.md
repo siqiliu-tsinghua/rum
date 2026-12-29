@@ -54,6 +54,10 @@ minor versions may include breaking changes; the project aims to follow
 - [`ReplaceAt` on associations](docs/guide/patterns-and-rules.md#replaceat-on-associations)
   now rewrites values at signed positions, spans, `All` and nested paths
   while preserving keys, insertion order and each entry's rule head.
+- [`SubsetMap` on associations](docs/guide/patterns-and-rules.md#subsetmap-on-associations)
+  now maps selected values for positional and `All` paths while preserving
+  keys, insertion order and each entry's rule head. Keyed and held physical
+  paths keep their existing behavior.
 - The resource-limits guide now describes the growth validator's actual
   checks and current Session field counts, and notes that none of the 166
   `Incremental` declarations is yet certified for construction admission.
