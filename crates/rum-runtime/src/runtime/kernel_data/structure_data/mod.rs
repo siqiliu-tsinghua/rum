@@ -4,6 +4,8 @@ use super::evaluated_part_selectors::EvaluatedPartSelectors;
 mod exact_paths;
 pub(in crate::runtime) mod replace;
 mod selectors;
+mod subset_map;
+pub(in crate::runtime) use subset_map::SubsetOrder;
 
 pub(in crate::runtime) use exact_paths::normalize_structural_arg_position;
 use exact_paths::{collect_exact_paths_for_position_spec, exact_part_component, select_exact_part};

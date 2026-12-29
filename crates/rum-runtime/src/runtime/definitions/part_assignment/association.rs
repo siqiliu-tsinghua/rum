@@ -151,6 +151,49 @@ fn flat_distinct(budget: &mut Budget<'_>, args: &[Expr]) -> Result<bool, EvalErr
     Ok(true)
 }
 
+// SubsetMap validates paths and empty branches before generating any
+// canonical slots. Borrow the write order without rebuilding it here.
+impl<'a> SubsetOrder<'a> {
+    pub(in crate::runtime) fn read(
+        budget: &mut Budget<'_>,
+        args: &'a [Expr],
+    ) -> Result<Option<Self>, EvalError> {
+        let items = match args {
+            [Expr::Call { head, args }]
+                if is_system_symbol_name(head, "Association")
+                    || is_system_symbol_name(head, heads::structure::LIST) =>
+            {
+                args.as_slice()
+            }
+            _ => args,
+        };
+        if items.len() > ASSOCIATION_INDEX_THRESHOLD && flat_distinct(budget, items)? {
+            return Ok(Some(Self::Flat(items)));
+        }
+        let Some(entries) = Entry::entries(budget, items)? else {
+            return Ok(None);
+        };
+        if items.len() <= ASSOCIATION_INDEX_THRESHOLD
+            && items.len() == entries.len()
+            && entries
+                .iter()
+                .zip(items)
+                .all(|(e, item)| std::ptr::eq(e.rule, item))
+        {
+            return Ok(Some(Self::Flat(items)));
+        }
+        let mut order = Vec::new();
+        budget.reserve(&mut order, entries.len())?;
+        for (i, entry) in entries.into_iter().enumerate() {
+            if i % POLL_STRIDE == POLL_STRIDE - 1 {
+                budget.poll()?;
+            }
+            order.push(entry.rule);
+        }
+        Ok(Some(Self::Merged(order)))
+    }
+}
+
 /// The same write view for structural replacements. Reuse flat input storage
 /// when possible, including all untouched RuleDelayed expressions.
 pub(in crate::runtime) fn canonical_association_rules(

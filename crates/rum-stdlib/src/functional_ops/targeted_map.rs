@@ -1,5 +1,6 @@
 mod resume_frames;
 use resume_frames::*;
+use vm::{SubsetStep, prepare_subset_map};
 
 use rum_core::SharedArgs;
 use rum_runtime::kernel_api::{FrameRootTrace, FrameRootVisitor};
@@ -151,30 +152,17 @@ pub(crate) fn eval_subset_map(
     head: &Expr,
     args: &SharedArgs,
 ) -> Result<Expr, EvalError> {
-    let args = args.as_ref();
-    match args {
+    match args.as_ref() {
         [operator, positions] => Ok(unary_operator_form_with_tail(
             "SubsetMap",
             operator.clone(),
             positions.clone(),
         )),
         [operator, expr, positions] => {
-            let Some(paths) = subset_map_paths_from_expr(expr, positions) else {
-                return Ok(session.invalid_call_with_arg_form(
-                    "SubsetMap",
-                    args,
-                    "expected an exact part specification or list of exact part specifications as the third argument",
-                ));
-            };
-
-            let explicit_paths = subset_map_explicit_integer_paths_from_expr(positions);
-            if let Some(failure) = subset_map_path_failure(expr, &paths, explicit_paths.as_deref())
-            {
-                session.push_message("SubsetMap", "path", subset_map_path_message(&failure));
-                return Ok(expr.clone());
+            match prepare_subset_map(session, Some(head), args, operator, expr, positions)? {
+                SubsetStep::Done(value) => Ok(value),
+                SubsetStep::Apply(call, state) => apply_subset_map(session, call, state),
             }
-
-            apply_subset_map(session, head, operator, expr, &paths, args)
         }
         _ => Ok(session.invalid_call_with_arg_range("SubsetMap", args, 2, 3)),
     }
@@ -537,28 +525,6 @@ fn map_thread_inputs(
     )))
 }
 
-fn subset_map_path_failure(
-    expr: &Expr,
-    paths: &[Vec<isize>],
-    explicit_paths: Option<&[Vec<isize>]>,
-) -> Option<SubsetMapPathFailure> {
-    if let Some(failure) = subset_map_path_compatibility_failure(paths) {
-        return Some(failure);
-    }
-
-    if let Some(explicit_paths) = explicit_paths {
-        if let Some(failure) = subset_map_path_compatibility_failure(explicit_paths) {
-            return Some(failure);
-        }
-
-        if let Some(missing) = first_missing_exact_path(expr, explicit_paths) {
-            return Some(SubsetMapPathFailure::Missing(missing));
-        }
-    }
-
-    None
-}
-
 fn subset_map_path_compatibility_failure(paths: &[Vec<isize>]) -> Option<SubsetMapPathFailure> {
     if paths.len() > INDEXED_PATH_COMPATIBILITY_THRESHOLD {
         return indexed_subset_map_path_compatibility_failure(paths);
@@ -625,57 +591,42 @@ fn subset_map_path_message(failure: &SubsetMapPathFailure) -> String {
                 "Path {} cannot be used because part {} of {} does not exist.",
                 position_expr_from_path(&missing.path),
                 missing.part,
-                missing.target
+                MissingOwner(&missing.target)
             )
         }
     }
 }
 
-fn subset_map_paths_from_expr(expr: &Expr, spec_expr: &Expr) -> Option<Vec<Vec<isize>>> {
-    let Some(items) = call_items_with_head(spec_expr, &system_expr("List")) else {
-        return exact_position_paths_from_expr(expr, spec_expr);
-    };
+// A positional miss reports the original owner, including physical bundles.
+// Stream wide associations straight into the diagnostic. Each entry still
+// uses Expr's own formatting (including contexts and MessageName).
+struct MissingOwner<'a>(&'a Expr);
 
-    if items
-        .iter()
-        .all(|item| !matches!(item, Expr::Call { head, .. } if is_system_symbol_name(head, "List")))
-    {
-        let mut paths = Vec::new();
-        for item in items {
-            paths.extend(exact_position_paths_from_expr(expr, item)?);
+impl std::fmt::Display for MissingOwner<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if let Expr::Call { head, args } = self.0 {
+            if is_system_symbol_name(head, "Association") {
+                head.fmt(f)?;
+                f.write_str("[")?;
+                for (i, entry) in args.iter().enumerate() {
+                    if i != 0 {
+                        f.write_str(", ")?;
+                    }
+                    entry.fmt(f)?;
+                }
+                return f.write_str("]");
+            }
         }
-        Some(paths)
-    } else {
-        exact_position_paths_from_expr(expr, spec_expr)
+        self.0.fmt(f)
     }
 }
 
 fn apply_subset_map(
     session: &mut Session,
-    head: &Expr,
-    operator: &Expr,
-    expr: &Expr,
-    paths: &[Vec<isize>],
-    raw_args: &[Expr],
+    call: Expr,
+    state: SubsetMapEvalState,
 ) -> Result<Expr, EvalError> {
-    let fallback = Expr::call(head.clone(), raw_args.to_vec());
-    let Some(parts) = paths
-        .iter()
-        .map(|path| exact_expr_at_path(expr, path))
-        .collect::<Option<Vec<_>>>()
-    else {
-        return Ok(fallback);
-    };
-
-    let state = SubsetMapEvalState {
-        expr: expr.clone(),
-        paths: paths.to_vec(),
-        fallback,
-    };
-    let mapped_result = session.evaluate(Expr::call(
-        operator.clone(),
-        vec![Expr::call(system_expr("List"), parts)],
-    ));
+    let mapped_result = session.evaluate(call);
     match mapped_result {
         Ok(mapped) => finish_subset_map_from_mapped(session, state, mapped),
         Err(EvalError::InputRequired { request }) => {

@@ -1,5 +1,7 @@
 use super::*;
 
+mod subset_associations;
+
 #[test]
 fn mapat_mapthread_and_subsetmap_cover_current_first_pass_subset() {
     let mut session = core_session();

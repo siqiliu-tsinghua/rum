@@ -157,12 +157,12 @@ fn vm_reconstruction_and_comparison_retention_edges_are_inventoried() {
     // and adds six (four uses of ?, Positions::Exact and Result::map).
     // ReplaceAt adds three uses of ? in rewrite_step for planning, reading
     // and storing a value through the budgeted path helpers.
-    assert_eq!(bodies, 285);
+    assert_eq!(bodies, 286);
     assert_eq!(
         rejected,
         BTreeMap::from([
             (Kind::RET001, 48),
-            (Kind::RET002, 3688),
+            (Kind::RET002, 3707),
             (Kind::RET003, 101)
         ])
     );

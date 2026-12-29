@@ -109,3 +109,47 @@ fn scan_roots_only_the_operator_and_unissued_postorder_suffix() {
     }
     assert!(matches!(next, Next::Done(v) if v == system_expr("Null")));
 }
+
+#[test]
+fn subset_map_preserves_saved_path_capacities() {
+    let mut s = Session::new_suspension_vm();
+    crate::install_core(&mut s);
+    // MemoryConstrained counts the outer allocation and every saved
+    // path, including spare slots, while the operator is outstanding.
+    for (owner, spec, count, outer, inner) in [
+        ("{1,2}", "{1,2}", 2, 4, 1),
+        ("{1,2}", "1", 1, 4, 1),
+        ("{1,2}", "All", 2, 4, 1),
+        ("{{1,2},{3,4}}", "{{1,2},{2,1}}", 2, 4, 4),
+        ("g[a,b,c,d]", "{1,-1}", 2, 4, 1),
+        ("<|x->1,y->2|>", "Key[x]", 1, 4, 2),
+        ("<|x->1,y->2|>", "{Key[x],Key[y]}", 2, 4, 2),
+        ("<|x->{1,2},y->{3,4}|>", "{{Key[x],-1},{Key[y],1}}", 2, 4, 4),
+        (
+            "Hold[Association[x->1,y->2,x->3]]",
+            "{{1,Key[x]},{1,Key[y]}}",
+            2,
+            4,
+            4,
+        ),
+        ("Range[64]", "Range[64]", 64, 64, 1),
+        ("Range[64]", "All", 64, 64, 1),
+        // A single All grows by pushing paths, while a list of
+        // selectors extends the outer vector one batch at a time.
+        ("{1,2,3,4,5}", "All", 5, 8, 1),
+        ("{1,2,3,4,5}", "{All}", 5, 5, 1),
+        ("{1,2,3,4,5}", "{All,0}", 6, 10, 1),
+        ("g[g[g[g[g[{1,2}]]]]]", "{{1,1,1,1,1}}", 1, 4, 5),
+    ] {
+        let args = vec![
+            system_expr("Reverse"),
+            s.eval_text(owner).unwrap().value,
+            s.eval_text(spec).unwrap().value,
+        ];
+        let step = start(&mut s, Symbol::system("SubsetMap"), args.into()).unwrap();
+        let (_, cursor) = issued(&mut s, step);
+        let mut expected = vec![(outer, size_of::<Vec<isize>>())];
+        expected.extend(std::iter::repeat_n((inner, size_of::<isize>()), count));
+        assert_eq!(roots(&*cursor).storage, expected, "{owner} with {spec}");
+    }
+}

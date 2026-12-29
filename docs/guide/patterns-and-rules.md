@@ -154,6 +154,40 @@ A changed entry keeps its key, place and original `Rule` or `RuleDelayed`
 head. Selection never runs a delayed body. A delayed replacement is inserted
 after substitution and evaluates only where the rebuilt result allows it.
 
+### SubsetMap on associations
+
+After selection, [`SubsetMap`](../reference/builtins.md#subsetmap) calls the
+operator once per evaluation with all selected **values** in selector order.
+Positions count from `1` at the front or `-1` at the end in insertion order.
+A flat list such as `{1, 2}` selects two entries. Use `{{1, 2}}` for one path
+into the first value. You can also use `All`, spans, groups, `Key[expr]` and
+string keys.
+
+```rum
+SubsetMap[Reverse, <|x -> 1, y -> 2|>, All]           (* <|x -> 2, y -> 1|> *)
+SubsetMap[Reverse, <|x -> 1, y :> 2|>, {1, 2}]        (* <|x -> 2, y :> 1|> *)
+SubsetMap[Reverse, <|x -> {1, 2}, y -> 3|>, {{1, -1}, {Key[y]}}]
+(* <|x -> {1, 3}, y -> 2|> *)
+```
+
+Selection reads the original expression. Duplicate and overlapping paths
+raise `SubsetMap::path` before the operator runs. The operator receives an
+ordinary `List` and its attributes govern evaluation. An eager operator such
+as `Reverse` evaluates selected delayed bodies. A holding operator can inspect
+the list unevaluated.
+
+The arguments of the operator's result supply one replacement per selected
+value, regardless of the head. For one selection, `Hold[v]` and `g[v]` both
+supply `v`. Each entry keeps its key, place and `Rule` or `RuleDelayed` head.
+If the result is an atom or has the wrong number of arguments, `SubsetMap`
+returns the original call. Evaluating that call again can repeat side effects.
+
+In held input, a successful positional selection uses flattened entries
+for the selected associations. A repeated key keeps its first position and
+last rule. If all successful association steps use keys, `SubsetMap` keeps
+the original physical addresses, even alongside an empty span. With bundled
+rules a physical address can be missing, leaving the call unevaluated.
+
 ## Definitions
 
 Definition categories are stored separately:

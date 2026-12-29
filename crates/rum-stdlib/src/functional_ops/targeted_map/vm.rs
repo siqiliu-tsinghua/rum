@@ -25,39 +25,15 @@ pub(crate) fn start(s: &mut Session, name: Symbol, args: SharedArgs) -> library:
         [op, expr, spec] => (op, expr, spec),
         _ => return Ok(Next::Done(s.invalid_call_with_arg_range(n, &args, 2, 3))),
     };
-    let subset = n == "SubsetMap";
-    let paths = if subset {
-        subset_map_paths_from_expr(expr, spec)
-    } else {
-        exact_position_paths_from_expr(expr, spec)
-    };
-    let Some(paths) = paths else {
-        return Ok(Next::Done(s.invalid_call_with_arg_form(n, &args, "expected an exact part specification or list of exact part specifications as the third argument")));
-    };
-    if subset {
-        let explicit = subset_map_explicit_integer_paths_from_expr(spec);
-        if let Some(failure) = subset_map_path_failure(expr, &paths, explicit.as_deref()) {
-            s.push_message(n, "path", subset_map_path_message(&failure));
-            return Ok(Next::Done(expr.clone()));
+    if n == "SubsetMap" {
+        match prepare_subset_map(s, None, &args, op, expr, spec)? {
+            SubsetStep::Done(value) => Ok(Next::Done(value)),
+            SubsetStep::Apply(call, state) => Ok(Next::Call(call, Box::new(Map::Subset(state)))),
         }
-        let fallback = Expr::call_with_shared_args(system_expr(n), args.clone());
-        let Some(parts) = paths
-            .iter()
-            .map(|p| exact_expr_at_path(expr, p))
-            .collect::<Option<Vec<_>>>()
-        else {
-            return Ok(Next::Done(fallback));
-        };
-        let call = Expr::call(op.clone(), vec![Expr::call(system_expr("List"), parts)]);
-        Ok(Next::Call(
-            call,
-            Box::new(Map::Subset(SubsetMapEvalState {
-                expr: expr.clone(),
-                paths,
-                fallback,
-            })),
-        ))
     } else {
+        let Some(paths) = exact_position_paths_from_expr(expr, spec) else {
+            return Ok(Next::Done(s.invalid_call_with_arg_form(n, &args, "expected an exact part specification or list of exact part specifications as the third argument")));
+        };
         if let Some(explicit) = map_at_explicit_integer_paths_from_expr(spec) {
             if let Some(missing) = first_missing_exact_path(expr, &explicit) {
                 push_missing_part_message(s, n, "partw", &missing);
@@ -71,6 +47,78 @@ pub(crate) fn start(s: &mut Session, name: Symbol, args: SharedArgs) -> library:
             index: 0,
         })))
     }
+}
+
+// A saved native handler starts the same plan and owns the same callback
+// state as the VM. Only the suspension transport differs.
+pub(super) enum SubsetStep {
+    Done(Expr),
+    Apply(Expr, SubsetMapEvalState),
+}
+
+pub(super) fn prepare_subset_map(
+    session: &mut Session,
+    head: Option<&Expr>,
+    args: &SharedArgs,
+    operator: &Expr,
+    expr: &Expr,
+    spec: &Expr,
+) -> Result<SubsetStep, EvalError> {
+    let explicit = subset_map_explicit_integer_paths_from_expr(spec);
+    let Some(mut plan) = session.subset_positions_for_builtin(expr, spec, explicit.as_deref())?
+    else {
+        return Ok(SubsetStep::Done(session.invalid_call_with_arg_form(
+            "SubsetMap",
+            args,
+            "expected an exact part specification or list of exact part specifications as the third argument",
+        )));
+    };
+    let mut failure = subset_map_path_compatibility_failure(plan.paths());
+    match &mut failure {
+        Some(SubsetMapPathFailure::Duplicate(path)) => plan.display_path(path),
+        Some(SubsetMapPathFailure::Overlap(left, right)) => {
+            plan.display_path(left);
+            plan.display_path(right);
+        }
+        _ => {}
+    }
+    let failure = failure
+        .or_else(|| {
+            explicit
+                .as_deref()
+                .and_then(subset_map_path_compatibility_failure)
+        })
+        .or_else(|| {
+            plan.take_missing().map(|(path, part, target)| {
+                SubsetMapPathFailure::Missing(MissingExactPath { path, part, target })
+            })
+        });
+    if let Some(failure) = failure {
+        session.push_message("SubsetMap", "path", subset_map_path_message(&failure));
+        return Ok(SubsetStep::Done(expr.clone()));
+    }
+    let (target, paths) = plan.prepare()?;
+    let head = head.cloned().unwrap_or_else(|| system_expr("SubsetMap"));
+    let fallback = Expr::call_with_shared_args(head, args.clone());
+    let Some(parts) = paths
+        .iter()
+        .map(|path| exact_expr_at_path(&target, path))
+        .collect::<Option<Vec<_>>>()
+    else {
+        return Ok(SubsetStep::Done(fallback));
+    };
+    // Selection is structural. The operator's own attributes decide
+    // whether to evaluate the List, including any RuleDelayed bodies.
+    let call = Expr::call(
+        operator.clone(),
+        vec![Expr::call(system_expr("List"), parts)],
+    );
+    let state = SubsetMapEvalState {
+        expr: target,
+        paths,
+        fallback,
+    };
+    Ok(SubsetStep::Apply(call, state))
 }
 
 impl Cursor for Map {

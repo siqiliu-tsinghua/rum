@@ -141,10 +141,10 @@ fn vm_prepared_target_retention_edges_are_inventoried() {
     // The Part and budget modules gained three ReplacePart helpers.
     // Follow held_span into span_bounds to retain all its checks.
     // Net +4 bodies, +52 RET002.
-    assert_eq!(bodies, 293);
+    assert_eq!(bodies, 294);
     assert_eq!(
         rejected,
         // Literal updates retain the resolved operation head through dispatch.
-        BTreeMap::from([(Kind::RET001, 31), (Kind::RET002, 2825), (Kind::RET003, 95)])
+        BTreeMap::from([(Kind::RET001, 32), (Kind::RET002, 2858), (Kind::RET003, 95)])
     );
 }
