@@ -198,6 +198,9 @@ impl super::super::Engine {
         let debug = &self.debug;
         debug.native.trace_roots(visitor);
         debug.displaced.trace_roots(visitor);
+        for roots in &debug.lent_roots {
+            roots.as_ref().trace_roots(visitor);
+        }
     }
 }
 

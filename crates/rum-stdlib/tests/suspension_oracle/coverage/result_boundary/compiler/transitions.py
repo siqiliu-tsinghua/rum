@@ -55,8 +55,15 @@ def transitions(graph, handlers):
     receive = f'<{adapter}TypedAdapter<{ANSWER}> as {adapter}ErasedFrame>::resume'
     answer = f'<{ANSWER} as {TYPED}TypedFrame>::resume'
     action = f'<{TYPED}action::TypedAction<{EXPR}>>::'
-    bind(CURSOR + 'drive', CURSOR + 'next', SESSION + 'evaluate',
+    # The root-lending fix publishes the cursor's traced roots across the one
+    # synchronous child evaluation: drive binds to the lending call, and its
+    # closure carries the evaluation itself.
+    error = 'rum_runtime::runtime::session::session_state::EvalError'
+    lend = (SESSION + f'with_lent_frame_roots::<core::result::Result<{EXPR}, {error}>, '
+            f'{PREPARED}Prepared, {CURSOR}drive::{{closure#0}}>')
+    bind(CURSOR + 'drive', CURSOR + 'next', lend,
          TYPED + f'witness::slot_witness::<{EXPR}>', suspend)
+    bind(CURSOR + 'drive::{closure#0}', SESSION + 'evaluate')
     bind(suspend, store)
     bind(store, erase, SESSION + 'insert_typed_erased_frame')
     bind(erase, receive)

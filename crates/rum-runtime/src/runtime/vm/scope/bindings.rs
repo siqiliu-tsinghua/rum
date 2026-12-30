@@ -200,6 +200,15 @@ impl Restore {
                 saved.capacity(),
                 size_of::<(Symbol, BlockSymbolState, usize)>(),
             );
+            // A detached message definition's tag is a bare String: the
+            // root trace has no string channel, so its backing leaves S for
+            // the whole body otherwise. Keep the modeled length continuous
+            // across the detach, exactly as the session owner priced it.
+            for (_, state, _) in saved.iter() {
+                for (key, _) in &state.messages {
+                    v.visit_vm_capacity(key.tag.capacity(), 1);
+                }
+            }
         }
     }
 }

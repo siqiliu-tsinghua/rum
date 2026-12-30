@@ -59,19 +59,31 @@ impl Prepared {
         }
     }
 
-    fn drive(mut self, s: &mut Session) -> Result<Expr, EvalError> {
+    fn drive(self, s: &mut Session) -> Result<Expr, EvalError> {
+        // The live cursor is a Rust local across each synchronous guest call.
+        // Lend its roots to the session for that call so a sweep at a Module
+        // finish inside the callback still sees the history, current value,
+        // operands and fallback this local owns.
+        let mut cursor = Arc::new(self);
         let mut answer = None;
         loop {
-            match self.next(s, answer.take())? {
+            // The previous iteration's lent slot is released, so the cursor
+            // is unique here; a clone-on-advance would hide a broken lend
+            // behind an unbounded cost instead of surfacing it.
+            let step = match Arc::get_mut(&mut cursor) {
+                Some(live) => live.next(s, answer.take())?,
+                None => return Err(unsupported("feedback cursor is still lent")),
+            };
+            match step {
                 Step::Continue => (),
                 Step::Return(value) => return Ok(value),
                 Step::Evaluate(expr) => {
-                    let produced = s.evaluate(expr);
+                    let produced = s.with_lent_frame_roots(&cursor, |s| s.evaluate(expr));
                     let witness = rum_runtime::kernel_api::slot_witness(&produced);
                     match produced {
                         Ok(value) => answer = Some(value),
                         Err(EvalError::InputRequired { request }) => {
-                            return witness.suspend(s, request, FeedbackAnswer::new(self));
+                            return witness.suspend(s, request, FeedbackAnswer::new(cursor));
                         }
                         Err(error) => return Err(error),
                     }
@@ -86,11 +98,11 @@ impl Prepared {
 // the guest, and no lock is held across evaluation or a resource check.
 #[derive(FrameRootTrace, rum_runtime::kernel_api::PureFrameAbandon)]
 struct FeedbackAnswer {
-    state: Mutex<Option<Prepared>>,
+    state: Mutex<Option<Arc<Prepared>>>,
 }
 
 impl FeedbackAnswer {
-    fn new(state: Prepared) -> Self {
+    fn new(state: Arc<Prepared>) -> Self {
         Self {
             state: Mutex::new(Some(state)),
         }
@@ -121,7 +133,15 @@ impl TypedFrame for FeedbackAnswer {
         };
         let mut answer = Some(answer);
         loop {
-            match state.next(s, answer.take()) {
+            let step = match Arc::get_mut(&mut state) {
+                Some(live) => live.next(s, answer.take()),
+                None => {
+                    return TypedAction::complete(Err(unsupported(
+                        "feedback answer state is still lent",
+                    )));
+                }
+            };
+            match step {
                 Ok(Step::Continue) => (),
                 Ok(Step::Return(value)) => return TypedAction::complete(Ok(value)),
                 Ok(Step::Evaluate(expr)) => return TypedAction::evaluate(expr, Self::new(state)),

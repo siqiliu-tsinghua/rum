@@ -98,6 +98,11 @@ class Graph:
                     constants[name] = refs
                 elif line.startswith('; ') and not line.startswith('; Function Attrs:'):
                     label = line[2:].strip()
+                elif line.startswith('declare'):
+                    # A declaration has no body node; a later comment-less
+                    # define (e.g. the __rust_try personality shim) must not
+                    # inherit the declared symbol's demangled label.
+                    label = None
                 elif line.startswith('define '):
                     name = SYMBOL.search(line)[1]
                     hit = DEBUG.search(line)

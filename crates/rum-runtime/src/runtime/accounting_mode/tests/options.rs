@@ -300,3 +300,99 @@ fn pending_terminal_read_owns_the_call_and_unissued_rules() {
     assert!(matches!(cursor.advance(&mut s,Some(system_expr("True"))),
         Ok(Next::Done(value)) if value==system_expr("$Failed")));
 }
+
+fn option_prefix_sweep<M: Mode>(armed: bool) {
+    let mut session = crate::runtime::test_builtins::session_with_test_control_builtins();
+    session.install_option_reentry_domain(DOMAIN);
+    if armed {
+        session.current_memory_limit = Some(1_000_000_000);
+        session.note_accounting_arm();
+    }
+    let before = session.gc_candidate_gensyms.clone();
+    let outcome = session
+        .eval_text("Module[{gcOptionReply}, gcOptionReply = 711; Hold[gcOptionReply]]")
+        .unwrap();
+    let candidate = *session
+        .gc_candidate_gensyms
+        .iter()
+        .find(|candidate| !before.contains(*candidate))
+        .unwrap();
+    assert!(session.definitions.contains_key(&candidate));
+    let hold = outcome.value.clone();
+    drop(outcome);
+    // One explicit rule gives the unarmed flat buffer its reply slot, the
+    // same slot a delayed option reply adopts into during a real drive.
+    let symbol = Symbol::system("NoDefaults544");
+    let explicit = [Expr::call(
+        system_expr("Rule"),
+        vec![Expr::string("Probe544"), Expr::string("explicit")],
+    )];
+    let mut state = snapshot::<M>(&mut session, &symbol, &explicit).unwrap();
+    state.adopt(&mut session, hold).unwrap();
+    // The delayed-reply guest call keeps the resolved prefix installed;
+    // a sweep there must see the earlier reply's expressions.
+    state.guest(&mut session, |session| {
+        session.collect_and_sweep_dead_gensyms(&[]);
+    });
+    assert!(
+        session.definitions.contains_key(&candidate),
+        "the option prefix must root an earlier reply"
+    );
+    drop(state);
+    session.collect_and_sweep_dead_gensyms(&[]);
+    assert!(
+        !session.definitions.contains_key(&candidate),
+        "a released reply must be collected"
+    );
+}
+
+#[test]
+fn option_prefix_expressions_remain_gc_roots_during_a_later_reply_sweep() {
+    option_prefix_sweep::<Unarmed>(false);
+    option_prefix_sweep::<AccountingShadow>(true);
+}
+
+#[test]
+fn bridge_prefix_expressions_remain_gc_roots_during_the_guest_crossing() {
+    use crate::runtime::test_builtins::session_with_test_control_builtins;
+    let mut session = session_with_test_control_builtins();
+    let before = session.gc_candidate_gensyms.clone();
+    let outcome = session
+        .eval_text("Module[{gcBridgeReply}, gcBridgeReply = 711; Hold[gcBridgeReply]]")
+        .unwrap();
+    let candidate = *session
+        .gc_candidate_gensyms
+        .iter()
+        .find(|candidate| !before.contains(*candidate))
+        .unwrap();
+    let hold = outcome.value.clone();
+    drop(outcome);
+    // Force the next Module finish to sweep while the bridge owns the prefix.
+    session.gensym_gc_watermark = session.gc_candidate_gensyms.len();
+    let trigger = session
+        .lower_text("Module[{gcBridgeTrigger}, gcBridgeTrigger = 1; 0]")
+        .unwrap();
+    session
+        .with_unarmed_retention(|mut cx, mut values| {
+            cx.push(&mut values, hold.clone())?;
+            let callback = match cx.evaluate(values, trigger.clone()) {
+                Ok(callback) => callback,
+                Err(failure) => return Ok(failure.finish()),
+            };
+            let (cx, values) = match callback.adopt() {
+                Ok(adopted) => adopted,
+                Err(failure) => return Ok(failure.finish()),
+            };
+            cx.finish_list(values)
+        })
+        .unwrap();
+    assert!(
+        session.definitions.contains_key(&candidate),
+        "the bridge prefix must root its owned occurrences"
+    );
+    session.collect_and_sweep_dead_gensyms(&[]);
+    assert!(
+        !session.definitions.contains_key(&candidate),
+        "a released bridge occurrence must be collected"
+    );
+}

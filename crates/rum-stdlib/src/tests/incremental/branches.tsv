@@ -69,10 +69,10 @@ crates/rum-runtime/src/runtime/vm/loops.rs:13	install_vm_iterator_preflight	d2ec
 crates/rum-runtime/src/runtime/vm/loops.rs:40	start	4e8f404b66bfe45c
 crates/rum-runtime/src/runtime/vm/reconstruct/library.rs:13	driver	251c2c4204fa5675
 crates/rum-stdlib/src/functional_ops/feedback/prepared.rs:34	next	3a5b59fa749e331c
-crates/rum-stdlib/src/functional_ops/feedback/prepared.rs:62	drive	654ff72e04c46d5a
-crates/rum-stdlib/src/functional_ops/feedback/prepared.rs:104	resume	8067a1e04c3ef9c5
-crates/rum-stdlib/src/functional_ops/feedback/prepared.rs:134	invoke	fb6a67d3e60de894
-crates/rum-stdlib/src/functional_ops/feedback/prepared.rs:168	fold_list	f0c48d4e95f7d243
+crates/rum-stdlib/src/functional_ops/feedback/prepared.rs:62	drive	f844003d46b1d5d4
+crates/rum-stdlib/src/functional_ops/feedback/prepared.rs:116	resume	05ff39eb4abd4b03
+crates/rum-stdlib/src/functional_ops/feedback/prepared.rs:154	invoke	1eb8fb0466f36602
+crates/rum-stdlib/src/functional_ops/feedback/prepared.rs:188	fold_list	ecb8f346a3f7b8d9
 crates/rum-stdlib/src/strings/patterns/vm.rs:40	start	f732fc89882d4de6
 crates/rum-stdlib/src/strings/patterns/vm.rs:78	finish_options	78482c9c2fb0974b
 crates/rum-stdlib/src/strings/patterns/vm.rs:352	advance	43295387a52cdae1

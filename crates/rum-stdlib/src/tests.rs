@@ -23,6 +23,8 @@ mod association_values_depth;
 mod associations;
 #[path = "tests/associations_missing_surface.rs"]
 mod associations_missing_surface;
+#[path = "tests/block_detached_message_tag.rs"]
+mod block_detached_message_tag;
 #[path = "tests/builtin_reference_docgen.rs"]
 mod builtin_reference_docgen;
 #[path = "tests/bytes.rs"]
@@ -195,6 +197,8 @@ mod scan_and_keypath_set_native_stack_guard;
 mod schema;
 #[path = "tests/schema_operator_forms.rs"]
 mod schema_operator_forms;
+#[path = "tests/scoping_gensym_gc.rs"]
+mod scoping_gensym_gc;
 #[path = "tests/session_requests/functional_iteration_resume.rs"]
 mod session_requests_functional_iteration_resume;
 #[path = "tests/session_requests/functional_sequence_resume.rs"]

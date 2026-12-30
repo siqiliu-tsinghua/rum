@@ -242,13 +242,19 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
     // call and was not counted. The counted body replaces the loop with one
     // resolved call and one `?` Try rejection. Net RET002 8040 -> 8028.
     // Bodies stay 751.
-    assert_eq!(bodies, 751);
+    // 2026-12-30: the Q3 lending work adds the two counted pause.rs bodies —
+    // Session::with_lent_frame_roots and Session::release_lent_root_slots —
+    // and their rejected sites plus the prepared.rs Arc cursor's, moving the
+    // frontier to bodies 753, RET001 49, RET002 8056 and RET003 251. The
+    // release body contributes the RET001 Vec::new and four RET002 sites; no
+    // rejection retires and no mark or coverage is earned.
+    assert_eq!(bodies, 753);
     assert_eq!(
         rejected,
         BTreeMap::from([
-            (Kind::RET001, 48),
-            (Kind::RET002, 8028),
-            (Kind::RET003, 250)
+            (Kind::RET001, 49),
+            (Kind::RET002, 8056),
+            (Kind::RET003, 251)
         ])
     );
 }

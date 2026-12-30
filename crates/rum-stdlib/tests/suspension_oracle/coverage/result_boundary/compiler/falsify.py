@@ -47,7 +47,7 @@ def controls(cargo, mutant):
             'D1 transcript mismatch CompoundExpression.sequence',
         ))
     with mutant(STDLIB + 'functional_ops/feedback/prepared.rs',
-                'return witness.suspend(s, request, FeedbackAnswer::new(self));',
+                'return witness.suspend(s, request, FeedbackAnswer::new(cursor));',
                 'let _ = witness; return Err(EvalError::InputRequired { request });'):
         observe(cargo, 'feedback', (FOLD, PREDICATE, REPLAY), (
             'E2 Fold lost second wait in Demand',

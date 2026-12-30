@@ -16,26 +16,26 @@ const BODIES: &str = concat!(
 
 const HASH: &[&str] = &[
     "catalog\tcdbd4c2f304958e50e5c9b2c948bdb5a62150324fe8a57677aa266db512581b0",
-    "inlets\t46\t622be57dc9be7851ee4bf57b44329c60085b8aba4319e5d758fc502a6c033ab3",
-    "library\t137\t1078\t0fe7c9b38834ce045c22c370fd936aa5aee4331a7bed71012717d11561c7c085",
-    "lowered\t348\t070083f1f64a51089f891df0b9a2d906ffa4cd39757f52a024bc59438b7f929e",
-    "graph\t1847\t1502\t2913\t8ba7b661f94603ac5e67f393cdd8969c6952d15c7429e9f070bc09828fe061c4",
+    "inlets\t48	254d97274324730059b4de1954617404d8afa48b097d63355136c2795ecb2fa8",
+    "library\t146	1630	4b3812b65bb30c72af2339f17e8caed2c2a0b8c2c6176844ace392db797e6817",
+    "lowered\t1193	e57d4d882c165f841207a8485419c85dc17ed483a3cdb43fc785277496d705d9",
+    "graph\t4234	1502	7170	4f64911b8ac4478e8e076d782992771e3122853d5a25eb18b37e8171147ec47d",
     "initializers\t74\t7a2d3cb2f30b3e5e3e55d88218461330182e1c4978d976c840174cb809758235",
-    "expanded\t43\t05e75cbc346422fae0c13b47765ab418f004ef643481b39131d0a288bfca5048",
+    "expanded\t44	3acba2a0523b173716fff6d9c2c2624e36c384a624f7122ce1c29478d174131f",
     "callbacks\t130\t82e325197cd50c917f86d4bed21163cd654347fb9be55a7c830ad157b6f5c832",
-    "neighbors\t212\t5253\t4dc3468d4d046f2c2b485d282dac56e6679e5c8ae3956ca44b3851aad725c6c8",
+    "neighbors\t212	5269	d5ad2e40648989e5601f5c5367530025a2859de2e1d73b27ff1b445bab449b7a",
 ];
 
 const NO_HASH: &[&str] = &[
     "catalog\t22f2732a55e28d0a831e419f0661796b6f0e2b75ca91f33555602290dba5e69d",
-    "inlets\t46\t622be57dc9be7851ee4bf57b44329c60085b8aba4319e5d758fc502a6c033ab3",
-    "library\t134\t1075\t79e993b929e4a66294bc15f21c08119049a06587d652dc7c83808611cf6ccf2d",
-    "lowered\t348\t070083f1f64a51089f891df0b9a2d906ffa4cd39757f52a024bc59438b7f929e",
-    "graph\t1847\t1502\t2916\tf61f069bd48aaa0dcaa5c656bce75270e08bfed0d58cd351e5ce44a34c5b61dd",
+    "inlets\t48	254d97274324730059b4de1954617404d8afa48b097d63355136c2795ecb2fa8",
+    "library\t143	1627	23c2c927737fbb46017ab78d6514671bb778cff97ca11d21b01d1326e85e3702",
+    "lowered\t1193	e57d4d882c165f841207a8485419c85dc17ed483a3cdb43fc785277496d705d9",
+    "graph\t4234	1502	7173	e288192f722f69cc746b4f0b4953f018fb5a2575c880a4bfc650f8641fe70ba3",
     "initializers\t72\t00b3d51049b5da8b0c881b514b6948eedb8fe005e2cac516d4b4ba06e5603a45",
-    "expanded\t43\t038baa19553e1355ddac495ad32c4930d188ffcc8ca353aa5ece36e561c6952e",
+    "expanded\t44	b1eb38e9a339ff9c402d0e738fa2e17bb36aa517b9f92b7cba78519f296ef68a",
     "callbacks\t130\t28e6cff242ed5c343190c0854073a7e71279efea3a528a2474d655b40e607c5f",
-    "neighbors\t212\t5253\tac62bec09ec30383ae5c14c7a8a37747c3d1c9542828a8be40204e1f3d59c8bd",
+    "neighbors\t212	5269	c3aa8f12b106a9a059ba39e671555dc0d7147dd4b9229777bdec43fee6983fb2",
 ];
 
 fn production() -> String {
@@ -95,7 +95,7 @@ fn check(project: &mut Project, lines: &str, expected: &[&str]) {
     assert!(specs.is_empty(), "orphan bindings {specs:?}");
     let actual = items::actual(project, &bodies);
     items::compare(&actual, BODIES).unwrap();
-    assert_eq!((bodies.len(), actual.len()), (348, 244));
+    assert_eq!((bodies.len(), actual.len()), (1193, 682));
     if expected == HASH {
         items::controls(project, &bodies, BODIES);
     }

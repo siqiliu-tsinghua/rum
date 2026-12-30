@@ -278,6 +278,7 @@ rum_runtime::runtime::model::session::Session::push_trace_with_depth	crates/rum-
 rum_runtime::runtime::model::session::Session::refresh_definition_memory	crates/rum-runtime/src/runtime/debug_tools/resources/maintained.rs
 rum_runtime::runtime::model::session::Session::refresh_memory_owner	crates/rum-runtime/src/runtime/debug_tools/resources/maintained.rs
 rum_runtime::runtime::model::session::Session::refresh_monitor_scope_display	crates/rum-runtime/src/runtime/debug_tools/monitor.rs
+rum_runtime::runtime::model::session::Session::release_lent_root_slots	crates/rum-runtime/src/runtime/vm/pause.rs
 rum_runtime::runtime::model::session::Session::release_memory_owner	crates/rum-runtime/src/runtime/debug_tools/resources/maintained.rs
 rum_runtime::runtime::model::session::Session::replace_accounted_evaluation_stack	crates/rum-runtime/src/runtime/debug_tools/resources/maintained.rs
 rum_runtime::runtime::model::session::Session::replace_accounted_stack_bytes	crates/rum-runtime/src/runtime/debug_tools/resources/maintained.rs
@@ -384,6 +385,9 @@ rum_runtime::runtime::substitution::function_and_subst_helpers::parse_function_p
 rum_runtime::runtime::suspension::core::FrameAbandonAction::evaluate_cleanup	crates/rum-runtime/src/runtime/suspension/core.rs
 rum_runtime::runtime::suspension::core::abandon::abandonment_reports_cleanup_error	crates/rum-runtime/src/runtime/suspension/core/abandon.rs
 rum_runtime::runtime::suspension::core::abandon::escaped_cleanup_error	crates/rum-runtime/src/runtime/suspension/core/abandon.rs
+rum_runtime::runtime::suspension::core::queue::FrameQueue::new	crates/rum-runtime/src/runtime/suspension/core/queue.rs
+rum_runtime::runtime::suspension::core::queue::GuestQueue::new	crates/rum-runtime/src/runtime/suspension/core/queue.rs
+rum_runtime::runtime::suspension::core::storage::FrameStorage::new	crates/rum-runtime/src/runtime/suspension/core/storage.rs
 rum_runtime::runtime::suspension::output::OutputBoundary::all	crates/rum-runtime/src/runtime/suspension/output.rs
 rum_runtime::runtime::suspension::output::OutputBoundary::messages	crates/rum-runtime/src/runtime/suspension/output.rs
 rum_runtime::runtime::suspension::output::OutputBoundary::trace	crates/rum-runtime/src/runtime/suspension/output.rs

@@ -25,7 +25,7 @@ fn paired(path: &str, rule: Rule, changes: &[Change]) {
 
 #[test]
 fn results_cannot_escape_or_disappear() {
-    let child = "let produced = s.evaluate(expr);";
+    let child = "let produced = s.with_lent_frame_roots(&cursor, |s| s.evaluate(expr));";
     let fallback = "Err(error) => return Err(error),";
     paired(
         prepared::FILE,
@@ -40,25 +40,25 @@ fn results_cannot_escape_or_disappear() {
             (
                 "ignored",
                 child,
-                "s.evaluate(expr.clone()); let produced = s.evaluate(expr);",
+                "s.evaluate(expr.clone()); let produced = s.with_lent_frame_roots(&cursor, |s| s.evaluate(expr));",
                 "unused wait",
             ),
             (
                 "let underscore",
                 child,
-                "let _ = s.evaluate(expr.clone()); let produced = s.evaluate(expr);",
+                "let _ = s.evaluate(expr.clone()); let produced = s.with_lent_frame_roots(&cursor, |s| s.evaluate(expr));",
                 "discard",
             ),
             (
                 "explicit drop",
                 child,
-                "drop(s.evaluate(expr.clone())); let produced = s.evaluate(expr);",
+                "drop(s.evaluate(expr.clone())); let produced = s.with_lent_frame_roots(&cursor, |s| s.evaluate(expr));",
                 "discard",
             ),
             (
                 "forget",
                 child,
-                "std::mem::forget(s.evaluate(expr.clone())); let produced = s.evaluate(expr);",
+                "std::mem::forget(s.evaluate(expr.clone())); let produced = s.with_lent_frame_roots(&cursor, |s| s.evaluate(expr));",
                 "discard",
             ),
             (
@@ -76,19 +76,19 @@ fn results_cannot_escape_or_disappear() {
             (
                 "ok",
                 child,
-                "let produced = s.evaluate(expr).ok().ok_or(EvalError::Abort);",
+                "let produced = s.with_lent_frame_roots(&cursor, |s| s.evaluate(expr)).ok().ok_or(EvalError::Abort);",
                 "result conversion",
             ),
             (
                 "map_err",
                 child,
-                "let produced = s.evaluate(expr).map_err(|_| EvalError::Abort);",
+                "let produced = s.with_lent_frame_roots(&cursor, |s| s.evaluate(expr)).map_err(|_| EvalError::Abort);",
                 "result conversion",
             ),
             (
                 "into",
                 child,
-                "let produced: Result<Expr, EvalError> = s.evaluate(expr).into();",
+                "let produced: Result<Expr, EvalError> = s.with_lent_frame_roots(&cursor, |s| s.evaluate(expr)).into();",
                 "result conversion",
             ),
             (
@@ -112,7 +112,7 @@ fn results_cannot_escape_or_disappear() {
             (
                 "raw callback",
                 child,
-                "let f = spec.handler; let produced = s.evaluate(expr);",
+                "let f = spec.handler; let produced = s.with_lent_frame_roots(&cursor, |s| s.evaluate(expr));",
                 "saved pointer",
             ),
             (
@@ -124,13 +124,13 @@ fn results_cannot_escape_or_disappear() {
             (
                 "closure",
                 child,
-                "let f = || s.evaluate(expr); let produced = f();",
+                "let f = || s.evaluate(expr); let produced = s.with_lent_frame_roots(&cursor, |s| s.evaluate(expr));",
                 "closure",
             ),
             (
                 "conditional",
                 child,
-                "#[cfg(feature=\"hash\")] let produced = s.evaluate(expr);",
+                "#[cfg(feature=\"hash\")] let produced = s.with_lent_frame_roots(&cursor, |s| s.evaluate(expr));",
                 "conditional owner",
             ),
             (
@@ -159,7 +159,7 @@ fn results_cannot_escape_or_disappear() {
             ),
             (
                 "skip save",
-                "return witness.suspend(s, request, FeedbackAnswer::new(self));",
+                "return witness.suspend(s, request, FeedbackAnswer::new(cursor));",
                 "return Err(EvalError::InputRequired { request });",
                 "Continue produced",
             ),

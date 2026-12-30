@@ -79,6 +79,9 @@ impl Session {
         self.evaluation_depth = saved_depth;
         self.finish_ordered_abandonment(skipped);
         self.guest_form = previous_guest_form;
+        // The drain's lending is over; give the retired request's charge
+        // back rather than retain the lent-slot backing.
+        self.release_lent_root_slots();
         reason
     }
 
@@ -98,10 +101,29 @@ impl Session {
             self.restore_resume_context(cell.context);
             let frame = cell.payload;
             self.rollback_capture_output(frame.output_boundary());
-            let action = frame.abandon(&mut AbandonmentContext {
-                session: self,
-                reason,
-            });
+            let action = if suspension.is_empty() {
+                frame.abandon(&mut AbandonmentContext {
+                    session: self,
+                    reason,
+                })
+            } else {
+                // A guard's abandonment can finish a Module activation and
+                // sweep while the rest of this popped suffix is only a Rust
+                // local. Lend the remaining frames' roots for that call, the
+                // same publication the cleanup requeue below relies on. The
+                // lent slot is released before the frames move back.
+                let lent = Arc::new(LentSuffixFrames(std::mem::replace(
+                    &mut suspension.frames,
+                    FrameStorage::new(),
+                )));
+                let action = self.with_lent_frame_roots(&lent, |session| {
+                    frame.abandon(&mut AbandonmentContext { session, reason })
+                });
+                suspension.frames = Arc::try_unwrap(lent)
+                    .unwrap_or_else(|_| panic!("lent suffix frames are released before reuse"))
+                    .0;
+                action
+            };
 
             match action {
                 FrameAbandonAction::Discard => {}
@@ -313,5 +335,6 @@ impl Session {
             }
         }
         self.abandonment_active = prior;
+        self.release_lent_root_slots();
     }
 }

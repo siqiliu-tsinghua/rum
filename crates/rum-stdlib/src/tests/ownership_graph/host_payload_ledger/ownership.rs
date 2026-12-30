@@ -59,12 +59,23 @@ fn payload_trait(discovered: &Discovery, row: &Unknown) -> Result<Id, String> {
             }
             let ty: syn::TypeTraitObject =
                 syn::parse_str(ty).map_err(|e| format!("opaque type: {e}"))?;
+            // Auto-trait markers (`Send`, `Sync`) have no in-tree declaration
+            // or implementation and can never supply an ownership path, so
+            // they cannot make the owning trait ambiguous. A bound that spells
+            // a marker name but resolves in-tree still counts; after the
+            // filter, exactly one resolvable trait must remain.
             let bounds: Vec<_> = ty
                 .bounds
                 .iter()
                 .filter_map(|bound| match bound {
                     syn::TypeParamBound::Trait(bound) => Some(bound),
                     _ => None,
+                })
+                .filter(|bound| {
+                    !(matches!(bound.path.segments.last(), Some(last)
+                        if matches!(last.arguments, syn::PathArguments::None)
+                            && (last.ident == "Send" || last.ident == "Sync"))
+                        && resolve::type_path(&discovered.source, scope, &bound.path).is_empty())
                 })
                 .collect();
             if bounds.len() != 1 {
@@ -227,6 +238,11 @@ fn attribution_resolves_alias_scopes_and_excludes_nonowning_paths() {
             pub struct Chain { next: Option<Box<Self>> }
             impl Payload for Chain {}
         }
+        mod marker {
+            pub trait Payload {}
+            struct Holds { erased: Box<dyn Payload + Send + Sync> }
+            struct Ambiguous { both: Box<dyn Payload + Copy> }
+        }
         struct FrameAction {
             sibling: live::Expr,
             live: Box<live::Erased>,
@@ -282,5 +298,32 @@ fn attribution_resolves_alias_scopes_and_excludes_nonowning_paths() {
         payload_trait(&discovered, generic)
             .unwrap_err()
             .contains("substitution provenance")
+    );
+    let marker = discovered
+        .unknowns
+        .iter()
+        .find(|row| {
+            row.kind == UnknownKind::UnknownHostPayload
+                && row.construct.starts_with("fixture::marker::Holds.erased/")
+        })
+        .unwrap();
+    assert_eq!(
+        payload_trait(&discovered, marker).unwrap(),
+        "fixture::marker::Payload"
+    );
+    let ambiguous = discovered
+        .unknowns
+        .iter()
+        .find(|row| {
+            row.kind == UnknownKind::UnknownHostPayload
+                && row
+                    .construct
+                    .starts_with("fixture::marker::Ambiguous.both/")
+        })
+        .unwrap();
+    assert!(
+        payload_trait(&discovered, ambiguous)
+            .unwrap_err()
+            .contains("one unambiguous trait bound")
     );
 }

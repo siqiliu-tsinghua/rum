@@ -27,6 +27,15 @@ INDIRECT = {
 # two starts cannot create it. See the constructor-flow check in mir.cursor.
 BATCH = ('core::ptr::drop_in_place::<alloc::boxed::Box<dyn '
          'rum_runtime::runtime::vm::reconstruct::library::Cursor>>')
+# The root-lending publication adds three transparent dispatches of its own:
+# the catch_unwind personality shim and its panic payload, and the release
+# of a lent root through its Arc's element drop. Nothing else may appear.
+RUST_TRY = '__rust_try'
+LENT_ROOT_DROP = ('core::ptr::drop_in_place::<dyn '
+                  'rum_runtime::runtime::suspension::trace::FrameRootTrace + '
+                  'core::marker::Send + core::marker::Sync>')
+PANIC_PAYLOAD_DROP = ('core::ptr::drop_in_place::<alloc::boxed::Box<dyn '
+                      'core::any::Any + core::marker::Send>>')
 
 
 def library(reach, sync, ports):
@@ -46,5 +55,7 @@ def library(reach, sync, ports):
             symbols.add(name)
             edges.append(f'{node.label} -> {name}')
     require(indirect == INDIRECT, f'unreviewed synchronous dispatch {indirect}')
-    require(unreachable == {BATCH: 1}, f'unreviewed drop or other dispatch {unreachable}')
+    require(unreachable == {BATCH: 1, RUST_TRY: 2, LENT_ROOT_DROP: 1,
+                            PANIC_PAYLOAD_DROP: 1},
+            f'unreviewed drop or other dispatch {unreachable}')
     print('library', len(symbols), len(edges), signature(edges), sep='\t')

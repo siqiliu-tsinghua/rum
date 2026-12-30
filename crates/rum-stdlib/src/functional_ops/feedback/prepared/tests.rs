@@ -1,4 +1,5 @@
 use super::*;
+use std::sync::Arc;
 
 #[derive(Default)]
 struct Visits {
@@ -39,7 +40,7 @@ fn saved_feedback_answer_owns_the_cursor_until_transfer() {
     let slots = args.capacity() + items.capacity() - 2 + history.capacity();
     let allocations = 2 * (size_of::<Vec<Expr>>() + 2 * size_of::<usize>());
     let name = Symbol::system("FoldPair");
-    let answer = FeedbackAnswer::new(Prepared {
+    let answer = FeedbackAnswer::new(Arc::new(Prepared {
         name,
         fallback: Some(Expr::small_integer(1)),
         args,
@@ -58,7 +59,7 @@ fn saved_feedback_answer_owns_the_cursor_until_transfer() {
             phase: Phase::Project,
             output: Some(Expr::small_integer(8)),
         },
-    });
+    }));
     let mut before = Visits::default();
     answer.trace_roots(&mut before);
     assert_eq!(before.symbols, [name]);

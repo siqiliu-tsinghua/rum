@@ -54,7 +54,15 @@ def sequence(code):
 
 
 def drive(code):
-    actual = single(code, r"(_\d+) = .*Session>::evaluate\(copy _2, move _\d+\)", 'prepared child')
+    # The child evaluation is published through the lending call: the cursor
+    # Arc is lent, the closure captures only the guest expression, and the
+    # witness borrows the produced result exactly as before.
+    actual = single(code, r"(_\d+) = .*Session>::with_lent_frame_roots::<"
+                      r"Result<rum_core::Expr, rum_runtime::EvalError>, "
+                      r"Prepared, \{closure@crates/rum-stdlib/src/"
+                      r"functional_ops/feedback/prepared\.rs\}>\(", 'prepared child')
+    single(code, r"\{closure@crates/rum-stdlib/src/functional_ops/feedback/"
+                r"prepared\.rs\} \{ expr: move _\d+ \};", 'lending closure')
     witness = single(code, r"slot_witness::<rum_core::Expr>\(copy (_\d+)\)", 'produced witness')
     require(f'{witness} = &{actual};' in code and f'discriminant({actual})' in code,
             'detached witness')
@@ -124,7 +132,7 @@ def check_mir(units, handlers):
                 drive(code)
                 watched.append('drive')
             elif 'feedback/prepared.rs:' in name and name.endswith('::resume'):
-                single(code, r"Option::<Prepared>::take\(", 'one-shot')
+                single(code, r"Option::<std::sync::Arc<Prepared>>::take\(", 'one-shot')
                 single(code, r"TypedAction::<rum_core::Expr>::evaluate::<FeedbackAnswer>\(",
                        'feedback successor')
                 watched.append('resume')

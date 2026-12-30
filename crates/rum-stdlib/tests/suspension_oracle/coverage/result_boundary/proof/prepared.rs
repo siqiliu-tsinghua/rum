@@ -65,13 +65,16 @@ pub(super) fn drive(u: &Unit) -> Result<(), String> {
         },
         "cursor payload",
     )?;
-    let consume = quote! {
-        let produced = s.evaluate(expr);
+    // The cursor is an Arc held in a Rust local across each synchronous guest
+    // call; its roots are lent to the session for that call, and uniqueness is
+    // re-established per step so a clone-on-advance cannot hide a broken lend.
+    let lend = quote! {
+        let produced = s.with_lent_frame_roots(&cursor, |s| s.evaluate(expr));
         let witness = rum_runtime::kernel_api::slot_witness(&produced);
         match produced {
             Ok(value) => answer = Some(value),
             Err(EvalError::InputRequired { request }) => {
-                return witness.suspend(s, request, FeedbackAnswer::new(self));
+                return witness.suspend(s, request, FeedbackAnswer::new(cursor));
             }
             Err(error) => return Err(error),
         }
@@ -79,13 +82,18 @@ pub(super) fn drive(u: &Unit) -> Result<(), String> {
     u.driver(
         "Prepared::drive",
         quote! {
-            fn drive(mut self, s: &mut Session) -> Result<Expr, EvalError> {
+            fn drive(self, s: &mut Session) -> Result<Expr, EvalError> {
+                let mut cursor = Arc::new(self);
                 let mut answer = None;
                 loop {
-                    match self.next(s, answer.take())? {
+                    let step = match Arc::get_mut(&mut cursor) {
+                        Some(live) => live.next(s, answer.take())?,
+                        None => return Err(unsupported("feedback cursor is still lent")),
+                    };
+                    match step {
                         Step::Continue => (),
                         Step::Return(value) => return Ok(value),
-                        Step::Evaluate(expr) => { #consume }
+                        Step::Evaluate(expr) => { #lend }
                     }
                 }
             }
@@ -100,7 +108,7 @@ pub(super) fn receiver(u: &Unit) -> Result<(), String> {
         quote! {
             #[derive(FrameRootTrace, rum_runtime::kernel_api::PureFrameAbandon)]
             struct FeedbackAnswer {
-                state: Mutex<Option<Prepared>>,
+                state: Mutex<Option<Arc<Prepared>>>,
             }
         },
         "feedback payload",
@@ -108,7 +116,7 @@ pub(super) fn receiver(u: &Unit) -> Result<(), String> {
     u.driver(
         "FeedbackAnswer::new",
         quote! {
-            fn new(state: Prepared) -> Self {
+            fn new(state: Arc<Prepared>) -> Self {
                 Self { state: Mutex::new(Some(state)), }
             }
         },
@@ -130,6 +138,9 @@ pub(super) fn receiver(u: &Unit) -> Result<(), String> {
             return TypedAction::complete(Err(unsupported("feedback answer already consumed")));
         };
     };
+    // The resumed state is the same lent-cursor Arc; uniqueness is
+    // re-established per step exactly as in drive, and the successor frame
+    // is rebuilt from the unique Arc.
     u.driver("FeedbackAnswer::resume", quote! {
         fn resume<'r>(
             self: Arc<Self>, s: &mut Session, result: Result<Expr, EvalError>,
@@ -142,7 +153,15 @@ pub(super) fn receiver(u: &Unit) -> Result<(), String> {
             #take
             let mut answer = Some(answer);
             loop {
-                match state.next(s, answer.take()) {
+                let step = match Arc::get_mut(&mut state) {
+                    Some(live) => live.next(s, answer.take()),
+                    None => {
+                        return TypedAction::complete(Err(unsupported(
+                            "feedback answer state is still lent",
+                        )));
+                    }
+                };
+                match step {
                     Ok(Step::Continue) => (),
                     Ok(Step::Return(value)) => return TypedAction::complete(Ok(value)),
                     Ok(Step::Evaluate(expr)) => return TypedAction::evaluate(expr, Self::new(state)),

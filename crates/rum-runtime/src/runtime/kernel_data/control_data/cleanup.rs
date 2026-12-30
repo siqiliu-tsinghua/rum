@@ -81,7 +81,16 @@ impl Session {
         cleanup: Expr,
         primary_outcome: Result<Expr, EvalError>,
     ) -> Result<Expr, EvalError> {
-        let cleanup_result = self.evaluate(cleanup.clone());
+        // The cleanup guest call can finish a Module and sweep while the
+        // primary value or error is held only by this local. Publish its
+        // roots for exactly that call; the outcome never leaves this frame,
+        // and the lent slot is released before this local consumes it again.
+        let lent = Arc::new(primary_outcome);
+        let cleanup_result =
+            self.with_lent_frame_roots(&lent, |session| session.evaluate(cleanup.clone()));
+        let primary_outcome = Arc::try_unwrap(lent).unwrap_or_else(|_| {
+            panic!("lent primary outcome roots are released before the outcome is used")
+        });
         let witness = slot_witness(&cleanup_result);
         match cleanup_result {
             Ok(value) => finish_with_cleanup_outcomes(primary_outcome, Ok(value)),

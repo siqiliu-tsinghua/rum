@@ -1,5 +1,7 @@
 //! A host debugger can interrupt a VM without granting guest I/O.
 use super::{Engine, Session};
+use crate::runtime::suspension::trace::FrameRootTrace;
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::{
     Arc,
     atomic::{AtomicU64, Ordering},
@@ -85,6 +87,10 @@ pub(super) struct DebugControl {
     /// Roots excluded from low-level evaluation during an independent
     /// request, retirement drain or collection at Module exit.
     pub(super) displaced: Option<Box<super::machine::Machine>>,
+    /// Traced roots a native handler or a drain holds in Rust locals across
+    /// a synchronous nested guest call. Sweeps visit them; nothing else
+    /// stores, prices or reads this stack.
+    pub(super) lent_roots: Vec<Arc<dyn FrameRootTrace + Send + Sync>>,
     trigger: Arc<PauseTrigger>,
     exported: std::cell::Cell<bool>,
     step: Option<u8>,
@@ -145,7 +151,66 @@ impl Engine {
     pub(in crate::runtime) fn active_bytes(&self) -> usize {
         self.debug.active_bytes
     }
+}
 
+impl Session {
+    /// Publish a native holder's traced roots for any sweep triggered by the
+    /// synchronous nested guest call in `run`. The holder keeps its own state
+    /// in a Rust local the collector cannot walk; only a traced clone of its
+    /// `Arc` is stored, never the holder. The slot is released before `run`'s
+    /// outcome returns, including on a panic, so the caller's `Arc` is unique
+    /// again once this method returns.
+    #[doc(hidden)]
+    pub fn with_lent_frame_roots<T, R>(
+        &mut self,
+        roots: &Arc<R>,
+        run: impl FnOnce(&mut Session) -> T,
+    ) -> T
+    where
+        R: FrameRootTrace + Send + Sync + 'static,
+    {
+        let lent: Arc<dyn FrameRootTrace + Send + Sync> = roots.clone();
+        let debug = &mut self.engine.debug;
+        debug.lent_roots.push(lent);
+        // The retained slot capacity belongs to the engine's maintained
+        // contribution; reconcile it at this mutation boundary, before any
+        // guest call can observe the total.
+        self.refresh_memory_owner(crate::runtime::debug_tools::resources::MemoryOwner::VmExecution);
+        let outcome = catch_unwind(AssertUnwindSafe(|| run(self)));
+        let released = self.engine.debug.lent_roots.pop();
+        debug_assert!(released.is_some(), "lent roots stack must be balanced");
+        self.refresh_memory_owner(crate::runtime::debug_tools::resources::MemoryOwner::VmExecution);
+        match outcome {
+            Ok(value) => value,
+            Err(payload) => resume_unwind(payload),
+        }
+    }
+
+    /// Release the lent-root stack's backing once a retirement drain has
+    /// finished with it. The stack is always empty at this point; keeping the
+    /// first allocation would retain a charge for a request that no longer
+    /// holds any lent root. The native lending paths reuse the allocation
+    /// across their synchronous nested calls and never run on this cold
+    /// path, so they pay no release cost.
+    pub(in crate::runtime) fn release_lent_root_slots(&mut self) {
+        let released = {
+            let debug = &mut self.engine.debug;
+            if debug.lent_roots.is_empty() && debug.lent_roots.capacity() != 0 {
+                debug.lent_roots = Vec::new();
+                true
+            } else {
+                false
+            }
+        };
+        if released {
+            self.refresh_memory_owner(
+                crate::runtime::debug_tools::resources::MemoryOwner::VmExecution,
+            );
+        }
+    }
+}
+
+impl Engine {
     /// Closes the debugger epoch of a request terminally retired through an
     /// abandonment drain.
     ///
@@ -225,23 +290,34 @@ impl Engine {
 
     pub(in crate::runtime) fn memory_bytes(&self) -> usize {
         // The pause trigger's shared cell (one packed epoch/latch word) and
-        // the monitor's retained event queue.
+        // the monitor's retained event queue. Lent root slots are control
+        // storage only; each traced payload belongs to its lending owner.
         let debug = &self.debug;
         debug
             .active_bytes
             .saturating_add(std::mem::size_of::<[usize; 3]>())
             .saturating_add(debug.monitor_events.capacity())
             .saturating_add(debug.bindings.bytes())
+            .saturating_add(
+                debug
+                    .lent_roots
+                    .capacity()
+                    .saturating_mul(size_of::<Arc<dyn FrameRootTrace + Send + Sync>>()),
+            )
             .saturating_add(debug.test_observer_bytes())
     }
 
     // Layout inputs to the independent occurrence walk, not the maintained sum.
     #[cfg(test)]
-    pub(in crate::runtime) fn storage_layout(&self) -> [(usize, usize); 3] {
+    pub(in crate::runtime) fn storage_layout(&self) -> [(usize, usize); 4] {
         let d = &self.debug;
         [
             d.bindings.layout(),
             (d.monitor_events.capacity(), 1),
+            (
+                d.lent_roots.capacity(),
+                size_of::<Arc<dyn FrameRootTrace + Send + Sync>>(),
+            ),
             (d.observers.capacity(), size_of::<super::oracle::Observer>()),
         ]
     }

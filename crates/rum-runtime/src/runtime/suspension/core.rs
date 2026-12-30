@@ -209,6 +209,18 @@ impl SuspendedEvaluation {
     }
 }
 
+/// Root view of a drain owner's remaining frames. The retirement drain pops
+/// a suspension into a Rust local; a guard's abandonment can finish a Module
+/// activation and sweep while the rest of that suffix is only a local the
+/// collector cannot walk. Lending this view closes that interval.
+pub(in crate::runtime) struct LentSuffixFrames(pub(in crate::runtime) FrameStorage);
+
+impl FrameRootTrace for LentSuffixFrames {
+    fn trace_roots(&self, visitor: &mut dyn FrameRootVisitor) {
+        self.0.visit(|frame| frame.trace_roots(visitor));
+    }
+}
+
 struct SuspensionAccess<'a> {
     pending_request: &'a mut Option<RuntimeInputRequest>,
     pending_owner: &'a mut SuspensionSlot,

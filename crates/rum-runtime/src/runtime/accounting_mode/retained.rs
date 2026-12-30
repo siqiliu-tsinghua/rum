@@ -57,6 +57,29 @@ impl ActiveValues {
             Self::Report(report) => report.bytes(),
         }
     }
+
+    /// Root expressions held across a nested guest call. Report prefixes are
+    /// excluded: the report walk covers their trace separately.
+    pub(in crate::runtime) fn for_each_root_expr(&self, visit: &mut dyn FnMut(&Expr)) {
+        match self {
+            Self::Owned(values) => {
+                for value in values {
+                    visit(value);
+                }
+            }
+            Self::Shared(values) => {
+                for value in values.iter() {
+                    visit(value);
+                }
+            }
+            Self::Flat(values) => {
+                for value in values.iter() {
+                    visit(value);
+                }
+            }
+            Self::Report(_) => (),
+        }
+    }
 }
 
 pub(super) fn values_bytes(values: &Vec<Expr>) -> Option<usize> {

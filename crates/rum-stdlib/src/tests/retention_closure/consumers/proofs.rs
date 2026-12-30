@@ -152,14 +152,14 @@ const STDLIB: &[(&str, &str)] = &[
 const RUNTIME: &[(&str, &str)] = &[
     // String slices, rule slots and the stored or constant defaults.
     ("expr_helpers", "fnv1a64:1de7ba397adfa5d3"),
-    ("suspension/trace", "fnv1a64:91ca52376ebbf275"),
+    ("suspension/trace", "fnv1a64:b894ef62c857e865"),
     ("options/core", "fnv1a64:ef1eadf6a48faf73"),
     ("options/defaults", "fnv1a64:b0f498f86798a2cd"),
     // The retained native snapshot, prefix, adoption and consumer handoff.
     ("accounting_mode/options", "fnv1a64:b74b49ccc432cfd4"),
     ("accounting_mode/options/buffer", "fnv1a64:0d15c2553e0734ba"),
     ("accounting_mode/options/driver", "fnv1a64:12c37627a9859597"),
-    ("accounting_mode/retained", "fnv1a64:f895bc278420ec99"),
+    ("accounting_mode/retained", "fnv1a64:a132472af4579917"),
     ("accounting_mode/lease", "fnv1a64:30e54330bf5b7190"),
     // The VM terminal cursor, its roots and the active charge on entry.
     (

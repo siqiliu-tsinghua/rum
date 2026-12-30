@@ -26,7 +26,19 @@ impl Screen<'_> {
                 operand == quote!(iteration::start(s, name, args)).to_string()
                     || operand == quote!(folds::start(s, name, args, fallback)).to_string()
             }
-            "Prepared::drive" => operand == quote!(self.next(s, answer.take())).to_string(),
+            "Prepared::drive" => operand == quote!(live.next(s, answer.take())).to_string(),
+            _ => false,
+        }
+    }
+
+    /// The Q3 root-lending fix publishes the cursor's traced roots across the
+    /// one synchronous guest evaluation in drive. That closure, and nothing
+    /// else, is part of the pinned production; every other closure in a
+    /// pinned item still rejects below.
+    fn lending(&self, closure: &syn::ExprClosure) -> bool {
+        let closure = closure.to_token_stream().to_string();
+        match self.owner {
+            "Prepared::drive" => closure == quote!(|s| s.evaluate(expr)).to_string(),
             _ => false,
         }
     }
@@ -88,7 +100,7 @@ impl<'ast> Visit<'ast> for Screen<'_> {
     fn visit_expr(&mut self, expr: &'ast Expr) {
         match expr {
             Expr::Try(t) if !self.synchronous(&t.expr) => self.reject("unproved ?"),
-            Expr::Closure(_) => self.reject("closure"),
+            Expr::Closure(c) if !self.lending(c) => self.reject("closure"),
             Expr::Field(f) if matches!(&f.member, Member::Named(id) if id=="handler") => {
                 self.reject("saved pointer")
             }

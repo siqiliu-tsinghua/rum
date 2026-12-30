@@ -200,6 +200,16 @@ impl Session {
             visit(&entry.expr);
         }
 
+        // A bridge or option prefix owns resolved occurrences across a nested
+        // guest call. A sweep in that window must see them regardless of the
+        // prefix's charge state; report prefixes stay covered by the
+        // dedicated parked/active report walk below.
+        if let Some(route) = self.accounting_route.as_ref() {
+            for prefix in &route.prefixes {
+                prefix.values.for_each_root_expr(visit);
+            }
+        }
+
         for scope in &self.reap_scopes {
             for pattern in &scope.patterns {
                 visit(pattern);

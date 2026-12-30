@@ -23,9 +23,134 @@ def visitors():
             for t, count in zip(types + [PREPARED + 'Prepared'], [1, 1, 1, 3])}
 
 
+# The root-lending publication of a drain's popped suffix frames walks the
+# parked-frame population through Box<dyn SuspensionFrame>::trace_roots, so
+# the reach now contains every frame's trace_roots chain and the
+# visitor-port dispatches its fields make. Each entry is the reviewed
+# indirect-call count of one such body; any new body or changed count
+# fails classification loudly instead of passing silently.
+SUFFIX_TRACE_CALLS = {
+    '<alloc::boxed::Box<dyn rum_runtime::runtime::vm::reconstruct::library::Cursor> as rum_runtime::runtime::suspension::trace::FrameRootTrace>::trace_roots': 1,
+    '<rum_core::expr::SharedExpr as rum_runtime::runtime::suspension::trace::FrameRootTrace>::trace_roots': 1,
+    '<rum_runtime::runtime::builtins_context_loader::vm::Loader>::visit_capacity': 4,
+    '<rum_runtime::runtime::debug_tools::monitor::vm::Monitor>::visit_capacity': 2,
+    '<rum_runtime::runtime::debug_tools::test_report::vm::ReportPhase>::visit_capacity': 3,
+    '<rum_runtime::runtime::definitions::definition_updates::vm::VmHeldUpdate>::visit_capacity': 3,
+    '<rum_runtime::runtime::definitions::part_assignment::held::HeldPart>::visit_capacity': 2,
+    '<rum_runtime::runtime::definitions::value_table_assignment::VmValueTable>::visit_capacity': 3,
+    '<rum_runtime::runtime::kernel_data::control_data::branching_loops::iteration::vm::Iteration>::visit_capacity': 5,
+    '<rum_runtime::runtime::kernel_data::control_data::confirmation::vm::VmConfirmation>::visit_capacity': 1,
+    '<rum_runtime::runtime::kernel_data::control_data::exceptions::vm::HandlerPhase>::visit_capacity': 4,
+    '<rum_runtime::runtime::kernel_data::control_data::status::vm::VmStatus>::visit_capacity': 2,
+    '<rum_runtime::runtime::kernel_data::rewrite_data::cases::delete::iterative::vm::VmDelete>::visit_capacity': 5,
+    '<rum_runtime::runtime::kernel_data::structure_data::replace::vm::Part>::visit_capacity': 12,
+    '<rum_runtime::runtime::options::builtins::vm::VmOptions>::visit_capacity': 1,
+    '<rum_runtime::runtime::scoping::packages::PackageInstallPlan>::visit_capacity': 3,
+    '<rum_runtime::runtime::session::guest_loading::file::GuestFileTransaction>::visit_vm_capacity': 2,
+    '<rum_runtime::runtime::session::guest_loading::scope::GuestCallerStack>::visit_vm_capacity': 2,
+    '<rum_runtime::runtime::session::guest_loading::script::vm::FileCursor>::visit_capacity': 6,
+    '<rum_runtime::runtime::session::session_helpers::EvaluationRollbackSnapshot>::visit_vm_capacity': 10,
+    '<rum_runtime::runtime::session::session_state::LoaderSnapshot>::visit_vm_capacity': 7,
+    '<rum_runtime::runtime::suspension::typed::entry::EntryRef>::allocation_bytes': 1,
+    '<rum_runtime::runtime::suspension::typed::entry::EntryRef>::trace_roots': 2,
+    '<rum_runtime::runtime::tree_walkers::post_order::PostOrderPathTraversal>::vm_visit_capacity': 3,
+    '<rum_runtime::runtime::vm::boundary::Receiver as rum_runtime::runtime::suspension::trace::FrameRootTrace>::trace_roots': 1,
+    '<rum_runtime::runtime::vm::bytecode::Program>::visit_template_capacity': 2,
+    '<rum_runtime::runtime::vm::bytecode::guards::Guards>::visit_capacity': 2,
+    '<rum_runtime::runtime::vm::cycles::Active>::visit_capacity': 3,
+    '<rum_runtime::runtime::vm::feedback::Feedback>::visit_capacity': 1,
+    '<rum_runtime::runtime::vm::feedback::Feedback>::visit_capacity::vector::<rum_core::expr::Expr>': 1,
+    '<rum_runtime::runtime::vm::feedback::Feedback>::visit_capacity::vector::<usize>': 1,
+    '<rum_runtime::runtime::vm::guest::Op>::visit_capacity': 3,
+    '<rum_runtime::runtime::vm::machine::Machine>::visit_payload': 3,
+    '<rum_runtime::runtime::vm::machine::Machine>::visit_payload::vector::<(usize, usize, rum_core::expr::Expr)>': 1,
+    '<rum_runtime::runtime::vm::machine::Machine>::visit_payload::vector::<(usize, usize, rum_runtime::runtime::vm::control::Held)>': 1,
+    '<rum_runtime::runtime::vm::machine::Machine>::visit_payload::vector::<(usize, usize, usize)>': 1,
+    '<rum_runtime::runtime::vm::machine::Machine>::visit_payload::vector::<rum_core::expr::Expr>': 1,
+    '<rum_runtime::runtime::vm::machine::Machine>::visit_payload::vector::<rum_runtime::runtime::vm::bytecode::Block>': 1,
+    '<rum_runtime::runtime::vm::machine::Machine>::visit_payload::vector::<rum_runtime::runtime::vm::bytecode::Definition>': 1,
+    '<rum_runtime::runtime::vm::machine::Machine>::visit_payload::vector::<rum_runtime::runtime::vm::bytecode::Instruction>': 1,
+    '<rum_runtime::runtime::vm::machine::Machine>::visit_payload::vector::<rum_runtime::runtime::vm::bytecode::Parameter>': 1,
+    '<rum_runtime::runtime::vm::machine::Machine>::visit_payload::vector::<rum_runtime::runtime::vm::frames::Frame>': 1,
+    '<rum_runtime::runtime::vm::machine::Machine>::visit_payload::vector::<rum_runtime::runtime::vm::machine::levels::Return>': 1,
+    '<rum_runtime::runtime::vm::machine::Machine>::visit_payload::vector::<usize>': 1,
+    '<rum_runtime::runtime::vm::machine::meter::Meter>::visit_capacity': 1,
+    '<rum_runtime::runtime::vm::machine::settled::Settled>::visit_capacity': 3,
+    '<rum_runtime::runtime::vm::machine::settled::dependencies::Proof>::visit_capacity': 2,
+    '<rum_runtime::runtime::vm::prepared::Prepared>::visit_capacity': 3,
+    '<rum_runtime::runtime::vm::profile::Parked as rum_runtime::runtime::suspension::trace::FrameRootTrace>::trace_roots': 2,
+    '<rum_runtime::runtime::vm::profile::plan::Plan>::visit_capacity': 3,
+    '<rum_runtime::runtime::vm::reconstruct::Reconstruction>::visit_capacity': 5,
+    '<rum_runtime::runtime::vm::reconstruct::all_matches::Collection>::visit_capacity': 6,
+    '<rum_runtime::runtime::vm::reconstruct::choices::Branches>::visit_capacity': 3,
+    '<rum_runtime::runtime::vm::reconstruct::collect::Collect>::visit_capacity': 2,
+    '<rum_runtime::runtime::vm::reconstruct::definitions::Matched>::visit_capacity': 1,
+    '<rum_runtime::runtime::vm::reconstruct::definitions::Scan>::visit_capacity': 2,
+    '<rum_runtime::runtime::vm::reconstruct::keys::Keys>::visit_capacity': 6,
+    '<rum_runtime::runtime::vm::reconstruct::library::LibraryCall>::visit_capacity': 1,
+    '<rum_runtime::runtime::vm::reconstruct::matching::Test>::visit_capacity': 7,
+    '<rum_runtime::runtime::vm::reconstruct::partitions::Partitions>::visit_capacity': 2,
+    '<rum_runtime::runtime::vm::reconstruct::rewrite::Rewrite>::visit_capacity': 4,
+    '<rum_runtime::runtime::vm::reconstruct::rewrite::Task>::visit_capacity': 1,
+    '<rum_runtime::runtime::vm::reconstruct::rewrite::scan::Plan>::visit_capacity': 3,
+    '<rum_runtime::runtime::vm::retirement::Checkpoint as rum_runtime::runtime::suspension::trace::FrameRootTrace>::trace_roots': 2,
+    '<rum_runtime::runtime::vm::retirement::Trial>::visit_capacity': 1,
+    '<rum_runtime::runtime::vm::scope::Scope>::visit_capacity': 5,
+    '<rum_runtime::runtime::vm::scope::bindings::Bindings>::visit_capacity': 3,
+    '<rum_runtime::runtime::vm::scope::bindings::Restore>::visit_capacity': 2,
+    'rum_runtime::runtime::session::session_helpers::vm_capacity::messages::<&alloc::vec::Vec<rum_runtime::runtime::model::messages::RuntimeMessage>>': 3,
+    'rum_runtime::runtime::session::session_helpers::vm_capacity::messages::<core::iter::adapters::map::Map<core::slice::iter::Iter<(rum_runtime::runtime::model::output_log::OutputStamp, rum_runtime::runtime::model::messages::RuntimeMessage)>, <rum_runtime::runtime::model::output_log::OutputLog<rum_runtime::runtime::model::messages::RuntimeMessage>>::iter::{closure#0}>>': 3,
+    'rum_runtime::runtime::session::session_helpers::vm_capacity::output::<(rum_runtime::runtime::model::messages::TraceEvent, usize)>': 1,
+    'rum_runtime::runtime::session::session_helpers::vm_capacity::output::<alloc::string::String>': 1,
+    'rum_runtime::runtime::session::session_helpers::vm_capacity::output::<rum_runtime::runtime::model::messages::RuntimeMessage>': 1,
+    'rum_runtime::runtime::session::session_helpers::vm_capacity::strings': 1,
+    'rum_runtime::runtime::vm::bytecode::module_template::visit_block_capacity': 1,
+    'rum_runtime::runtime::vm::bytecode::module_template::visit_block_capacity::vector::<(usize, usize, rum_core::expr::Expr)>': 1,
+    'rum_runtime::runtime::vm::bytecode::module_template::visit_block_capacity::vector::<(usize, usize, rum_runtime::runtime::vm::control::Held)>': 1,
+    'rum_runtime::runtime::vm::bytecode::module_template::visit_block_capacity::vector::<rum_runtime::runtime::vm::bytecode::Instruction>': 1,
+    'rum_runtime::runtime::vm::bytecode::module_template::visit_block_capacity::vector::<rum_runtime::runtime::vm::bytecode::Parameter>': 1,
+    'rum_runtime::runtime::vm::bytecode::module_template::visit_block_capacity::vector::<usize>': 1,
+    'rum_runtime::runtime::vm::machine::settled::dependencies::guards::visit_capacity': 3,
+    'rum_runtime::runtime::vm::reconstruct::choices::visit_tests': 1,
+    'rum_runtime::runtime::vm::reconstruct::library::visit': 2,
+    'rum_runtime::runtime::vm::reconstruct::matching::visit_arg_storage::<alloc::collections::vec_deque::iter::Iter<rum_runtime::runtime::session::session_state::MatcherArg>>': 1,
+    'rum_runtime::runtime::vm::reconstruct::matching::visit_arg_storage::<core::slice::iter::Iter<rum_runtime::runtime::session::session_state::MatcherArg>>': 1,
+    'rum_runtime::runtime::vm::reconstruct::matching::visit_parts': 11,
+    'rum_runtime::runtime::vm::resources::visit_args': 2,
+    'rum_runtime::runtime::vm::scope::visit_selectors': 2,
+    'rum_runtime::runtime::vm::scope::visit_vec::<(alloc::string::String, rum_core::expr::Expr)>': 1,
+    'rum_runtime::runtime::vm::scope::visit_vec::<(rum_core::expr::Expr, rum_core::expr::Expr)>': 1,
+    'rum_runtime::runtime::vm::scope::visit_vec::<(rum_core::expr::Expr, rum_core::expr::Symbol)>': 1,
+    'rum_runtime::runtime::vm::scope::visit_vec::<(usize, usize)>': 1,
+    'rum_runtime::runtime::vm::scope::visit_vec::<alloc::string::String>': 1,
+    'rum_runtime::runtime::vm::scope::visit_vec::<rum_core::expr::Expr>': 1,
+    'rum_runtime::runtime::vm::scope::visit_vec::<rum_core::expr::Symbol>': 1,
+    'rum_runtime::runtime::vm::scope::visit_vec::<rum_runtime::runtime::debug_tools::trace::filter::state::TraceFilterLevel>': 1,
+    'rum_runtime::runtime::vm::scope::visit_vec::<rum_runtime::runtime::kernel_data::control_data::exceptions::ExceptionHandler>': 1,
+    'rum_runtime::runtime::vm::scope::visit_vec::<rum_runtime::runtime::model::definitions::DownValue>': 1,
+    'rum_runtime::runtime::vm::scope::visit_vec::<rum_runtime::runtime::model::definitions::SubValue>': 1,
+    'rum_runtime::runtime::vm::scope::visit_vec::<rum_runtime::runtime::model::definitions::UpValue>': 1,
+    'rum_runtime::runtime::vm::scope::visit_vec::<rum_runtime::runtime::model::messages::RuntimeMessage>': 1,
+    'rum_runtime::runtime::vm::scope::visit_vec::<rum_runtime::runtime::model::messages::TraceEvent>': 1,
+    'rum_runtime::runtime::vm::scope::visit_vec::<rum_runtime::runtime::model::ordered::Occurrence>': 1,
+    'rum_runtime::runtime::vm::scope::visit_vec::<rum_runtime::runtime::model::session::EvaluationStackEntry>': 1,
+    'rum_runtime::runtime::vm::scope::visit_vec::<rum_runtime::runtime::model::session::ModuleActivation>': 1,
+    'rum_runtime::runtime::vm::scope::visit_vec::<rum_runtime::runtime::options::OptionValueScope>': 1,
+    'rum_runtime::runtime::vm::scope::visit_vec::<rum_runtime::runtime::scoping::packages::SourceUnit>': 1,
+    'rum_runtime::runtime::vm::scope::visit_vec::<rum_runtime::runtime::session::session_state::ContextFrame>': 1,
+    'rum_runtime::runtime::vm::scope::visit_vec::<rum_runtime::runtime::session::session_state::MonitorScope>': 1,
+    'rum_runtime::runtime::vm::scope::visit_vec::<rum_runtime::runtime::session::session_state::ReapBucket>': 1,
+    'rum_runtime::runtime::vm::scope::visit_vec::<rum_runtime::runtime::session::session_state::ReapBucketGroup>': 1,
+    'rum_runtime::runtime::vm::scope::visit_vec::<rum_runtime::runtime::session::session_state::ReapScope>': 1,
+    'rum_runtime::runtime::vm::scope::visit_vec::<std::path::PathBuf>': 1,
+}
+
+
 def owner_nodes(graph):
     roots = {n for n in graph.nodes if n.file in ORIGINS or n.label == COMPANION}
-    require(len(roots) == 25, f'owner population {sorted(map(str, roots))}')
+    # The Q3 root-lending fix adds drive's synchronous guest-call closure as
+    # an origin-file body; it is the 26th owner, not an escape.
+    require(len(roots) == 26, f'owner population {sorted(map(str, roots))}')
     return roots
 
 
@@ -99,6 +224,7 @@ def certify(graph, handlers):
     trace = trace_targets(graph) - reach
     reach.update(trace)
     dynamic = visitors()
+    dynamic.update(SUFFIX_TRACE_CALLS)
     dynamic['rum_runtime::runtime::scoping::gensym_gc::for_each_symbol_in_expr'] = 1
     edges = []
     for n in sorted(reach, key=lambda n: n.label):
@@ -114,7 +240,13 @@ def certify(graph, handlers):
         else:
             # Non-project glue is transparent. Walk its operands too, e.g.
             # Option::map -> closure, derive -> field operator, Arc -> Drop.
-            require(n.file and not n.file.endswith(tuple(ORIGINS)), f'missing origin {n}')
+            # __rust_try is the compiler-generated personality shim behind
+            # the lending publication's catch_unwind boundary; it has no
+            # source location. The Screen keeps every pinned item free of
+            # catch_unwind, so the shim is reachable only through the
+            # publication helper itself.
+            require((n.file and not n.file.endswith(tuple(ORIGINS)))
+                    or n.label == '__rust_try', f'missing origin {n}')
     require(not dynamic, f'missing visitor {dynamic}')
     library(reach, sync, PORTS)
     check_shapes(graph, reach)

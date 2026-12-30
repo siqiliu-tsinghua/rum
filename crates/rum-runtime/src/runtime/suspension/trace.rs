@@ -453,6 +453,7 @@ pub(in crate::runtime) const MANUAL_FRAME_ROOT_TRACE_IMPLS: &[&str] = &[
     "HashMap<K,V,S>",
     "HashSet<T,S>",
     "Instant",
+    "LentSuffixFrames",
     "Mutex<T>",
     "OnceLock<T>",
     "Option<T>",

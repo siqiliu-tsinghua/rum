@@ -21,7 +21,7 @@ fn fresh_successor_requires_the_actual_slots_and_state() {
             ),
             (
                 "missing state",
-                "state: Mutex<Option<Prepared>>,",
+                "state: Mutex<Option<Arc<Prepared>>>,",
                 "",
                 "feedback payload",
             ),
@@ -39,14 +39,14 @@ fn fresh_successor_requires_the_actual_slots_and_state() {
             ),
             (
                 "replay answer",
-                "state.next(s, answer.take())",
-                "state.next(s, answer.clone())",
+                "live.next(s, answer.take()),",
+                "live.next(s, answer.clone()),",
                 "Continue fresh",
             ),
             (
                 "wrong phase",
-                "state.next(s, answer.take())",
-                "state.next(s, None)",
+                "live.next(s, answer.take()),",
+                "live.next(s, None),",
                 "Continue fresh",
             ),
         ],

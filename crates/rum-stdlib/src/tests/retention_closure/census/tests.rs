@@ -114,7 +114,9 @@ fn baseline(source: &Source) {
     }
     // The retention-triage report fix adds the Report prefix variant and the
     // charged flag above scoped, shifting the RET001 Vec::new site from 84 to 86.
-    for (suffix, line) in [("accounting_mode/retained.rs", 86)] {
+    // 2026-12-30: the Q3 prefix-root walk adds ActiveValues::for_each_root_expr
+    // above the constructor, shifting the same Vec::new site from 86 to 109.
+    for (suffix, line) in [("accounting_mode/retained.rs", 109)] {
         assert!(options.rejected.iter().any(|r| r.kind == Kind::RET001
             && r.site.file.ends_with(suffix)
             && r.site.start.0 == line));
@@ -134,7 +136,11 @@ fn baseline(source: &Source) {
     // debugger-stop mask/restore pair and the terminal close above the loop, so
     // the same three operations now sit at 59, 60 and 111. These remain
     // unresolved boundaries; the loader earns no retention mark.
-    for line in [59, 60, 111] {
+    // 2026-12-30: the Q3 suffix-frame lending block and the drain-end
+    // lent-slot release insert twenty-two lines above the guest-form capture,
+    // moving the third site from 111 to 133; the take and install sites stay
+    // at 59 and 60. Still unresolved; still no retention mark.
+    for line in [59, 60, 133] {
         assert!(options.rejected.iter().any(|row| row.kind == Kind::RET002
             && row.site.file.ends_with("suspension/core/abandon.rs")
             && row.site.start.0 == line));
@@ -439,10 +445,17 @@ fn baseline(source: &Source) {
     ));
     // VM retirement and completion accessors add nine unresolved RET002 sites to both frontiers.
     // Writer failures propagate from both monitor displays. Each ? adds one RET002.
-    assert_eq!(options.rejected.len(), 2314);
+    // 2026-12-30: the Q3 lending work moves both frontiers 2314 -> 2344. The
+    // new pause.rs release body contributes its Vec::new (RET001) and four
+    // RET002 receiver/operand sites; the suffix-frame lending block, the
+    // prepared.rs Arc cursor, the handoff.rs lent-roots walk, the cleanup.rs
+    // resume lending and the gensym_gc.rs/retained.rs root walks add the
+    // remaining RET002 rows on lines this session changed. RET003 is
+    // unchanged; no rejection retires and no retention mark is earned.
+    assert_eq!(options.rejected.len(), 2344);
     assert_eq!(
         kinds,
-        BTreeMap::from([(Kind::RET001, 19), (Kind::RET002, 2205), (Kind::RET003, 90)])
+        BTreeMap::from([(Kind::RET001, 20), (Kind::RET002, 2234), (Kind::RET003, 90)])
     );
     // 2026-12-12: the resident Replace domain and its checked turns add four
     // rejection rows under /runtime/vm/ (and two net in the VM frontier);
@@ -450,12 +463,14 @@ fn baseline(source: &Source) {
     // 2026-12-13: P2's extension/native-return sites add two more.
     // P5: Machine::new's zero pass-budget comparison adds one RET002.
     // 2026-12-15: D1 performance repairs add four more VM rejection rows.
+    // 2026-12-30: the Q3 release body's five sites (one RET001 Vec::new,
+    // four RET002) are the session's only new /runtime/vm/ rows: 247 -> 252.
     assert_eq!(
         vm.rejected
             .iter()
             .filter(|row| row.site.file.contains("/runtime/vm/"))
             .count(),
-        247
+        252
     );
     // C3b puts lexical restoration on the frame stack. Machine.scopes is gone.
     assert_eq!(
@@ -470,7 +485,9 @@ fn baseline(source: &Source) {
     // D1 follows vm_monitor_event through its former cfg boundary.
     // Its ten sites replace one rejected call. The root fixed-point call
     // also resolves. Three further method sites change rejection reason.
-    assert_eq!(vm.rejected.len(), 2314);
+    // 2026-12-30: both scans stay identical (verified byte-for-byte through
+    // the census dumps); the shared frontier is 2344.
+    assert_eq!(vm.rejected.len(), 2344);
     assert_eq!(vm.resolved, options.resolved);
 
     // D2 retains the same four sites at the VM handoff.

@@ -193,3 +193,96 @@ fn active_report_charges_its_box_in_s_and_even_empty_spare_slots_in_r() {
     assert_eq!(after - before, capacity * size_of::<ActivePrefix>());
     assert_eq!(s.retained_admission_bytes(), Some(0));
 }
+
+/// The report trace is the sole session root of a `Module` gensym candidate
+/// from the pause until publication. A sweep during the wake must see the
+/// active report's trace, and publication must release the candidate.
+#[test]
+fn report_trace_only_candidate_survives_the_wake_sweep_until_publication() {
+    const SUBCASE: &str = "report-trace-candidate";
+    let subcase = std::env::var("RUM_GENSYM_GC_WATERMARK_SUBCASE");
+    if subcase.as_deref() != Ok(SUBCASE) {
+        assert!(subcase.is_err(), "unexpected subcase {subcase:?}");
+        let current_exe = std::env::current_exe().unwrap();
+        let test_name = format!(
+            "{}::report_trace_only_candidate_survives_the_wake_sweep_until_publication",
+            module_path!()
+                .strip_prefix("rum_runtime::")
+                .unwrap_or(module_path!())
+        );
+        let output = std::process::Command::new(current_exe)
+            .arg("--exact")
+            .arg(&test_name)
+            .arg("--test-threads=1")
+            .env("RUM_GENSYM_GC_WATERMARK_SUBCASE", SUBCASE)
+            .env("RUM_GENSYM_GC_THRESHOLD", "1")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "report trace candidate subcase failed\nstdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
+    thread_local! {
+        static HELD: std::cell::RefCell<Option<Expr>> = const { std::cell::RefCell::new(None) };
+    }
+    let mut s = session_with_test_control_builtins();
+    s.register_vm_test_callback(BuiltinSpec::ordinary(
+        "RecordTraceCandidate",
+        "Publish a held Module gensym through the trace alone.",
+        |s, _, _| {
+            let outcome = s.eval_text("Module[{gcTraceX}, gcTraceX = 711; Hold[gcTraceX]]")?;
+            HELD.with(|held| *held.borrow_mut() = Some(outcome.value.clone()));
+            s.push_accounted_trace_events(
+                TraceEvent::EvaluationPass {
+                    before: outcome.value,
+                    after: Expr::small_integer(0),
+                },
+                0,
+            );
+            Ok(system_expr("Null"))
+        },
+        MemoryGrowthContract::Delegated,
+    ));
+    s.register_vm_test_callback(BuiltinSpec::ordinary(
+        "SweepAndCheck",
+        "Force a sweep during the wake, then read the trace-only candidate.",
+        |s, _, _| {
+            s.eval_text("Module[{gcTraceTrigger}, gcTraceTrigger = 1; Hold[gcTraceTrigger]]")?;
+            let held = HELD.with(|held| held.borrow().clone().unwrap());
+            let symbol = candidate_symbol(&held);
+            assert!(s.definitions.contains_key(&symbol));
+            Ok(s.evaluate(Expr::Atom(rum_core::Atom::Symbol(symbol)))?)
+        },
+        MemoryGrowthContract::Delegated,
+    ));
+    let wait = s
+        .eval_request(
+            "RecordTraceCandidate[]; InputString[\"one\"]; MemoryConstrained[SweepAndCheck[],1000000,blocked]",
+        )
+        .unwrap_err();
+    // Drain the original session trace: only the parked report keeps it.
+    assert_eq!(s.take_trace(), wait.trace);
+    let done = s.resume_eval_request_with_input("go").unwrap();
+    assert_eq!(done.value, Expr::small_integer(711));
+    assert_eq!(done.trace, wait.trace);
+    // Published: the candidate is no longer rooted anywhere.
+    s.eval_text("Module[{gcTraceRelease}, gcTraceRelease = 1; Hold[gcTraceRelease]]")
+        .unwrap();
+    let held = HELD.with(|held| held.borrow().clone().unwrap());
+    let symbol = candidate_symbol(&held);
+    assert!(!s.definitions.contains_key(&symbol));
+}
+
+fn candidate_symbol(held: &Expr) -> rum_core::Symbol {
+    let Expr::Call { args, .. } = held else {
+        panic!("expected a held candidate, got {held}");
+    };
+    match &args[0] {
+        Expr::Atom(rum_core::Atom::Symbol(symbol)) => *symbol,
+        other => panic!("expected a held symbol, got {other}"),
+    }
+}
