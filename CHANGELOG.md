@@ -66,6 +66,14 @@ minor versions may include breaking changes; the project aims to follow
   wake instead of leaving them outside the modeled ceiling; ordered delivery
   keeps its lease. Active-report trace roots also stay visible to the gensym
   collector during the wake.
+- `Module`-generated definitions held only by a saved native `FoldList`
+  history, a native `WithCleanup` primary outcome, an active option or
+  accounting bridge prefix, or a `Block` restore queued during cancellation
+  retirement now survive forced gensym sweeps until their owner releases
+  them.
+- `Block` now keeps detached message tag strings charged in modeled session
+  memory while its body runs, so a long tag cannot be admitted under a ceiling
+  that would refuse an equally long message value.
 - The resource-limits guide now describes the growth validator's actual
   checks and current Session field counts, and notes that none of the 166
   `Incremental` declarations is yet certified for construction admission.
