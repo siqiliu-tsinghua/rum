@@ -112,7 +112,9 @@ fn baseline(source: &Source) {
                     && r.reason.starts_with(reason))
         );
     }
-    for (suffix, line) in [("accounting_mode/retained.rs", 84)] {
+    // The retention-triage report fix adds the Report prefix variant and the
+    // charged flag above scoped, shifting the RET001 Vec::new site from 84 to 86.
+    for (suffix, line) in [("accounting_mode/retained.rs", 86)] {
         assert!(options.rejected.iter().any(|r| r.kind == Kind::RET001
             && r.site.file.ends_with(suffix)
             && r.site.start.0 == line));

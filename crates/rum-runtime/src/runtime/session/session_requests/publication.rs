@@ -85,9 +85,9 @@ impl Session {
         );
     }
 
-    /// While guest code runs the parked report is on the driver's stack. Move
-    /// its backing allocations to a receipt before removing the session owner.
-    /// This also covers a nested MemoryConstrained armed during resume.
+    /// Lease the ordered report and order buffers before removing the parked
+    /// owner. The receipt covers the entire wake, including any trace lent to
+    /// the active root visitor and a nested MemoryConstrained armed on resume.
     pub(super) fn ordered_report_lease(&mut self) -> Option<RetentionLease> {
         let pending = self.pending_request.as_ref()?;
         let order = pending.order()?;

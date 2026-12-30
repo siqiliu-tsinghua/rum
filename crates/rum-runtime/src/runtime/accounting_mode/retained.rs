@@ -38,6 +38,7 @@ pub(in crate::runtime) enum ActiveValues {
     Owned(Vec<Expr>),
     Shared(std::sync::Arc<Vec<Expr>>),
     Flat(std::sync::Arc<[Expr]>),
+    Report(Box<ActiveReport>),
 }
 
 impl ActiveValues {
@@ -53,6 +54,7 @@ impl ActiveValues {
                 // needs no used-length word in the activation stack.
                 slice_bytes(values, values.len())?.checked_add(2 * size_of::<usize>())
             }
+            Self::Report(report) => report.bytes(),
         }
     }
 }

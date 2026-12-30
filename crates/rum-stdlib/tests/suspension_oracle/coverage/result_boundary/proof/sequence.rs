@@ -70,21 +70,22 @@ pub(super) fn owner(state: &Unit) -> Result<(), String> {
         });
         return Err(EvalError::InputRequired { request });
     };
+    // The retention-triage fix ends each nonfinal success before the next
+    // item's guest evaluation; only the final value escapes the loop.
     state.driver(
         "AccountingContext<'_>::compound_from",
         quote! {
             pub(super) fn compound_from(
                 &mut self, args: &SharedArgs, start: usize,
             ) -> Result<Expr, EvalError> {
-                let mut value = system_expr("Null");
                 for index in start..args.len() {
                     match self.evaluate(args[index].clone()) {
-                        Ok(next) => value = next,
+                        Ok(value) if index + 1 < args.len() => drop(value),
                         Err(EvalError::InputRequired { request }) => { #save }
-                        Err(error) => return Err(error),
+                        result => return result,
                     }
                 }
-                Ok(value)
+                Ok(system_expr("Null"))
             }
         },
         "Continue sequence[index]",
@@ -96,13 +97,13 @@ pub(super) fn owner(state: &Unit) -> Result<(), String> {
                 self: Arc<Self>, session: &mut Session, outcome: Result<Expr, EvalError>,
             ) -> FrameAction {
                 self.shadow.0.resumes.fetch_add(1, Ordering::Relaxed);
-                let result = match outcome {
-                    Ok(value) if self.index + 1 >= self.args.len() => Ok(value),
-                    Ok(_) => AccountingContext {
-                        session, shadow: self.shadow.clone(),
-                    }.compound_from(&self.args, self.index + 1),
-                    Err(error) => Err(error),
-                };
+                if outcome.is_err() || self.index + 1 >= self.args.len() {
+                    return FrameAction::complete(outcome);
+                }
+                drop(outcome);
+                let result = AccountingContext {
+                    session, shadow: self.shadow.clone(),
+                }.compound_from(&self.args, self.index + 1);
                 FrameAction::complete(result)
             }
         },

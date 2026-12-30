@@ -69,8 +69,11 @@ impl Session {
     ) -> Result<SessionEvalResponse, SessionRequestFailure> {
         let lease = self.ordered_report_lease();
         let (checkpoint, reported) = self.take_pending_report(delivery.as_deref_mut());
-        self.abandon_pending_suspension(AbandonReason::CancelledRequest);
-        drop(lease);
+        let (reported, _) = self
+            .with_active_report(reported, lease, |s| {
+                s.abandon_pending_suspension(AbandonReason::CancelledRequest)
+            })
+            .ok_or_else(super::super::request_errors::no_suspended_evaluation_failure)?;
         let accepted = self
             .take_active_accepted_request()
             .expect("a qualified cancellation retains its accepted ticket");

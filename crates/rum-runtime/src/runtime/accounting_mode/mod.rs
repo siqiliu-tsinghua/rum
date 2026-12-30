@@ -19,6 +19,7 @@ mod extract;
 mod frozen;
 mod lease;
 pub(in crate::runtime) mod options;
+mod report;
 mod retained;
 pub(in crate::runtime) mod rule;
 #[cfg(test)]
@@ -31,6 +32,7 @@ pub(in crate::runtime) use lease::Mode;
 pub(in crate::runtime) use lease::RetentionLedger;
 pub use lease::{RetentionLease, RetentionMode, RetentionSnapshot};
 pub use options::RetainedOptions;
+pub(in crate::runtime) use report::ActiveReport;
 pub(in crate::runtime) use retained::ActivePrefix;
 pub use retained::{RetainedResult, RetainedValues, RetentionContext};
 
@@ -81,6 +83,11 @@ impl Default for AccountingRoute {
 impl AccountingRoute {
     pub(in crate::runtime) fn memory_bytes(&self) -> usize {
         size_of::<Self>()
+            .saturating_add(
+                self.active_reports()
+                    .count()
+                    .saturating_mul(size_of::<ActiveReport>()),
+            )
             .saturating_add(
                 self.prefixes
                     .capacity()

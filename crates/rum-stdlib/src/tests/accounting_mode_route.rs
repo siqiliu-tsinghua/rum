@@ -7,6 +7,9 @@ use rum_runtime::kernel_api::{
 };
 use rum_runtime::{Session, SessionRequestError};
 
+#[path = "accounting_mode_route/compound.rs"]
+mod compound;
+
 fn session(armed: bool) -> Session {
     let mut session = Session::new();
     install_core(&mut session);

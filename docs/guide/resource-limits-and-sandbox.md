@@ -382,7 +382,7 @@ The table describes the field contributions.
 | Trace depths | Vector capacity times `S(usize)` |
 | Reap scopes | Outer vector capacity times `S(ReapScope)`, pattern and handler expressions, bucket tags and values |
 | Input request | When present, `S(RuntimeInputRequest) + prompt.capacity() + 1` |
-| Pending evaluation request | `S(PendingRequest)` plus the cumulative report's messages, print strings, trace entries and spare slots. Ordered requests also charge the boxed report, committed tag capacity and both deferred queue capacities. Tags reference existing payloads. The retained buffers stay charged during resume. |
+| Pending evaluation request | While parked, `S(PendingRequest)` plus the cumulative report's messages, print strings, trace entries and spare slots. Ordered requests also charge the boxed report, committed tag capacity and both deferred queue capacities. Tags reference existing payloads. |
 | Pending/resuming suspension and abandonment worklist | Each owner, saved live stack entries, frame queue capacity, frame allocations and traced expression/symbol occurrences; abandonment vector spare slots too |
 | File/entropy providers and request interrupt control | Two word-sized Arc counters plus the concrete object's immediate `size_of_val` |
 | Print sink | Concrete boxed object's immediate `size_of_val` |
@@ -481,6 +481,16 @@ their vector spare capacity. Shared children count once per occurrence.
 controls and registry/bridge capacity are ordinary S storage. A frozen receipt's
 separate control allocation stays in its R complement.
 
+During input or VM pause resumption and cancellation cleanup, the cumulative
+report's buffers move from S to R. Plain delivery weighs them at the first
+armed check, even if a nested `MemoryConstrained` sets the first limit.
+Ordered delivery leases them together with its order buffers. Any original
+session logs still count separately in S. The active bridge charges its
+prefix capacity and each live report box in S, keeping spare capacity charged
+after release. An empty report with no backing storage needs no bridge.
+Reparking returns the buffers to S. This covers retention during guest work,
+leaving output construction and host copies outside this guarantee.
+
 The lease protocol currently supports one branded expression accumulator per
 scope. A callback bridge exposes the complete live prefix before guest code,
 including an unarmed prefix when a later nested constraint arms. Callback
@@ -524,6 +534,11 @@ on resume. A plain registration outside that domain produces
 a host can install its own declaration and so assert its own trust; that host's
 reentry types are outside this repository's certificates. External direct
 calls to `OptionReentry::resume` are outside the guarantee as well.
+
+The installed `CompoundExpression` accounting handler and its plain native
+handler release each successful nonfinal result before evaluating the next
+item, including when input resumes. This ends the sequence's own reference.
+Values held elsewhere, such as in a definition, keep their existing charges.
 
 ### What the ceiling does not see
 

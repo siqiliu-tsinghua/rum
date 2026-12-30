@@ -106,11 +106,12 @@ impl Session {
             &mut self.current_message_list_dirty,
             self.messages.has_after(checkpoint.mark),
         );
-        let (outcome, converted) = match wake {
-            ResumeRequest::Paused => (self.resume_vm_boundary(None::<String>), None),
-            ResumeRequest::Input(line) => self.resume_vm_with_input(line),
-        };
-        drop(lease);
+        let (reported, (outcome, converted)) = self
+            .with_active_report(reported, lease, |s| match wake {
+                ResumeRequest::Paused => (s.resume_vm_boundary(None::<String>), None),
+                ResumeRequest::Input(line) => s.resume_vm_with_input(line),
+            })
+            .ok_or_else(no_suspended_evaluation_failure)?;
         let input = converted.as_deref();
         let outcome = match outcome {
             Err(error @ suspended_request_error!(EvalError)) => {

@@ -227,8 +227,16 @@ impl Session {
 
         // A rollback can drop the session copy of a trace event after it was
         // published. The reported copy stays reachable until the request ends.
-        if let Some(pending) = &self.pending_request {
-            for event in &pending.report().reported.trace {
+        let parked = self
+            .pending_request
+            .iter()
+            .map(|pending| &pending.report().reported);
+        let active = self
+            .accounting_route
+            .iter()
+            .flat_map(|route| route.active_reports());
+        for report in parked.chain(active) {
+            for event in &report.trace {
                 match event {
                     crate::runtime::model::TraceEvent::EvaluationPass { before, after } => {
                         visit(before);

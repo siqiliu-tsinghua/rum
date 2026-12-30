@@ -224,8 +224,8 @@ fn only_the_complete_terminal_chain_is_a_tail() {
             ),
             (
                 "stale index",
-                "self.index + 1),",
-                "self.index),",
+                "&self.args, self.index + 1);",
+                "&self.args, self.index);",
                 "Continue next index",
             ),
             (

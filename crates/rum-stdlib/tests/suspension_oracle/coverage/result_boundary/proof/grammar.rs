@@ -30,6 +30,18 @@ impl Screen<'_> {
             _ => false,
         }
     }
+
+    /// The retention-triage fix ends each nonfinal CompoundExpression result
+    /// before the next guest evaluation. That one disposal, and nothing
+    /// else, is part of the pinned production in the two sequence items.
+    fn disposal(&self, call: &syn::ExprCall) -> bool {
+        let call = call.to_token_stream().to_string();
+        match self.owner {
+            "AccountingContext<'_>::compound_from" => call == quote!(drop(value)).to_string(),
+            "AccountedCompoundFrame::resume" => call == quote!(drop(outcome)).to_string(),
+            _ => false,
+        }
+    }
 }
 
 impl<'ast> Visit<'ast> for Screen<'_> {
@@ -88,6 +100,7 @@ impl<'ast> Visit<'ast> for Screen<'_> {
             },
             Expr::Call(c) => match &*c.func {
                 Expr::Path(p) => match p.path.segments.last().unwrap().ident.to_string().as_str() {
+                    "drop" if self.disposal(c) => (),
                     "drop" | "forget" => self.reject("discard"),
                     "catch_unwind" => self.reject("panic boundary"),
                     _ => (),

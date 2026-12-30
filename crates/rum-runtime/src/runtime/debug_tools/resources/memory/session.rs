@@ -4,6 +4,28 @@
 use super::*;
 use crate::runtime::debug_tools::resources::MemoryOwner;
 
+impl ReportedOutput {
+    /// Shared by parked S and the immutable plain report's deferred R.
+    /// The enclosing shell belongs to the owner, not to this payload.
+    pub(in crate::runtime) fn backing_bytes(&self) -> Option<usize> {
+        let messages = self.messages.iter().try_fold(
+            vec_spare_capacity_bytes(&self.messages),
+            |total, message| total.checked_add(render_runtime_message_memory_proxy_bytes(message)),
+        )?;
+        let prints = self.prints.iter().try_fold(
+            self.prints.capacity().checked_mul(size_of::<String>())?,
+            |total, line| total.checked_add(line.capacity()),
+        )?;
+        let trace = self
+            .trace
+            .iter()
+            .try_fold(vec_spare_capacity_bytes(&self.trace), |total, event| {
+                total.checked_add(render_trace_event_memory_proxy_bytes(event))
+            })?;
+        messages.checked_add(prints)?.checked_add(trace)
+    }
+}
+
 impl Session {
     pub(in crate::runtime) fn walked_memory_owner_bytes(&self, owner: MemoryOwner) -> usize {
         match owner {
@@ -170,23 +192,7 @@ impl Session {
                 });
                 std::mem::size_of::<PendingRequest>()
                     .saturating_add(ordered)
-                    .saturating_add(
-                        reported
-                            .messages
-                            .iter()
-                            .map(render_runtime_message_memory_proxy_bytes)
-                            .sum::<usize>(),
-                    )
-                    .saturating_add(vec_spare_capacity_bytes(&reported.messages))
-                    .saturating_add(render_string_vec_memory_proxy_bytes(&reported.prints))
-                    .saturating_add(
-                        reported
-                            .trace
-                            .iter()
-                            .map(render_trace_event_memory_proxy_bytes)
-                            .sum::<usize>(),
-                    )
-                    .saturating_add(vec_spare_capacity_bytes(&reported.trace))
+                    .saturating_add(reported.backing_bytes().unwrap_or(usize::MAX))
             }),
             MemoryOwner::PendingInputRequest => self
                 .pending_input_request

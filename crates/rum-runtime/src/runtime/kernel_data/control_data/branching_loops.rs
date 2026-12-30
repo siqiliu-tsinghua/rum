@@ -397,11 +397,11 @@ impl Session {
         index: usize,
         outcome: Result<Expr, EvalError>,
     ) -> Result<Expr, EvalError> {
-        match outcome {
-            Ok(value) if index + 1 >= args.len() => Ok(value),
-            Ok(_) => self.resume_compound_expression_from_index(args, index + 1),
-            Err(error) => Err(error),
+        if outcome.is_err() || index + 1 >= args.len() {
+            return outcome;
         }
+        drop(outcome);
+        self.resume_compound_expression_from_index(args, index + 1)
     }
 
     fn resume_which_from_index(
