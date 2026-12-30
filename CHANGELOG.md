@@ -58,6 +58,14 @@ minor versions may include breaking changes; the project aims to follow
   now maps selected values for positional and `All` paths while preserving
   keys, insertion order and each entry's rule head. Keyed and held physical
   paths keep their existing behavior.
+- `CompoundExpression` now releases each successful non-final result before
+  evaluating the next item, including after input resume, in both the armed
+  accounting companion and the plain native handler.
+- Plain interactive input resume and cancellation cleanup now keep the
+  cumulative output report's messages, prints and trace charged during the
+  wake instead of leaving them outside the modeled ceiling; ordered delivery
+  keeps its lease. Active-report trace roots also stay visible to the gensym
+  collector during the wake.
 - The resource-limits guide now describes the growth validator's actual
   checks and current Session field counts, and notes that none of the 166
   `Incremental` declarations is yet certified for construction admission.
