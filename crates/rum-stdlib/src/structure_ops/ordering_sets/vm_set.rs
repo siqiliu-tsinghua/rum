@@ -17,7 +17,7 @@ pub(crate) fn start(s: &mut Session, owner: OptionConsumer, args: SharedArgs) ->
         }));
     }
     let (_, explicit) = split_same_test_options(&args, 1);
-    options::read(s, owner, args, &explicit)
+    options::read(s, owner, args.clone(), explicit.iter())
 }
 
 pub(crate) fn finish_options(
@@ -51,7 +51,7 @@ pub(crate) fn finish_options(
         ),
         _ => return Err(invalid()),
     };
-    if let Some(same_test) = options::same_test(opts) {
+    if let Some(same_test) = options::same_test(opts).cloned() {
         scan.sort_by(compare_structural_order);
         return Ok(Next::Run(Box::new(SetSameTestState {
             expr_head: head,

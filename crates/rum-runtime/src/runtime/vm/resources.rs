@@ -83,7 +83,9 @@ impl FrameRootTrace for ParkedMachine {
 /// SharedArgs is an Arc<Vec<Expr>>. The live entries have already been
 /// visited as expression occurrences. Include the backing allocation and
 /// spare slots once per retained argument list.
-pub(super) fn visit_args(args: &SharedArgs, v: &mut dyn FrameRootVisitor) {
+#[inline]
+#[doc(hidden)]
+pub fn visit_args(args: &SharedArgs, v: &mut dyn FrameRootVisitor) {
     v.visit_vm_capacity(1, 2 * size_of::<usize>() + size_of::<Vec<Expr>>());
     v.visit_vm_capacity(args.capacity() - args.len(), size_of::<Expr>());
 }
@@ -183,6 +185,7 @@ impl Machine {
 }
 
 mod depth;
+mod same_test;
 pub(super) use depth::{StackEntry, enclosing_guest, native_frames_limit};
 
 impl Session {

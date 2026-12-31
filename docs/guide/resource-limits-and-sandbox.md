@@ -522,6 +522,24 @@ bodies for the declared instances. Callers and consuming builtins have
 separate obligations. Unarmed, the region costs nothing measurable over the
 pre-conversion build.
 
+For a custom `SameTest` on the two-list Boolean predicates, the VM checks
+room for both side vectors, the copied expressions, the cursor and the
+comparison matrix before building the cursor. Matrix storage in S includes
+the outer vector's row slots and the capacity of each Boolean row. An empty
+left side needs no rows. An empty right side still needs the row slots.
+The VM also counts the shared argument header and unused argument slots
+while starting a library call and in the option cursors that hold them.
+
+A saved native handler borrows both lists and the selected rule. Its matrix
+counts in S even if a pair callback first installs the limit. A pair wait
+transfers the rows to the traced receiver. Resumption moves them back to
+the driver. `DuplicateFreeQ` compares pairs without a matrix. A native
+merge that needs a temporary array for several groups of `SameTest` rules
+counts those occurrences and their backing in R during the merge. A delayed
+option reply retains one receipt until adoption by the merged prefix.
+These checks cover the retained state. Matching scratch and general
+construction of option snapshots and suspension queues remain separate.
+
 When a native registration calls the saved `FoldList` handler, the kernel
 counts the cursor held across guest callbacks in R. An uncharged entry
 contributes its traced bytes directly. Arming a limit moves that charge

@@ -294,8 +294,12 @@ fn pending_terminal_read_owns_the_call_and_unissued_rules() {
     cursor.trace_roots(&mut live);
     cursor.visit_capacity(&mut live);
     assert_eq!(live.0, [vec![head], args.to_vec(), rules.to_vec()].concat());
+    let header = 2 * size_of::<usize>() + size_of::<Vec<Expr>>();
     assert!(
-        matches!(live.1.as_slice(), [(slots, width)] if *slots>=3 && *width==size_of::<Expr>())
+        matches!(live.1.as_slice(), [(slots, width), (1, h), (0, spare)]
+            if *slots>=3 && *width==size_of::<Expr>() && *h == header && *spare == size_of::<Expr>()),
+        "rule storage and independently owned terminal arguments: {:?}",
+        live.1
     );
     assert!(matches!(cursor.advance(&mut s,Some(system_expr("True"))),
         Ok(Next::Done(value)) if value==system_expr("$Failed")));

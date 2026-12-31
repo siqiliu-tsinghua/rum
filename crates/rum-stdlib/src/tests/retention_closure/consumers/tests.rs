@@ -99,6 +99,31 @@ fn unchanged_anchors_cannot_hide_changed_owners_bounds_or_observers() {
             "self.rule.to_vec().into()",
         ),
         (
+            "rum-stdlib/src/predicates/collections/matrix.rs",
+            "m.checked_mul(n)?",
+            "n",
+        ),
+        (
+            "rum-stdlib/src/predicates/collections/vm.rs",
+            "s.admit_same_test_storage(storage, roots())?;",
+            "",
+        ),
+        (
+            "rum-stdlib/src/vm_cursors/options.rs",
+            "if delayed && s.active_memory_limit().is_some()",
+            "if false",
+        ),
+        (
+            "rum-runtime/src/runtime/vm/resources/same_test.rs",
+            "self.session.engine.debug.same_test_bytes = self.outer;",
+            "",
+        ),
+        (
+            "rum-runtime/src/runtime/accounting_mode/options/driver.rs",
+            "state.adopt_charged(cx.session, value, incoming)?;",
+            "state.adopt(cx.session, value)?;",
+        ),
+        (
             "rum-stdlib/src/strings/scripting/text_shape.rs",
             "options.separator = value.to_string();",
             "options.separator = value.to_string(); options.separator.push('x');",

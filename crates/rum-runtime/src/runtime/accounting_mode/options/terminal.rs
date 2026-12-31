@@ -84,5 +84,6 @@ impl<R: OptionReentry> Cursor for Terminal<R> {
 
     fn visit_capacity(&self, v: &mut dyn FrameRootVisitor) {
         v.visit_vm_capacity(self.rules.capacity(), size_of::<Expr>());
+        library::visit_args(&self.args, v);
     }
 }

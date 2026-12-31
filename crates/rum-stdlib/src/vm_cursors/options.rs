@@ -15,16 +15,19 @@ struct Options {
     key: Option<Expr>,
 }
 
-pub(crate) fn read(
+pub(crate) fn read<'a>(
     s: &mut Session,
     owner: OptionConsumer,
     args: SharedArgs,
-    explicit: &[Expr],
+    explicit: impl IntoIterator<Item = &'a Expr> + Clone,
 ) -> library::Result {
     let Some((generation, mut pending)) = s.vm_option_snapshot(owner) else {
         return Ok(Next::Done(system_expr("$Failed")));
     };
-    pending.extend_from_slice(explicit);
+    // A flattened iterator has no exact lower size hint. Reserve as for
+    // extend_from_slice so group boundaries do not change pending capacity.
+    pending.reserve(explicit.clone().into_iter().count());
+    pending.extend(explicit.into_iter().cloned());
     pending.reverse();
     Ok(Next::Run(Box::new(Options {
         owner,
@@ -41,6 +44,7 @@ impl Cursor for Options {
         if !s.vm_option_snapshot_current(self.owner, self.generation) {
             return Ok(Next::Done(system_expr("$Failed")));
         }
+        let delayed = self.key.is_some();
         if let Some(key) = self.key.take() {
             self.resolved.push(Expr::call(
                 system_expr("Rule"),
@@ -71,12 +75,19 @@ impl Cursor for Options {
                 | OptionConsumer::DisjointQ
                 | OptionConsumer::DuplicateFreeQ
                 | OptionConsumer::IntersectingQ
-                | OptionConsumer::SubsetQ => crate::predicates::collections::vm::finish_options(
-                    s,
-                    self.owner,
-                    self.args,
-                    &self.resolved,
-                ),
+                | OptionConsumer::SubsetQ => {
+                    // An armed cursor grant must include the completed final
+                    // rule and any growth from adopting its delayed answer.
+                    if delayed && s.active_memory_limit().is_some() {
+                        return Ok(Next::Run(self));
+                    }
+                    crate::predicates::collections::vm::finish_options(
+                        s,
+                        self.owner,
+                        self.args,
+                        &self.resolved,
+                    )
+                }
                 OptionConsumer::Union
                 | OptionConsumer::Intersection
                 | OptionConsumer::Complement => {
@@ -98,6 +109,7 @@ impl Cursor for Options {
         Ok(Next::Run(self))
     }
     fn visit_capacity(&self, v: &mut dyn FrameRootVisitor) {
+        library::visit_args(&self.args, v);
         v.visit_vm_capacity(
             self.pending.capacity() + self.resolved.capacity(),
             size_of::<Expr>(),
@@ -105,7 +117,7 @@ impl Cursor for Options {
     }
 }
 
-pub(crate) fn same_test(options: &[Expr]) -> Option<Expr> {
+pub(crate) fn same_test(options: &[Expr]) -> Option<&Expr> {
     let mut result = None;
     for opt in options {
         let Expr::Call { head, args } = opt else {
@@ -124,7 +136,5 @@ pub(crate) fn same_test(options: &[Expr]) -> Option<Expr> {
         }
         result = Some(value);
     }
-    result
-        .filter(|v| !rum_runtime::kernel_api::is_system_symbol_name(v, "Automatic"))
-        .cloned()
+    result.filter(|v| !rum_runtime::kernel_api::is_system_symbol_name(v, "Automatic"))
 }

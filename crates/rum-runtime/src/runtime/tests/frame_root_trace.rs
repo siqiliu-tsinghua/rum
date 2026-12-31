@@ -560,9 +560,8 @@ fn suspension_protocol_repository_invariants_hold() {
         ownership_violations.join("\n")
     );
     println!("legacy_api_hits=0 direct_queue_mutation_hits=0 ownership_hits=0");
-    // The option loop is now continuation data inside the existing retained
-    // frame; its roots remain in the derived inventory above.
-    assert_eq!(frame_count, 535); // Native and typed receivers. VM guards have a separate exhaustive inventory.
+    // SameTest first and later waits use the same receiver for each driver.
+    assert_eq!(frame_count, 533); // Native and typed receivers. VM guards have a separate exhaustive inventory.
     assert_eq!(
         frame_count,
         PURE_FRAME_ABANDON_TYPES.len() + STATEFUL_FRAME_ABANDON_TYPES.len()

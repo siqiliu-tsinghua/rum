@@ -94,6 +94,67 @@ impl<M: Mode> Drop for OptionBridge<'_, M> {
     }
 }
 
+impl<M: Mode> OptionBridge<'_, M> {
+    #[inline(always)]
+    fn run<T>(
+        session: &mut Session,
+        values: ActiveValues,
+        body: impl FnOnce(&mut Session) -> T,
+    ) -> T {
+        session
+            .accounting_route
+            .get_or_insert_with(Default::default)
+            .prefixes
+            .push(ActivePrefix {
+                values,
+                charged: M::ARMED,
+            });
+        let bridge = OptionBridge::<M> {
+            session,
+            mode: PhantomData,
+        };
+        if M::ARMED {
+            bridge.session.refresh_memory_owner(
+                crate::runtime::debug_tools::resources::MemoryOwner::AccountingRoute,
+            );
+        }
+        body(bridge.session)
+    }
+}
+
+impl Session {
+    /// Only a noncontiguous SameTest suffix needs an owned buffer for the
+    /// slice-based reader. Reuse the option bridge so late arming sees it
+    /// without walking rule trees on ordinary unarmed calls.
+    #[doc(hidden)]
+    pub fn merged_same_test_groups<'a, R: crate::runtime::options::OptionReentry>(
+        &mut self,
+        reentry: R,
+        head: &Expr,
+        args: &[Expr],
+        explicit: impl Iterator<Item = &'a Expr> + Clone,
+    ) -> Result<Expr, EvalError> {
+        self.admit_same_test_storage(Some(SHARED_BYTES), explicit.clone())?;
+        let mut rules = Vec::with_capacity(explicit.clone().count());
+        rules.extend(explicit.cloned());
+        let rules = Arc::new(rules);
+        let values = ActiveValues::Shared(rules.clone());
+        let merge =
+            |s: &mut Session| s.merged_option_exprs_for_system_symbol(reentry, head, args, &rules);
+        if self.current_memory_limit.is_some() {
+            let mut receipt = AccountingShadow::receipt(self);
+            receipt.resize(values.bytes());
+            OptionBridge::<AccountingShadow>::run(self, values, |s| {
+                // Include actual capacity and any activation stack growth.
+                s.admit_same_test_storage(Some(0), [])?;
+                merge(s)
+            })
+        } else {
+            OptionBridge::<Unarmed>::run(self, values, merge)
+        }
+    }
+}
+
 #[inline(always)]
 pub(in crate::runtime) fn snapshot<M: Mode>(
     session: &mut Session,
@@ -124,12 +185,24 @@ impl<M: Mode> OptionState<M> {
     }
 
     fn adopt(&mut self, session: &mut Session, value: Expr) -> Result<(), EvalError> {
+        let mut incoming = M::receipt(session);
+        M::resize(&mut incoming, || Some(expr_bytes(&value)));
+        self.adopt_charged(session, value, incoming)
+    }
+
+    // A waking driver already owns a receipt for this exact value while
+    // importing the working prefix. Keep it through reserve, then transfer
+    // the occurrence to the destination without another admission in between.
+    fn adopt_charged(
+        &mut self,
+        session: &mut Session,
+        value: Expr,
+        incoming: M::Receipt,
+    ) -> Result<(), EvalError> {
         if !M::ARMED {
             self.values.push(value);
             return Ok(());
         }
-        let mut incoming = M::receipt(session);
-        M::resize(&mut incoming, || Some(expr_bytes(&value)));
         let mut bytes = M::bytes(&self.receipt);
         let values = &mut self.values;
         if values.len() == values.capacity() {
@@ -159,8 +232,8 @@ impl<M: Mode> OptionState<M> {
                 .and_then(|n| n.checked_add(expr_bytes(&value)));
         }
         values.push(value);
-        M::resize(&mut self.receipt, || bytes);
         drop(incoming);
+        M::resize(&mut self.receipt, || bytes);
         if M::ARMED {
             session.enforce_active_memory_limit_for_projected_bytes(0)?;
         }
@@ -171,24 +244,7 @@ impl<M: Mode> OptionState<M> {
     /// borrowed views are used. Cleanup runs on ordinary errors and unwinding.
     #[inline(always)]
     fn guest<T>(&self, session: &mut Session, body: impl FnOnce(&mut Session) -> T) -> T {
-        session
-            .accounting_route
-            .get_or_insert_with(Default::default)
-            .prefixes
-            .push(ActivePrefix {
-                values: self.values.active(),
-                charged: M::ARMED,
-            });
-        let bridge = OptionBridge::<M> {
-            session,
-            mode: PhantomData,
-        };
-        if M::ARMED {
-            bridge.session.refresh_memory_owner(
-                crate::runtime::debug_tools::resources::MemoryOwner::AccountingRoute,
-            );
-        }
-        body(bridge.session)
+        OptionBridge::<M>::run(session, self.values.active(), body)
     }
 
     fn arm(self, session: &mut Session) -> Result<OptionState<AccountingShadow>, EvalError> {

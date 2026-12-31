@@ -238,12 +238,7 @@ pub(crate) fn eval_union_with_options(
     let option_exprs = match resolved_options {
         Some(options) => options,
         None => {
-            return session.merged_option_exprs_for_system_symbol(
-                OptionConsumer::Union,
-                _head,
-                args,
-                &explicit_options,
-            );
+            return explicit_options.merge(session, OptionConsumer::Union, _head, args);
         }
     };
     let same_test = effective_same_test(option_exprs);
@@ -331,12 +326,7 @@ pub(crate) fn eval_intersection_with_options(
     let option_exprs = match resolved_options {
         Some(options) => options,
         None => {
-            return session.merged_option_exprs_for_system_symbol(
-                OptionConsumer::Intersection,
-                _head,
-                args,
-                &explicit_options,
-            );
+            return explicit_options.merge(session, OptionConsumer::Intersection, _head, args);
         }
     };
     let same_test = effective_same_test(option_exprs);
@@ -415,12 +405,7 @@ pub(crate) fn eval_complement_with_options(
     let option_exprs = match resolved_options {
         Some(options) => options,
         None => {
-            return session.merged_option_exprs_for_system_symbol(
-                OptionConsumer::Complement,
-                _head,
-                args,
-                &explicit_options,
-            );
+            return explicit_options.merge(session, OptionConsumer::Complement, _head, args);
         }
     };
     let same_test = effective_same_test(option_exprs);

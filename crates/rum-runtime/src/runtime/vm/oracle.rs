@@ -218,3 +218,48 @@ mod tests;
 
 #[cfg(feature = "test-continuation-slots")]
 pub(in crate::runtime::vm) mod local_reader;
+
+#[cfg(feature = "test-continuation-slots")]
+pub(super) type RelationEvent = (&'static str, usize, usize, usize, usize);
+
+#[cfg(feature = "test-continuation-slots")]
+impl Session {
+    /// Session-local observation of the two drivers at actual reserve sites.
+    /// Observer storage is outside the guest's budget. A fresh session ignores
+    /// events until this method first enables observation.
+    #[doc(hidden)]
+    pub fn test_take_relation_events(&mut self) -> Vec<RelationEvent> {
+        self.engine
+            .debug
+            .relation_events
+            .replace(Vec::new())
+            .unwrap_or_default()
+    }
+
+    #[doc(hidden)]
+    pub fn test_note_relation(&mut self, site: &'static str, a: usize, b: usize) {
+        if self.engine.debug.relation_events.is_some() {
+            let s = self.checkpoint_memory_proxy_bytes().unwrap_or_default();
+            let r = self.retained_admission_bytes().unwrap_or_default();
+            if let Some(events) = &mut self.engine.debug.relation_events {
+                events.push((site, a, b, s, r));
+            }
+        }
+    }
+}
+
+#[cfg(feature = "test-continuation-slots")]
+impl Session {
+    #[doc(hidden)]
+    pub fn test_relation_working_bytes(&self) -> usize {
+        self.engine.debug.same_test_bytes
+    }
+
+    #[doc(hidden)]
+    pub fn test_trace_parked_relation(&self, v: &mut dyn FrameRootVisitor) {
+        self.pending_suspension
+            .as_ref()
+            .unwrap()
+            .trace_frame_roots(v);
+    }
+}

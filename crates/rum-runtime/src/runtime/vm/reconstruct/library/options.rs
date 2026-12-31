@@ -115,7 +115,9 @@ impl Cursor for Heads {
         let include = is_system_symbol_name(&answer, "True");
         validated(s, self.name, self.args, Some(include))
     }
-    fn visit_capacity(&self, _: &mut dyn FrameRootVisitor) {}
+    fn visit_capacity(&self, v: &mut dyn FrameRootVisitor) {
+        visit_args(&self.args, v);
+    }
 }
 
 #[cfg(test)]

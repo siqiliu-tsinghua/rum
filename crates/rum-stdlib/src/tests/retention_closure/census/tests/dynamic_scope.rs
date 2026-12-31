@@ -255,12 +255,15 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
     // RET001 and RET003 unchanged.
     // 2026-12-31. Get adds with_displaced_guest_bytes. The new body and
     // wake changes add eleven RET002 sites in total. No new mark is earned.
-    assert_eq!(bodies, 755);
+    // SameTest adds the clone projection, limit check and three scoped
+    // admission operations under vm/resources. Count the five bodies and
+    // all 41 additional RET002 sites without awarding a mark.
+    assert_eq!(bodies, 760);
     assert_eq!(
         rejected,
         BTreeMap::from([
             (Kind::RET001, 49),
-            (Kind::RET002, 8085),
+            (Kind::RET002, 8126),
             (Kind::RET003, 251)
         ])
     );

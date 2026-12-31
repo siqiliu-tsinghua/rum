@@ -95,6 +95,8 @@ pub(super) struct DebugControl {
     exported: std::cell::Cell<bool>,
     step: Option<u8>,
     pub(super) active_bytes: usize,
+    /// Fixed native comparison storage that survives child VM refreshes.
+    pub(super) same_test_bytes: usize,
     paused: bool,
     // Cancellation requested from inside an output callback belongs to
     // the current guest poll interval. Never carry it across a segment.
@@ -106,6 +108,8 @@ pub(super) struct DebugControl {
     pub(super) trace_depth: Option<usize>,
     #[cfg(any(test, feature = "test-continuation-slots"))]
     pub(super) observers: Vec<super::oracle::Observer>,
+    #[cfg(feature = "test-continuation-slots")]
+    pub(super) relation_events: Option<Vec<super::oracle::RelationEvent>>,
     /// Only during one First cursor transition or Part handler invocation.
     pub(super) selection: Option<super::machine::settled::Selection>,
 }
@@ -295,6 +299,7 @@ impl Engine {
         let debug = &self.debug;
         debug
             .active_bytes
+            .saturating_add(debug.same_test_bytes)
             .saturating_add(std::mem::size_of::<[usize; 3]>())
             .saturating_add(debug.monitor_events.capacity())
             .saturating_add(debug.bindings.bytes())
@@ -309,10 +314,11 @@ impl Engine {
 
     // Layout inputs to the independent occurrence walk, not the maintained sum.
     #[cfg(test)]
-    pub(in crate::runtime) fn storage_layout(&self) -> [(usize, usize); 4] {
+    pub(in crate::runtime) fn storage_layout(&self) -> [(usize, usize); 5] {
         let d = &self.debug;
         [
             d.bindings.layout(),
+            (d.same_test_bytes, 1),
             (d.monitor_events.capacity(), 1),
             (
                 d.lent_roots.capacity(),

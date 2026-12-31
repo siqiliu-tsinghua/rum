@@ -39,6 +39,11 @@ pub fn guard_with_bindings(guard: &Expr, bindings: &crate::runtime::SymbolExprMa
     crate::runtime::substitute_bindings(guard, bindings)
 }
 
+// Share the VM's SharedArgs backing rule with stdlib cursors. Structural
+// tracing already visits each live expression, independently of this cost.
+#[doc(hidden)]
+pub use super::super::resources::visit_args;
+
 pub(in crate::runtime::vm) fn visit(cursor: &dyn Cursor, v: &mut dyn FrameRootVisitor) {
     v.visit_vm_capacity(1, size_of_val(cursor));
     cursor.visit_capacity(v);
@@ -184,9 +189,12 @@ impl LibraryCall {
 
     pub(in crate::runtime::vm) fn visit_capacity(&self, v: &mut dyn FrameRootVisitor) {
         v.visit_vm_capacity(1, size_of::<Self>());
-        if let Phase::Cursor(CursorSlot(c), _) | Phase::FirstCursor(CursorSlot(c), _) = &self.phase
-        {
-            visit(c.as_ref(), v);
+        match &self.phase {
+            Phase::Start(_, args) | Phase::FirstStart(_, args) => visit_args(args, v),
+            Phase::Cursor(CursorSlot(c), _) | Phase::FirstCursor(CursorSlot(c), _) => {
+                visit(c.as_ref(), v);
+            }
+            Phase::Tail => {}
         }
     }
 }

@@ -190,6 +190,10 @@ UnknownConstruct	crates/rum-runtime/src/runtime/vm/oracle.rs	52	15	rum_runtime::
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/oracle.rs	53	17	rum_runtime::runtime::vm::oracle::Observer.attributes: unresolved conditional storage: AttributeSet
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/oracle.rs	54	14	rum_runtime::runtime::vm::oracle::Observer.adapter: unresolved conditional storage: Adapter
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/oracle.rs	109	9	conditional public input signature test_vm_bind_oracle_witness
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/oracle.rs	231	9	conditional public input signature test_take_relation_events
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/oracle.rs	240	9	conditional public input signature test_note_relation
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/oracle.rs	254	9	conditional public input signature test_relation_working_bytes
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/oracle.rs	259	9	conditional public input signature test_trace_parked_relation
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/oracle/local_reader.rs	10	8	rum_runtime::runtime::vm::oracle::local_reader::Reader.If.0: unresolved conditional storage: usize
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/oracle/local_reader.rs	10	15	rum_runtime::runtime::vm::oracle::local_reader::Reader.If.1: unresolved conditional storage: usize
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/oracle/local_reader.rs	12	12	rum_runtime::runtime::vm::oracle::local_reader::Reader.Switch.0: unresolved conditional storage: usize
@@ -198,7 +202,8 @@ UnknownConstruct	crates/rum-runtime/src/runtime/vm/oracle/local_reader.rs	13	15	
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/oracle/local_reader.rs	13	22	rum_runtime::runtime::vm::oracle::local_reader::Reader.ArrayRank.1: unresolved conditional storage: usize
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/oracle/local_reader.rs	20	43	rum_runtime::runtime::vm::oracle::local_reader::Restore.0: unresolved conditional storage: Option < Reader >
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/pause.rs	21	12	rum_runtime::runtime::vm::pause::PauseTrigger.state: foreign representation std::sync::atomic::AtomicU64: AtomicU64
-UnknownConstruct	crates/rum-runtime/src/runtime/vm/pause.rs	108	27	rum_runtime::runtime::vm::pause::DebugControl.observers: unresolved conditional storage: Vec < super :: oracle :: Observer >
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/pause.rs	110	27	rum_runtime::runtime::vm::pause::DebugControl.observers: unresolved conditional storage: Vec < super :: oracle :: Observer >
+UnknownConstruct	crates/rum-runtime/src/runtime/vm/pause.rs	112	33	rum_runtime::runtime::vm::pause::DebugControl.relation_events: unresolved conditional storage: Option < Vec < super :: oracle :: RelationEvent > >
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/routes/registrations.rs	33	23	rum_runtime::runtime::vm::routes::registrations::BuiltinRegistrations.option_reentries/std::vec::Vec[Own]/arg0: foreign representation std::any::TypeId: TypeId
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	153	18	rum_runtime::runtime::vm::scope::Phase.ObserveInput.0: unresolved conditional storage: super :: oracle :: Waiting
 UnknownConstruct	crates/rum-runtime/src/runtime/vm/scope/mod.rs	165	53	rum_runtime::runtime::vm::scope::Phase.Data.4: foreign representation std::time::Instant: Instant

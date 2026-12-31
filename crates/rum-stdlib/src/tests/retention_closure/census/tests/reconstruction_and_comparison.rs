@@ -47,6 +47,9 @@ fn vm_reconstruction_and_comparison_retention_edges_are_inventoried() {
             || path.ends_with("/grouping/vm.rs")
             || path.ends_with("/targeted_map/vm.rs")
             || path.ends_with("/collections/vm.rs")
+            || path.ends_with("/predicates/collections/matrix.rs")
+            || path.ends_with("/option_consumers/same_test.rs")
+            || f.id.ends_with("::merged_same_test_groups")
             || path.ends_with("/ordering/vm.rs")
             || path.ends_with("/schema/vm.rs")
             || path.ends_with("/patterns/vm.rs")
@@ -157,13 +160,18 @@ fn vm_reconstruction_and_comparison_retention_edges_are_inventoried() {
     // and adds six (four uses of ?, Positions::Exact and Result::map).
     // ReplaceAt adds three uses of ? in rewrite_step for planning, reading
     // and storing a value through the budgeted path helpers.
-    assert_eq!(bodies, 286);
+    // SameTest cursor projection and side copies add two bodies. Include
+    // the shared suffix and matrix helpers and the grouped reader in this
+    // frontier as well (17 more bodies). Moving the nested vec! allocation
+    // into the row builder yields one fewer RET003 overall. The combined
+    // change adds one RET001 and 157 RET002.
+    assert_eq!(bodies, 305);
     assert_eq!(
         rejected,
         BTreeMap::from([
-            (Kind::RET001, 48),
-            (Kind::RET002, 3707),
-            (Kind::RET003, 101)
+            (Kind::RET001, 49),
+            (Kind::RET002, 3864),
+            (Kind::RET003, 100)
         ])
     );
     // The inherent-method census stops at trait dispatch. Discover the

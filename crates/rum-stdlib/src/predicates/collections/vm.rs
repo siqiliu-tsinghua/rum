@@ -3,6 +3,8 @@ use crate::vm_cursors::options;
 use rum_runtime::kernel_api::vm_reconstruct::library::{self, Cursor, Next};
 
 pub(crate) fn start(s: &mut Session, owner: OptionConsumer, args: SharedArgs) -> library::Result {
+    #[cfg(test)]
+    s.test_note_relation("vm handler", args.len(), 0);
     let single = owner == OptionConsumer::DuplicateFreeQ;
     let (data, explicit) = split_same_test_options(&args, if single { 1 } else { 2 });
     if single && data.len() != 1 {
@@ -12,7 +14,23 @@ pub(crate) fn start(s: &mut Session, owner: OptionConsumer, args: SharedArgs) ->
             1,
         )));
     }
-    options::read(s, owner, args, &explicit)
+    options::read(s, owner, args.clone(), explicit.iter())
+}
+
+// The prior Options cursor is still live at this transition. Project the
+// destination shell, every side slot, the scalar rows and all cloned roots.
+fn cursor_storage<T>(left: usize, right: usize, rows: Option<usize>) -> Option<usize> {
+    let slots = left.checked_add(right)?.checked_mul(size_of::<Expr>())?;
+    size_of::<T>().checked_add(slots)?.checked_add(rows?)
+}
+
+fn copy_side(_s: &mut Session, items: &[Expr]) -> Vec<Expr> {
+    #[cfg(test)]
+    _s.test_note_relation("side reserve", items.len(), 0);
+    let side = items.to_vec();
+    #[cfg(test)]
+    _s.test_note_relation("side copied", side.len(), side.capacity());
+    side
 }
 
 pub(crate) fn finish_options(
@@ -33,12 +51,27 @@ pub(crate) fn finish_options(
         };
         return Ok(match test {
             None => Next::Done(predicate_bool_expr(expr_set(items).len() == items.len())),
-            Some(same_test) => Next::Run(Box::new(DuplicateFreeSameTestState {
-                same_test,
-                items: items.to_vec(),
-                lhs_index: 0,
-                rhs_index: 1,
-            })),
+            Some(same_test) => {
+                let storage = cursor_storage::<DuplicateFreeSameTestState>(items.len(), 0, Some(0));
+                s.admit_same_test_storage(storage, items.iter().chain([same_test]))?;
+                let state = DuplicateFreeSameTestState {
+                    same_test: same_test.clone(),
+                    items: copy_side(s, items),
+                    lhs_index: 0,
+                    rhs_index: 1,
+                };
+                if state.items.capacity() != state.items.len() {
+                    s.admit_same_test_storage(
+                        cursor_storage::<DuplicateFreeSameTestState>(
+                            state.items.capacity(),
+                            0,
+                            Some(0),
+                        ),
+                        items.iter().chain([same_test]),
+                    )?;
+                }
+                Next::Run(Box::new(state))
+            }
         });
     }
     let kind = match owner {
@@ -62,15 +95,35 @@ pub(crate) fn finish_options(
         ));
     };
     if let Some(same_test) = test {
-        return Ok(Next::Run(Box::new(SameTestMatrixState {
-            same_test,
-            lhs: lhs.to_vec(),
-            rhs: rhs.to_vec(),
+        #[cfg(test)]
+        s.test_note_relation("vm matrix", lhs.len(), rhs.len());
+        let storage = cursor_storage::<SameTestMatrixState>(
+            lhs.len(),
+            rhs.len(),
+            matrix::storage(lhs.len(), rhs.len()),
+        );
+        let roots = || lhs.iter().chain(rhs.iter()).chain([same_test]);
+        s.admit_same_test_storage(storage, roots())?;
+        let state = SameTestMatrixState {
+            matches: matrix::allocate(s, lhs.len(), rhs.len()),
+            same_test: same_test.clone(),
+            lhs: copy_side(s, lhs),
+            rhs: copy_side(s, rhs),
             lhs_index: 0,
             rhs_index: 0,
-            matches: vec![vec![false; rhs.len()]; lhs.len()],
             kind,
-        })));
+        };
+        if s.active_memory_limit().is_some() {
+            let actual = cursor_storage::<SameTestMatrixState>(
+                state.lhs.capacity(),
+                state.rhs.capacity(),
+                matrix::actual(&state.matches),
+            );
+            if actual != storage {
+                s.admit_same_test_storage(actual, roots())?;
+            }
+        }
+        return Ok(Next::Run(Box::new(state)));
     }
     let result = match kind {
         SameTestRelationKind::ContainsExactly => expr_counts(lhs) == expr_counts(rhs),
@@ -156,10 +209,8 @@ impl Cursor for SameTestMatrixState {
         Ok(Next::Call(call, self))
     }
     fn visit_capacity(&self, v: &mut dyn FrameRootVisitor) {
-        v.visit_vm_capacity(self.lhs.capacity() + self.rhs.capacity(), size_of::<Expr>());
-        v.visit_vm_capacity(self.matches.capacity(), size_of::<Vec<bool>>());
-        for row in &self.matches {
-            v.visit_vm_capacity(row.capacity(), size_of::<bool>());
-        }
+        v.visit_vm_capacity(self.lhs.capacity(), size_of::<Expr>());
+        v.visit_vm_capacity(self.rhs.capacity(), size_of::<Expr>());
+        matrix::visit(&self.matches, v);
     }
 }

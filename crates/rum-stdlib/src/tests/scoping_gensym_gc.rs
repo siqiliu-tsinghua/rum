@@ -287,4 +287,30 @@ Function[{a, b}, Module[{t}, t = 1; Hold[t]]; If[x == 711, True, False]]]]"#;
         ),
         "True"
     );
+    // A saved handler borrows the resolved comparator from the active
+    // prefix. A real pair wait must transfer that root into the receiver.
+    for armed in [false, true] {
+        for wait in [false, true] {
+            let mut session = installed();
+            register_saved(&mut session, "ContainsExactly", "SavedExactly");
+            let mut saved = source.replace("ContainsExactly", "SavedExactly");
+            if wait {
+                saved = saved.replace("Module[{t}", r#"InputString["pair"];Module[{t}"#);
+            }
+            if armed {
+                saved = format!("MemoryConstrained[{saved},1000000000,blocked]");
+            }
+            if wait {
+                let pending = session.eval_request(&saved).unwrap_err();
+                assert!(matches!(
+                    pending.error,
+                    SessionRequestError::InputRequired { .. }
+                ));
+                let resumed = session.resume_eval_request_with_input("go").unwrap();
+                assert_eq!(resumed.value.to_string(), "True");
+            } else {
+                assert_eq!(eval(&mut session, &saved), "True");
+            }
+        }
+    }
 }

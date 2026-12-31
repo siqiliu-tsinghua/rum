@@ -139,3 +139,54 @@ fn runtime_option_phases_trace_their_arguments_and_owned_storage() {
         );
     }
 }
+
+#[test]
+fn option_arguments_charge_backing_separately_from_expression_occurrences() {
+    for slots in [1, 257] {
+        let mut v = Vec::with_capacity(slots);
+        v.push(Expr::string("source"));
+        let args = SharedArgs::new(v);
+        let name = Symbol::system("Depth");
+        let expected =
+            2 * size_of::<usize>() + size_of::<Vec<Expr>>() + (slots - 1) * size_of::<Expr>();
+        let mut roots = Roots::default();
+        let cursor = Heads {
+            name,
+            args: args.clone(),
+        };
+        cursor.trace_roots(&mut roots);
+        cursor.visit_capacity(&mut roots);
+        assert_eq!(roots.expressions, args.as_ref());
+        assert_eq!(
+            roots.capacity.iter().map(|(n, w)| n * w).sum::<usize>(),
+            expected,
+            "Heads"
+        );
+    }
+}
+
+#[test]
+fn library_starts_charge_the_same_argument_backing_as_an_option_cursor() {
+    for slots in [1, 257] {
+        let mut v = Vec::with_capacity(slots);
+        v.push(Expr::string("source"));
+        let args = SharedArgs::new(v);
+        let name = Symbol::system("Depth");
+        let expected =
+            2 * size_of::<usize>() + size_of::<Vec<Expr>>() + (slots - 1) * size_of::<Expr>();
+        let mut observed = Vec::new();
+        for call in [
+            LibraryCall::new(name, args.clone(), 0),
+            LibraryCall::first(name, args.clone(), 0),
+        ] {
+            let mut roots = Roots::default();
+            call.trace_roots(&mut roots);
+            call.visit_capacity(&mut roots);
+            assert_eq!(roots.expressions, args.as_ref());
+            observed.push(
+                roots.capacity.iter().map(|(n, w)| n * w).sum::<usize>() - size_of::<LibraryCall>(),
+            );
+        }
+        assert_eq!(observed, [expected, expected], "Start/FirstStart");
+    }
+}

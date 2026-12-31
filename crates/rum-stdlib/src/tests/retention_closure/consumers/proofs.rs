@@ -119,14 +119,14 @@ pub(super) fn verify(source: &Source) -> Result<(), String> {
 const STDLIB: &[(&str, &str)] = &[
     // Re-entry, borrow, immediate guest inputs and traced suspension transfers.
     ("option_consumers", "fnv1a64:0a93a58b73d5afea"),
-    ("option_consumers/same_test", "fnv1a64:cc569c188a5b572b"),
-    ("predicates/collections", "fnv1a64:af87bd807aad36e7"),
+    ("option_consumers/same_test", "fnv1a64:c321cb1742a67c99"),
+    ("predicates/collections", "fnv1a64:81aab88dc8c68bef"),
     (
         "predicates/collections/resume_frames",
-        "fnv1a64:507951f7af5b162c",
+        "fnv1a64:58682e5155edc17c",
     ),
     ("structure_ops/mod", "fnv1a64:b2ea6f0e7be6ee45"),
-    ("structure_ops/ordering_sets", "fnv1a64:c13c1268b6e13a79"),
+    ("structure_ops/ordering_sets", "fnv1a64:0fc8d17d05f462d8"),
     (
         "structure_ops/ordering_sets/suspended",
         "fnv1a64:eadd01f9dece32d4",
@@ -147,29 +147,60 @@ const STDLIB: &[(&str, &str)] = &[
         "tests/retained_option_consumers/live_source",
         "fnv1a64:0bee2ea6600967c7",
     ),
+    // SameTest allocation, ownership transfer and independent controls.
+    ("predicates", "fnv1a64:f878ae6e8f9bd8e6"),
+    ("predicates/suspended_state", "fnv1a64:d1b54dec1db072e3"),
+    ("predicates/collections/matrix", "fnv1a64:04ff85ad3cb3075f"),
+    ("predicates/collections/vm", "fnv1a64:fce7344981ec5099"),
+    ("vm_cursors/options", "fnv1a64:8d4fe150662d55c9"),
+    (
+        "structure_ops/ordering_sets/vm_set",
+        "fnv1a64:59b58eb2fcfa0fad",
+    ),
+    (
+        "predicates/collections/admission_tests",
+        "fnv1a64:c9dc38f81e1056f6",
+    ),
+    (
+        "predicates/collections/admission_tests/backing",
+        "fnv1a64:d501ea230e54790a",
+    ),
+    (
+        "predicates/collections/admission_tests/controls",
+        "fnv1a64:50e469bb554908f8",
+    ),
+    (
+        "predicates/collections/admission_tests/parked",
+        "fnv1a64:52591f272851f7be",
+    ),
+    (
+        "predicates/collections/admission_tests/routes",
+        "fnv1a64:819524e6d7d385d9",
+    ),
+    ("tests/scoping_gensym_gc", "fnv1a64:6610885b386abe75"),
 ];
 
 const RUNTIME: &[(&str, &str)] = &[
     // String slices, rule slots and the stored or constant defaults.
     ("expr_helpers", "fnv1a64:1de7ba397adfa5d3"),
-    ("suspension/trace", "fnv1a64:b894ef62c857e865"),
+    ("suspension/trace", "fnv1a64:00e89c07df2af928"),
     ("options/core", "fnv1a64:ef1eadf6a48faf73"),
     ("options/defaults", "fnv1a64:b0f498f86798a2cd"),
     // The retained native snapshot, prefix, adoption and consumer handoff.
-    ("accounting_mode/options", "fnv1a64:b74b49ccc432cfd4"),
+    ("accounting_mode/options", "fnv1a64:0e0c9de385a897ad"),
     ("accounting_mode/options/buffer", "fnv1a64:0d15c2553e0734ba"),
-    ("accounting_mode/options/driver", "fnv1a64:12c37627a9859597"),
+    ("accounting_mode/options/driver", "fnv1a64:bd8403ed77640271"),
     ("accounting_mode/retained", "fnv1a64:a132472af4579917"),
     ("accounting_mode/lease", "fnv1a64:e8f1212cd0a21341"),
     // The VM terminal cursor, its roots and the active charge on entry.
     (
         "accounting_mode/options/terminal",
-        "fnv1a64:0e9ec1e76390f3be",
+        "fnv1a64:535d86072bc3f73b",
     ),
-    ("vm/reconstruct/library", "fnv1a64:04f91f8675260aa8"),
-    ("vm/reconstruct/library/options", "fnv1a64:9bc1f8ccd4d0d994"),
+    ("vm/reconstruct/library", "fnv1a64:fd1a9dd222c886ec"),
+    ("vm/reconstruct/library/options", "fnv1a64:e8e15b49bf896357"),
     ("vm/machine/run", "fnv1a64:79f40f532c265218"),
-    ("vm/resources", "fnv1a64:e307475e9a36b451"),
+    ("vm/resources", "fnv1a64:2a446b9fe58b600a"),
     // Per-occurrence capacity, session options and projected admission.
     (
         "debug_tools/resources/occurrence/expr",
@@ -184,4 +215,14 @@ const RUNTIME: &[(&str, &str)] = &[
         "debug_tools/resources/constraints",
         "fnv1a64:f38e168395a8743c",
     ),
+    // SameTest allocation, ownership transfer and independent controls.
+    ("accounting_mode/tests/options", "fnv1a64:2399600b5409974c"),
+    ("vm/pause", "fnv1a64:3e9a3aa043a99a12"),
+    ("vm/resources/same_test", "fnv1a64:2135c46b3c2bce2f"),
+    ("vm/resources/tests/same_test", "fnv1a64:21210c8d330c99a4"),
+    (
+        "vm/reconstruct/library/options/tests",
+        "fnv1a64:0438ac94bcc31474",
+    ),
+    ("vm/oracle", "fnv1a64:06f6a302b4bcbff4"),
 ];

@@ -159,8 +159,7 @@ pub(in crate::runtime) fn resume<M: Mode, R: OptionReentry>(
         domain: M::option_domain(cx.session),
     }
     .charge(cx.session)?;
-    state.adopt(cx.session, value)?;
-    drop(incoming);
+    state.adopt_charged(cx.session, value, incoming)?;
     drive(
         cx.session,
         state,

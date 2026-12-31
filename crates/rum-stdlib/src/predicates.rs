@@ -16,7 +16,7 @@ pub(crate) mod ordering;
 mod suspended_state;
 mod truth;
 
-use self::suspended_state::{FrozenPredicateSequence, PersistentPredicateMatches};
+use self::suspended_state::FrozenPredicateSequence;
 
 pub(crate) use self::arrays::{eval_array_q, eval_matrix_q, eval_vector_q};
 pub(crate) use self::basic::{
@@ -70,6 +70,10 @@ fn expr_has_system_head(expr: &Expr, name: &str) -> bool {
 }
 
 fn list_items(expr: &Expr) -> Option<&[Expr]> {
+    shared_list_items(expr).map(AsRef::as_ref)
+}
+
+fn shared_list_items(expr: &Expr) -> Option<&SharedArgs> {
     match expr {
         Expr::Call { head, args } if is_system_symbol_name(head, heads::structure::LIST) => {
             Some(args)
@@ -78,12 +82,12 @@ fn list_items(expr: &Expr) -> Option<&[Expr]> {
     }
 }
 
-fn two_list_args(args: &[Expr]) -> Option<(&[Expr], &[Expr])> {
+fn two_list_args(args: &[Expr]) -> Option<(&SharedArgs, &SharedArgs)> {
     let [lhs, rhs] = args else {
         return None;
     };
 
-    Some((list_items(lhs)?, list_items(rhs)?))
+    Some((shared_list_items(lhs)?, shared_list_items(rhs)?))
 }
 
 fn expr_set(items: &[Expr]) -> std::collections::HashSet<Expr> {
