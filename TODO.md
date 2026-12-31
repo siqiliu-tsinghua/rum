@@ -6,8 +6,8 @@ v0.3.0 was tagged 2026-12-01 at `72b3e5d3`, v0.4.0 on 2026-12-16 at `907c67e6`,
 and v0.4.1 on 2026-12-20 at `93bad890`; release notes are in `CHANGELOG.md`.
 See the [route-B VM record](./docs/dev/suspension-vm-route-b-line.md) and the
 [post-VM performance record](./docs/dev/post-vm-performance-line.md) for the
-completed port, performance line and v0.4.1 gates. Since v0.4.1, 53 commits
-have landed on `main` without a new tag.
+completed port, performance line and v0.4.1 gates. Since v0.4.1, more than
+fifty commits have landed on `main` without a new tag.
 
 ## Current state (2026-12-31)
 
@@ -16,7 +16,8 @@ Active line: retention triage under the user-approved named-route scope
 seven-protocol program and no 195-closure commitment). Triage landed
 `e14843e8`; Q3 narrow correction and lent roots landed `9c59a8d6`; saved
 native `FoldList` history bytes owner landed `4d6b38b8` (CHANGELOG
-`41513a80`). All commits are pushed to `origin/main` and the tree is clean.
+`41513a80`); Get saved/displaced guest message-list accounting landed
+`156468b8`. All commits are pushed to `origin/main` and the tree is clean.
 The retention tail continues below; expansion needs a fresh ruling.
 
 Q1, Q2, Q4 and Q5 are settled (`fe928183`, `3435efb0`, `d53ca9e9`); Q3 was
@@ -27,11 +28,12 @@ fixed narrowly together with the remaining discriminating tests (`9c59a8d6`).
 ### Retention and memory-accounting follow-ups (active)
 
 - Retention tail, in order:
-  1. Parked-Block (suspension) S-model for detached message tags: the
-     suspension-side walk is trace-only and the active-S `visit_capacity`
-     fix does not cover a tag detached across a parked suspension; include
-     the `Get` wake displaced-owner probe (count only with a nonempty
-     displaced owner in a real two-wait case).
+  1. (done 2026-12-31, `156468b8`) Parked-Block detached tags were refuted on
+     base: the VM capacity visit already prices them while parked. The `Get`
+     wake displaced owner was confirmed and fixed: saved guest-form message
+     and handled-error lists are counted in S and the occurrence oracle, and
+     displaced enclosing lists stay charged through wake and repair. Five
+     two-wait tests cover both configs.
   2. Native drivers holding pair-local state in Rust locals (`SameTest` and
      option consumers): start with entry/matrix discriminating tests (linear
      setup fits while m×n matrix exceeds; no allocation on refusal; VM cursor
@@ -40,7 +42,11 @@ fixed narrowly together with the remaining discriminating tests (`9c59a8d6`).
      trace-chain stack risk. The lent-roots API is available.
   3. `Frequency` at the default watermark (200,000) remains open; decide
      reachability before pricing a fix.
-  4. After the tail: re-estimate remaining owners and stop for a ruling;
+  4. Loader snapshot key pricing (found during the Get review): the
+     `LoaderSnapshot` copy of `message_definitions` clones definition-key
+     strings that the snapshot capacity visitor omits during `Get`, even
+     without `Block`; queue with its own contract and reproducer.
+  5. After the tail: re-estimate remaining owners and stop for a ruling;
      the seven-protocol program and catalog certification stay untouched.
 - Saved native `FoldList` retained cursor (`4d6b38b8`): scope is saved-native
   FoldList only; rev7 waivers stand (initial P0 construction, freeze
@@ -103,10 +109,10 @@ chooses waiver, redesign, defer or abandon:
 Rough active-day ranges for director plus worker time, excluding quota
 interruptions. Historical measurements are in git history at `d676c334`.
 
-- Retention tail: parked-Block S-model + `Get` wake probe S–M (1–2 d);
-  SameTest/option-consumer driver state M–L (3–5 d, entry test first);
-  `Frequency` default-watermark investigation 0.5–1 d, fix unpriced until
-  reachability is known.
+- Retention tail: SameTest/option-consumer driver state M–L (3–5 d, entry
+  test first); `Frequency` default-watermark investigation 0.5–1 d, fix
+  unpriced until reachability is known; loader snapshot key pricing unpriced
+  until its contract/reproducer is fixed.
 - Retention expansion (second shape, seven protocols, 195 closure) unpriced
   and deferred pending the post-tail re-estimate; earlier 40–80 planned days
   are historical only.
@@ -132,7 +138,7 @@ interruptions. Historical measurements are in git history at `d676c334`.
 Baseline measured 2026-12-04 (this host, `RUST_TEST_THREADS=8`, `-j8`):
 **4,297 passed / 0 failed / 67 ignored**. The six `retention_closure` entries
 excluded from that baseline now pass. Latest full suite 2026-12-31:
-**5,588 passed / 0 failed / 65 ignored** (split workspace + serial compiler
-oracles; see `.temp/cleanup/retention-saved-fold-bytes-fix-report.md`). No
+**5,593 passed / 0 failed / 65 ignored** (split workspace + serial compiler
+oracles; see `.temp/cleanup/director-retention-parked-block-ruling.md`). No
 environment-dependent failure is currently known. Compare by test name, not
 by count.

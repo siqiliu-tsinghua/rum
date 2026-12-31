@@ -74,6 +74,11 @@ minor versions may include breaking changes; the project aims to follow
 - `Block` now keeps detached message tag strings charged in modeled session
   memory while its body runs, so a long tag cannot be admitted under a ceiling
   that would refuse an equally long message value.
+- `Get` now keeps a saved guest form's last-message list and handled-error
+  log charged in [modeled session memory](docs/guide/resource-limits-and-sandbox.md#occurrence-memory-model)
+  while parked, and keeps the enclosing lists displaced during input wake
+  charged while the resumed guest runs. This includes spare vector slots and
+  output stamps; the active report stays in retained admission during wake.
 - Saved native `FoldList` drives now account for the live cursor in
   [modeled session memory](docs/guide/resource-limits-and-sandbox.md#occurrence-memory-model):
   an armed limit holds the state through one retention lease, each adopted
