@@ -3,134 +3,122 @@
 Active work only; history is in git. The 2026-11-30 overhaul replaced the
 brief/gate process with a direct workflow (`docs/dev/overhaul-plan-2026-11-30.md`).
 v0.3.0 was tagged 2026-12-01 at `72b3e5d3`, v0.4.0 on 2026-12-16 at `907c67e6`,
-and v0.4.1 on 2026-12-20 at `93bad890`;
-release notes are in `CHANGELOG.md`. See the
-[route-B VM record](./docs/dev/suspension-vm-route-b-line.md) and the
+and v0.4.1 on 2026-12-20 at `93bad890`; release notes are in `CHANGELOG.md`.
+See the [route-B VM record](./docs/dev/suspension-vm-route-b-line.md) and the
 [post-VM performance record](./docs/dev/post-vm-performance-line.md) for the
-completed port, performance line and v0.4.1 gates.
+completed port, performance line and v0.4.1 gates. Since v0.4.1, 53 commits
+have landed on `main` without a new tag.
 
-## Current state (2026-12-21)
+## Current state (2026-12-31)
 
-No active line is selected. The post-VM performance line closed with v0.4.1
-(PVM1–PVM32; the two remaining positive panel labels are layout and
-allocator/GC noise). After the tag, the complexity-audit performance waves and
-the control-scoping fix `e5e0ec78` landed on `main` without a new tag.
+Active line: retention triage under the user-approved named-route scope
+(per-route ownership rule, local contracts on each changed boundary; no
+seven-protocol program and no 195-closure commitment). Triage landed
+`e14843e8`; Q3 narrow correction and lent roots landed `9c59a8d6`; saved
+native `FoldList` history bytes owner landed `4d6b38b8` (CHANGELOG
+`41513a80`). All commits are pushed to `origin/main` and the tree is clean.
+The retention tail continues below; expansion needs a fresh ruling.
 
-**Stage E (durable suspension / Layer C) is revoked by user ruling
-2026-12-21.** The E0 feasibility investigation at `34b7351f` returned NO-GO
-retain D; the planned goal was much stronger than the original 2026-09-02
-need and was ruled unimplementable. Record:
-[stage-e-revocation-2026-12-21.md](./docs/dev/stage-e-revocation-2026-12-21.md).
-No E1–E6 work or public wire/format allocation is authorized. D remains the
-stopping point, and on-demand pause/step remains delivered by the VM.
+Q1, Q2, Q4 and Q5 are settled (`fe928183`, `3435efb0`, `d53ca9e9`); Q3 was
+fixed narrowly together with the remaining discriminating tests (`9c59a8d6`).
 
 ## Open work
 
-### Security and memory accounting
+### Retention and memory-accounting follow-ups (active)
 
-- Process-level symbol table and the binary snapshot format (security audit
-  HIGH; user ruling 2026-09-22). Separate from the revoked Stage E: this is
-  the definitions/session image and interner identity, not continuation
-  transfer.
-- Incremental construction track: user ruled 2026-12-25 for Route B
-  (separate from retention; canonical guest + supported in-tree native
-  reentry; proven live-source P only as an explicitly weaker disposition).
-  Step 0 fixed 2026-12-25: 166 `Incremental` declarations (69 core + 97
-  stdlib; 643/637 installs; G 64 / V? 57 / T? 14 / B? 26 / D? 2 / Q? 3),
-  all pending, zero certified; index, 160 descriptors, 83 dispatch pins,
-  30 negative controls, route/grant/reentry probes. Step 1 fixed
-  2026-12-25: private growth observer and coverage checker for `Extract`,
-  constant `Table` and retained lease; `TakeList` discard witness;
-  `FoldList`/cursor `Table` S/R balance; 28 tests, 11 tripwires, wrong
-  timing/owner/amount red-restored. Step 2 fixed 2026-12-26: production
-  shared `eval_extract_positions::<ARMED>` + test-only companion;
-  restricted multiple positive position shape; plan/materialization split,
-  two live copies plus spare, capacity reconciliation; 14 split tests, 10
-  negative controls, high-limit parity, tight-limit window [118083,140829],
-  unarmed Callgrind A/B clean; contracts, C01/C02, ownership, Extract pin
-  and oracle records renewed. Step 3 fixed 2026-12-26: reproduction
-  and two-mode proof deltas green (47/47 growth, 39/39 incremental, 7/7
-  proof each, workspace 5,321/0/65, oracle 590/590 both); first tranche
-  complete, no expansion authorized; measured status in the dev record.
-  No production charging, contract, ABI or public API change; all 166
-  pending, zero certified. Next queue: process-level symbol table and
-  binary snapshot; production selector/full coverage await a ruling and
-  retention alignment.
+- Retention tail, in order:
+  1. Parked-Block (suspension) S-model for detached message tags: the
+     suspension-side walk is trace-only and the active-S `visit_capacity`
+     fix does not cover a tag detached across a parked suspension; include
+     the `Get` wake displaced-owner probe (count only with a nonempty
+     displaced owner in a real two-wait case).
+  2. Native drivers holding pair-local state in Rust locals (`SameTest` and
+     option consumers): start with entry/matrix discriminating tests (linear
+     setup fits while m×n matrix exceeds; no allocation on refusal; VM cursor
+     reserve before `Next::Run`), then borrow comparator, charge necessary
+     copies and add cursor reserve checks; also check deep `Option<Arc<_>>`
+     trace-chain stack risk. The lent-roots API is available.
+  3. `Frequency` at the default watermark (200,000) remains open; decide
+     reachability before pricing a fix.
+  4. After the tail: re-estimate remaining owners and stop for a ruling;
+     the seven-protocol program and catalog certification stay untouched.
+- Saved native `FoldList` retained cursor (`4d6b38b8`): scope is saved-native
+  FoldList only; rev7 waivers stand (initial P0 construction, freeze
+  insertion transaction, resuming-queue append, per-step request operand
+  transients, other eleven prepared handlers, displaced-caller gap). Hidden
+  retained-cursor APIs remain a trusted in-tree driver boundary.
+- Local-contract/inventory discipline: any `.rs` or oracle edit stales the 68
+  local-contract fingerprints (context covers all `crates/**`). Refresh order:
+  all `.rs`/oracle edits -> regenerate local contracts LAST -> promoted
+  certificates in both feature modes -> verified incremental pins.
+- Q1 residuals: CLI default stays unchanged (`--ordered-output` opt-in); a
+  default switch still needs streaming/latency/broken-pipe/bounded-retention
+  acceptance. Layout-sensitive timing deltas remain disclosed (wide sorts
+  ±5–8% by build path; set-part neighbors +1–3%; maximum 129-label screen Ir
+  residual +0.69%).
 
-### Suspension, retention and profiler follow-ups
+### Small performance follow-ups (awaiting ruling)
 
-- Retention line: E0 settled (two SameTest borrows and two live-source P
-  bounds) and the local fingerprint certification layer restored; Q2 settled
-  2026-12-23, Q4, Q5 and Q1 settled 2026-12-24; joint review completed
-  2026-12-24 (`05979ea0`, gate `cleanup-batch15-r2`, independent Q1/Q2/Q4/Q5
-  mutation reruns restored, cross-feature probes and CHANGELOG complete, no
-  new defect; Q3 stays with the retention main body); 13 regions / 195
-  declarations.
-- Q5 follow-ups: the held-update Association positional `Part` defect
-  (`owner:28`) is fixed 2026-12-24 (batch 16: all eleven assignment-style
-  update heads preserve Association rules, support groups and mixed paths,
-  and refuse missing keys with `Set::kval`). Wide shared-value Part
-  assignment still falls back to a checked rebuild (about +117% List and
-  +31% Key instructions at 1,024 entries vs the old uninstrumented copy) and
-  may get a bounded bulk copy.
-- `ReplacePart` positional Association replacement fixed 2026-12-25 (batch
-  17: exact/negative/Key/Span/mixed/pattern positions act on insertion-order
-  values, preserve keys/order/delays and aliases, share one guard claim
-  between keyed and positional rivals, and document positive list steps on
-  mixed paths).
-- `ReplaceAt` positional Association replacement fixed 2026-12-25 (batch
-  18: signed/Key/Span/`All`/mixed/pattern positions rewrite insertion-order
-  values in selector order, keep keys/order and each entry's `Rule`/
-  `RuleDelayed` head, and leave the shared helpers and MapAt unchanged).
-  Follow-up: conservative per-visit validation makes a rejecting overlap
-  (`{{1},{1,All}}`) quadratic (0.276→9.48 ms at 1,024 entries, 34×),
-  positional misses/rejects about +117–131%, last-element List writes about
-  +49% at 1,024, while large keyed selections fall 41–64%. Cache the
-  canonical view across visits with safe invalidation on actual owner edits
-  and accounting, including suspension/resume.
-- `MapAt` still selects stored association rules at positional steps.
-  `MapAt[f, <|x->1,y->2|>, 1]` gives `Association[f[Rule[x, 1]], Rule[y, 2]]`.
-  Review positional and `All` selectors separately from keyed paths and
-  preserve the shared helpers' held-update callers.
-- Q1 follow-ups: the CLI default stays unchanged (`--ordered-output` is
-  opt-in); a default switch still needs streaming/latency/broken-pipe/
-  bounded-retention acceptance. Residuals: layout-sensitive timing deltas
-  (wide sorts swing ±5–8% by build path; set-part neighbors +1–3% at
-  ≤0.2% instructions; maximum 129-label screen Ir residual +0.69%).
+All three candidates were implemented and archived after failing the
+deterministic unchanged-work instruction gate; they remain open until the user
+chooses waiver, redesign, defer or abandon:
 
-### Tooling, hygiene and maintenance
+- Q5 wide shared-value `Part` assignment bounded bulk copy (wide List
+  −33.89% Ir / −44% time, Key −55.11% / −46.6%; `alias-list-128` +3.34% Ir
+  normal / +2.92% one-CGU).
+- `ReplaceAt` canonical-view cache (quadratic rejecting overlap −98% Ir;
+  same-tier neighbor regressions and flat `{1,All}` +2.31% release / +4.75%
+  one-CGU).
+- `MapAt` positional/`All` Association selection still wraps stored rules
+  (functional bug; candidate blocked on `map-miss-1024` +8.62% Ir and
+  same-tier neighbors). `SubsetMap` positional Association was fixed
+  `ed5b9b2c` under a user waiver; disclosed changed-work held costs
+  +57.5/+79.8% Ir and 74/124 unchanged positive rows stand.
 
+### Security, construction and maintenance
+
+- Binary v1 snapshots landed (`434bfebc`, slices 1–5 through `12f19d36` and
+  host cutover/installer isolation); C generator deferred/abandoned by user
+  ruling 2026-12-27 (Module/Enclose keep text interning). Archive:
+  `.temp/cleanup/c-generator-archive/`.
+- Incremental construction track: user ruled Route B 2026-12-25; first
+  tranche steps 0–3 settled (`0420cbe4`, `0e5b5545`, `cce2bc7e`, `054afc9f`),
+  test-only; all 166 `Incremental` declarations remain Pending, zero
+  certified; no production charging, contract, ABI or public API change.
+  Expansion awaits the origin-marker ruling and retention alignment; see
+  `docs/dev/incremental-declarations.md`.
 - Incremental compilation: carried as next-tag work; no scope or design note
-  is recorded yet.
-- Code hygiene (2026-12-20): 1,774 `.rs` files / 453,712 lines; 547 ≥10k,
-  147 ≥20k, 12 >35k characters (7 non-test, 5 test-like). Of 853 test-like
-  files, 109 ≥15k, 18 ≥25k, 3 >45k. Follow the
-  [split plans and exceptions](./docs/dev/code-hygiene-split-plans.md):
-  tests first, then the seven non-test files; assess 20–35k on touch.
-- The trusted-leaf fingerprint in `retention_closure/inventory/leaves.tsv`
+  recorded yet; 2–4 days for scope and design first.
+- Code hygiene (2026-12-20; updated 2026-12-28): tests, epoch and
+  session_requests splits landed (`018d6221`, `1589f8e9`, `efd82dde`); guest
+  production, logical/mod.rs, vm/scope and ordering_sets were blocked on
+  normal-release CGU/perf and deferred; `vm/machine/run.rs` remains the
+  temporary exception. Assess 20–35k files on touch; see
+  [split plans](./docs/dev/code-hygiene-split-plans.md).
+- Trusted-leaf fingerprint in `retention_closure/inventory/leaves.tsv`
   includes `Cargo.lock`; a workspace version bump refreshes five rows.
 
-## Work estimates (2026-12-21)
+## Work estimates (2026-12-31)
 
 Rough active-day ranges for director plus worker time, excluding quota
-interruptions; overlapping ranges are ordered by midpoint. The historical
-measurements behind the larger lines are in git history at `d676c334`
-(`docs/dev/security-hardening-progress.md`); a line with no design yet may
-grow, and historical discovery ran 1.5-3x planned work.
+interruptions. Historical measurements are in git history at `d676c334`.
 
-- Trusted-leaf five-row refresh in `retention_closure/inventory/leaves.tsv`:
-  0.05 day; only on a workspace version bump.
-- The 166 `Incremental` construction declarations: first tranche (steps
-  0-3) 5-15 days; steps 0-2 and step-3 measurement complete 2026-12-25/26
-  (~1 focused day observed); no expansion authorized; full line awaits the
-  origin-marker ruling and retention alignment (not repriced yet).
-- Process-level symbol table and binary snapshot format: 8-18 days.
-- Code hygiene immediate splits (seven targets): 10-18 days.
-- Retention main body (H, 101-row disposition, K/A, seven protocol surfaces,
-  13 regions / 195 declarations; Q3 designed alongside): 40-80 planned days,
-  about 80-160 expected after the historical 1.5-3x discovery factor.
-- Incremental compilation: unscoped; 2-4 days for scope and design first,
-  implementation not yet priced.
+- Retention tail: parked-Block S-model + `Get` wake probe S–M (1–2 d);
+  SameTest/option-consumer driver state M–L (3–5 d, entry test first);
+  `Frequency` default-watermark investigation 0.5–1 d, fix unpriced until
+  reachability is known.
+- Retention expansion (second shape, seven protocols, 195 closure) unpriced
+  and deferred pending the post-tail re-estimate; earlier 40–80 planned days
+  are historical only.
+- Small perf follow-ups (Q5 wide / ReplaceAt cache / MapAt): already
+  attempted and archived; any new design attempt unpriced pending ruling.
+- Incremental compilation: unscoped; 2–4 days for scope and design first.
+- Code hygiene remaining production splits: deferred on performance; no
+  active estimate.
+- Binary snapshot C generator: abandoned; no active estimate.
+- Trusted-leaf five-row refresh: 0.05 day; only on a workspace version bump.
+- Incremental construction expansion: first tranche done; full coverage
+  awaits the origin-marker ruling and retention alignment, not repriced.
 
 ## Standing engineering debt
 
@@ -143,7 +131,8 @@ grow, and historical discovery ran 1.5-3x planned work.
 
 Baseline measured 2026-12-04 (this host, `RUST_TEST_THREADS=8`, `-j8`):
 **4,297 passed / 0 failed / 67 ignored**. The six `retention_closure` entries
-excluded from that baseline now pass in the `cleanup-batch5` gate workspace:
-the local fingerprint layer and its pinned `rustc +1.85.0` compiler oracles
-were restored on 2026-12-22. No environment-dependent failure is currently
-known. Compare by test name, not by count.
+excluded from that baseline now pass. Latest full suite 2026-12-31:
+**5,588 passed / 0 failed / 65 ignored** (split workspace + serial compiler
+oracles; see `.temp/cleanup/retention-saved-fold-bytes-fix-report.md`). No
+environment-dependent failure is currently known. Compare by test name, not
+by count.
