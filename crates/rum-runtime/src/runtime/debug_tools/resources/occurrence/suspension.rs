@@ -5,7 +5,9 @@
 macro_rules! define_oracle {
     () => {
         use super::*;
-        use crate::runtime::debug_tools::resources::occurrence::{Bytes, expression};
+        use crate::runtime::debug_tools::resources::occurrence::{
+            Bytes, expression, guest_message_bytes,
+        };
 
         impl SuspendedEvaluation {
             pub(in crate::runtime) fn occurrence_bytes(&self) -> Bytes {
@@ -22,6 +24,10 @@ macro_rules! define_oracle {
                     }
                 };
                 let mut bytes = Bytes::Exact(size_of::<Self>()).add(queue);
+                if let Some(env) = &self.guest_form_environment {
+                    let (last, handled) = env.message_lists();
+                    bytes = bytes.add(guest_message_bytes(last, handled));
+                }
                 // As in the specified legacy model, saved-stack spare capacity is
                 // omitted; the live Session evaluation_stack does charge its spare.
                 for entry in &self.active_stack {

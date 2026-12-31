@@ -579,6 +579,12 @@ pub(in crate::runtime) fn vm_payload_bytes(visit: impl FnOnce(&mut dyn FrameRoot
 fn render_suspended_evaluation_memory_proxy_bytes(suspended: &SuspendedEvaluation) -> usize {
     let mut roots = SuspensionMemoryRootVisitor::default();
     suspended.trace_frame_roots(&mut roots);
+    let messages = if let Some(env) = suspended.saved_guest_form() {
+        let (last, handled) = env.message_lists();
+        guest_message_bytes(last, handled)
+    } else {
+        0
+    };
 
     std::mem::size_of::<SuspendedEvaluation>()
         .saturating_add(
@@ -588,6 +594,7 @@ fn render_suspended_evaluation_memory_proxy_bytes(suspended: &SuspendedEvaluatio
                 .map(render_evaluation_stack_entry_memory_proxy_bytes)
                 .sum::<usize>(),
         )
+        .saturating_add(messages)
         .saturating_add(suspended.frame_storage_memory_proxy_bytes())
         .saturating_add(roots.bytes)
 }
@@ -623,6 +630,22 @@ fn render_option_value_scope_memory_proxy_bytes(scope: &OptionValueScope) -> usi
         .saturating_add(render_symbol_options_memory_proxy_bytes(scope.explicit()))
 }
 
+fn render_message_list_bytes(values: &Vec<RuntimeMessage>) -> usize {
+    values
+        .iter()
+        .map(render_runtime_message_memory_proxy_bytes)
+        .fold(vec_spare_capacity_bytes(values), usize::saturating_add)
+}
+
+/// The saved and displaced Get lists own the same storage as their live
+/// Session counterparts. RuntimeMessage has no expression or symbol roots.
+pub(in crate::runtime) fn guest_message_bytes(
+    last: &Vec<RuntimeMessage>,
+    handled: &OutputLog<RuntimeMessage>,
+) -> usize {
+    render_message_list_bytes(last).saturating_add(render_stamped_messages_bytes(handled))
+}
+
 pub(super) fn render_stamped_messages_bytes(values: &OutputLog<RuntimeMessage>) -> usize {
     values
         .iter()
@@ -633,7 +656,7 @@ pub(super) fn render_stamped_messages_bytes(values: &OutputLog<RuntimeMessage>) 
                 .saturating_add(message.tag.capacity())
                 .saturating_add(message.text.capacity())
         })
-        .sum::<usize>()
+        .fold(0, usize::saturating_add)
         .saturating_add(
             values
                 .capacity()

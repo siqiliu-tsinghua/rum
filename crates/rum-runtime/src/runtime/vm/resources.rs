@@ -200,6 +200,29 @@ impl Session {
         Ok(())
     }
 
+    /// The enclosing Get state stays immutable on the wake driver's stack.
+    /// Publish its backing even on an unarmed wake, since a child may observe
+    /// or arm. Restore the exact enclosing charge on every exit.
+    pub(in crate::runtime) fn with_displaced_guest_bytes<T>(
+        &mut self,
+        bytes: usize,
+        run: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+
+        if bytes == 0 {
+            return run(self);
+        }
+        let enclosing = self.engine.active_bytes();
+        self.set_vm_active_bytes(enclosing.saturating_add(bytes));
+        let outcome = catch_unwind(AssertUnwindSafe(|| run(self)));
+        self.set_vm_active_bytes(enclosing);
+        match outcome {
+            Ok(value) => value,
+            Err(payload) => resume_unwind(payload),
+        }
+    }
+
     pub(super) fn set_vm_active_bytes(&mut self, bytes: usize) {
         let debug = &mut self.engine.debug;
         if debug.active_bytes != bytes {

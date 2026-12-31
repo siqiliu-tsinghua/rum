@@ -253,12 +253,14 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
     // prepared route's shared bodies) and eighteen RET002 sites on the
     // prepared and wake paths: bodies 753 -> 754, RET002 8056 -> 8074, with
     // RET001 and RET003 unchanged.
-    assert_eq!(bodies, 754);
+    // 2026-12-31. Get adds with_displaced_guest_bytes. The new body and
+    // wake changes add eleven RET002 sites in total. No new mark is earned.
+    assert_eq!(bodies, 755);
     assert_eq!(
         rejected,
         BTreeMap::from([
             (Kind::RET001, 49),
-            (Kind::RET002, 8074),
+            (Kind::RET002, 8085),
             (Kind::RET003, 251)
         ])
     );

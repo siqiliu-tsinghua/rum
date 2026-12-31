@@ -82,6 +82,13 @@ pub(in crate::runtime) struct DisplacedGuestFormEnvironment {
 }
 
 impl DisplacedGuestFormEnvironment {
+    pub(in crate::runtime) fn message_bytes(&self) -> usize {
+        crate::runtime::debug_tools::resources::guest_message_bytes(
+            &self.last_message_list,
+            &self.handled_errors,
+        )
+    }
+
     pub(in crate::runtime) fn restore(self, session: &mut Session) {
         session.guest_form = self.identity;
         session.current_message_list_checkpoint = self.message_checkpoint;
@@ -105,6 +112,12 @@ impl DisplacedGuestFormEnvironment {
 }
 
 impl GuestFormEnvironment {
+    pub(in crate::runtime) fn message_lists(
+        &self,
+    ) -> (&Vec<RuntimeMessage>, &OutputLog<RuntimeMessage>) {
+        (&self.last_message_list, &self.handled_errors)
+    }
+
     pub(in crate::runtime) fn install_for_resume(
         self,
         session: &mut Session,

@@ -4,6 +4,8 @@ use std::cell::{Cell, RefCell};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+mod message_memory;
+
 thread_local! {
     static CLOSES: RefCell<Vec<(String, usize, bool, String)>> = const { RefCell::new(Vec::new()) };
     static RESTORES: Cell<usize> = const { Cell::new(0) };

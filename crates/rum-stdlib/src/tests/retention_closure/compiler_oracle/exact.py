@@ -310,7 +310,7 @@ def run(workspace, directory, features):
                 ('crates/rum-runtime/src/runtime/evaluation_cache/profile/source.rs',
                  '363', '16', '363', '20', 'std::option::Option::None', 'Option < Symbol >'),
                 ('crates/rum-runtime/src/runtime/suspension/core/vm_resume.rs',
-                 '143', '17', '146', '21', 'std::result::Result::Ok', 'Result < Transition , DriverFault >'),
+                 '150', '17', '153', '21', 'std::result::Result::Ok', 'Result < Transition , DriverFault >'),
             }
             support_site = {row['name'] for row in production_rows if tuple(row[k] for k in keys) in support}
             assert len(support_site) == len(support), 'missing exact test-support site'

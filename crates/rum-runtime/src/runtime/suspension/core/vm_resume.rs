@@ -13,11 +13,14 @@ enum Transition {
 }
 
 impl Session {
+    /// Keep the enclosing guest lists charged from reply conversion through
+    /// the last receiver, including a slot fault's abandonment worklist.
     pub(super) fn wake_vm_slots<O: SlotValue>(
         &mut self,
-        outcome: Result<Slot, EvalError>,
+        receive: impl FnOnce(&mut Self) -> Result<Expr, EvalError>,
     ) -> Result<Result<O, EvalError>, DriverFault> {
-        if self
+        let outcome = receive(self).map(Slot::Value);
+        let result = if self
             .resuming_suspension
             .as_ref()
             .is_some_and(|s| s.frames.is_profiled())
@@ -25,7 +28,11 @@ impl Session {
             self.wake_receivers::<O, profile_mode::Profiled>(outcome)
         } else {
             self.wake_receivers::<O, profile_mode::Ordinary>(outcome)
+        };
+        if result.is_err() {
+            self.unwind_continuation_fault();
         }
+        result
     }
 
     fn wake_receivers<O: SlotValue, M: profile_mode::Mode>(

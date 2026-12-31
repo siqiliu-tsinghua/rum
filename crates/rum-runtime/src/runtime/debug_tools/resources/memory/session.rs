@@ -119,12 +119,7 @@ impl Session {
             MemoryOwner::InstalledSystemOwnValues => {
                 render_symbol_hash_set_memory_proxy_bytes(&self.installed_system_own_values)
             }
-            MemoryOwner::LastMessageList => self
-                .last_message_list
-                .iter()
-                .map(render_runtime_message_memory_proxy_bytes)
-                .sum::<usize>()
-                .saturating_add(vec_spare_capacity_bytes(&self.last_message_list)),
+            MemoryOwner::LastMessageList => render_message_list_bytes(&self.last_message_list),
             MemoryOwner::LoadStack => render_path_buf_vec_memory_proxy_bytes(&self.load_stack),
             MemoryOwner::LoadedPackages => {
                 render_string_vec_memory_proxy_bytes(&self.loaded_packages)

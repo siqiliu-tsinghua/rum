@@ -383,7 +383,7 @@ The table describes the field contributions.
 | Reap scopes | Outer vector capacity times `S(ReapScope)`, pattern and handler expressions, bucket tags and values |
 | Input request | When present, `S(RuntimeInputRequest) + prompt.capacity() + 1` |
 | Pending evaluation request | While parked, `S(PendingRequest)` plus the cumulative report's messages, print strings, trace entries and spare slots. Ordered requests also charge the boxed report, committed tag capacity and both deferred queue capacities. Tags reference existing payloads. |
-| Pending/resuming suspension and abandonment worklist | Each owner, saved live stack entries, frame queue capacity, frame allocations and traced expression/symbol occurrences; abandonment vector spare slots too |
+| Pending/resuming suspension and abandonment worklist | Each owner, saved live stack entries, saved `Get` message and error lists, frame queue capacity, frame allocations, traced expression/symbol occurrences and abandonment vector spare slots |
 | File/entropy providers and request interrupt control | Two word-sized Arc counters plus the concrete object's immediate `size_of_val` |
 | Print sink | Concrete boxed object's immediate `size_of_val` |
 | Ordered CLI writer | Separate boxed writer, blocked queue slot capacity and each waiting line's string capacity. Slots and strings together have an additional 8 MiB ceiling. |
@@ -418,6 +418,14 @@ symbol root, including expressions inside pending throws/exceptions. Repeated
 roots are charged again. The traversal protocol is shared with rooting; the
 oracle's arithmetic is independent of the production memory walker.
 
+A suspended `Get` form saves its own last message list and handled-error log.
+Each copy charges the same vector slots, output stamps and String capacities
+as the corresponding live list. On wake the saved lists become live. The
+enclosing lists they displace still count while the guest runs, including
+spare slots left after truncating errors. Their charge ends when the lists
+are discarded or moves back to the session when they are restored. The
+cumulative output report is a separate owner.
+
 Several conservative terms intentionally charge inline storage again: resource
 limits, pending request wrappers, frame expressions, definition expressions,
 and option structures. These are part of the existing ceiling, not deductions
@@ -428,11 +436,13 @@ node overhead, process-global interner storage, unobserved temporaries, opaque
 host objects' nested heaps, bigint limb spare capacity, definition matcher
 payloads and rule-vector spare capacity, dispatch shallow-signature heaps,
 Reap bucket/group storage and tag-position indexes beyond the expression roots,
-and saved suspension-stack spare capacity. A traced frame's nested container
-capacity, strings and other non-root heap payloads are omitted unless its
-concrete inline size already covers them. Paths and message-definition tags
-use length rather than capacity. These omissions are boundaries of this proxy;
-they are not claims that the omitted storage is free.
+and saved suspension-stack spare capacity. Root tracing alone omits nested
+container capacity, strings and other non-root heap payloads outside a frame's
+inline size. Explicit VM capacity visits and the saved `Get` lists above
+contribute separate charges. The session uses length for paths and installed
+message-definition tags. While `Block` holds a detached definition, the VM
+charges its tag capacity both during execution and while parked.
+Storage omitted from the proxy can still consume physical memory.
 
 **Arithmetic specification:** every charge, product and intermediate sum must
 saturate conservatively on overflow. Exact `usize::MAX` is distinct from an

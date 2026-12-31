@@ -71,6 +71,13 @@ fn sequence<T>(values: &Vec<T>, item: impl Fn(&T) -> Bytes) -> Bytes {
     spare(values).add(sum(values.iter().map(item)))
 }
 
+pub(in crate::runtime) fn guest_message_bytes(
+    last: &Vec<RuntimeMessage>,
+    handled: &OutputLog<RuntimeMessage>,
+) -> Bytes {
+    sequence(last, message).add(stamped_messages(handled))
+}
+
 fn stamped_messages(values: &OutputLog<RuntimeMessage>) -> Bytes {
     slots::<(OutputStamp, RuntimeMessage)>(values.capacity()).add(sum(values.iter().map(|value| {
         Bytes::Exact(value.symbol.capacity())

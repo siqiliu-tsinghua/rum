@@ -207,6 +207,10 @@ impl SuspendedEvaluation {
         });
         self.frames.storage_bytes().saturating_add(allocations)
     }
+
+    pub(in crate::runtime) fn saved_guest_form(&self) -> Option<&GuestFormEnvironment> {
+        self.guest_form_environment.as_deref()
+    }
 }
 
 /// Root view of a drain owner's remaining frames. The retirement drain pops
@@ -717,13 +721,14 @@ impl Session {
         self.refresh_memory_owner(
             crate::runtime::debug_tools::resources::MemoryOwner::ResumingSuspension,
         );
-        let active_stack = std::mem::take(
-            &mut self
-                .resuming_suspension
-                .as_mut()
-                .expect("resuming suspension was just installed")
-                .active_stack,
-        );
+        // Both the stack and the saved message owners leave the queue
+        // before the reply is checked. Reconcile them in a single walk.
+        let owner = self
+            .resuming_suspension
+            .as_mut()
+            .expect("resuming suspension was just installed");
+        let active_stack = std::mem::take(&mut owner.active_stack);
+        let guest = owner.guest_form_environment.take();
         self.refresh_memory_owner(
             crate::runtime::debug_tools::resources::MemoryOwner::ResumingSuspension,
         );
@@ -735,22 +740,15 @@ impl Session {
             crate::runtime::debug_tools::resources::MemoryOwner::PendingInputRequest,
         );
         let previous_guest_form = self.guest_form;
-        let displaced_guest_environment = if let Some(environment) = self
-            .resuming_suspension
-            .as_mut()
-            .expect("resuming owner is installed")
-            .guest_form_environment
-            .take()
-        {
-            Some(environment.install_for_resume(self))
+        let (displaced_guest_environment, result) = if let Some(environment) = guest {
+            let displaced = environment.install_for_resume(self);
+            let result = self.with_displaced_guest_bytes(displaced.message_bytes(), |session| {
+                session.wake_vm_slots::<O>(receive)
+            });
+            (Some(displaced), result)
         } else {
-            None
+            (None, self.wake_vm_slots::<O>(receive))
         };
-        let outcome = receive(self).map(Slot::Value);
-        let result = self.wake_vm_slots::<O>(outcome);
-        if result.is_err() {
-            self.unwind_continuation_fault();
-        }
         self.guest_form = previous_guest_form;
 
         self.replace_accounted_evaluation_stack(saved_stack);
