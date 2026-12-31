@@ -9,7 +9,7 @@ See the [route-B VM record](./docs/dev/suspension-vm-route-b-line.md) and the
 completed port, performance line and v0.4.1 gates. Since v0.4.1, more than
 fifty commits have landed on `main` without a new tag.
 
-## Current state (2026-12-31)
+## Current state (2027-01-01)
 
 Active line: retention triage under the user-approved named-route scope
 (per-route ownership rule, local contracts on each changed boundary; no
@@ -17,7 +17,8 @@ seven-protocol program and no 195-closure commitment). Triage landed
 `e14843e8`; Q3 narrow correction and lent roots landed `9c59a8d6`; saved
 native `FoldList` history bytes owner landed `4d6b38b8` (CHANGELOG
 `41513a80`); Get saved/displaced guest message-list accounting landed
-`156468b8`; SameTest matrix/driver accounting landed `a332c12c`. All
+`156468b8`; SameTest matrix/driver accounting landed `a332c12c`; Frequency
+default-watermark investigation answered 2027-01-01 (no code change). All
 commits are pushed to `origin/main` and the tree is clean.
 The retention tail continues below; expansion needs a fresh ruling.
 
@@ -43,13 +44,16 @@ fixed narrowly together with the remaining discriminating tests (`9c59a8d6`).
      post-tail ruling: armed median +5.86%, saved 8×8 +18.90%, five core
      labels slower in all 12 blocks, Session +16 bytes; ordinary SameTest
      −2.23%.
-  3. `Frequency` at the default watermark (200,000) remains open; decide
-     reachability before pricing a fix.
-  4. Loader snapshot key pricing (found during the Get review): the
-     `LoaderSnapshot` copy of `message_definitions` clones definition-key
-     strings that the snapshot capacity visitor omits during `Get`, even
-     without `Block`; queue with its own contract and reproducer.
-  5. After the tail: re-estimate remaining owners and stop for a ruling;
+  3. (done 2027-01-01, investigation) `Frequency` at default watermark 200,000
+     is reachable (~0.3 s, ~227 MiB, one escaped 200,000-local `Module`);
+     fixed classes hold; no new internal owner confirmed; native loops unwalked.
+  4. Host-boundary contract (awaiting ruling): a returned `Expr` held only by
+     the caller is not a gensym-GC root (`ReleaseHold` gives bare `x$199999`
+     after a default sweep; control `711`); sentence hours, pin API ~1 d if ruled.
+  5. Loader snapshot key pricing (from the Get review): the `LoaderSnapshot`
+     copy of `message_definitions` clones definition-key strings the capacity
+     visitor omits during `Get`, even without `Block`; own contract/reproducer.
+  6. After the tail: re-estimate remaining owners and stop for a ruling;
      the seven-protocol program and catalog certification stay untouched.
 - Saved native `FoldList` retained cursor (`4d6b38b8`): scope is saved-native
   FoldList only; rev7 waivers stand (initial P0 construction, freeze
@@ -107,15 +111,13 @@ chooses waiver, redesign, defer or abandon:
 - Trusted-leaf fingerprint in `retention_closure/inventory/leaves.tsv`
   includes `Cargo.lock`; a workspace version bump refreshes five rows.
 
-## Work estimates (2026-12-31)
+## Work estimates (2027-01-01)
 
 Rough active-day ranges for director plus worker time, excluding quota
 interruptions. Historical measurements are in git history at `d676c334`.
 
-- Retention tail: SameTest/option-consumer driver state landed (`a332c12c`);
-  `Frequency` default-watermark investigation 0.5–1 d, fix unpriced until
-  reachability is known; loader snapshot key pricing unpriced until its
-  contract/reproducer is fixed.
+- Retention tail: SameTest landed (`a332c12c`); `Frequency` done 2027-01-01
+  (host contract hours; pin API ~1 d if ruled); loader key pricing unpriced.
 - Retention expansion (second shape, seven protocols, 195 closure) unpriced
   and deferred pending the post-tail re-estimate; earlier 40–80 planned days
   are historical only.
