@@ -36,9 +36,11 @@ fn saved_feedback_answer_owns_the_cursor_until_transfer() {
     assert!(args.capacity() > args.len() && items.capacity() > items.len());
     // Live expressions in SharedArgs have their usual graph charge.
     // Only their spare slots, both Arc allocations and the entire history
-    // backing belong to the extra capacity charge.
+    // backing belong to the extra capacity charge. The Arc<Prepared> heap
+    // shell is traced by the state itself, wherever the state is traced.
     let slots = args.capacity() + items.capacity() - 2 + history.capacity();
     let allocations = 2 * (size_of::<Vec<Expr>>() + 2 * size_of::<usize>());
+    let arc_shell = 2 * size_of::<usize>() + size_of::<Prepared>();
     let name = Symbol::system("FoldPair");
     let answer = FeedbackAnswer::new(Arc::new(Prepared {
         name,
@@ -67,7 +69,10 @@ fn saved_feedback_answer_owns_the_cursor_until_transfer() {
         before.values,
         (1..=8).map(Expr::small_integer).collect::<Vec<_>>()
     );
-    assert_eq!(before.bytes, allocations + slots * size_of::<Expr>());
+    assert_eq!(
+        before.bytes,
+        allocations + slots * size_of::<Expr>() + arc_shell
+    );
 
     let cursor = answer.state.lock().unwrap().take().unwrap();
     let mut after = Visits::default();

@@ -79,6 +79,11 @@ pub(super) const GROUPS: &[Group] = &[
     ("Retire", "R/debug_tools/monitor.rs", "*"),
     ("Sequence", "R/accounting_mode/continuation.rs", "*"),
     ("Saved", "S/functional_ops/feedback/prepared.rs", "*"),
+    // The retained-cursor store and its sealed driver surface are the
+    // policy-covered bodies of the retained-cursor admission ports: any
+    // change to either module fails the pinned digest.
+    ("Retain", "R/accounting_mode/cursor/mod.rs", "*"),
+    ("Retain", "R/accounting_mode/cursor/ops.rs", "*"),
     ("Schedule", "S/functional_ops/feedback/mod.rs", "Transition Start advance"),
     ("Schedule", "R/vm/feedback.rs", "FAMILY Driver Step Cursor Fold Phase Feedback Feedback::advance"),
     ("Schedule", "R/vm/trace.rs", "super::machine::Machine::trace_depth"),

@@ -17,14 +17,33 @@ thread_local! {
 fn probe(s: &mut Session, _: &Expr, _: &SharedArgs) -> Result<Expr, EvalError> {
     let limit = s.active_memory_limit().unwrap();
     let before = s.retention_snapshot();
-    assert_eq!(before, None);
+    // A saved native FoldList drive keeps its cursor state in the runtime's
+    // retained-cursor entry: armed, the entry's lease is the ledger's only
+    // holder here, so the probe observes its exact bytes on the R side while
+    // MemoryInUse (S) stays free of the history. The canonical VM route has
+    // no entry and no lease.
+    let (drive, _) = s.retained_cursor_live_entries();
+    let retained = if drive == 1 {
+        let bytes = s.retained_cursor_charged_bytes();
+        assert_eq!(
+            before.map(|snapshot| (snapshot.live, snapshot.bytes)),
+            Some((1, Some(bytes)))
+        );
+        assert_eq!(s.retained_cursor_walk_admission_bytes(), 0);
+        assert!(s.retained_cursor_discipline().is_ok());
+        bytes
+    } else {
+        assert_eq!(drive, 0);
+        assert_eq!(before, None);
+        0
+    };
     // Invoke the installed reader at this checkpoint, without adding a frame.
     let read = unique(s.registered_builtin_specs())["MemoryInUse"]
         .handler
         .unwrap();
     let value = read(s, &system_expr("MemoryInUse"), &SharedArgs::new(vec![]))?;
     let used = expr_as_non_negative_usize(&value).unwrap();
-    let exact = limit.checked_sub(used).unwrap();
+    let exact = limit.checked_sub(used + retained).unwrap();
     s.enforce_active_memory_limit_for_projected_bytes(exact)?;
     assert!(matches!(
         s.enforce_active_memory_limit_for_projected_bytes(exact + 1),
@@ -108,15 +127,17 @@ fn fold_list_vm_history_counts_in_s_even_when_only_the_last_callback_arms() {
         }
         let tight = armed(131072);
         assert!(run::<1, HIGH>(&tight, false).is_some());
-        // Both full results refuse. Only the native comparison reached the
-        // reader. A late result refusal alone would not distinguish these.
-        assert_eq!(
-            run::<LARGE, HIGH>(&tight, true).is_some(),
-            name == "SavedFold"
-        );
-        let tiny = run::<1, 200000>(&fold, false).unwrap();
-        let large = run::<LARGE, 200000>(&fold, name == "FoldList");
-        assert_eq!(large, (name == "SavedFold").then_some(tiny));
+        // Both full results refuse. The saved native route's history now has
+        // a real admission owner, so the tight limit rejects its growing
+        // adoptions exactly as it rejects the VM route's in-S history; only
+        // the tiny drive still reaches the reader.
+        assert!(!run::<LARGE, HIGH>(&tight, true).is_some());
+        // A late arm sees the retained history immediately: the tiny drive's
+        // entry fits the 200000 budget and reaches the reader, while the
+        // large drive's entry does not — for the saved route through its
+        // retained-cursor entry, for the VM route through its in-S history.
+        assert!(run::<1, 200000>(&fold, false).is_some());
+        assert!(run::<LARGE, 200000>(&fold, true).is_none());
     }
 }
 

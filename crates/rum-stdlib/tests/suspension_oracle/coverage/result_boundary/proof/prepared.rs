@@ -23,7 +23,10 @@ pub(super) fn entry(u: &Unit) -> Result<(), String> {
         )?;
     }
     // The two ? operands and Prepared::next are separate roots of the
-    // synchronous closure. drive consumes the only Fold cursor on this arm.
+    // synchronous closure. The Fold cursor is consumed on this arm: the
+    // approved saved route (FoldList alone) hands the cursor to the
+    // runtime-owned retained-cursor scope; every other prepared operation
+    // keeps the plain drive and the VM cursor's behavior.
     let start = quote! {
         if is_iteration(name) {
             iteration::start(s, name, args)?
@@ -44,9 +47,16 @@ pub(super) fn entry(u: &Unit) -> Result<(), String> {
                 let initial = #start;
                 match initial {
                     Start::Done(value) => Ok(value),
-                    Start::Run(Cursor::Fold(fold)) => Prepared {
-                        name, args: args.clone(), fallback: fallback.cloned(), fold,
-                    }.drive(s),
+                    Start::Run(Cursor::Fold(fold)) => {
+                        let prepared = Prepared {
+                            name, args: args.clone(), fallback: fallback.cloned(), fold,
+                        };
+                        if operation == "FoldList" {
+                            s.with_retained_cursor(Arc::new(prepared), Prepared::drive_saved_fold_list)
+                        } else {
+                            prepared.drive(s)
+                        }
+                    }
                     Start::Run(_) => Err(unsupported("expected a fold or iteration cursor")),
                 }
             }
@@ -87,7 +97,7 @@ pub(super) fn drive(u: &Unit) -> Result<(), String> {
                 let mut answer = None;
                 loop {
                     let step = match Arc::get_mut(&mut cursor) {
-                        Some(live) => live.next(s, answer.take())?,
+                        Some(live) => live.next(s, answer.take(), EditRoute::Vm)?,
                         None => return Err(unsupported("feedback cursor is still lent")),
                     };
                     match step {
@@ -99,6 +109,44 @@ pub(super) fn drive(u: &Unit) -> Result<(), String> {
             }
         },
         "Continue produced Expr",
+    )?;
+    // The approved saved route is a second driver with the same lending
+    // discipline: every step edit runs through the entry's turn, and a real
+    // wait first freezes the runtime-owned entry (a refusal retires the
+    // recorded child) and only then parks the state in the frame.
+    let saved_lend = quote! {
+        let produced = s.with_lent_frame_roots(&cursor, |s| s.evaluate(expr));
+        let witness = rum_runtime::kernel_api::slot_witness(&produced);
+        match produced {
+            Ok(value) => answer = Some(value),
+            Err(EvalError::InputRequired { request }) => {
+                s.freeze_retained_cursor::<Prepared, FeedbackAnswer>(turn, &cursor)?;
+                return witness.suspend(s, request, FeedbackAnswer::new(cursor));
+            }
+            Err(error) => return Err(error),
+        }
+    };
+    u.driver(
+        "Prepared::drive_saved_fold_list",
+        quote! {
+            fn drive_saved_fold_list(
+                s: &mut Session, turn: &RetainedCursorTurn, mut cursor: Arc<Prepared>,
+            ) -> Result<Expr, EvalError> {
+                let mut answer = None;
+                loop {
+                    let step = match Arc::get_mut(&mut cursor) {
+                        Some(live) => live.next(s, answer.take(), EditRoute::Saved(turn))?,
+                        None => return Err(unsupported("feedback cursor is still lent")),
+                    };
+                    match step {
+                        Step::Continue => (),
+                        Step::Return(value) => return Ok(value),
+                        Step::Evaluate(expr) => { #saved_lend }
+                    }
+                }
+            }
+        },
+        "Continue saved produced Expr",
     )
 }
 
@@ -138,36 +186,63 @@ pub(super) fn receiver(u: &Unit) -> Result<(), String> {
             return TypedAction::complete(Err(unsupported("feedback answer already consumed")));
         };
     };
-    // The resumed state is the same lent-cursor Arc; uniqueness is
-    // re-established per step exactly as in drive, and the successor frame
-    // is rebuilt from the unique Arc.
-    u.driver("FeedbackAnswer::resume", quote! {
-        fn resume<'r>(
-            self: Arc<Self>, s: &mut Session, result: Result<Expr, EvalError>,
-            _: ContinueToken<'r, Self>,
-        ) -> TypedAction<Expr> {
-            let answer = match result {
-                Ok(value) => value,
-                Err(error) => return TypedAction::complete(Err(error)),
-            };
-            #take
-            let mut answer = Some(answer);
-            loop {
-                let step = match Arc::get_mut(&mut state) {
-                    Some(live) => live.next(s, answer.take()),
-                    None => {
-                        return TypedAction::complete(Err(unsupported(
-                            "feedback answer state is still lent",
-                        )));
-                    }
-                };
-                match step {
-                    Ok(Step::Continue) => (),
-                    Ok(Step::Return(value)) => return TypedAction::complete(Ok(value)),
-                    Ok(Step::Evaluate(expr)) => return TypedAction::evaluate(expr, Self::new(state)),
+    // Only a saved FoldList re-admits the taken state. The fresh turn
+    // governs each step and must be consumed before the action installs
+    // the successor. The other eleven handlers retain their plain route.
+    u.driver(
+        "FeedbackAnswer::resume",
+        quote! {
+            fn resume<'r>(
+                self: Arc<Self>, s: &mut Session, result: Result<Expr, EvalError>,
+                _: ContinueToken<'r, Self>,
+            ) -> TypedAction<Expr> {
+                let answer = match result {
+                    Ok(value) => value,
                     Err(error) => return TypedAction::complete(Err(error)),
+                };
+                #take
+                let turn = if state.name.name() == "FoldList" {
+                    match s.reestablish_retained_cursor(&state) {
+                        Ok(turn) => Some(turn),
+                        Err(error) => return TypedAction::complete(Err(error)),
+                    }
+                } else {
+                    None
+                };
+                let mut answer = Some(answer);
+                loop {
+                    let route = match turn.as_ref() {
+                        Some(turn) => EditRoute::Saved(turn),
+                        None => EditRoute::Vm,
+                    };
+                    let step = match Arc::get_mut(&mut state) {
+                        Some(live) => live.next(s, answer.take(), route),
+                        None => {
+                            return TypedAction::complete(Err(unsupported(
+                                "feedback answer state is still lent",
+                            )));
+                        }
+                    };
+                    match step {
+                        Ok(Step::Continue) => (),
+                        Ok(Step::Return(value)) => return TypedAction::complete(Ok(value)),
+                        Ok(Step::Evaluate(expr)) => {
+                            let successor = match turn.as_ref() {
+                                Some(turn) => {
+                                    match s.transfer_retained_cursor(turn, state, FeedbackAnswer::new) {
+                                        Ok(successor) => successor,
+                                        Err(error) => return TypedAction::complete(Err(error)),
+                                    }
+                                }
+                                None => FeedbackAnswer::new(state),
+                            };
+                            return TypedAction::evaluate(expr, successor);
+                        }
+                        Err(error) => return TypedAction::complete(Err(error)),
+                    }
                 }
             }
-        }
-    }, "Continue fresh feedback successor")
+        },
+        "Continue fresh feedback successor",
+    )
 }

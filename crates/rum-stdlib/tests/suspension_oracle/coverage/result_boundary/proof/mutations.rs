@@ -25,143 +25,198 @@ fn paired(path: &str, rule: Rule, changes: &[Change]) {
 
 #[test]
 fn results_cannot_escape_or_disappear() {
-    let child = "let produced = s.with_lent_frame_roots(&cursor, |s| s.evaluate(expr));";
+    // The lending shape now exists in two drivers. Each window runs to its
+    // drive's distinguishing park - the VM drive parks with no turn, the
+    // saved drive freezes the runtime-owned entry first - so every mutation
+    // site stays unique and the rule, which pins both drivers, sees the
+    // mutated body.
+    let lend = "let produced = s.with_lent_frame_roots(&cursor, |s| s.evaluate(expr));";
+    let witness = "let witness = rum_runtime::kernel_api::slot_witness(&produced);";
     let fallback = "Err(error) => return Err(error),";
+    let park = "return witness.suspend(s, request, FeedbackAnswer::new(cursor));";
+    let vm_window = concat!(
+        "                    let produced = s.with_lent_frame_roots(&cursor, |s| s.",
+        "evaluate(expr));\n",
+        "                    let witness = rum_runtime::kernel_api::slot_witness(&produced);",
+        "\n",
+        "                    match produced {\n",
+        "                        Ok(value) => answer = Some(value),\n",
+        "                        Err(EvalError::InputRequired { request }) => {\n",
+        "                            return witness.suspend(s, request, FeedbackAnswer::new(",
+        "cursor));\n",
+        "                        }\n",
+        "                        Err(error) => return Err(error),\n",
+        "                    }",
+    );
+    let saved_freeze = "s.freeze_retained_cursor::<Prepared, FeedbackAnswer>(turn, &cursor)?;";
+    let saved_window = vm_window.replace(
+        park,
+        &format!(
+            "// Refusal drains the recorded child. Success\n\
+             {indent}// releases the entry before the infallible park,\n\
+             {indent}// with no guest work between the two owners.\n\
+             {indent}{saved_freeze}\n{indent}{park}",
+            indent = " ".repeat(28),
+        ),
+    );
+    let saved_window = saved_window.as_str();
+    let raw_child = "unproved ? in Prepared::drive";
+    let raw_child_saved = "unproved ? in Prepared::drive_saved_fold_list";
+    let recheck = |produced: &str| vm_window.replace(lend, produced);
+    let recheck_saved = |produced: &str| saved_window.replace(lend, produced);
     paired(
         prepared::FILE,
         prepared::drive,
         &[
-            (
-                "raw child ?",
-                child,
-                "let produced = Ok(s.evaluate(expr)?);",
-                "unproved ?",
-            ),
+            ("raw child ?", vm_window, &recheck("let produced = Ok(s.evaluate(expr)?);"), raw_child),
             (
                 "ignored",
-                child,
-                "s.evaluate(expr.clone()); let produced = s.with_lent_frame_roots(&cursor, |s| s.evaluate(expr));",
+                vm_window,
+                &recheck(
+                    "s.evaluate(expr.clone()); let produced = s.with_lent_frame_roots(&cursor, |s| s.evaluate(expr));",
+                ),
                 "unused wait",
             ),
             (
                 "let underscore",
-                child,
-                "let _ = s.evaluate(expr.clone()); let produced = s.with_lent_frame_roots(&cursor, |s| s.evaluate(expr));",
+                vm_window,
+                &recheck(
+                    "let _ = s.evaluate(expr.clone()); let produced = s.with_lent_frame_roots(&cursor, |s| s.evaluate(expr));",
+                ),
                 "discard",
             ),
             (
                 "explicit drop",
-                child,
-                "drop(s.evaluate(expr.clone())); let produced = s.with_lent_frame_roots(&cursor, |s| s.evaluate(expr));",
+                vm_window,
+                &recheck(
+                    "drop(s.evaluate(expr.clone())); let produced = s.with_lent_frame_roots(&cursor, |s| s.evaluate(expr));",
+                ),
                 "discard",
             ),
             (
                 "forget",
-                child,
-                "std::mem::forget(s.evaluate(expr.clone())); let produced = s.with_lent_frame_roots(&cursor, |s| s.evaluate(expr));",
+                vm_window,
+                &recheck(
+                    "std::mem::forget(s.evaluate(expr.clone())); let produced = s.with_lent_frame_roots(&cursor, |s| s.evaluate(expr));",
+                ),
                 "discard",
             ),
             (
                 "wildcard",
-                fallback,
-                "Err(_) => return Ok(system_expr(\"Null\")),",
+                vm_window,
+                &vm_window.replace(fallback, "Err(_) => return Ok(system_expr(\"Null\")),"),
                 "wildcard error",
             ),
             (
                 "catch all",
-                fallback,
-                "_ => return Ok(system_expr(\"Null\")),",
+                vm_window,
+                &vm_window.replace(fallback, "_ => return Ok(system_expr(\"Null\")),"),
                 "catch-all arm",
             ),
             (
                 "ok",
-                child,
-                "let produced = s.with_lent_frame_roots(&cursor, |s| s.evaluate(expr)).ok().ok_or(EvalError::Abort);",
+                vm_window,
+                &recheck(
+                    "let produced = s.with_lent_frame_roots(&cursor, |s| s.evaluate(expr)).ok().ok_or(EvalError::Abort);",
+                ),
                 "result conversion",
             ),
             (
                 "map_err",
-                child,
-                "let produced = s.with_lent_frame_roots(&cursor, |s| s.evaluate(expr)).map_err(|_| EvalError::Abort);",
+                vm_window,
+                &recheck(
+                    "let produced = s.with_lent_frame_roots(&cursor, |s| s.evaluate(expr)).map_err(|_| EvalError::Abort);",
+                ),
                 "result conversion",
             ),
             (
                 "into",
-                child,
-                "let produced: Result<Expr, EvalError> = s.with_lent_frame_roots(&cursor, |s| s.evaluate(expr)).into();",
+                vm_window,
+                &recheck(
+                    "let produced: Result<Expr, EvalError> = s.with_lent_frame_roots(&cursor, |s| s.evaluate(expr)).into();",
+                ),
                 "result conversion",
             ),
             (
                 "alias",
-                child,
-                "use rum_runtime::Session as Other; let produced = Other::evaluate(s,expr);",
+                vm_window,
+                &recheck("use rum_runtime::Session as Other; let produced = Other::evaluate(s,expr);"),
                 "local item",
             ),
-            (
-                "helper",
-                child,
-                "let produced = other::launder(s,expr);",
-                "Continue produced",
-            ),
+            ("helper", vm_window, &recheck("let produced = other::launder(s,expr);"), "Continue produced"),
             (
                 "pointer",
-                child,
-                "let produced = spec.handler.unwrap()(s,&expr,&self.args);",
+                vm_window,
+                &recheck("let produced = spec.handler.unwrap()(s,&expr,&self.args);"),
                 "indirect call",
             ),
             (
                 "raw callback",
-                child,
-                "let f = spec.handler; let produced = s.with_lent_frame_roots(&cursor, |s| s.evaluate(expr));",
+                vm_window,
+                &recheck(
+                    "let f = spec.handler; let produced = s.with_lent_frame_roots(&cursor, |s| s.evaluate(expr));",
+                ),
                 "saved pointer",
             ),
-            (
-                "opaque",
-                child,
-                "let produced = hidden!(s, expr);",
-                "opaque macro",
-            ),
+            ("opaque", vm_window, &recheck("let produced = hidden!(s, expr);"), "opaque macro"),
             (
                 "closure",
-                child,
-                "let f = || s.evaluate(expr); let produced = s.with_lent_frame_roots(&cursor, |s| s.evaluate(expr));",
+                vm_window,
+                &recheck(
+                    "let f = || s.evaluate(expr); let produced = s.with_lent_frame_roots(&cursor, |s| s.evaluate(expr));",
+                ),
                 "closure",
             ),
             (
                 "conditional",
-                child,
-                "#[cfg(feature=\"hash\")] let produced = s.with_lent_frame_roots(&cursor, |s| s.evaluate(expr));",
+                vm_window,
+                &recheck(
+                    "#[cfg(feature=\"hash\")] let produced = s.with_lent_frame_roots(&cursor, |s| s.evaluate(expr));",
+                ),
                 "conditional owner",
             ),
             (
                 "catch unwind",
-                child,
-                "let produced = std::panic::catch_unwind(|| s.evaluate(expr));",
+                vm_window,
+                &recheck("let produced = std::panic::catch_unwind(|| s.evaluate(expr));"),
                 "panic boundary",
             ),
-            (
-                "store",
-                child,
-                "let produced = vec![s.evaluate(expr)];",
-                "opaque macro",
-            ),
+            ("store", vm_window, &recheck("let produced = vec![s.evaluate(expr)];"), "opaque macro"),
             (
                 "wrong witness",
-                "slot_witness(&produced)",
-                "slot_witness(&Ok(system_expr(\"Null\")))",
+                vm_window,
+                &vm_window.replace(
+                    witness,
+                    "let witness = rum_runtime::kernel_api::slot_witness(&Ok(system_expr(\"Null\")));",
+                ),
                 "Continue produced",
             ),
             (
                 "fabricated pause",
-                fallback,
-                "Err(error) => return Err(EvalError::VmPaused),",
+                vm_window,
+                &vm_window.replace(fallback, "Err(error) => return Err(EvalError::VmPaused),"),
                 "Continue produced",
             ),
             (
                 "skip save",
-                "return witness.suspend(s, request, FeedbackAnswer::new(cursor));",
-                "return Err(EvalError::InputRequired { request });",
+                vm_window,
+                &vm_window.replace(park, "return Err(EvalError::InputRequired { request });"),
                 "Continue produced",
+            ),
+            // The saved route owns the same result discipline and adds the
+            // freeze-before-park order: a raw child or a skipped freeze must
+            // both be refused by the saved driver.
+            (
+                "saved raw child",
+                saved_window,
+                &recheck_saved("let produced = Ok(s.evaluate(expr)?);"),
+                raw_child_saved,
+            ),
+            (
+                "saved skip freeze",
+                saved_freeze,
+                "",
+                "Continue saved produced Expr",
             ),
         ],
     );
@@ -181,20 +236,20 @@ fn only_the_complete_terminal_chain_is_a_tail() {
             ),
             (
                 "mapped tail",
-                ".drive(s),",
-                ".drive(s).map_err(|_| EvalError::Abort),",
+                "prepared.drive(s)",
+                "prepared.drive(s).map_err(|_| EvalError::Abort)",
                 "result conversion",
             ),
             (
                 "late cleanup",
-                ".drive(s),",
-                ".drive(s).and_then(|v| cleanup(s,v)),",
+                "prepared.drive(s)",
+                "prepared.drive(s).and_then(|v| cleanup(s,v))",
                 "closure",
             ),
             (
                 "false tail",
-                ".drive(s),",
-                ".drive(s).and(Ok(system_expr(\"Null\"))),",
+                "prepared.drive(s)",
+                "prepared.drive(s).and(Ok(system_expr(\"Null\")))",
                 "Tail saved enclosure",
             ),
             (
@@ -202,6 +257,18 @@ fn only_the_complete_terminal_chain_is_a_tail() {
                 "let name = Symbol::system(operation);",
                 "let guard = cleanup(); let name = Symbol::system(operation);",
                 "Tail saved enclosure",
+            ),
+            (
+                "saved detour",
+                "if operation == \"FoldList\" {",
+                "if false {",
+                "Tail saved enclosure",
+            ),
+            (
+                "saved tail mapped",
+                "s.with_retained_cursor(Arc::new(prepared), Prepared::drive_saved_fold_list)",
+                "s.with_retained_cursor(Arc::new(prepared), Prepared::drive_saved_fold_list).map_err(|_| EvalError::Abort)",
+                "result conversion",
             ),
         ],
     );

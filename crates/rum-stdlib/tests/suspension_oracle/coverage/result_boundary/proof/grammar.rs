@@ -26,19 +26,33 @@ impl Screen<'_> {
                 operand == quote!(iteration::start(s, name, args)).to_string()
                     || operand == quote!(folds::start(s, name, args, fallback)).to_string()
             }
-            "Prepared::drive" => operand == quote!(live.next(s, answer.take())).to_string(),
+            // Each driver admits exactly its own step edit: the VM drive's
+            // plain route, and the saved drive's turn route plus the freeze
+            // that hands the entry to the parked frame before the park.
+            "Prepared::drive" => {
+                operand == quote!(live.next(s, answer.take(), EditRoute::Vm)).to_string()
+            }
+            "Prepared::drive_saved_fold_list" => {
+                operand == quote!(live.next(s, answer.take(), EditRoute::Saved(turn))).to_string()
+                    || operand
+                        == quote!(
+                            s.freeze_retained_cursor::<Prepared, FeedbackAnswer>(turn, &cursor)
+                        )
+                        .to_string()
+            }
             _ => false,
         }
     }
 
     /// The Q3 root-lending fix publishes the cursor's traced roots across the
-    /// one synchronous guest evaluation in drive. That closure, and nothing
-    /// else, is part of the pinned production; every other closure in a
-    /// pinned item still rejects below.
+    /// one synchronous guest evaluation in each driver. Only these two
+    /// closures are permitted. The successor now uses a named constructor.
     fn lending(&self, closure: &syn::ExprClosure) -> bool {
         let closure = closure.to_token_stream().to_string();
         match self.owner {
-            "Prepared::drive" => closure == quote!(|s| s.evaluate(expr)).to_string(),
+            "Prepared::drive" | "Prepared::drive_saved_fold_list" => {
+                closure == quote!(|s| s.evaluate(expr)).to_string()
+            }
             _ => false,
         }
     }

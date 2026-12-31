@@ -96,6 +96,12 @@ impl RetentionLease {
             .unwrap_or_else(|e| e.into_inner())
             .transfers += 1;
     }
+
+    /// The bytes this lease currently holds in the ledger, for the
+    /// entry-attributable discipline check only.
+    pub(in crate::runtime) fn admitted_bytes(&self) -> Option<usize> {
+        self.bytes
+    }
 }
 
 impl Drop for RetentionLease {
@@ -233,6 +239,12 @@ impl Session {
             .try_fold(ledger, |sum, prefix| {
                 sum.checked_add(prefix.values.bytes()?)
             })?;
+        let bytes = route
+            .cursors
+            .iter()
+            .filter_map(|slot| slot.entry.as_ref())
+            .filter(|entry| !entry.charged)
+            .try_fold(bytes, |sum, entry| sum.checked_add(entry.bytes))?;
         let mut capacity = FrozenCapacityVisitor(Some(bytes));
         if let Some(owner) = self.pending_suspension.as_ref() {
             owner.trace_frame_roots(&mut capacity);

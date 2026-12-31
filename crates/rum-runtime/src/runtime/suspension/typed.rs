@@ -25,9 +25,8 @@ pub use resume_token::ContinueToken;
 pub use witness::{SlotWitness, slot_witness};
 
 pub(super) use action::{Action, ErasedFinalizer};
-pub(super) use adapter::{
-    DecodeFailure, ErasedFrame, allocation_bytes as typed_allocation_bytes, erase,
-};
+pub(in crate::runtime) use adapter::allocation_bytes as typed_allocation_bytes;
+pub(super) use adapter::{DecodeFailure, ErasedFrame, erase};
 pub(super) use channel::decode_completion;
 pub(in crate::runtime) use channel::{ContinuationState, Slot};
 pub(super) use entry::{Entry, EntryRef};

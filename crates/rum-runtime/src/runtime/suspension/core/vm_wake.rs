@@ -11,6 +11,10 @@ impl Session {
             .pending_suspension
             .as_ref()
             .ok_or_else(|| EvalError::VmError("missing parked VM".into()))?;
+        // Retained-cursor entries created during this wake carry the
+        // resuming suspension's stable generation; the boundary guard
+        // consumes exactly those on every exit.
+        let wake_generation = wait.generation;
         let mut machines = 0;
         let mut input_kind = None;
         let mut native = false;
@@ -54,8 +58,17 @@ impl Session {
             self.resume_vm_slots(|s| s.checked_vm_reply(reply))
         }));
         match result {
-            Ok(value) => value,
+            Ok(value) => {
+                // Every wake-origin retained cursor entry of this wake ends
+                // here: a completed or failed resumed body still owns one
+                // unless a freeze or successor transfer inside the boundary
+                // consumed it first. The removal is bookkeeping only; the
+                // test-build observer asserts the postconditions.
+                self.consume_wake_origin_cursor_entries(wake_generation);
+                value
+            }
             Err(payload) => {
+                self.consume_wake_origin_cursor_entries(wake_generation);
                 if let Some(owner) = self.resuming_suspension.take() {
                     self.refresh_memory_owner(
                         crate::runtime::debug_tools::resources::MemoryOwner::ResumingSuspension,

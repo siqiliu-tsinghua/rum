@@ -14,6 +14,7 @@ use std::sync::atomic::Ordering;
 mod bridge;
 mod continuation;
 mod counter;
+pub(crate) mod cursor;
 #[cfg(test)]
 mod extract;
 mod frozen;
@@ -27,6 +28,11 @@ pub(in crate::runtime) mod rule;
 mod tests;
 
 pub use bridge::{CallbackFailure, CallbackValue};
+pub use cursor::RetainedCursorTurn;
+// The occurrence schema is the only non-test consumer, and it is itself
+// test-gated.
+#[cfg(test)]
+pub(in crate::runtime) use cursor::CursorSlot;
 pub use frozen::{FrozenValues, RetentionContinuation};
 pub(in crate::runtime) use lease::Mode;
 pub(in crate::runtime) use lease::RetentionLedger;
@@ -51,6 +57,9 @@ pub type AccountingBuiltinFn =
 pub(in crate::runtime) struct AccountingRoute {
     pub(in crate::runtime) retention: Option<std::sync::Arc<RetentionLedger>>,
     pub(in crate::runtime) prefixes: Vec<ActivePrefix>,
+    // Keep the stock route in its 1 KiB size class. The slice is empty
+    // until a saved driver runs, and all its slots (vacant or live) count.
+    pub(in crate::runtime) cursors: Box<[cursor::CursorSlot]>,
     pub(in crate::runtime) option_reentries: Vec<std::any::TypeId>,
     pub(in crate::runtime) option_domain:
         &'static [crate::runtime::options::OptionReentryDeclaration],
@@ -68,6 +77,7 @@ impl Default for AccountingRoute {
         Self {
             retention: None,
             prefixes: Vec::new(),
+            cursors: Box::default(),
             option_reentries: Vec::new(),
             option_domain: &[],
             option_domain_generation: 0,
@@ -92,6 +102,11 @@ impl AccountingRoute {
                 self.prefixes
                     .capacity()
                     .saturating_mul(size_of::<ActivePrefix>()),
+            )
+            .saturating_add(
+                self.cursors
+                    .len()
+                    .saturating_mul(size_of::<cursor::CursorSlot>()),
             )
             .saturating_add(
                 self.option_reentries
@@ -239,6 +254,7 @@ impl Session {
             .arms
             .fetch_add(1, Ordering::Relaxed);
         self.initialize_accounted_session_memory();
+        self.charge_retained_cursor_entries_on_arm();
     }
 
     #[cold]

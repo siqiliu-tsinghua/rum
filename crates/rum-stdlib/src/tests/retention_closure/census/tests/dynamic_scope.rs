@@ -248,12 +248,17 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
     // frontier to bodies 753, RET001 49, RET002 8056 and RET003 251. The
     // release body contributes the RET001 Vec::new and four RET002 sites; no
     // rejection retires and no mark or coverage is earned.
-    assert_eq!(bodies, 753);
+    // 2026-12-31: the saved FoldList retained-cursor session adds one
+    // counted body (the driver-side cursor scope reached through the
+    // prepared route's shared bodies) and eighteen RET002 sites on the
+    // prepared and wake paths: bodies 753 -> 754, RET002 8056 -> 8074, with
+    // RET001 and RET003 unchanged.
+    assert_eq!(bodies, 754);
     assert_eq!(
         rejected,
         BTreeMap::from([
             (Kind::RET001, 49),
-            (Kind::RET002, 8056),
+            (Kind::RET002, 8074),
             (Kind::RET003, 251)
         ])
     );

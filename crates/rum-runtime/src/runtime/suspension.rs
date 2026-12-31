@@ -31,6 +31,7 @@ pub(super) use self::core::{SuspendedEvaluation, SuspensionGeneration, Suspensio
 pub(in crate::runtime) use self::error::{
     result_from_continuation_expr, result_into_continuation_expr,
 };
+pub(in crate::runtime) use self::typed::typed_allocation_bytes;
 
 #[cfg(test)]
 pub(in crate::runtime) use typed::resume_typed_completion_for_test;

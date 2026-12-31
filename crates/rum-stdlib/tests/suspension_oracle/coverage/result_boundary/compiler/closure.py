@@ -7,10 +7,31 @@ from ir import CORE, FEEDBACK, RUNTIME, SESSION, STDLIB, require
 
 # Stop only at the machine entry and storage operations. The policy check
 # covers these bodies separately, including their consumers on wake/abandon.
-PORTS = {SESSION + name for name in (
+MACHINE_PORTS = {SESSION + name for name in (
     'evaluate', 'insert_typed_erased_frame', 'append_value_slot',
     'reserve_vm_child', 'resume_context',
 )}
+# The retained-cursor admission and transfer operations are Session-side
+# transitions of the same kind: the saved route's stages stop at them
+# instead of walking their root-trace visitors, and their bodies are pinned
+# by the Retain policies over the cursor module. The generic ops appear at
+# their single saved-FoldList instantiations.
+RETAINED_PORTS = {
+    SESSION + 'adopt_fold_list_step',
+    SESSION + 'take_fold_list_result',
+    SESSION + f'freeze_retained_cursor::<{PREPARED}Prepared, {PREPARED}FeedbackAnswer>',
+    SESSION + f'reestablish_retained_cursor::<{PREPARED}Prepared>',
+    SESSION + f'transfer_retained_cursor::<{PREPARED}Prepared, {PREPARED}FeedbackAnswer, '
+              f'<{PREPARED}FeedbackAnswer>::new>',
+    SESSION + f'with_retained_cursor::<{PREPARED}Prepared, rum_core::expr::Expr, '
+              f'rum_runtime::runtime::session::session_state::EvalError, '
+              f'<{PREPARED}Prepared>::drive_saved_fold_list>',
+}
+# The only admission ports a synchronous step may touch: the saved route's
+# per-step adoption and completion. The freeze, re-establishment, successor
+# transfer and the drive scope live at real owner boundaries instead.
+STEP_PORTS = {SESSION + 'adopt_fold_list_step', SESSION + 'take_fold_list_result'}
+PORTS = MACHINE_PORTS | RETAINED_PORTS
 SYNC = {FEEDBACK + 'folds::start', FEEDBACK + 'iteration::start', f'<{PREPARED}Prepared>::next'}
 ORIGINS = {STDLIB + 'functional_ops/feedback/prepared.rs',
            RUNTIME + 'accounting_mode/continuation.rs'}
@@ -19,8 +40,11 @@ ORIGINS = {STDLIB + 'functional_ops/feedback/prepared.rs',
 def visitors():
     trace = 'rum_runtime::runtime::suspension::trace::FrameRootTrace'
     types = ['rum_core::expr::' + t for t in ('Expr', 'SharedArgs', 'Symbol')]
+    # The saved FoldList bytes owner counts the Arc<Prepared> heap shell in
+    # Prepared's own trace, so its reviewed indirect-call count is 4: the
+    # two argument backings, the history capacity and the shell.
     return {f'<{t} as {trace}>::trace_roots': count
-            for t, count in zip(types + [PREPARED + 'Prepared'], [1, 1, 1, 3])}
+            for t, count in zip(types + [PREPARED + 'Prepared'], [1, 1, 1, 4])}
 
 
 # The root-lending publication of a drain's popped suffix frames walks the
@@ -148,9 +172,10 @@ SUFFIX_TRACE_CALLS = {
 
 def owner_nodes(graph):
     roots = {n for n in graph.nodes if n.file in ORIGINS or n.label == COMPANION}
-    # The Q3 root-lending fix adds drive's synchronous guest-call closure as
-    # an origin-file body; it is the 26th owner, not an escape.
-    require(len(roots) == 26, f'owner population {sorted(map(str, roots))}')
+    # The Q3 root-lending fix added drive's synchronous guest-call closure.
+    # The saved FoldList adds its driver and lending closure. Transfer
+    # uses the existing named FeedbackAnswer constructor directly.
+    require(len(roots) == 28, f'owner population {sorted(map(str, roots))}')
     return roots
 
 
@@ -206,8 +231,15 @@ def synchronous(graph):
     sync_roots = {n for n in graph.nodes if n.label in SYNC}
     require({n.label for n in sync_roots} == SYNC, 'missing synchronous cursor')
     sync = graph.reach(sync_roots, lambda n: n.label in PORTS)
-    effects = {n.label for n in sync if n.label in PORTS or (n.local() and n.indirect)}
+    effects = {n.label for n in sync
+               if n.label in MACHINE_PORTS or (n.local() and n.indirect)}
     require(not effects, f'effect or indirect call in synchronous stage {sorted(effects)}')
+    # A synchronous step may touch the retained-cursor admission ports only
+    # through the two step ops. The freeze, re-establishment, successor
+    # transfer and the drive scope sit at real owner boundaries instead,
+    # so reaching any of them from a step is an escape.
+    reached = {n.label for n in sync} & RETAINED_PORTS
+    require(reached <= STEP_PORTS, f'admission port in synchronous stage {reached}')
     return sync
 
 

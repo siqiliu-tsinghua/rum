@@ -21,6 +21,7 @@ rum_core::profiling::record_shared_args_alloc_slow	crates/rum-core/src/profiling
 rum_core::profiling::record_shared_expr_alloc	crates/rum-core/src/profiling.rs
 rum_core::profiling::record_shared_expr_alloc_slow	crates/rum-core/src/profiling.rs
 rum_core::profiling::repr_profile_enabled	crates/rum-core/src/profiling.rs
+rum_runtime::runtime::accounting_mode::cursor::cursor_drift	crates/rum-runtime/src/runtime/accounting_mode/cursor/mod.rs
 rum_runtime::runtime::accounting_mode::options::driver::drive	crates/rum-runtime/src/runtime/accounting_mode/options/driver.rs
 rum_runtime::runtime::accounting_mode::options::driver::freeze	crates/rum-runtime/src/runtime/accounting_mode/options/driver.rs
 rum_runtime::runtime::accounting_mode::options::driver::handoff	crates/rum-runtime/src/runtime/accounting_mode/options/driver.rs
@@ -49,6 +50,7 @@ rum_runtime::runtime::debug_tools::resources::memory::expr_memory_proxy_bytes	cr
 rum_runtime::runtime::debug_tools::resources::memory::render_runtime_message_memory_proxy_bytes	crates/rum-runtime/src/runtime/debug_tools/resources/memory.rs
 rum_runtime::runtime::debug_tools::resources::memory::render_trace_event_memory_proxy_bytes	crates/rum-runtime/src/runtime/debug_tools/resources/memory.rs
 rum_runtime::runtime::debug_tools::resources::memory::retained_atom_extra_bytes	crates/rum-runtime/src/runtime/debug_tools/resources/memory.rs
+rum_runtime::runtime::debug_tools::resources::memory::vm_payload_bytes	crates/rum-runtime/src/runtime/debug_tools/resources/memory.rs
 rum_runtime::runtime::debug_tools::shared::render_echo_fragment	crates/rum-runtime/src/runtime/debug_tools/shared.rs
 rum_runtime::runtime::definitions::definition_analysis_helpers::base_head_symbol_of_nested_call	crates/rum-runtime/src/runtime/definitions/definition_analysis_helpers.rs
 rum_runtime::runtime::definitions::definition_analysis_helpers::upvalue_tag_symbol_at_position	crates/rum-runtime/src/runtime/definitions/definition_analysis_helpers.rs
@@ -192,6 +194,7 @@ rum_runtime::runtime::model::output_log::OutputStamp::from_clock	crates/rum-runt
 rum_runtime::runtime::model::session::Session::abandon_frames	crates/rum-runtime/src/runtime/suspension/core/abandon.rs
 rum_runtime::runtime::model::session::Session::abandon_frames_profiled	crates/rum-runtime/src/runtime/suspension/core/abandon.rs
 rum_runtime::runtime::model::session::Session::abandon_pending_suspension	crates/rum-runtime/src/runtime/suspension/core/abandon.rs
+rum_runtime::runtime::model::session::Session::adopt_fold_list_step	crates/rum-runtime/src/runtime/accounting_mode/cursor/ops.rs
 rum_runtime::runtime::model::session::Session::all_args_stability_with_bloom	crates/rum-runtime/src/runtime/eval_core/stability.rs
 rum_runtime::runtime::model::session::Session::all_args_stability_with_bloom_association_rooted	crates/rum-runtime/src/runtime/eval_core/stability.rs
 rum_runtime::runtime::model::session::Session::append_value_slot	crates/rum-runtime/src/runtime/suspension/core.rs
@@ -275,6 +278,7 @@ rum_runtime::runtime::model::session::Session::push_evaluation_pass_trace	crates
 rum_runtime::runtime::model::session::Session::push_evaluation_pass_trace_slow	crates/rum-runtime/src/runtime/definitions/application/mod.rs
 rum_runtime::runtime::model::session::Session::push_trace_transition	crates/rum-runtime/src/runtime/definitions/application/mod.rs
 rum_runtime::runtime::model::session::Session::push_trace_with_depth	crates/rum-runtime/src/runtime/definitions/application/mod.rs
+rum_runtime::runtime::model::session::Session::reconcile_retained_cursor	crates/rum-runtime/src/runtime/accounting_mode/cursor/mod.rs
 rum_runtime::runtime::model::session::Session::refresh_definition_memory	crates/rum-runtime/src/runtime/debug_tools/resources/maintained.rs
 rum_runtime::runtime::model::session::Session::refresh_memory_owner	crates/rum-runtime/src/runtime/debug_tools/resources/maintained.rs
 rum_runtime::runtime::model::session::Session::refresh_monitor_scope_display	crates/rum-runtime/src/runtime/debug_tools/monitor.rs
@@ -303,6 +307,7 @@ rum_runtime::runtime::model::session::Session::symbol_is_atom_evaluation_stable	
 rum_runtime::runtime::model::session::Session::take_accounted_pending_suspension_for_abandon	crates/rum-runtime/src/runtime/suspension/core.rs
 rum_runtime::runtime::model::session::Session::take_accounted_pending_suspension_for_resume	crates/rum-runtime/src/runtime/suspension/core.rs
 rum_runtime::runtime::model::session::Session::take_active_accepted_request	crates/rum-runtime/src/runtime/session/session_helpers.rs
+rum_runtime::runtime::model::session::Session::take_fold_list_result	crates/rum-runtime/src/runtime/accounting_mode/cursor/ops.rs
 rum_runtime::runtime::model::session::Session::take_pending_report_owner	crates/rum-runtime/src/runtime/session/session_requests/checkpoint.rs
 rum_runtime::runtime::model::session::Session::truncate_accounted_evaluation_stack	crates/rum-runtime/src/runtime/debug_tools/resources/maintained.rs
 rum_runtime::runtime::model::session::Session::unwind_continuation_fault	crates/rum-runtime/src/runtime/suspension/core/fault.rs

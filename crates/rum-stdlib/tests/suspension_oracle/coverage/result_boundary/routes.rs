@@ -189,6 +189,13 @@ fn saved_fold_keeps_the_suffix() {
     exercise("Fold", FOLD, "42", ["{1}", "{1,2}", "{1,2,39}"]);
 }
 
+// The saved FoldList registration is the retained-cursor route: the same
+// callback discipline must hold with the history result.
+#[test]
+fn saved_fold_list_keeps_the_suffix() {
+    exercise("FoldList", FOLD, "{0,1,3,42}", ["{1}", "{1,2}", "{1,2,39}"]);
+}
+
 #[test]
 fn saved_nest_while_list_predicate_keeps_the_history() {
     exercise(

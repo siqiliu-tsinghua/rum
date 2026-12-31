@@ -160,7 +160,7 @@ const RUNTIME: &[(&str, &str)] = &[
     ("accounting_mode/options/buffer", "fnv1a64:0d15c2553e0734ba"),
     ("accounting_mode/options/driver", "fnv1a64:12c37627a9859597"),
     ("accounting_mode/retained", "fnv1a64:a132472af4579917"),
-    ("accounting_mode/lease", "fnv1a64:30e54330bf5b7190"),
+    ("accounting_mode/lease", "fnv1a64:e8f1212cd0a21341"),
     // The VM terminal cursor, its roots and the active charge on entry.
     (
         "accounting_mode/options/terminal",

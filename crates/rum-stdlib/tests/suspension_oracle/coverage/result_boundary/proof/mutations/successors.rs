@@ -3,6 +3,29 @@ use super::paired;
 
 #[test]
 fn fresh_successor_requires_the_actual_slots_and_state() {
+    // A wake makes a fresh turn for the saved operation. The binding, the
+    // per-step route and the single successor handoff are all mandatory.
+    let successor = concat!(
+        "                    let successor = match turn.as_ref() {\n",
+        "                        Some(turn) => {\n",
+        "                            match s.transfer_retained_cursor(turn, state, FeedbackAnswer::new) {\n",
+        "                                Ok(successor) => successor,\n",
+        "                                Err(error) => return TypedAction::complete(Err(error)),\n",
+        "                            }\n",
+        "                        }\n",
+        "                        None => FeedbackAnswer::new(state),\n",
+        "                    };",
+    );
+    let reestablish = concat!(
+        "        let turn = if state.name.name() == \"FoldList\" {\n",
+        "            match s.reestablish_retained_cursor(&state) {\n",
+        "                Ok(turn) => Some(turn),\n",
+        "                Err(error) => return TypedAction::complete(Err(error)),\n",
+        "            }\n",
+        "        } else {\n",
+        "            None\n",
+        "        };",
+    );
     paired(
         prepared::FILE,
         prepared::receiver,
@@ -26,6 +49,12 @@ fn fresh_successor_requires_the_actual_slots_and_state() {
                 "feedback payload",
             ),
             (
+                "missing turn",
+                "Ok(turn) => Some(turn),",
+                "Ok(turn) => None,",
+                "Continue fresh",
+            ),
+            (
                 "empty history",
                 "Mutex::new(Some(state))",
                 "Mutex::new(None)",
@@ -33,21 +62,46 @@ fn fresh_successor_requires_the_actual_slots_and_state() {
             ),
             (
                 "stale successor",
-                "evaluate(expr, Self::new(state))",
-                "evaluate(expr, self.clone())",
+                successor,
+                "                        let successor = self.clone();",
                 "Continue fresh",
             ),
             (
                 "replay answer",
-                "live.next(s, answer.take()),",
-                "live.next(s, answer.clone()),",
+                "live.next(s, answer.take(), route),",
+                "live.next(s, answer.clone(), route),",
                 "Continue fresh",
             ),
             (
                 "wrong phase",
-                "live.next(s, answer.take()),",
-                "live.next(s, None),",
+                "live.next(s, answer.take(), route),",
+                "live.next(s, None, route),",
                 "Continue fresh",
+            ),
+            ("skipped reestablish", reestablish, "", "Continue fresh"),
+            (
+                "wrong route",
+                "Some(turn) => EditRoute::Saved(turn),",
+                "Some(turn) => EditRoute::Vm,",
+                "Continue fresh",
+            ),
+            (
+                "lost turn",
+                successor,
+                "let successor = FeedbackAnswer::new(state);",
+                "Continue fresh",
+            ),
+            (
+                "wrong saved operation",
+                "state.name.name() == \"FoldList\"",
+                "state.name.name() == \"Fold\"",
+                "Continue fresh",
+            ),
+            (
+                "unreviewed successor builder",
+                "turn, state, FeedbackAnswer::new)",
+                "turn, state, |s| FeedbackAnswer::new(s))",
+                "closure in FeedbackAnswer::resume",
             ),
         ],
     );

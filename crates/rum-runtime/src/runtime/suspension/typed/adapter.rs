@@ -64,7 +64,7 @@ pub(in crate::runtime::suspension) fn erase<F: TypedFrame>(frame: F) -> Arc<dyn 
     })
 }
 
-pub(in crate::runtime::suspension) fn allocation_bytes<F: TypedFrame>() -> usize {
+pub(in crate::runtime) fn allocation_bytes<F: TypedFrame>() -> usize {
     4 * std::mem::size_of::<usize>()
         + std::mem::size_of::<TypedAdapter<F>>()
         + std::mem::size_of::<F>()

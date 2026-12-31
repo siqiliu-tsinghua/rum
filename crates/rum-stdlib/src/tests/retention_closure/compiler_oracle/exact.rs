@@ -195,13 +195,17 @@ fn exact_types_and_constructor_claims_match_rustc() {
     // The sparse mark accessor returns one more Option::Some of a borrowed vector.
     // Monitor propagates writer errors. The two early exits and the two
     // completed displays in debug_tools/monitor.rs now return Ok(()).
+    // 2026-12-31: saved FoldList adds six live contexts. Reconcile, adopt
+    // and take contribute three Err and two Ok sites. Prepared::next returns
+    // the published result in one more Ok. There are 314 live contexts and
+    // 316 including both preserved clone-return contexts.
     assert_eq!(
-        total, 308,
+        total, 314,
         "all live constructor contexts, including the direct unarmed guest entry"
     );
     assert_eq!(
         total + legacy_clone_claims,
-        310,
+        316,
         "all live contexts and both preserved clone-return contexts"
     );
     fs::write(directory.join("production.tsv"), out).unwrap();

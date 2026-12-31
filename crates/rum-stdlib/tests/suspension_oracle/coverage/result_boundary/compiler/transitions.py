@@ -45,7 +45,8 @@ def transitions(graph, handlers):
             bind(handler, PREPARED + 'invoke')
     bind(PREPARED + 'invoke', FEEDBACK + 'folds::start',
          FEEDBACK + 'iteration::start', CURSOR + 'drive')
-    bind(CURSOR + 'next', FEEDBACK + 'folds::advance', FEEDBACK + 'iteration::advance')
+    bind(CURSOR + 'next', FEEDBACK + 'folds::advance', FEEDBACK + 'iteration::advance',
+         SESSION + 'adopt_fold_list_step', SESSION + 'take_fold_list_result')
 
     # Continue with the *same* concrete witness, erased codec and receiver.
     suspend = f'<{TYPED}witness::SlotWitness<{EXPR}>>::suspend::<{ANSWER}>'
@@ -64,6 +65,16 @@ def transitions(graph, handlers):
     bind(CURSOR + 'drive', CURSOR + 'next', lend,
          TYPED + f'witness::slot_witness::<{EXPR}>', suspend)
     bind(CURSOR + 'drive::{closure#0}', SESSION + 'evaluate')
+    saved = CURSOR + 'drive_saved_fold_list'
+    state = PREPARED + 'Prepared'
+    bind(PREPARED + 'invoke',
+         SESSION + f'with_retained_cursor::<{state}, {EXPR}, {error}, {saved}>')
+    bind(saved, CURSOR + 'next', lend.replace(CURSOR + 'drive', saved), suspend,
+         TYPED + f'witness::slot_witness::<{EXPR}>',
+         SESSION + f'freeze_retained_cursor::<{state}, {ANSWER}>')
+    bind(saved + '::{closure#0}', SESSION + 'evaluate')
+    bind(answer, SESSION + f'reestablish_retained_cursor::<{state}>',
+         SESSION + f'transfer_retained_cursor::<{state}, {ANSWER}, <{ANSWER}>::new>')
     bind(suspend, store)
     bind(store, erase, SESSION + 'insert_typed_erased_frame')
     bind(erase, receive)

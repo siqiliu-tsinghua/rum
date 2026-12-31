@@ -20,6 +20,9 @@ pub use super::accounting_mode::{
     CallbackValue, FrozenValues, RetainedResult, RetainedValues, RetentionContext,
     RetentionContinuation, RetentionLease, RetentionMode, RetentionSnapshot, Unarmed,
 };
+// retained-cursor turn for saved native fold drivers (hidden, additive)
+#[doc(hidden)]
+pub use super::accounting_mode::RetainedCursorTurn;
 
 // accumulator links (stdlib-only bridge)
 #[doc(hidden)]

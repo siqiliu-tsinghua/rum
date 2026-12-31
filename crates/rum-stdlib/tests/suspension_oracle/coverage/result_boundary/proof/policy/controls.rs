@@ -283,11 +283,23 @@ fn a_matching_wait_kind_does_not_grant_a_slot() {
     reject(
         "Wake",
         "R/suspension/core/vm_wake.rs",
-        &[(
-            "wrong channel",
-            "(None, None) => None,",
-            "(_, None) => None,",
-        )],
+        &[
+            (
+                "wrong channel",
+                "(None, None) => None,",
+                "(_, None) => None,",
+            ),
+            (
+                "leak on normal or error wake",
+                "self.consume_wake_origin_cursor_entries(wake_generation);\n                value",
+                "value",
+            ),
+            (
+                "panic in production bookkeeping",
+                "Err(payload) => {\n                self.consume_wake_origin_cursor_entries(wake_generation);",
+                "Err(payload) => {\n                assert!(self.retained_cursor_discipline().is_ok());\n                self.consume_wake_origin_cursor_entries(wake_generation);",
+            ),
+        ],
     );
     reject(
         "Wake",
@@ -655,5 +667,75 @@ fn ordered_publication_and_retirement_are_one_request() {
             "s.emit_monitor_display(index, &value)?;",
             "let _ = s.emit_monitor_display(index, &value);",
         )],
+    );
+}
+
+#[test]
+fn retained_cursor_admission_is_entry_scoped() {
+    // The sealed driver surface verifies the turn before any effect, and the
+    // store's arm flip pairs the lease with the charged flag: removing
+    // either discipline must change the pinned Retain digest.
+    reject(
+        "Retain",
+        "R/accounting_mode/cursor/ops.rs",
+        &[
+            (
+                "unverified turn",
+                concat!(
+                    "        if self.retained_cursor_bytes(turn).is_none() {\n",
+                    "            return Err(cursor_drift());\n",
+                    "        }\n",
+                    "        let pushed = retained_expr_bytes(&answer);",
+                ),
+                "        let pushed = retained_expr_bytes(&answer);",
+            ),
+            (
+                "skip shared transfer release",
+                "self.consume_retained_cursor_entry(turn);",
+                "",
+            ),
+            (
+                "skip child retirement on refusal",
+                "self.discard_nested_input();",
+                "",
+            ),
+            (
+                "freeze without shell admission",
+                "self.enforce_active_memory_limit_for_projected_bytes(typed_allocation_bytes::<F>())?;",
+                "",
+            ),
+            (
+                "omit stale front reconcile",
+                "self.refresh_memory_owner(MemoryOwner::ResumingSuspension);",
+                "",
+            ),
+            (
+                "recharge original instead of clone",
+                "let cloned = retained_expr_bytes(&current);",
+                "let cloned = pushed;",
+            ),
+        ],
+    );
+    reject(
+        "Retain",
+        "R/accounting_mode/cursor/mod.rs",
+        &[
+            ("flip without lease", "if !entry.charged {", "if false {"),
+            (
+                "skip entry or wake admission",
+                "self.enforce_active_memory_limit_for_projected_bytes(bytes.saturating_add(extra))?;",
+                "",
+            ),
+            (
+                "admit the payload without the cold slot and ledger",
+                "bytes.saturating_add(extra)",
+                "bytes",
+            ),
+            (
+                "grow beyond the admitted slot count",
+                "slots.reserve_exact(additional);",
+                "",
+            ),
+        ],
     );
 }

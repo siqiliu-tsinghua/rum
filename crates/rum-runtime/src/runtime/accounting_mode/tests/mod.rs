@@ -6,6 +6,7 @@ use crate::runtime::suspension::trace::{FrameRootTrace, FrameRootVisitor};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 mod compile;
+mod cursor_retention;
 mod exits;
 
 #[test]

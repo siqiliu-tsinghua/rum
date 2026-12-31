@@ -131,6 +131,10 @@ def check_mir(units, handlers):
             elif name.endswith('::drive'):
                 drive(code)
                 watched.append('drive')
+            elif name.endswith('::drive_saved_fold_list'):
+                drive(code)
+                single(code, r"::freeze_retained_cursor::<Prepared, FeedbackAnswer>\(", 'freeze')
+                watched.append('saved-drive')
             elif 'feedback/prepared.rs:' in name and name.endswith('::resume'):
                 single(code, r"Option::<std::sync::Arc<Prepared>>::take\(", 'one-shot')
                 single(code, r"TypedAction::<rum_core::Expr>::evaluate::<FeedbackAnswer>\(",
@@ -139,7 +143,7 @@ def check_mir(units, handlers):
             elif name in ('fn ' + FOLDS + 'start', 'fn ' + ITER + 'start'):
                 cursor(code)
                 watched.append('cursor')
-    require(sorted(watched) == ['cursor', 'cursor', 'drive', 'resume', 'sequence'],
+    require(sorted(watched) == ['cursor', 'cursor', 'drive', 'resume', 'saved-drive', 'sequence'],
             f'MIR root census {watched}')
     print('expanded', len(expansions), signature(expansions), sep='\t')
     print('callbacks', len(callbacks), signature(callbacks), sep='\t')

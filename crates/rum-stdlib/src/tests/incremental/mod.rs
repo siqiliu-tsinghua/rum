@@ -16,6 +16,7 @@ mod grants;
 mod index;
 mod reentry;
 mod retention;
+mod saved_fold_owner;
 
 fn root() -> &'static Path {
     Path::new(env!("CARGO_MANIFEST_DIR"))

@@ -452,10 +452,15 @@ fn baseline(source: &Source) {
     // resume lending and the gensym_gc.rs/retained.rs root walks add the
     // remaining RET002 rows on lines this session changed. RET003 is
     // unchanged; no rejection retires and no retention mark is earned.
-    assert_eq!(options.rejected.len(), 2344);
+    // 2026-12-31: the saved FoldList retained-cursor owner moves both
+    // frontiers 2344 -> 2405 (+61 RET002, RET001/RET003 unchanged). The
+    // prepared driver owns the route split. The cursor ops, including the
+    // history walk through vm_payload_bytes, and wake cleanup add sites.
+    // The /runtime/vm/ population stays 252.
+    assert_eq!(options.rejected.len(), 2405);
     assert_eq!(
         kinds,
-        BTreeMap::from([(Kind::RET001, 20), (Kind::RET002, 2234), (Kind::RET003, 90)])
+        BTreeMap::from([(Kind::RET001, 20), (Kind::RET002, 2295), (Kind::RET003, 90)])
     );
     // 2026-12-12: the resident Replace domain and its checked turns add four
     // rejection rows under /runtime/vm/ (and two net in the VM frontier);
@@ -486,8 +491,9 @@ fn baseline(source: &Source) {
     // Its ten sites replace one rejected call. The root fixed-point call
     // also resolves. Three further method sites change rejection reason.
     // 2026-12-30: both scans stay identical (verified byte-for-byte through
-    // the census dumps); the shared frontier is 2344.
-    assert_eq!(vm.rejected.len(), 2344);
+    // the census dumps); the shared frontier is 2405 after the retained
+    // cursor session above.
+    assert_eq!(vm.rejected.len(), 2405);
     assert_eq!(vm.resolved, options.resolved);
 
     // D2 retains the same four sites at the VM handoff.

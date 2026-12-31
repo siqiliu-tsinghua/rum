@@ -910,3 +910,6 @@ impl Session {
         self.append_value_slot(context, ValueSlot::Vm(Arc::new(parked)));
     }
 }
+
+#[cfg(test)]
+mod tests;

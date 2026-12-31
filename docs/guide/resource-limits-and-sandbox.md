@@ -512,6 +512,27 @@ bodies for the declared instances. Callers and consuming builtins have
 separate obligations. Unarmed, the region costs nothing measurable over the
 pre-conversion build.
 
+When a native registration calls the saved `FoldList` handler, the kernel
+counts the cursor held across guest callbacks in R. An uncharged entry
+contributes its traced bytes directly. Arming a limit moves that charge
+into a retention lease. Before adopting an answer the kernel allows for
+the answer, its clone and any history growth together. It records the
+actual clone size and removes the history charge when publishing the result.
+
+At an input wait the kernel verifies the cursor's bytes, checks room for
+the frame shell and releases the entry before parking the frame. S then
+counts the payload, including its `Arc` allocation, and the frame shell.
+On resumption the payload leaves the frame before the kernel admits it
+back into R. A later wait repeats the transfer to a successor frame. A
+return, error or panic releases any remaining entry.
+
+These checks cover the saved `FoldList` cursor and both frame shells.
+Initial cursor construction, temporary callback operands, the rest of the
+parking transaction and growth of the resuming queue have no advance
+guarantee here. Accounting for displaced callers remains separate. The
+other eleven prepared handlers and ordinary VM calls keep their existing
+behavior.
+
 During native option re-entry, collection predicates and set operations
 borrow the selected `SameTest` value. If a comparison pauses for input, the
 suspended frame shares the original rule slots and charges both the key and
