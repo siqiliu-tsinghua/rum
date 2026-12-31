@@ -74,6 +74,14 @@ minor versions may include breaking changes; the project aims to follow
 - `Block` now keeps detached message tag strings charged in modeled session
   memory while its body runs, so a long tag cannot be admitted under a ceiling
   that would refuse an equally long message value.
+- Loader rollback snapshots now charge each message-definition tag's UTF-8
+  length once from capture through commit or rollback, including waits and
+  cleanup ([modeled session memory](docs/guide/resource-limits-and-sandbox.md#occurrence-memory-model)).
+  Key symbols follow the bare-symbol rule while a native caller holds the
+  snapshot; traced values, the live map and `Block`-detached keys keep their
+  own charges. A displaced guest form restored after a local memory limit
+  ends cold-seeds the armed projection, so a file opened or closed between
+  waits is admitted against the current charge.
 - `SameTest` two-list predicates and their saved native drivers now price the
   comparison matrix, copied side expressions, outgoing pair calls and option
   argument backing before allocation, and keep native rows charged across

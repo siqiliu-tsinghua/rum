@@ -17,10 +17,9 @@ seven-protocol program and no 195-closure commitment). Triage landed
 `e14843e8`; Q3 narrow correction and lent roots landed `9c59a8d6`; saved
 native `FoldList` history bytes owner landed `4d6b38b8` (CHANGELOG
 `41513a80`); Get saved/displaced guest message-list accounting landed
-`156468b8`; SameTest matrix/driver accounting landed `a332c12c`; Frequency
-default-watermark investigation answered 2027-01-01 (no code change). All
-commits are pushed to `origin/main` and the tree is clean.
-The retention tail continues below; expansion needs a fresh ruling.
+`156468b8`; SameTest landed `a332c12c`; Frequency answered and loader
+snapshot tag pricing landed `4f2eabb9`. All commits are pushed to
+`origin/main`; tree clean; the retention tail is done; expansion needs a ruling.
 
 Q1, Q2, Q4 and Q5 are settled (`fe928183`, `3435efb0`, `d53ca9e9`); Q3 was
 fixed narrowly together with the remaining discriminating tests (`9c59a8d6`).
@@ -50,9 +49,9 @@ fixed narrowly together with the remaining discriminating tests (`9c59a8d6`).
   4. Host-boundary contract (awaiting ruling): a returned `Expr` held only by
      the caller is not a gensym-GC root (`ReleaseHold` gives bare `x$199999`
      after a default sweep; control `711`); sentence hours, pin API ~1 d if ruled.
-  5. Loader snapshot key pricing (from the Get review): the `LoaderSnapshot`
-     copy of `message_definitions` clones definition-key strings the capacity
-     visitor omits during `Get`, even without `Block`; own contract/reproducer.
+  5. (done 2027-01-01, `4f2eabb9`) Loader snapshot tags are charged once from
+     capture through commit/rollback; native-held symbols and tags are priced
+     while guest code runs; rearm cold-seeds after a local limit ends.
   6. After the tail: re-estimate remaining owners and stop for a ruling;
      the seven-protocol program and catalog certification stay untouched.
 - Saved native `FoldList` retained cursor (`4d6b38b8`): scope is saved-native
@@ -116,8 +115,9 @@ chooses waiver, redesign, defer or abandon:
 Rough active-day ranges for director plus worker time, excluding quota
 interruptions. Historical measurements are in git history at `d676c334`.
 
-- Retention tail: SameTest landed (`a332c12c`); `Frequency` done 2027-01-01
-  (host contract hours; pin API ~1 d if ruled); loader key pricing unpriced.
+- Retention tail: SameTest (`a332c12c`), `Frequency` and LoaderSnapshot
+  (`4f2eabb9`) done; host contract hours, pin API ~1 d if ruled; next is the
+  post-tail re-estimate and ruling pause.
 - Retention expansion (second shape, seven protocols, 195 closure) unpriced
   and deferred pending the post-tail re-estimate; earlier 40–80 planned days
   are historical only.
@@ -142,8 +142,8 @@ interruptions. Historical measurements are in git history at `d676c334`.
 
 Baseline measured 2026-12-04 (this host, `RUST_TEST_THREADS=8`, `-j8`):
 **4,297 passed / 0 failed / 67 ignored**. The six `retention_closure` entries
-excluded from that baseline now pass. Latest full suite 2026-12-31:
-**5,625 passed / 0 failed / 65 ignored** (split workspace + serial compiler
-oracles; see `.temp/cleanup/director-retention-sametest-ruling.md`). No
+excluded from that baseline now pass. Latest full suite 2027-01-01:
+**5,637 passed / 0 failed / 65 ignored** (split workspace + serial compiler
+oracles; see `.temp/cleanup/director-retention-loader-snapshot-ruling.md`). No
 environment-dependent failure is currently known. Compare by test name, not
 by count.
