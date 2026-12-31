@@ -270,7 +270,7 @@ fn baseline(source: &Source) {
         ("vm/cycles.rs", (166, 9), "method syntax:"),
         (
             "vm/machine/handoff.rs",
-            (51, 24),
+            (65, 24),
             "path Transfer::default has 0 exact bindings",
         ),
     ] {
@@ -461,10 +461,13 @@ fn baseline(source: &Source) {
     // Taking both owners through one borrow removes one receiver site.
     // The displaced-byte call and callback add two unresolved RET002 sites.
     // Both dumps agree and all 447 receiver definitions remain.
-    assert_eq!(options.rejected.len(), 2406);
+    // Loader tags move the handoff walk from an enumerated slice to
+    // indices (six RET002 sites replaced by four). Lone wake and
+    // child retirement each add two. Both dumps agree on every row.
+    assert_eq!(options.rejected.len(), 2408);
     assert_eq!(
         kinds,
-        BTreeMap::from([(Kind::RET001, 20), (Kind::RET002, 2296), (Kind::RET003, 90)])
+        BTreeMap::from([(Kind::RET001, 20), (Kind::RET002, 2298), (Kind::RET003, 90)])
     );
     // 2026-12-12: the resident Replace domain and its checked turns add four
     // rejection rows under /runtime/vm/ (and two net in the VM frontier);
@@ -479,7 +482,7 @@ fn baseline(source: &Source) {
             .iter()
             .filter(|row| row.site.file.contains("/runtime/vm/"))
             .count(),
-        252
+        254
     );
     // C3b puts lexical restoration on the frame stack. Machine.scopes is gone.
     assert_eq!(
@@ -496,13 +499,13 @@ fn baseline(source: &Source) {
     // also resolves. Three further method sites change rejection reason.
     // 2026-12-30: both scans stay identical (verified byte-for-byte through
     // the census dumps). The Get change above preserves this equality.
-    assert_eq!(vm.rejected.len(), 2406);
+    assert_eq!(vm.rejected.len(), 2408);
     assert_eq!(vm.resolved, options.resolved);
 
     // D2 retains the same four sites at the VM handoff.
     // The input kind, parked machine ownership, depth restoration closure
     // and dispatch into that closure remain unresolved at the handoff.
-    for start in [(55, 18), (60, 31), (66, 22), (71, 9)] {
+    for start in [(69, 18), (74, 31), (80, 22), (85, 9)] {
         assert!(options.rejected.iter().any(|row| {
             row.site.file.ends_with("/runtime/vm/machine/handoff.rs")
                 && row.site.start == start

@@ -103,8 +103,11 @@ impl Session {
         self.capability_policy =
             saved_capability_policy.denying([Capability::FileWrite, Capability::Process]);
 
-        let trial =
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.evaluate(target)));
+        let trial = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            self.with_native_loader_keys(snapshot.loader().native_key_bytes(), |s| {
+                s.evaluate(target)
+            })
+        }));
 
         self.prng_state = saved_prng_state;
         self.print_sink = saved_print_sink;

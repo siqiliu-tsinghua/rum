@@ -45,7 +45,7 @@ macro_rules! session_memory_field_decisions {
 // Exemption texts are preserved from the previous session_memory inventory.
 session_memory_field_decisions! {
     abandonment_active => Exempt("fixed-size value already covered by size_of::<Session>()"),
-    abandonment_worklist => Accounted("suspended owners plus Vec spare capacity") =
+    abandonment_worklist => Accounted("suspended owners including loader rollback keys, plus Vec spare capacity") =
         sequence(abandonment_worklist, SuspendedEvaluation::occurrence_bytes),
     abort_protect_depth => Exempt("fixed-size value already covered by size_of::<Session>()"),
     abort_protect_pending => Exempt("fixed-size value already covered by size_of::<Session>()"),
@@ -98,8 +98,9 @@ session_memory_field_decisions! {
         sequence(disabled_message_selectors, selector),
     dynamic_own_values => Accounted("DynamicOwnValueFrame symbols, expressions, and Vec spare capacity") =
         sequence(dynamic_own_values, dynamic_frame),
-    engine => Accounted("debugger control and active VM storage at its last instruction boundary") =
-        slots::<usize>(3).add(Bytes::Exact(engine.active_bytes())).add(sum(engine.storage_layout().into_iter().map(|(n, size)| Bytes::Exact(n * size)))),
+    engine => Accounted("debugger control, active VM storage, native comparison storage and loader keys") =
+        slots::<usize>(3).add(Bytes::Exact(engine.active_bytes())).add(loaned_keys(engine))
+            .add(sum(engine.storage_layout().into_iter().map(|(n, size)| Bytes::Exact(n * size)))),
     entropy_source => Accounted("Arc allocation header and concrete EntropySource object") =
         entropy_source.as_ref().map_or(Bytes::Exact(0), |provider| arc_object(provider.as_entropy_source())),
     eval_deadline => Exempt("fixed-size value already covered by size_of::<Session>()"),
@@ -182,7 +183,7 @@ session_memory_field_decisions! {
                 .add(strings(&reported.prints))
                 .add(sequence(&reported.trace, trace))
         }),
-    pending_suspension => Accounted("owned SuspendedEvaluation stack, frames, and roots") =
+    pending_suspension => Accounted("owned stack, frames, roots and saved loader tags") =
         pending_suspension.as_ref().map_or(Bytes::Exact(0), SuspendedEvaluation::occurrence_bytes),
     print_sink => Accounted("concrete boxed FnMut object") =
         Bytes::Exact(print_sink.as_ref().map_or(0, |sink| size_of_val(sink.as_ref()))),
@@ -200,7 +201,7 @@ session_memory_field_decisions! {
     resource_limits => Accounted("existing ResourceLimits conservative term") =
         Bytes::Exact(size_of_val(resource_limits)),
     restoring_snapshot => Exempt("fixed-size value already covered by size_of::<Session>()"),
-    resuming_suspension => Accounted("owned SuspendedEvaluation stack, frames, and roots") =
+    resuming_suspension => Accounted("owned stack, frames, roots and saved loader tags") =
         resuming_suspension.as_ref().map_or(Bytes::Exact(0), SuspendedEvaluation::occurrence_bytes),
     rewrite_rebuilds_elided => Exempt("fixed-size test-only value already covered by size_of::<Session>()"),
     sealed_units => Accounted("SourceUnit strings, expressions, symbol vectors, private index, and outer Vec spare capacity") =

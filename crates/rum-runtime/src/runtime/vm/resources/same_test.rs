@@ -2,7 +2,7 @@
 //! its own. The native handler borrows from its caller and the option reader;
 //! only the cursor, a real wait and the outgoing call need owned expressions.
 use super::*;
-use crate::runtime::debug_tools::resources::{MemoryOwner, retained_expr_bytes};
+use crate::runtime::debug_tools::resources::retained_expr_bytes;
 use crate::runtime::kernel_api::SuspensionFrame;
 use rum_core::Atom;
 
@@ -21,18 +21,6 @@ fn copied(bytes: Option<usize>, values: &mut dyn Iterator<Item = &Expr>) -> Opti
         total = total.checked_add(cost)?;
     }
     Some(total)
-}
-
-struct ScopedStorage<'a> {
-    session: &'a mut Session,
-    outer: usize,
-}
-
-impl Drop for ScopedStorage<'_> {
-    fn drop(&mut self) {
-        self.session.engine.debug.same_test_bytes = self.outer;
-        self.session.refresh_memory_owner(MemoryOwner::VmExecution);
-    }
 }
 
 impl Session {
@@ -86,18 +74,13 @@ impl Session {
             self.refresh_memory_owner(MemoryOwner::ResumingSuspension);
         }
         self.check_same_test_bytes(bytes)?;
-        let outer = self.engine.debug.same_test_bytes;
-        self.engine.debug.same_test_bytes = bytes.and_then(|b| outer.checked_add(b)).ok_or(
+        let outer = self.engine.debug.native_storage_bytes;
+        let total = bytes.and_then(|b| outer.checked_add(b)).ok_or(
             EvalError::MemoryConstraintExceeded {
                 limit: self.current_memory_limit.unwrap_or(usize::MAX),
             },
         )?;
-        let guard = ScopedStorage {
-            session: self,
-            outer,
-        };
-        guard.session.refresh_memory_owner(MemoryOwner::VmExecution);
-        run(guard.session)
+        self.with_native_storage(total, run)
     }
 
     /// After the native scope has ended, admit the actual receiver payload

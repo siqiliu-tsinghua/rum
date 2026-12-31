@@ -114,8 +114,8 @@ fn unchanged_anchors_cannot_hide_changed_owners_bounds_or_observers() {
             "if false",
         ),
         (
-            "rum-runtime/src/runtime/vm/resources/same_test.rs",
-            "self.session.engine.debug.same_test_bytes = self.outer;",
+            "rum-runtime/src/runtime/vm/resources.rs",
+            "self.session.engine.debug.native_storage_bytes = self.outer;",
             "",
         ),
         (

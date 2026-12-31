@@ -171,6 +171,9 @@ impl Machine {
         if let Frame::NativeReturn(slot) = &mut self.frames[index] {
             slot.transfer = None;
         }
+        if s.current_memory_limit.is_some() {
+            self.refresh_active(s, self.native_enclosing().unwrap_or_default());
+        }
     }
 
     pub(super) fn evaluate_child(
@@ -216,7 +219,7 @@ impl Machine {
         }
     }
 
-    fn native_enclosing(&self) -> Option<usize> {
+    pub(super) fn native_enclosing(&self) -> Option<usize> {
         self.frames.iter().rev().find_map(|f| match f {
             Frame::NativeReturn(n) => n.enclosing,
             _ => None,

@@ -22,11 +22,11 @@ crates/rum-runtime/src/runtime/vm/guest/mod.rs:944	literal_fold	451ff9de02e64a32
 crates/rum-runtime/src/runtime/vm/guest/mod.rs:980	feedback	f4c2b2d8a5f12171
 crates/rum-runtime/src/runtime/vm/guest/rules15.rs:159	fast_replace_all_atom	cc8656519bb89918
 crates/rum-runtime/src/runtime/vm/machine/native.rs:128	evaluate_vm_request	74c7978a60a72afc
-crates/rum-runtime/src/runtime/vm/machine/native.rs:184	evaluate_native	09b7bb9e2d592ae4
-crates/rum-runtime/src/runtime/vm/machine/native.rs:284	native_call	79c9129c44e89981
-crates/rum-runtime/src/runtime/vm/machine/handoff.rs:110	park_segment	0ad61318f8c8e45e
-crates/rum-runtime/src/runtime/vm/boundary.rs:72	wake	ca0d8e6f7642e670
-crates/rum-runtime/src/runtime/vm/scope/mod.rs:534	start	c041f1a1c39f81e5
+crates/rum-runtime/src/runtime/vm/machine/native.rs:187	evaluate_native	ca9b46c8fe34d49a
+crates/rum-runtime/src/runtime/vm/machine/native.rs:287	native_call	1e6365e11e534100
+crates/rum-runtime/src/runtime/vm/machine/handoff.rs:128	park_segment	584f643852c3ee36
+crates/rum-runtime/src/runtime/vm/boundary.rs:72	wake	b3b92e6d6aeb8654
+crates/rum-runtime/src/runtime/vm/scope/mod.rs:540	start	7bcca6142afe9725
 crates/rum-runtime/src/runtime/vm/scope/control.rs:5	start	1412472a2ae4c24f
 crates/rum-runtime/src/runtime/vm/prepared/mod.rs:424	start	a1e0e9669d294b62
 crates/rum-runtime/src/runtime/vm/reconstruct/mod.rs:552	start	e6b84e8d2907c4f5

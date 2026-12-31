@@ -3,6 +3,7 @@
 //! caller. Only one receiver contains the actual machine at any time.
 use super::super::boundary::{Boundary, Receiver, Transfer};
 use super::super::resources::ParkedMachine;
+use super::super::scope::Phase;
 use super::{EvalError, Frame, Machine, Session, error};
 use crate::runtime::debug_tools::resources::MemoryOwner;
 
@@ -26,6 +27,11 @@ impl Session {
                 if let Frame::NativeReturn(slot) = &mut machine.frames[index] {
                     slot.transfer = receiver;
                 }
+                // The caller can check admission before lending ends. Its
+                // active machine just handed the loader tags to the queue.
+                if self.current_memory_limit.is_some() {
+                    machine.refresh_active(self, machine.native_enclosing().unwrap_or_default());
+                }
             }
         }
         let debug = &mut self.engine.debug;
@@ -34,7 +40,15 @@ impl Session {
 }
 
 impl Machine {
-    fn queue_segment(&self, session: &mut Session, input: bool, floor: usize) -> Option<Transfer> {
+    // Each parked checkpoint has a rollback marker which can outlive its
+    // cursor during cleanup. Both trace roots, but only the marker publishes
+    // the one copy of the tag text until that marker is consumed.
+    fn queue_segment(
+        &mut self,
+        session: &mut Session,
+        input: bool,
+        floor: usize,
+    ) -> Option<Transfer> {
         let frames = self.frames.get(floor..)?;
         let stop = frames
             .iter()
@@ -82,19 +96,23 @@ impl Machine {
                 );
             }
         }
-        for (i, frame) in current.iter().enumerate().rev() {
-            if let Frame::Scope(scope) = frame {
+        for index in (floor..end).rev() {
+            if let Frame::Scope(scope) = &mut self.frames[index] {
                 #[cfg(any(test, feature = "test-continuation-slots"))]
                 if input {
                     if let super::super::scope::Phase::Monitor(m) = &scope.phase {
                         m.count_parked_option();
                     }
                 }
-                if let super::super::scope::Phase::File(cursor) = &scope.phase {
-                    cursor.leave_segment(session);
+                match &mut scope.phase {
+                    Phase::File(cursor) => {
+                        cursor.leave_segment(session);
+                        cursor.keys_in_guard = true;
+                    }
+                    Phase::Trial(_, trial) => trial.keys_in_guard = true,
+                    _ => (),
                 }
-                if let Some(guard) = scope.phase.retirement() {
-                    let index = floor + i;
+                if let Some(guard) = scope.phase.retirement_guard(true) {
                     let depth = self.projected_depth(index).unwrap_or(caller.get());
                     insert(
                         session,
@@ -162,6 +180,33 @@ impl Machine {
 }
 
 impl super::super::Engine {
+    /// An unarmed native callback can sample S directly or reenter the
+    /// session. Only metered machines have published their payload during
+    /// the loan. Inspect the others on observation, never on each VM turn.
+    pub(in crate::runtime) fn visit_unmetered_loaders(
+        &self,
+        mut visit: impl FnMut(&crate::runtime::LoaderSnapshot),
+    ) {
+        let debug = &self.debug;
+        let displaced = std::iter::successors(debug.displaced.as_deref(), |m| {
+            m.state.as_ref()?.displaced.as_deref()
+        });
+        for machine in debug.native.as_deref().into_iter().chain(displaced) {
+            if machine.state.as_ref().is_some_and(|s| s.meter.is_some()) {
+                continue;
+            }
+            for frame in &machine.frames {
+                if let Frame::Scope(scope) = frame {
+                    match &scope.phase {
+                        Phase::File(c) if !c.keys_in_guard => visit(c.loader()),
+                        Phase::Trial(_, t) if !t.keys_in_guard => t.visit_loader(&mut visit),
+                        _ => (),
+                    }
+                }
+            }
+        }
+    }
+
     fn displace(&mut self, mut machine: Box<Machine>) {
         let debug = &mut self.debug;
         if debug.displaced.is_some() {

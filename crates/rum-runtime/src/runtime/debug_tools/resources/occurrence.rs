@@ -30,6 +30,31 @@ use arithmetic::{slots, sum};
 use expr::{shared_args, symbol, symbol_text};
 use payloads::*;
 
+/// Separate the terms so a rollback marker's repeated roots can be checked
+/// independently of its single owned copy of the tag bytes.
+pub(in crate::runtime) fn loader_message_definitions(snapshot: &LoaderSnapshot) -> [Bytes; 3] {
+    let map = &snapshot.message_definitions;
+    [
+        sum(map.keys().map(|key| symbol(&key.symbol))),
+        sum(map.keys().map(|key| Bytes::Exact(key.tag.len()))),
+        sum(map.values().map(|value| {
+            optional_expr(value.immediate.as_ref()).add(optional_expr(value.delayed.as_ref()))
+        })),
+    ]
+}
+
+fn loaned_keys(engine: &crate::runtime::vm::Engine) -> Bytes {
+    let mut bytes = Bytes::Exact(0);
+    engine.visit_unmetered_loaders(|loader| {
+        for key in loader.message_definitions.keys() {
+            bytes = bytes
+                .add(symbol(&key.symbol))
+                .add(Bytes::Exact(key.tag.len()));
+        }
+    });
+    bytes
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub(in crate::runtime) struct FieldContribution {
     pub field: &'static str,

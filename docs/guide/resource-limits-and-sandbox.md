@@ -418,6 +418,13 @@ symbol root, including expressions inside pending throws/exceptions. Repeated
 roots are charged again. The traversal protocol is shared with rooting; the
 oracle's arithmetic is independent of the production memory walker.
 
+Each loader snapshot charges the UTF-8 length of each message-definition
+tag once from capture through commit or rollback, including waits and
+cleanup. A cursor and its rollback marker share that tag charge. Key symbols
+use the bare-symbol rule above, including while a native caller holds the
+snapshot. Traced values keep their existing expression charges. The live
+map and any keys detached by `Block` keep their own charges.
+
 A suspended `Get` form saves its own last message list and handled-error log.
 Each copy charges the same vector slots, output stamps and String capacities
 as the corresponding live list. On wake the saved lists become live. The

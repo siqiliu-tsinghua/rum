@@ -16,8 +16,10 @@ use std::sync::{Arc, Mutex};
 pub const FAMILY: &[&str] = &["Monitor", "RestoreSealedReferences", "ValueQ"];
 
 /// The machine and its abandonment marker share a single consumable trial.
-#[derive(Clone, rum_derive::FrameRootTrace)]
-pub(in crate::runtime) struct Trial(Arc<Mutex<Option<Box<Checkpoint>>>>);
+pub(in crate::runtime) struct Trial {
+    saved: Arc<Mutex<Option<Box<Checkpoint>>>>,
+    pub(super) keys_in_guard: bool,
+}
 
 struct Checkpoint {
     snapshot: EvaluationRollbackSnapshot,
@@ -29,20 +31,51 @@ struct Checkpoint {
 
 // The host print sink is opaque, just as it is on Session. All kernel roots
 // displaced by the trial live in the snapshot until rollback.
-impl FrameRootTrace for Checkpoint {
+impl FrameRootTrace for Trial {
     fn trace_roots(&self, visitor: &mut dyn FrameRootVisitor) {
-        self.snapshot.trace_roots(visitor);
-        self.snapshot.visit_vm_capacity(visitor);
-        visitor.visit_vm_capacity(1, size_of::<Self>());
-        if let Some(sink) = &self.sink {
+        let saved = self
+            .saved
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(Checkpoint {
+            snapshot,
+            sink,
+            prng: _,
+            policy: _,
+            suppressed: _,
+        }) = saved.as_deref()
+        else {
+            return;
+        };
+        snapshot.trace_roots(visitor);
+        snapshot.visit_vm_capacity(visitor, self.keys_in_guard);
+        visitor.visit_vm_capacity(1, size_of::<Checkpoint>());
+        if let Some(sink) = sink {
             visitor.visit_vm_capacity(1, size_of_val(sink.as_ref()));
         }
     }
 }
 
 impl Trial {
+    pub(super) fn visit_loader(&self, visit: impl FnOnce(&LoaderSnapshot)) {
+        let saved = self
+            .saved
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(saved) = saved.as_deref() {
+            visit(saved.snapshot.loader());
+        }
+    }
+
+    pub(super) fn retirement(&self, replacing: bool) -> Self {
+        Self {
+            saved: self.saved.clone(),
+            keys_in_guard: self.keys_in_guard && !replacing,
+        }
+    }
+
     pub(super) fn visit_capacity(&self, v: &mut dyn FrameRootVisitor) {
-        v.visit_vm_capacity(1, size_of_val(self.0.as_ref()) + 2 * size_of::<usize>());
+        v.visit_vm_capacity(1, size_of_val(self.saved.as_ref()) + 2 * size_of::<usize>());
     }
 
     pub(super) fn start(s: &mut Session, args: &[Expr]) -> Result<Next, EvalError> {
@@ -70,7 +103,10 @@ impl Trial {
         s.capability_policy = s
             .capability_policy
             .denying([Capability::FileWrite, Capability::Process]);
-        let trial = Self(Arc::new(Mutex::new(Some(Box::new(checkpoint)))));
+        let trial = Self {
+            saved: Arc::new(Mutex::new(Some(Box::new(checkpoint)))),
+            keys_in_guard: false,
+        };
         Ok(Next::Eval(
             target.clone(),
             Phase::Trial(target.clone(), trial),
@@ -79,11 +115,14 @@ impl Trial {
 
     pub(in crate::runtime) fn restore(&self, s: &mut Session) {
         let saved = self
-            .0
+            .saved
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take();
         if let Some(saved) = saved {
+            if s.resuming_suspension.is_some() {
+                s.refresh_memory_owner(MemoryOwner::ResumingSuspension);
+            }
             s.prng_state = saved.prng;
             s.print_sink = saved.sink;
             s.refresh_memory_owner(MemoryOwner::PrintSink);
@@ -114,6 +153,7 @@ impl Machine {
         _request: &RuntimeInputRequest,
         profile: &mut super::profile::Active,
         floor: usize,
+        active: usize,
     ) -> Result<bool, EvalError> {
         self.materialize_guarded_scalar();
         let mut boundary = None;
@@ -162,6 +202,11 @@ impl Machine {
         self.values.truncate(scope.base);
         self.forget_frame(self.frames.len() + 1);
         super::machine::settled::discard(&mut self.state, scope.base);
+        // A cleanup may observe storage after the checkpoint and any file
+        // cursors above it have moved out of the running machine.
+        if s.current_memory_limit.is_some() {
+            self.refresh_active(s, active);
+        }
         // ValueQ restores its policy and sink before its rollback drains cleanup.
         if reason != AbandonReason::CheckpointRollbackDiscard {
             self.with_caller_roots(s, |s| s.abandon_pending_suspension(reason))?;
@@ -200,6 +245,11 @@ impl Machine {
                     }
                     let index = self.frames.len();
                     if index < queued {
+                        // As in queue_segment, leave a detached file's form
+                        // before the drain saves the caller's environment.
+                        if let Phase::File(cursor) = &scope.phase {
+                            cursor.leave_segment(s);
+                        }
                         if let Some(guard) = scope.phase.retirement() {
                             s.evaluation_depth
                                 .restore(self.projected_depth(index).unwrap_or(caller.get()));

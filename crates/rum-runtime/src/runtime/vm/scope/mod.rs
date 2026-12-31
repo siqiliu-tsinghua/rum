@@ -215,7 +215,7 @@ pub(in crate::runtime) enum Retirement {
     Monitor,
     MonitorCallbacks,
     Trial(super::retirement::Trial),
-    File(GuestFormScope, Arc<GuestFileTransaction>),
+    File(GuestFormScope, Arc<GuestFileTransaction>, LoaderTags),
     BeginPackage(BeginPackageRollback),
     Iterator((usize, u8), Option<vm_iteration::Binding>),
     Cleanup(Expr),
@@ -257,7 +257,7 @@ impl Retirement {
             Self::Package(plan) => c.rollback_package_install(plan),
             Self::OptionScope => c.pop_option_value_scope(),
             Self::BeginPackage(rollback) => c.rollback_begin_package_dependency(rollback),
-            Self::File(scope, transaction) => {
+            Self::File(scope, transaction, _) => {
                 c.restore_vm_form(scope);
                 c.rollback_guest_file(transaction);
             }
@@ -331,6 +331,12 @@ impl Scope {
 
 impl Phase {
     pub(super) fn retirement(&self) -> Option<Retirement> {
+        self.retirement_guard(false)
+    }
+
+    // A new wait replaces the old markers when the receiver is consumed.
+    // A detached cleanup runs while the resuming queue still owns its tags.
+    pub(super) fn retirement_guard(&self, replacing: bool) -> Option<Retirement> {
         Some(match self {
             #[cfg(test)]
             Self::ObserveInput(wait) => return wait.listener.map(Retirement::Observed),
@@ -338,8 +344,8 @@ impl Phase {
                 Retirement::Cleanup(cleanup.clone())
             }
             Self::Iterator(iter) => iter.retirement(),
-            Self::File(cursor) => cursor.retirement(),
-            Self::Trial(_, trial) => Retirement::Trial(trial.clone()),
+            Self::File(cursor) => cursor.retirement(replacing),
+            Self::Trial(_, trial) => Retirement::Trial(trial.retirement(replacing)),
             Self::Monitor(monitor) => return monitor.retirement(),
             Self::Loader(loader) => return loader.retirement(),
             Self::Random(state) => Retirement::Random(*state),

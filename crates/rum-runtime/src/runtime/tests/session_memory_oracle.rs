@@ -27,6 +27,47 @@ fn empty_and_installed_sessions_match_without_sampling_the_peak() {
 }
 
 #[test]
+fn loader_snapshot_key_occurrences_distinguish_text_roots_and_tag_length() {
+    use crate::runtime::debug_tools::resources::vm_payload_bytes;
+    use crate::runtime::kernel_api::FrameRootTrace;
+    let s = Session::empty();
+    let mut snapshot = s.capture_loader_snapshot();
+    let roots = |snapshot: &LoaderSnapshot| vm_payload_bytes(|v| snapshot.trace_roots(v));
+    let backing = |snapshot: &LoaderSnapshot, guarded| {
+        vm_payload_bytes(|v| snapshot.visit_vm_capacity(v, guarded))
+    };
+    let base_roots = roots(&snapshot);
+    let base_buffers = backing(&snapshot, false);
+    for (context, tag) in [("Global`", "á"), ("Private`", "中x")] {
+        snapshot.message_definitions.insert(
+            MessageNameKey {
+                symbol: Symbol::new(context, "sym"),
+                tag: reserved(tag, 65_536),
+            },
+            MessageDefinition {
+                immediate: Some(Expr::string("a")),
+                delayed: Some(Expr::string("delay")),
+            },
+        );
+    }
+    let [symbols, tags, values] = loader_message_definitions(&snapshot);
+    assert_eq!(symbols, Bytes::Exact(2 * size_of::<Symbol>() + 7 + 8 + 6));
+    assert_eq!(tags, Bytes::Exact(6));
+    assert_eq!(values, Bytes::Exact(4 * size_of::<Expr>() + 12));
+    assert_eq!(Bytes::Exact(snapshot.native_key_bytes()), symbols.add(tags));
+    assert_eq!(
+        Bytes::Exact(roots(&snapshot) - base_roots),
+        symbols.add(values)
+    );
+    assert_eq!(Bytes::Exact(backing(&snapshot, false) - base_buffers), tags);
+    assert_eq!(backing(&snapshot, true), base_buffers);
+    assert_eq!(
+        Bytes::Exact(vm_payload_bytes(|v| snapshot.message_tags().trace_roots(v))),
+        tags
+    );
+}
+
+#[test]
 fn expressions_charge_each_shared_occurrence_and_spare_slot() {
     let text = reserved("abc", 97);
     let string_bytes = size_of::<Expr>() + text.capacity();

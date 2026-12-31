@@ -9,6 +9,7 @@ struct PublicFileRollbackFrame {
     path: PathBuf,
     depth: usize,
     snapshot: LoaderSnapshot,
+    tags: LoaderTags,
 }
 
 impl SuspensionFrame for PublicFileRollbackFrame {
@@ -39,6 +40,7 @@ impl Session {
         crate::resume_or_suspend!(insert self, PublicFileRollbackFrame {
             path: path.to_owned(),
             depth,
+            tags: snapshot.message_tags(),
             snapshot,
         });
     }

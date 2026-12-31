@@ -308,7 +308,11 @@ impl Session {
         let current_generation = self.pending_suspension_generation();
         match (captured_generation, current_generation) {
             (None, Some(_trial_generation)) => {
-                self.abandon_pending_suspension(AbandonReason::CheckpointRollbackDiscard);
+                // The trial has handed back its checkpoint. Cleanup can
+                // still run guest code before the loader is restored.
+                self.with_native_loader_keys(snapshot.loader.native_key_bytes(), |s| {
+                    s.abandon_pending_suspension(AbandonReason::CheckpointRollbackDiscard)
+                });
                 assert!(
                     self.pending_suspension_generation().is_none(),
                     "checkpoint rollback must empty its trial-created suspension before restoring"
@@ -817,3 +821,4 @@ fn uncaught_throw_message_expr(value: &Expr, tag: &Expr, explicit_tag: bool) -> 
 use crate::runtime::kernel_api::{FrameRootTrace, FrameRootVisitor};
 
 mod vm_capacity;
+pub(in crate::runtime) use vm_capacity::LoaderTags;

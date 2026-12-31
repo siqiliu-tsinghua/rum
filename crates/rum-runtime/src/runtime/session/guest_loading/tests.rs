@@ -5,6 +5,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 mod message_memory;
+mod snapshot_keys;
 
 thread_local! {
     static CLOSES: RefCell<Vec<(String, usize, bool, String)>> = const { RefCell::new(Vec::new()) };

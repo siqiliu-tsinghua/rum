@@ -62,9 +62,12 @@ fn vm_package_and_retirement_edges_are_inventoried() {
     // Swapping a borrowed module block back into its slot removes one RET002.
     // Ordered report capacity adds nine RET002 in the rollback visitor.
     // The two VM monitor paths now propagate writer errors (+2 RET002).
-    assert_eq!(bodies, 63);
+    // Loader keys add two accessors, two byte walks and two trial helpers.
+    // They add 13 RET002 sites. File retirement, snapshot capacity and
+    // the existing trial and detach paths add another eight on balance.
+    assert_eq!(bodies, 69);
     assert_eq!(
         rejected,
-        BTreeMap::from([(Kind::RET002, 506), (Kind::RET003, 9)])
+        BTreeMap::from([(Kind::RET002, 527), (Kind::RET003, 9)])
     );
 }

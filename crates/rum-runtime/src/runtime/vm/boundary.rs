@@ -92,6 +92,19 @@ impl Parked {
         let Some(ParkedMachine(mut machine)) = parked else {
             return Err(error("VM continuation was already consumed"));
         };
+        if session.resuming_suspension.is_none() {
+            // The lone-machine fast path already dropped its markers.
+            use super::{frames::Frame, scope::Phase};
+            for frame in &mut machine.frames {
+                if let Frame::Scope(scope) = frame {
+                    match &mut scope.phase {
+                        Phase::File(cursor) => cursor.keys_in_guard = false,
+                        Phase::Trial(_, trial) => trial.keys_in_guard = false,
+                        _ => (),
+                    }
+                }
+            }
+        }
         session.refresh_memory_owner(
             crate::runtime::debug_tools::resources::MemoryOwner::ResumingSuspension,
         );

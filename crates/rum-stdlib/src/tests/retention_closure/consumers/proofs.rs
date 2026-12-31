@@ -183,7 +183,7 @@ const STDLIB: &[(&str, &str)] = &[
 const RUNTIME: &[(&str, &str)] = &[
     // String slices, rule slots and the stored or constant defaults.
     ("expr_helpers", "fnv1a64:1de7ba397adfa5d3"),
-    ("suspension/trace", "fnv1a64:00e89c07df2af928"),
+    ("suspension/trace", "fnv1a64:4d360c3231f14ce9"),
     ("options/core", "fnv1a64:ef1eadf6a48faf73"),
     ("options/defaults", "fnv1a64:b0f498f86798a2cd"),
     // The retained native snapshot, prefix, adoption and consumer handoff.
@@ -200,7 +200,7 @@ const RUNTIME: &[(&str, &str)] = &[
     ("vm/reconstruct/library", "fnv1a64:fd1a9dd222c886ec"),
     ("vm/reconstruct/library/options", "fnv1a64:e8e15b49bf896357"),
     ("vm/machine/run", "fnv1a64:79f40f532c265218"),
-    ("vm/resources", "fnv1a64:2a446b9fe58b600a"),
+    ("vm/resources", "fnv1a64:f243b506f1ad550d"),
     // Per-occurrence capacity, session options and projected admission.
     (
         "debug_tools/resources/occurrence/expr",
@@ -217,12 +217,12 @@ const RUNTIME: &[(&str, &str)] = &[
     ),
     // SameTest allocation, ownership transfer and independent controls.
     ("accounting_mode/tests/options", "fnv1a64:2399600b5409974c"),
-    ("vm/pause", "fnv1a64:3e9a3aa043a99a12"),
-    ("vm/resources/same_test", "fnv1a64:2135c46b3c2bce2f"),
-    ("vm/resources/tests/same_test", "fnv1a64:21210c8d330c99a4"),
+    ("vm/pause", "fnv1a64:9ddf6de15ce18a83"),
+    ("vm/resources/same_test", "fnv1a64:60ac55fa60e0f18e"),
+    ("vm/resources/tests/same_test", "fnv1a64:fb5733815bee1ca3"),
     (
         "vm/reconstruct/library/options/tests",
         "fnv1a64:0438ac94bcc31474",
     ),
-    ("vm/oracle", "fnv1a64:06f6a302b4bcbff4"),
+    ("vm/oracle", "fnv1a64:5ad35584bb307abb"),
 ];

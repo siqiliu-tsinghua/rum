@@ -1,6 +1,7 @@
 //! The derived trace visits the expression and symbol occurrences in a
 //! rollback checkpoint. Its owned buffers survive a guest segment too.
 use super::*;
+use crate::runtime::debug_tools::resources::vm_payload_bytes;
 use crate::runtime::model::OutputStamp;
 use crate::runtime::options::SymbolOptionEntry;
 use crate::runtime::vm::scope::{visit_selectors, visit_vec};
@@ -24,8 +25,45 @@ fn strings(v: &mut dyn FrameRootVisitor, items: &Vec<String>) {
     }
 }
 
+/// Only the owned tag text is missing from a rooted map. Symbols and
+/// immediate/delayed values already go through the derived root trace.
+#[derive(Default)]
+pub(in crate::runtime) struct LoaderTags(usize);
+
+impl FrameRootTrace for LoaderTags {
+    fn trace_roots(&self, v: &mut dyn FrameRootVisitor) {
+        v.visit_vm_capacity(self.0, 1);
+    }
+}
+
 impl LoaderSnapshot {
-    pub(in crate::runtime) fn visit_vm_capacity(&self, v: &mut dyn FrameRootVisitor) {
+    pub(in crate::runtime) fn message_tags(&self) -> LoaderTags {
+        LoaderTags(
+            self.message_definitions
+                .keys()
+                .fold(0usize, |bytes, key| bytes.saturating_add(key.tag.len())),
+        )
+    }
+
+    /// Rust locals have no frame trace during the guest callback. Include
+    /// the key's bare symbol here as well, until handoff to a rooted owner.
+    pub(in crate::runtime) fn native_key_bytes(&self) -> usize {
+        vm_payload_bytes(|v| {
+            for key in self.message_definitions.keys() {
+                v.visit_symbol(&key.symbol);
+                v.visit_vm_capacity(key.tag.len(), 1);
+            }
+        })
+    }
+
+    pub(in crate::runtime) fn visit_vm_capacity(
+        &self,
+        v: &mut dyn FrameRootVisitor,
+        guarded: bool,
+    ) {
+        if !guarded {
+            self.message_tags().trace_roots(v);
+        }
         strings(v, &self.context_path);
         strings(v, &self.loaded_packages);
         visit_vec(v, &self.context_stack);
@@ -75,8 +113,16 @@ impl LoaderSnapshot {
 }
 
 impl EvaluationRollbackSnapshot {
-    pub(in crate::runtime) fn visit_vm_capacity(&self, v: &mut dyn FrameRootVisitor) {
-        self.loader.visit_vm_capacity(v);
+    pub(in crate::runtime) fn loader(&self) -> &LoaderSnapshot {
+        &self.loader
+    }
+
+    pub(in crate::runtime) fn visit_vm_capacity(
+        &self,
+        v: &mut dyn FrameRootVisitor,
+        guarded: bool,
+    ) {
+        self.loader.visit_vm_capacity(v, guarded);
         visit_vec(v, &self.evaluation_stack);
         visit_vec(v, &self.load_stack);
         for path in &self.load_stack {

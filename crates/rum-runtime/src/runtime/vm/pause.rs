@@ -95,8 +95,8 @@ pub(super) struct DebugControl {
     exported: std::cell::Cell<bool>,
     step: Option<u8>,
     pub(super) active_bytes: usize,
-    /// Fixed native comparison storage that survives child VM refreshes.
-    pub(super) same_test_bytes: usize,
+    /// Native comparison storage and loader keys held across child VM refreshes.
+    pub(super) native_storage_bytes: usize,
     paused: bool,
     // Cancellation requested from inside an output callback belongs to
     // the current guest poll interval. Never carry it across a segment.
@@ -297,9 +297,12 @@ impl Engine {
         // the monitor's retained event queue. Lent root slots are control
         // storage only; each traced payload belongs to its lending owner.
         let debug = &self.debug;
-        debug
-            .active_bytes
-            .saturating_add(debug.same_test_bytes)
+        let mut active = debug.active_bytes;
+        self.visit_unmetered_loaders(|loader| {
+            active = active.saturating_add(loader.native_key_bytes());
+        });
+        active
+            .saturating_add(debug.native_storage_bytes)
             .saturating_add(std::mem::size_of::<[usize; 3]>())
             .saturating_add(debug.monitor_events.capacity())
             .saturating_add(debug.bindings.bytes())
@@ -318,7 +321,7 @@ impl Engine {
         let d = &self.debug;
         [
             d.bindings.layout(),
-            (d.same_test_bytes, 1),
+            (d.native_storage_bytes, 1),
             (d.monitor_events.capacity(), 1),
             (
                 d.lent_roots.capacity(),

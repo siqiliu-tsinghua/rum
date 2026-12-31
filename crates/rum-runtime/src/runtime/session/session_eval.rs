@@ -413,10 +413,12 @@ impl Session {
 
         self.load_stack.push(path.to_owned());
         self.refresh_memory_owner(crate::runtime::debug_tools::resources::MemoryOwner::LoadStack);
-        let result = self.eval_script_with_terminated_handling(
-            &source,
-            TerminatedEvaluationHandling::ConvertCyclesToValue,
-        );
+        let result = self.with_native_loader_keys(snapshot.native_key_bytes(), |s| {
+            s.eval_script_with_terminated_handling(
+                &source,
+                TerminatedEvaluationHandling::ConvertCyclesToValue,
+            )
+        });
         if matches!(result, Err(EvalError::InputRequired { .. })) {
             self.defer_public_file_rollback(path, depth, snapshot);
         } else {

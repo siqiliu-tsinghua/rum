@@ -6,6 +6,7 @@ use crate::runtime::vm::scope::{Next, Phase, Retirement};
 #[derive(rum_derive::FrameRootTrace)]
 pub(in crate::runtime) struct FileCursor {
     transaction: Arc<GuestFileTransaction>,
+    pub(in crate::runtime) keys_in_guard: bool,
     script: GuestScriptCursor,
     scope: GuestFormScope,
 }
@@ -45,13 +46,14 @@ impl FileCursor {
             completed_end: start,
             caller_stack: Arc::new(GuestCallerStack::capture(s)),
         };
-        Self::advance(s, transaction, script)
+        Self::advance(s, transaction, script, false)
     }
 
     fn advance(
         s: &mut Session,
         transaction: Arc<GuestFileTransaction>,
         script: GuestScriptCursor,
+        keys_in_guard: bool,
     ) -> Result<Next, EvalError> {
         let Some(form) = script.plan.forms.get(script.form) else {
             s.last_message_list = s.messages.after_vec(script.start);
@@ -83,6 +85,7 @@ impl FileCursor {
         };
         let cursor = Self {
             transaction,
+            keys_in_guard,
             script,
             scope,
         };
@@ -100,7 +103,7 @@ impl FileCursor {
         // The VM restores each evaluation prefix on its own return edge.
         // The file owns the form environment, not another stack replacement.
         match s.finish_guest_form(&mut self.script, &self.scope, result, false) {
-            Ok(()) => Self::advance(s, self.transaction, self.script),
+            Ok(()) => Self::advance(s, self.transaction, self.script, self.keys_in_guard),
             Err(e) => close(s, &self.transaction, self.script.start, Err(e)),
         }
     }
@@ -108,13 +111,22 @@ impl FileCursor {
     pub(in crate::runtime) fn leave_segment(&self, s: &mut Session) {
         self.scope.restore(s, false);
     }
-    pub(in crate::runtime) fn retirement(&self) -> Retirement {
-        Retirement::File(self.scope.clone(), self.transaction.clone())
+    pub(in crate::runtime) fn loader(&self) -> &LoaderSnapshot {
+        &self.transaction.snapshot
+    }
+
+    pub(in crate::runtime) fn retirement(&self, replacing: bool) -> Retirement {
+        let tags = if self.keys_in_guard && !replacing {
+            LoaderTags::default()
+        } else {
+            self.loader().message_tags()
+        };
+        Retirement::File(self.scope.clone(), self.transaction.clone(), tags)
     }
 
     pub(in crate::runtime) fn visit_capacity(&self, v: &mut dyn FrameRootVisitor) {
         v.visit_vm_capacity(1, size_of::<Self>());
-        self.transaction.visit_vm_capacity(v);
+        self.transaction.visit_vm_capacity(v, self.keys_in_guard);
         self.script.caller_stack.visit_vm_capacity(v);
         v.visit_vm_capacity(1, size_of::<GuestScriptPlan>() + 2 * size_of::<usize>());
         v.visit_vm_capacity(1, size_of::<GuestFileSource>() + 2 * size_of::<usize>());

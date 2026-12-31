@@ -252,7 +252,7 @@ impl Session {
 impl Session {
     #[doc(hidden)]
     pub fn test_relation_working_bytes(&self) -> usize {
-        self.engine.debug.same_test_bytes
+        self.engine.debug.native_storage_bytes
     }
 
     #[doc(hidden)]

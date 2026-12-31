@@ -2,7 +2,7 @@
 use super::bytecode::Instruction;
 use super::frames::Frame;
 use super::machine::Machine;
-use crate::runtime::debug_tools::resources::vm_payload_bytes;
+use crate::runtime::debug_tools::resources::{MemoryOwner, vm_payload_bytes};
 use crate::runtime::kernel_api::{FrameRootTrace, FrameRootVisitor};
 use crate::runtime::{EvalError, Session};
 use rum_core::{Expr, SharedArgs, Symbol};
@@ -188,7 +188,45 @@ mod depth;
 mod same_test;
 pub(super) use depth::{StackEntry, enclosing_guest, native_frames_limit};
 
+struct ScopedStorage<'a> {
+    session: &'a mut Session,
+    outer: usize,
+}
+
+impl Drop for ScopedStorage<'_> {
+    fn drop(&mut self) {
+        self.session.engine.debug.native_storage_bytes = self.outer;
+        self.session.refresh_memory_owner(MemoryOwner::VmExecution);
+    }
+}
+
 impl Session {
+    // Native storage survives a borrowed machine's refresh of active_bytes.
+    // Restore the enclosing subtotal even on a panic or a nested suspension.
+    fn with_native_storage<T>(&mut self, total: usize, run: impl FnOnce(&mut Self) -> T) -> T {
+        let outer = std::mem::replace(&mut self.engine.debug.native_storage_bytes, total);
+        let guard = ScopedStorage {
+            session: self,
+            outer,
+        };
+        guard.session.refresh_memory_owner(MemoryOwner::VmExecution);
+        run(guard.session)
+    }
+
+    pub(in crate::runtime) fn with_native_loader_keys<T>(
+        &mut self,
+        bytes: usize,
+        run: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        if bytes == 0 {
+            return run(self);
+        }
+        self.with_native_storage(
+            self.engine.debug.native_storage_bytes.saturating_add(bytes),
+            run,
+        )
+    }
+
     /// Active and queued owners contribute to the same maintained total.
     /// This check must never discharge a builtin's Preflight obligation.
     pub(in crate::runtime) fn enforce_vm_storage(&self) -> Result<(), EvalError> {

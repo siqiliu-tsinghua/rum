@@ -301,7 +301,7 @@ impl Machine {
                 Err(err) => err,
             };
             while let EvalError::InputRequired { request } = &err {
-                match self.retire_child(session, request, profile, floor) {
+                match self.retire_child(session, request, profile, floor, active) {
                     Ok(true) => continue 'run,
                     Err(e) => err = e,
                     Ok(false) => break,

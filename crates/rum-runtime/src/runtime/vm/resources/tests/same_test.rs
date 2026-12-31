@@ -87,7 +87,7 @@ fn same_test_working_charge_nests_survives_vm_refresh_and_unwinds() {
             panic.unwrap_err().downcast_ref::<&str>(),
             Some(&"end native scope")
         );
-        assert_eq!(s.engine.debug.same_test_bytes, 0);
+        assert_eq!(s.engine.debug.native_storage_bytes, 0);
         assert_eq!(
             session_breakdown(&s).field("engine").ceiling_bytes(),
             before

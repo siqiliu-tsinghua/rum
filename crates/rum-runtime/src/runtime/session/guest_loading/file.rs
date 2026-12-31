@@ -12,13 +12,14 @@ impl FrameRootTrace for GuestFileSource {
 #[derive(rum_derive::FrameRootTrace)]
 pub(in crate::runtime) struct GuestFileTransaction {
     source: Arc<GuestFileSource>,
-    snapshot: Arc<LoaderSnapshot>,
+    pub(super) snapshot: Arc<LoaderSnapshot>,
     depth: usize,
 }
 
 #[derive(rum_derive::FrameRootTrace)]
 struct GuestFileCloseFrame {
     transaction: GuestFileTransaction,
+    tags: LoaderTags,
 }
 impl SuspensionFrame for GuestFileCloseFrame {
     fn resume(
@@ -90,9 +91,14 @@ impl Session {
         };
         self.load_stack.push(source.path.clone());
         self.refresh_memory_owner(crate::runtime::debug_tools::resources::MemoryOwner::LoadStack);
-        let outcome = self.start_guest_script(source);
+        let outcome = self.with_native_loader_keys(transaction.snapshot.native_key_bytes(), |s| {
+            s.start_guest_script(source)
+        });
         if matches!(outcome, Err(EvalError::InputRequired { .. })) {
-            crate::resume_or_suspend!(insert self, GuestFileCloseFrame { transaction });
+            crate::resume_or_suspend!(insert self, GuestFileCloseFrame {
+                tags: transaction.snapshot.message_tags(),
+                transaction,
+            });
             outcome
         } else {
             self.finish_guest_file(&transaction, outcome)
@@ -161,10 +167,10 @@ impl Session {
 }
 
 impl GuestFileTransaction {
-    pub(in crate::runtime) fn visit_vm_capacity(&self, v: &mut dyn FrameRootVisitor) {
+    pub(super) fn visit_vm_capacity(&self, v: &mut dyn FrameRootVisitor, guarded: bool) {
         v.visit_vm_capacity(1, size_of::<Self>() + 2 * size_of::<usize>());
         v.visit_vm_capacity(1, size_of::<LoaderSnapshot>() + 2 * size_of::<usize>());
-        self.snapshot.visit_vm_capacity(v);
+        self.snapshot.visit_vm_capacity(v, guarded);
     }
 
     pub(super) fn start_vm(s: &mut Session, source: &Arc<GuestFileSource>) -> Arc<Self> {

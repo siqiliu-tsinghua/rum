@@ -31,7 +31,7 @@ impl GuestCallerStack {
 
 /// Cold input-boundary payload. Failure packaging may replace last_message_list
 /// and truncate handled errors, so save their actual contents, not stale indices.
-/// No deadline or accounting initializer is called when this payload is installed.
+/// Restore the saved deadlines. Accounting needs a cold seed only on rearm.
 #[derive(Clone, rum_derive::FrameRootTrace)]
 pub(in crate::runtime) struct GuestFormEnvironment {
     identity: GuestFormIdentity,
@@ -96,18 +96,12 @@ impl DisplacedGuestFormEnvironment {
         session.last_message_list = self.last_message_list;
         session.handled_non_loader_eval_errors = self.handled_errors;
         session.current_time_deadline = self.time_deadline;
-        session.current_memory_limit = self.memory_limit;
         if !session.abandonment_active {
             session.eval_deadline = self.eval_deadline;
             session.interrupt_poll_counter = self.interrupt_poll_counter;
             session.interrupt_armed = self.interrupt_armed;
         }
-        session.refresh_memory_owner(
-            crate::runtime::debug_tools::resources::MemoryOwner::LastMessageList,
-        );
-        session.refresh_memory_owner(
-            crate::runtime::debug_tools::resources::MemoryOwner::HandledNonLoaderEvalErrors,
-        );
+        session.restore_guest_memory(self.memory_limit);
     }
 }
 
@@ -145,18 +139,28 @@ impl GuestFormEnvironment {
         session.last_message_list = self.last_message_list;
         session.handled_non_loader_eval_errors = self.handled_errors;
         session.current_time_deadline = self.time_deadline;
-        session.current_memory_limit = self.memory_limit;
         if !session.abandonment_active {
             session.eval_deadline = self.eval_deadline;
             session.interrupt_poll_counter = self.interrupt_poll_counter;
             session.interrupt_armed = self.interrupt_armed;
         }
-        session.refresh_memory_owner(
-            crate::runtime::debug_tools::resources::MemoryOwner::LastMessageList,
-        );
-        session.refresh_memory_owner(
-            crate::runtime::debug_tools::resources::MemoryOwner::HandledNonLoaderEvalErrors,
-        );
+        session.restore_guest_memory(self.memory_limit);
+    }
+}
+
+impl Session {
+    fn restore_guest_memory(&mut self, limit: Option<usize>) {
+        use crate::runtime::debug_tools::resources::MemoryOwner;
+        let rearm = self.current_memory_limit.is_none() && limit.is_some();
+        self.current_memory_limit = limit;
+        if rearm {
+            // A file may open or close after leaving a local constraint
+            // but before the next wait restores the displaced limit.
+            self.note_accounting_arm();
+        } else {
+            self.refresh_memory_owner(MemoryOwner::LastMessageList);
+            self.refresh_memory_owner(MemoryOwner::HandledNonLoaderEvalErrors);
+        }
     }
 }
 

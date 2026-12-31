@@ -258,12 +258,14 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
     // SameTest adds the clone projection, limit check and three scoped
     // admission operations under vm/resources. Count the five bodies and
     // all 41 additional RET002 sites without awarding a mark.
-    assert_eq!(bodies, 760);
+    // Loader keys add with_native_loader_keys, with_native_storage,
+    // visit_unmetered_loaders and retirement_guard. Count all 31 new RET002 sites.
+    assert_eq!(bodies, 764);
     assert_eq!(
         rejected,
         BTreeMap::from([
             (Kind::RET001, 49),
-            (Kind::RET002, 8126),
+            (Kind::RET002, 8157),
             (Kind::RET003, 251)
         ])
     );
