@@ -74,6 +74,15 @@ minor versions may include breaking changes; the project aims to follow
 - `Block` now keeps detached message tag strings charged in modeled session
   memory while its body runs, so a long tag cannot be admitted under a ceiling
   that would refuse an equally long message value.
+- `SameTest` two-list predicates and their saved native drivers now price the
+  comparison matrix, copied side expressions, outgoing pair calls and option
+  argument backing before allocation, and keep native rows charged across
+  input waits ([modeled session memory](docs/guide/resource-limits-and-sandbox.md#occurrence-memory-model)).
+  A saved handler no longer clones both lists eagerly or traces a per-reply
+  history chain, so 32,768 `True` replies trace on a 2 MiB stack. Delayed
+  option replies transfer without double counting; the modeled Session layout
+  grows by 16 bytes. Armed SameTest timing and per-label core shifts remain
+  disclosed for review.
 - `Get` now keeps a saved guest form's last-message list and handled-error
   log charged in [modeled session memory](docs/guide/resource-limits-and-sandbox.md#occurrence-memory-model)
   while parked, and keeps the enclosing lists displaced during input wake
