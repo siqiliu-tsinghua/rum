@@ -74,6 +74,12 @@ minor versions may include breaking changes; the project aims to follow
 - `Block` now keeps detached message tag strings charged in modeled session
   memory while its body runs, so a long tag cannot be admitted under a ceiling
   that would refuse an equally long message value.
+- Saved native `FoldList` drives now account for the live cursor in
+  [modeled session memory](docs/guide/resource-limits-and-sandbox.md#occurrence-memory-model):
+  an armed limit holds the state through one retention lease, each adopted
+  answer is checked at its clone/answer/history-growth peak, and an input wait
+  moves the owner to the parked frame and back without double charging.
+  Ordinary compiled `FoldList` calls keep the unchanged VM route.
 - The resource-limits guide now describes the growth validator's actual
   checks and current Session field counts, and notes that none of the 166
   `Incremental` declarations is yet certified for construction admission.
