@@ -52,9 +52,12 @@ $ cargo run -q -p rum-cli -- --eval 'make[] := Module[{x = 0}, Function[{}, x = 
 List[1, 2]
 ```
 
-The closure returned by `make[]` keeps access to its module local.
+The definition of `c` keeps the closure and its captured local reachable.
+Both calls increment the same local.
 
-Calling it twice increments the same captured local.
+A garbage collection sweep can clear the definitions of generated locals
+unreachable from session state. Values held only outside the session are
+not roots for the sweep.
 
 `$ModuleNumber` is not part of the current public surface.
 

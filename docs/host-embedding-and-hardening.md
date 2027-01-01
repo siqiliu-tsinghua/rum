@@ -263,6 +263,16 @@ documented order, on every one of those exits.
   through the Rust API and overflow the stack during recursive drop. Three safe
   iterative-drop designs regressed the normal hot path by 20-50% and were
   rejected; hosts must depth-limit directly constructed trees.
+- An `Expr` returned by `Session::eval_request` or `Session::eval_expr_request`
+  and held only by the host does not keep generated `Module` locals alive.
+  The same applies to host-side copies, rendered text, and typed data derived
+  from that result.
+  By default, the session sweeps after admitting 200,000 generated locals
+  as candidates. `ReleaseHold` on the result of `Module[{x = 711}, Hold[x]]`
+  yields `711` without a sweep. If a later request sweeps the local first,
+  `ReleaseHold` yields the bare generated symbol, for example `x$199999`.
+  Finish using the value before another evaluation can trigger a sweep, or
+  keep it reachable through an ordinary guest definition.
 - The modeled-memory ceiling is not an allocator or RSS meter. Treat a process
   boundary, OS quota, or external watchdog as the hard limit when hostile work
   must not threaten other tenants.
