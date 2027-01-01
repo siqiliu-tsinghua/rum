@@ -26,6 +26,13 @@ minor versions may include breaking changes; the project aims to follow
   normally, removes the outermost hold wrapper on each branch, including in
   compound heads and held arguments, then evaluates the whole result. It emits
   `ReleaseHold::argx` once unless exactly one argument remains after preparation.
+- The [embedding contract](docs/host-embedding-and-hardening.md#deliberate-limits-and-deferred-work)
+  and [scoping guide](docs/guide/scoping-and-contexts.md#module) now state that
+  a value returned to the host and held only outside the session is not a root
+  for the generated-symbol collector: host-side copies, rendered text, and
+  typed data do not keep generated `Module` locals alive across later
+  evaluations unless the value is kept reachable through an ordinary guest
+  definition.
 
 ### Fixed
 
@@ -89,8 +96,9 @@ minor versions may include breaking changes; the project aims to follow
   A saved handler no longer clones both lists eagerly or traces a per-reply
   history chain, so 32,768 `True` replies trace on a 2 MiB stack. Delayed
   option replies transfer without double counting; the modeled Session layout
-  grows by 16 bytes. Armed SameTest timing and per-label core shifts remain
-  disclosed for review.
+  grows by 16 bytes. Armed SameTest timing (+4.9–5.9% median; saved 8×8
+  +17.4–18.9%) and small per-label core shifts are accepted disclosed costs of
+  this enforcement; ordinary SameTest is 2.2–3.4% faster.
 - `Get` now keeps a saved guest form's last-message list and handled-error
   log charged in [modeled session memory](docs/guide/resource-limits-and-sandbox.md#occurrence-memory-model)
   while parked, and keeps the enclosing lists displaced during input wake

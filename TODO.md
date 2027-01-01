@@ -14,46 +14,46 @@ fifty commits have landed on `main` without a new tag.
 Active line: retention triage under the user-approved named-route scope
 (per-route ownership rule, local contracts on each changed boundary; no
 seven-protocol program and no 195-closure commitment). Triage landed
-`e14843e8`; Q3 narrow correction and lent roots landed `9c59a8d6`; saved
-native `FoldList` history bytes owner landed `4d6b38b8` (CHANGELOG
-`41513a80`); Get saved/displaced guest message-list accounting landed
-`156468b8`; SameTest landed `a332c12c`; Frequency answered and loader
-snapshot tag pricing landed `4f2eabb9`. All commits are pushed to
-`origin/main`; tree clean; the retention tail is done; expansion needs a ruling.
+`e14843e8`; Q3 correction `9c59a8d6`; FoldList history `4d6b38b8`; Get
+message lists `156468b8`; SameTest `a332c12c` (timing waived); loader
+snapshot tags `4f2eabb9`; host contract `3b39c69f`; Frequency probes
+queued one host-alias class. All pushed; tree clean; tail done; closing
+awaits that ruling; expansion needs a ruling.
 
-Q1, Q2, Q4 and Q5 are settled (`fe928183`, `3435efb0`, `d53ca9e9`); Q3 was
-fixed narrowly together with the remaining discriminating tests (`9c59a8d6`).
+Q1, Q2, Q4, Q5 settled (`fe928183`, `3435efb0`, `d53ca9e9`); Q3 fixed narrowly (`9c59a8d6`).
 
 ## Open work
 
 ### Retention and memory-accounting follow-ups (active)
 
-- Retention tail, in order:
-  1. (done 2026-12-31, `156468b8`) Parked-Block detached tags were refuted on
-     base: the VM capacity visit already prices them while parked. The `Get`
-     wake displaced owner was confirmed and fixed: saved guest-form message
-     and handled-error lists are counted in S and the occurrence oracle, and
-     displaced enclosing lists stay charged through wake and repair. Five
-     two-wait tests cover both configs.
-  2. (done 2026-12-31, `a332c12c`) Native and VM `SameTest` drivers admit
+- Retention tail (done; history in git):
+  1. (2026-12-31, `156468b8`) Parked-Block detached tags refuted on base;
+     the `Get` wake displaced owner fixed: saved guest-form message and
+     handled-error lists counted in S and the occurrence oracle, displaced
+     enclosing lists charged through wake and repair; five two-wait tests.
+  2. (2026-12-31, `a332c12c`) Native and VM `SameTest` drivers admit
      matrix/copy/call storage before allocation, keep native rows in S
      across waits, and drop the per-reply trace chain (2 MiB stack fixed);
-     option backing and delayed receipts are charged without double counting.
-     32 new tests. Armed timing and core label shifts stay open for the
-     post-tail ruling: armed median +5.86%, saved 8×8 +18.90%, five core
-     labels slower in all 12 blocks, Session +16 bytes; ordinary SameTest
-     −2.23%.
-  3. (done 2027-01-01, investigation) `Frequency` at default watermark 200,000
-     is reachable (~0.3 s, ~227 MiB, one escaped 200,000-local `Module`);
-     fixed classes hold; no new internal owner confirmed; native loops unwalked.
-  4. Host-boundary contract (awaiting ruling): a returned `Expr` held only by
-     the caller is not a gensym-GC root (`ReleaseHold` gives bare `x$199999`
-     after a default sweep; control `711`); sentence hours, pin API ~1 d if ruled.
-  5. (done 2027-01-01, `4f2eabb9`) Loader snapshot tags are charged once from
-     capture through commit/rollback; native-held symbols and tags are priced
-     while guest code runs; rearm cold-seeds after a local limit ends.
-  6. After the tail: re-estimate remaining owners and stop for a ruling;
-     the seven-protocol program and catalog certification stay untouched.
+     32 new tests. Timing decided 2027-01-01 (waived): armed median
+     +4.87–5.86%, saved 8×8 +17.39–18.90%, five core labels 0.5–3.4%
+     slower, Session +16 B; ordinary SameTest −3.35% to −2.23%, core
+     median ≈0 (`.temp/cleanup/director-sametest-timing-decision.md`).
+  3. (2027-01-01, investigation + probes) `Frequency` default watermark
+     200,000 reachable (~0.3 s, ~227 MiB, one escaped 200,000-local
+     `Module`); fixed classes hold; probes found no guest retention defect:
+     cursors, eleven prepared handlers, SortBy/Map/GroupBy and patterns keep
+     the Hold; non-empty import unreachable. Host-registered spec aliases
+     lose a Hold in seven native loops (BlockMap, Array, Outer, MapAt,
+     SortBy, KeySortBy, GroupBy; queued, hours to lend; ruling pending: fix
+     or close with residual). Unwalked list in
+     `.temp/cleanup/retention-frequency-probes-report.md`.
+  4. (2027-01-01, `3b39c69f`) Host-boundary contract docs: a returned `Expr`
+     or host-derived copy is not a gensym-GC root; default sweep 200,000;
+     `ReleaseHold` yields bare `x$199999`. Pin API not ruled.
+  5. (2027-01-01, `4f2eabb9`) Loader snapshot tags charged once from capture
+     through commit/rollback; native-held symbols/tags priced; rearm on limit end.
+  - Post-tail re-estimate written; user chose B follow-ups; closing ruling
+    pending the host-alias item; seven-protocol/catalog untouched.
 - Saved native `FoldList` retained cursor (`4d6b38b8`): scope is saved-native
   FoldList only; rev7 waivers stand (initial P0 construction, freeze
   insertion transaction, resuming-queue append, per-step request operand
@@ -115,9 +115,9 @@ chooses waiver, redesign, defer or abandon:
 Rough active-day ranges for director plus worker time, excluding quota
 interruptions. Historical measurements are in git history at `d676c334`.
 
-- Retention tail: SameTest (`a332c12c`), `Frequency` and LoaderSnapshot
-  (`4f2eabb9`) done; host contract hours, pin API ~1 d if ruled; next is the
-  post-tail re-estimate and ruling pause.
+- Retention tail: SameTest (`a332c12c`), `Frequency`, LoaderSnapshot
+  (`4f2eabb9`), host contract (`3b39c69f`) and probes done; SameTest timing
+  waived; host-alias loop fix hours + gate if ruled; closing pending ruling.
 - Retention expansion (second shape, seven protocols, 195 closure) unpriced
   and deferred pending the post-tail re-estimate; earlier 40–80 planned days
   are historical only.
