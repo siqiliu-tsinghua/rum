@@ -103,7 +103,7 @@ pub(crate) fn eval_counts_by(
 fn resume_merge_from_index(
     session: &mut Session,
     combiner: Expr,
-    grouped: Vec<(Expr, Vec<Expr>)>,
+    mut grouped: Vec<(Expr, Vec<Expr>)>,
     mut index: usize,
     mut merged: Vec<(Expr, Expr)>,
 ) -> Result<Expr, EvalError> {
@@ -112,10 +112,18 @@ fn resume_merge_from_index(
             return Ok(render_association(merged));
         };
 
-        let combined = match session.evaluate(Expr::call(
-            combiner.clone(),
-            vec![Expr::call(system_expr("List"), values)],
-        )) {
+        let combined = match crate::loop_hold::pair_eval(
+            session,
+            &mut grouped,
+            &mut merged,
+            |grouped, merged| grouped.is_empty() && merged.is_empty(),
+            Vec::new,
+            Vec::new,
+            Expr::call(
+                combiner.clone(),
+                vec![Expr::call(system_expr("List"), values)],
+            ),
+        ) {
             Ok(combined) => combined,
             Err(EvalError::InputRequired { request }) => {
                 return rum_runtime::resume_or_suspend!(
@@ -144,7 +152,7 @@ fn inert_call(head: &Expr, args: &[Expr]) -> Expr {
 fn resume_suspended_merge_from_index(
     session: &mut Session,
     combiner: Expr,
-    grouped: FrozenAssociationSequence<(Expr, Vec<Expr>)>,
+    mut grouped: FrozenAssociationSequence<(Expr, Vec<Expr>)>,
     mut index: usize,
     mut merged: PersistentAssociationSequence<(Expr, Expr)>,
 ) -> Result<Expr, EvalError> {
@@ -153,10 +161,18 @@ fn resume_suspended_merge_from_index(
             return Ok(render_association(merged.to_vec()));
         };
 
-        let combined = match session.evaluate(Expr::call(
-            combiner.clone(),
-            vec![Expr::call(system_expr("List"), values)],
-        )) {
+        let combined = match crate::loop_hold::pair_eval(
+            session,
+            &mut grouped,
+            &mut merged,
+            |_, _| false,
+            || FrozenAssociationSequence::freeze(Vec::new()),
+            || PersistentAssociationSequence::freeze(Vec::new()),
+            Expr::call(
+                combiner.clone(),
+                vec![Expr::call(system_expr("List"), values)],
+            ),
+        ) {
             Ok(combined) => combined,
             Err(EvalError::InputRequired { request }) => {
                 return rum_runtime::resume_or_suspend!(
@@ -205,7 +221,13 @@ fn resume_counts_by_from_index(
             ));
         };
 
-        let key = match session.evaluate(Expr::call(function.clone(), vec![item])) {
+        let key = match crate::loop_hold::slot_eval(
+            session,
+            &mut counts,
+            IndexedGroups::is_empty,
+            || IndexedGroups::from_entries(Vec::new()),
+            Expr::call(function.clone(), vec![item]),
+        ) {
             Ok(key) => key,
             Err(EvalError::InputRequired { request }) => {
                 return rum_runtime::resume_or_suspend!(
@@ -246,7 +268,13 @@ fn resume_suspended_counts_by_from_index(
             ));
         };
 
-        let key = match session.evaluate(Expr::call(function.clone(), vec![item])) {
+        let key = match crate::loop_hold::slot_eval(
+            session,
+            &mut counts,
+            PersistentAssociationGroups::is_empty,
+            || PersistentAssociationGroups::freeze(IndexedGroups::from_entries(Vec::new())),
+            Expr::call(function.clone(), vec![item]),
+        ) {
             Ok(key) => key,
             Err(EvalError::InputRequired { request }) => {
                 return rum_runtime::resume_or_suspend!(

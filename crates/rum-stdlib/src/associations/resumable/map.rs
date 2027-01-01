@@ -61,7 +61,11 @@ fn resume_association_map_from_index(
             return Ok(render_association(entries));
         };
 
-        let value = match session.evaluate(Expr::call(function.clone(), vec![key.clone()])) {
+        let value = match crate::loop_hold::vec_eval(
+            session,
+            &mut entries,
+            Expr::call(function.clone(), vec![key.clone()]),
+        ) {
             Ok(value) => value,
             Err(EvalError::InputRequired { request }) => {
                 return rum_runtime::resume_or_suspend!(
@@ -95,7 +99,13 @@ fn resume_suspended_association_map_from_index(
             return Ok(render_association(entries.to_vec()));
         };
 
-        let value = match session.evaluate(Expr::call(function.clone(), vec![key.clone()])) {
+        let value = match crate::loop_hold::slot_eval(
+            session,
+            &mut entries,
+            PersistentAssociationSequence::is_empty,
+            || PersistentAssociationSequence::freeze(Vec::new()),
+            Expr::call(function.clone(), vec![key.clone()]),
+        ) {
             Ok(value) => value,
             Err(EvalError::InputRequired { request }) => {
                 return rum_runtime::resume_or_suspend!(
@@ -144,7 +154,11 @@ fn resume_association_map_association_from_index(
                 .unwrap_or_else(|| Expr::call(system_expr("Association"), mapped_items)));
         };
 
-        let value = match session.evaluate(Expr::call(function.clone(), vec![item.clone()])) {
+        let value = match crate::loop_hold::vec_eval(
+            session,
+            &mut mapped_items,
+            Expr::call(function.clone(), vec![item.clone()]),
+        ) {
             Ok(value) => value,
             Err(EvalError::InputRequired { request }) => {
                 return rum_runtime::resume_or_suspend!(
@@ -180,7 +194,13 @@ fn resume_suspended_association_map_association_from_index(
                 .unwrap_or_else(|| Expr::call(system_expr("Association"), mapped_items)));
         };
 
-        let value = match session.evaluate(Expr::call(function.clone(), vec![item.clone()])) {
+        let value = match crate::loop_hold::slot_eval(
+            session,
+            &mut mapped_items,
+            PersistentAssociationSequence::is_empty,
+            || PersistentAssociationSequence::freeze(Vec::new()),
+            Expr::call(function.clone(), vec![item.clone()]),
+        ) {
             Ok(value) => value,
             Err(EvalError::InputRequired { request }) => {
                 return rum_runtime::resume_or_suspend!(

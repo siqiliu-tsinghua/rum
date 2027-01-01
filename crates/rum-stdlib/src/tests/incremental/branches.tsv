@@ -32,7 +32,7 @@ crates/rum-runtime/src/runtime/vm/prepared/mod.rs:424	start	a1e0e9669d294b62
 crates/rum-runtime/src/runtime/vm/reconstruct/mod.rs:552	start	e6b84e8d2907c4f5
 crates/rum-runtime/src/runtime/vm/feedback.rs:121	advance	054f60cf2ddbf053
 crates/rum-stdlib/src/lib.rs:45	install_specs	41f372015a94e234
-crates/rum-stdlib/src/lib.rs:154	install_core	8c98135a1cf4e643
+crates/rum-stdlib/src/lib.rs:155	install_core	32a7eb31a2da03fd
 crates/rum-stdlib/src/functional_ops/feedback/mod.rs:64	advance	9ee681cd9bccadfd
 crates/rum-stdlib/src/vm_cursors.rs:9	start	3c34972f3469fe75
 crates/rum-stdlib/src/vm_local.rs:6	start	5d50364b867d6afb

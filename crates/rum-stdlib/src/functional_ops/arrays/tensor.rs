@@ -284,7 +284,11 @@ pub(super) fn resume_tensor_callback_from_index(
             ));
         };
 
-        let value = match session.evaluate(Expr::call(state.operator.clone(), vec![operator_arg])) {
+        let value = match crate::loop_hold::vec_eval(
+            session,
+            &mut outputs,
+            Expr::call(state.operator.clone(), vec![operator_arg]),
+        ) {
             Ok(value) => value,
             Err(EvalError::InputRequired { request }) => {
                 return rum_runtime::resume_or_suspend!(
@@ -321,7 +325,13 @@ fn resume_suspended_tensor_callback_from_index(
             ));
         };
 
-        let value = match session.evaluate(Expr::call(state.operator.clone(), vec![operator_arg])) {
+        let value = match crate::loop_hold::slot_eval(
+            session,
+            &mut outputs,
+            |outputs| outputs.len() == 0,
+            || PersistentFunctionalSequence::freeze(Vec::new()),
+            Expr::call(state.operator.clone(), vec![operator_arg]),
+        ) {
             Ok(value) => value,
             Err(EvalError::InputRequired { request }) => {
                 return rum_runtime::resume_or_suspend!(
@@ -407,10 +417,15 @@ fn resume_inner_from_indices(
                 ));
             };
 
-            let term = match session.evaluate(Expr::call(
-                state.f.clone(),
-                vec![lhs_value.clone(), rhs_value.clone()],
-            )) {
+            let term = match crate::loop_hold::pair_eval(
+                session,
+                &mut terms,
+                &mut output_scalars,
+                |terms, output_scalars| terms.is_empty() && output_scalars.is_empty(),
+                Vec::new,
+                Vec::new,
+                Expr::call(state.f.clone(), vec![lhs_value.clone(), rhs_value.clone()]),
+            ) {
                 Ok(term) => term,
                 Err(EvalError::InputRequired { request }) => {
                     return rum_runtime::resume_or_suspend!(
@@ -433,7 +448,11 @@ fn resume_inner_from_indices(
             contract_index += 1;
         }
 
-        let reduced = match session.evaluate(Expr::call(state.g.clone(), terms)) {
+        let reduced = match crate::loop_hold::vec_eval(
+            session,
+            &mut output_scalars,
+            Expr::call(state.g.clone(), terms),
+        ) {
             Ok(reduced) => reduced,
             Err(EvalError::InputRequired { request }) => {
                 return rum_runtime::resume_or_suspend!(
@@ -511,10 +530,15 @@ fn resume_suspended_inner_from_indices(
                 ));
             };
 
-            let term = match session.evaluate(Expr::call(
-                state.f.clone(),
-                vec![lhs_value.clone(), rhs_value.clone()],
-            )) {
+            let term = match crate::loop_hold::pair_eval(
+                session,
+                &mut terms,
+                &mut output_scalars,
+                |terms, output_scalars| terms.len() == 0 && output_scalars.len() == 0,
+                || PersistentFunctionalSequence::freeze(Vec::new()),
+                || PersistentFunctionalSequence::freeze(Vec::new()),
+                Expr::call(state.f.clone(), vec![lhs_value.clone(), rhs_value.clone()]),
+            ) {
                 Ok(term) => term,
                 Err(EvalError::InputRequired { request }) => {
                     return rum_runtime::resume_or_suspend!(
@@ -531,7 +555,16 @@ fn resume_suspended_inner_from_indices(
             contract_index += 1;
         }
 
-        let reduced = match session.evaluate(Expr::call(state.g.clone(), terms.to_vec())) {
+        let call = Expr::call(state.g.clone(), terms.to_vec());
+        let reduced = match crate::loop_hold::pair_eval(
+            session,
+            &mut terms,
+            &mut output_scalars,
+            |terms, output_scalars| terms.len() == 0 && output_scalars.len() == 0,
+            || PersistentFunctionalSequence::freeze(Vec::new()),
+            || PersistentFunctionalSequence::freeze(Vec::new()),
+            call,
+        ) {
             Ok(reduced) => reduced,
             Err(EvalError::InputRequired { request }) => {
                 return rum_runtime::resume_or_suspend!(

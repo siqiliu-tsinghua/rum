@@ -58,12 +58,24 @@ fn resume_merge_nested_from_index(
             return Ok(render_association(merged));
         };
 
-        let value = match evaluate_merge_nested_group(
+        let value = match crate::loop_hold::slot_during(
             session,
-            combiner.clone(),
-            values,
-            remaining_group_depth,
+            &mut merged,
+            Vec::is_empty,
+            Vec::new,
+            |session| {
+                evaluate_merge_nested_group(
+                    session,
+                    combiner.clone(),
+                    values,
+                    remaining_group_depth,
+                )
+            },
         ) {
+            Ok(value) => value,
+            Err(error) => return Err(error),
+        };
+        let value = match value {
             Ok(value) => value,
             Err(EvalError::InputRequired { request }) => {
                 return rum_runtime::resume_or_suspend!(
@@ -162,10 +174,18 @@ fn resume_merge_nested_work(
                     continue;
                 }
 
-                let value = match session.evaluate(Expr::call(
-                    child_combiner,
-                    vec![Expr::call(system_expr("List"), values)],
-                )) {
+                let value = match crate::loop_hold::pair_eval(
+                    session,
+                    &mut work,
+                    &mut completed,
+                    |work, completed| work.is_empty() && completed.is_none(),
+                    Vec::new,
+                    || None,
+                    Expr::call(
+                        child_combiner,
+                        vec![Expr::call(system_expr("List"), values)],
+                    ),
+                ) {
                     Ok(value) => value,
                     Err(EvalError::InputRequired { request }) => {
                         return rum_runtime::resume_or_suspend!(

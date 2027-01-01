@@ -173,7 +173,7 @@ fn resume_and_from_index(
         let value = if let Some(truth) = truthiness_symbol(&arg) {
             predicate_bool_expr(truth)
         } else {
-            match session.evaluate(arg) {
+            match crate::loop_hold::vec_eval(session, &mut residual, arg) {
                 Ok(value) => value,
                 Err(EvalError::InputRequired { request }) => {
                     return rum_runtime::resume_or_suspend!(
@@ -212,7 +212,13 @@ fn resume_suspended_and_from_index(
         let value = if let Some(truth) = truthiness_symbol(&arg) {
             predicate_bool_expr(truth)
         } else {
-            match session.evaluate(arg) {
+            match crate::loop_hold::slot_eval(
+                session,
+                &mut residual,
+                PersistentLogicSequence::is_empty,
+                || PersistentLogicSequence::freeze(Vec::new()),
+                arg,
+            ) {
                 Ok(value) => value,
                 Err(EvalError::InputRequired { request }) => {
                     return rum_runtime::resume_or_suspend!(
@@ -265,7 +271,7 @@ fn resume_or_from_index(
         let value = if let Some(truth) = truthiness_symbol(&arg) {
             predicate_bool_expr(truth)
         } else {
-            match session.evaluate(arg) {
+            match crate::loop_hold::vec_eval(session, &mut residual, arg) {
                 Ok(value) => value,
                 Err(EvalError::InputRequired { request }) => {
                     return rum_runtime::resume_or_suspend!(
@@ -304,7 +310,13 @@ fn resume_suspended_or_from_index(
         let value = if let Some(truth) = truthiness_symbol(&arg) {
             predicate_bool_expr(truth)
         } else {
-            match session.evaluate(arg) {
+            match crate::loop_hold::slot_eval(
+                session,
+                &mut residual,
+                PersistentLogicSequence::is_empty,
+                || PersistentLogicSequence::freeze(Vec::new()),
+                arg,
+            ) {
                 Ok(value) => value,
                 Err(EvalError::InputRequired { request }) => {
                     return rum_runtime::resume_or_suspend!(
@@ -357,7 +369,7 @@ fn resume_nand_from_index(
         let value = if let Some(truth) = truthiness_symbol(&arg) {
             predicate_bool_expr(truth)
         } else {
-            match session.evaluate(arg) {
+            match crate::loop_hold::vec_eval(session, &mut residual, arg) {
                 Ok(value) => value,
                 Err(EvalError::InputRequired { request }) => {
                     return rum_runtime::resume_or_suspend!(
@@ -396,7 +408,13 @@ fn resume_suspended_nand_from_index(
         let value = if let Some(truth) = truthiness_symbol(&arg) {
             predicate_bool_expr(truth)
         } else {
-            match session.evaluate(arg) {
+            match crate::loop_hold::slot_eval(
+                session,
+                &mut residual,
+                PersistentLogicSequence::is_empty,
+                || PersistentLogicSequence::freeze(Vec::new()),
+                arg,
+            ) {
                 Ok(value) => value,
                 Err(EvalError::InputRequired { request }) => {
                     return rum_runtime::resume_or_suspend!(
@@ -450,7 +468,7 @@ fn resume_nor_from_index(
         let value = if let Some(truth) = truthiness_symbol(&arg) {
             predicate_bool_expr(truth)
         } else {
-            match session.evaluate(arg) {
+            match crate::loop_hold::vec_eval(session, &mut residual, arg) {
                 Ok(value) => value,
                 Err(EvalError::InputRequired { request }) => {
                     return rum_runtime::resume_or_suspend!(
@@ -489,7 +507,13 @@ fn resume_suspended_nor_from_index(
         let value = if let Some(truth) = truthiness_symbol(&arg) {
             predicate_bool_expr(truth)
         } else {
-            match session.evaluate(arg) {
+            match crate::loop_hold::slot_eval(
+                session,
+                &mut residual,
+                PersistentLogicSequence::is_empty,
+                || PersistentLogicSequence::freeze(Vec::new()),
+                arg,
+            ) {
                 Ok(value) => value,
                 Err(EvalError::InputRequired { request }) => {
                     return rum_runtime::resume_or_suspend!(

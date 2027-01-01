@@ -65,7 +65,7 @@ pub(super) fn drive_machine(
                 }
                 PullStage::Map { function } => {
                     let call = Expr::call(function.clone(), vec![value]);
-                    let answer = match session.evaluate(call) {
+                    let answer = match crate::loop_hold::vec_eval(session, items, call) {
                         Ok(answer) => answer,
                         Err(error) => {
                             return Err(ctx.await_callback(error, AwaitCursor::Map { stage }));
@@ -76,7 +76,7 @@ pub(super) fn drive_machine(
                 }
                 PullStage::Select { predicate } => {
                     let call = Expr::call(predicate.clone(), vec![value.clone()]);
-                    let selected = match session.evaluate(call) {
+                    let selected = match crate::loop_hold::vec_eval(session, items, call) {
                         Ok(answer) => answer,
                         Err(error) => {
                             return Err(ctx.await_callback(

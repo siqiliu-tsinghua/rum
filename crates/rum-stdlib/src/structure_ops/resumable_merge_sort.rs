@@ -182,20 +182,23 @@ where
     loop {
         match state.advance() {
             MergeSortStep::Finish => return Box::new(state.into_finalizer()).finish(),
-            MergeSortStep::Compare(expression) => match session.evaluate(expression) {
-                Ok(value) => {
-                    state.apply_comparison(&value);
+            MergeSortStep::Compare(expression) => {
+                let items = Arc::clone(&state.items);
+                match crate::loop_hold::shared_eval(session, &items, expression) {
+                    Ok(value) => {
+                        state.apply_comparison(&value);
+                    }
+                    Err(EvalError::InputRequired { request }) => {
+                        state.freeze_for_frame();
+                        rum_runtime::resume_or_suspend!(
+                            insert session,
+                            MergeSortComparisonFrame { state },
+                        );
+                        return Err(EvalError::InputRequired { request });
+                    }
+                    Err(error) => return Err(error),
                 }
-                Err(EvalError::InputRequired { request }) => {
-                    state.freeze_for_frame();
-                    rum_runtime::resume_or_suspend!(
-                        insert session,
-                        MergeSortComparisonFrame { state },
-                    );
-                    return Err(EvalError::InputRequired { request });
-                }
-                Err(error) => return Err(error),
-            },
+            }
         }
     }
 }

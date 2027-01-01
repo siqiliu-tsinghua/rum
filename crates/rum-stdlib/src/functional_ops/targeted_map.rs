@@ -313,7 +313,13 @@ fn resume_map_at_from_index(
             continue;
         };
 
-        let mapped = match session.evaluate(Expr::call(state.operator.clone(), vec![part])) {
+        let mapped = match crate::loop_hold::slot_eval(
+            session,
+            &mut current,
+            |_| false,
+            || Expr::small_integer(0),
+            Expr::call(state.operator.clone(), vec![part]),
+        ) {
             Ok(mapped) => mapped,
             Err(EvalError::InputRequired { request }) => {
                 return rum_runtime::resume_or_suspend!(
@@ -350,7 +356,13 @@ fn resume_suspended_map_at_from_index(
             continue;
         };
 
-        let mapped = match session.evaluate(Expr::call(state.operator.clone(), vec![part])) {
+        let mapped = match crate::loop_hold::slot_eval(
+            session,
+            &mut current,
+            |_| false,
+            || Expr::small_integer(0),
+            Expr::call(state.operator.clone(), vec![part]),
+        ) {
             Ok(mapped) => mapped,
             Err(EvalError::InputRequired { request }) => {
                 return rum_runtime::resume_or_suspend!(

@@ -314,3 +314,495 @@ Function[{a, b}, Module[{t}, t = 1; Hold[t]]; If[x == 711, True, False]]]]"#;
         }
     }
 }
+
+const ALIAS_HOLD: &str = "Module[{x=711},Hold[x]]";
+const ALIAS_SWEEP: &str = "Module[{y},y=1;gcEscape=1;0]";
+
+fn alias_fn_i() -> String {
+    format!("Function[{{i}},If[i==1,{ALIAS_HOLD},{ALIAS_SWEEP}]]")
+}
+
+fn alias_fn_b() -> String {
+    format!("Function[{{b}},If[First[b]==1,{ALIAS_HOLD},{ALIAS_SWEEP}]]")
+}
+
+fn alias_held_symbol(expr: &Expr) -> Symbol {
+    fn walk(expr: &Expr) -> Option<Symbol> {
+        let Expr::Call { head, args } = expr else {
+            return None;
+        };
+        if matches!(head.as_ref(), Expr::Atom(Atom::Symbol(symbol)) if symbol.name() == "Hold") {
+            if let Some(Expr::Atom(Atom::Symbol(symbol))) = args.first() {
+                return Some(*symbol);
+            }
+        }
+        for arg in args.iter() {
+            if let Some(symbol) = walk(arg) {
+                return Some(symbol);
+            }
+        }
+        walk(head)
+    }
+    walk(expr).unwrap_or_else(|| panic!("expected a held symbol in {expr}"))
+}
+
+fn host_alias_loss_cases() -> Vec<(&'static str, &'static str, String)> {
+    let f = alias_fn_i();
+    let b = alias_fn_b();
+    let pair = format!("Function[{{i,j}},If[i==1,{ALIAS_HOLD},{ALIAS_SWEEP}]]");
+    let values = format!("Function[{{b}},If[First[Values[b]]==1,{ALIAS_HOLD},{ALIAS_SWEEP}]]");
+    let keys = format!("Function[{{b}},If[First[Keys[b]]==1,{ALIAS_HOLD},{ALIAS_SWEEP}]]");
+    let after = "ToExpression[\"x$1\"]";
+    vec![
+        (
+            "BlockMap",
+            "BlockMap",
+            format!("ReleaseHold[First[SavedOp[{b},{{1,2,3,4}},2]]]"),
+        ),
+        (
+            "Array",
+            "Array",
+            format!("ReleaseHold[First[SavedOp[{f},2]]]"),
+        ),
+        (
+            "Outer",
+            "Outer",
+            format!("ReleaseHold[Part[SavedOp[{pair},{{1,2}},{{5}}],1,1]]"),
+        ),
+        (
+            "MapAt",
+            "MapAt",
+            format!("ReleaseHold[First[SavedOp[{f},{{1,2}},{{{{1}},{{2}}}}]]]"),
+        ),
+        ("SortBy", "SortBy", format!("SavedOp[{{1,2}},{f}];{after}")),
+        (
+            "SortBy-order",
+            "SortBy",
+            format!(
+                "ReleaseHold[Part[Catch[SavedOp[{{1,2}},{f},Function[{{p,q}},Throw[{{p,q}}]]]],2]]"
+            ),
+        ),
+        (
+            "KeySortBy",
+            "KeySortBy",
+            format!("SavedOp[<|1->a,2->b|>,{f}];{after}"),
+        ),
+        (
+            "KeySortBy-order",
+            "KeySortBy",
+            format!(
+                "ReleaseHold[Part[Catch[SavedOp[<|1->a,2->b|>,{f},Function[{{p,q}},Throw[{{p,q}}]]]],2]]"
+            ),
+        ),
+        (
+            "GroupBy-list",
+            "GroupBy",
+            format!("ReleaseHold[First[Keys[SavedOp[{{1,2}},{f}]]]]"),
+        ),
+        (
+            "GroupBy-list-reduce",
+            "GroupBy",
+            format!("ReleaseHold[First[Values[SavedOp[{{1,2}},Identity,{b}]]]]"),
+        ),
+        (
+            "GroupBy-assoc",
+            "GroupBy",
+            format!("ReleaseHold[First[Keys[SavedOp[<|a->1,b->2|>,{f}]]]]"),
+        ),
+        (
+            "KeyGroupBy",
+            "KeyGroupBy",
+            format!("ReleaseHold[First[Keys[SavedOp[<|1->a,2->b|>,{f}]]]]"),
+        ),
+        (
+            "KeyGroupBy-reduce",
+            "KeyGroupBy",
+            format!("ReleaseHold[First[Values[SavedOp[<|1->a,2->b|>,Identity,{keys}]]]]"),
+        ),
+        (
+            "AssociationMap",
+            "AssociationMap",
+            format!("ReleaseHold[First[Values[SavedOp[{f},{{1,2}}]]]]"),
+        ),
+        (
+            "CountsBy",
+            "CountsBy",
+            format!("ReleaseHold[First[Keys[SavedOp[{{1,2}},{f}]]]]"),
+        ),
+        (
+            "Counts",
+            "Counts",
+            format!("ReleaseHold[First[Keys[SavedOp[<|a:>{ALIAS_HOLD},b:>{ALIAS_SWEEP}|>]]]]"),
+        ),
+        (
+            "Catenate",
+            "Catenate",
+            format!("ReleaseHold[First[SavedOp[<|a:>{ALIAS_HOLD},b:>{ALIAS_SWEEP}|>]]]"),
+        ),
+        (
+            "Merge",
+            "Merge",
+            format!("ReleaseHold[First[Values[SavedOp[{{<|a->1,b->2|>}},{b}]]]]"),
+        ),
+        (
+            "MergeNested",
+            "MergeNested",
+            format!("ReleaseHold[First[Values[SavedOp[{{<|a->1,b->2|>}},{b}]]]]"),
+        ),
+        (
+            "KeyUnion",
+            "KeyUnion",
+            format!("ReleaseHold[First[Values[Last[SavedOp[{{<|1->a,2->b|>,<||>}},{f}]]]]]"),
+        ),
+        (
+            "ArrayReduce",
+            "ArrayReduce",
+            format!("ReleaseHold[First[SavedOp[{f},{{1,2}},{{}}]]]"),
+        ),
+        (
+            "ArrayFilter",
+            "ArrayFilter",
+            format!("ReleaseHold[First[SavedOp[{b},{{1,2}},0]]]"),
+        ),
+        (
+            "Inner",
+            "Inner",
+            format!("ReleaseHold[First[SavedOp[{pair},{{1,2}},{{1,2}},List]]]"),
+        ),
+        (
+            "And",
+            "And",
+            format!("ReleaseHold[SavedOp[{ALIAS_HOLD},({ALIAS_SWEEP};True)]]"),
+        ),
+        (
+            "Nand",
+            "Nand",
+            format!("ReleaseHold[First[SavedOp[{ALIAS_HOLD},({ALIAS_SWEEP};True)]]]"),
+        ),
+        (
+            "Or",
+            "Or",
+            format!("ReleaseHold[SavedOp[{ALIAS_HOLD},({ALIAS_SWEEP};False)]]"),
+        ),
+        (
+            "Nor",
+            "Nor",
+            format!("ReleaseHold[First[SavedOp[{ALIAS_HOLD},({ALIAS_SWEEP};False)]]]"),
+        ),
+        (
+            "Lookup",
+            "Lookup",
+            format!("ReleaseHold[SavedOp[<|a->{ALIAS_HOLD}|>,({ALIAS_SWEEP};a)]]"),
+        ),
+        ("MaxBy", "MaxBy", format!("SavedOp[{{1,2}},{f}];{after}")),
+        ("MinBy", "MinBy", format!("SavedOp[{{1,2}},{f}];{after}")),
+        (
+            "MaximalBy",
+            "MaximalBy",
+            format!("SavedOp[{{1,2}},{f}];{after}"),
+        ),
+        (
+            "MinimalBy",
+            "MinimalBy",
+            format!("SavedOp[{{1,2}},{f}];{after}"),
+        ),
+        (
+            "TakeLargestBy",
+            "TakeLargestBy",
+            format!("SavedOp[{{1,2}},{f},1];{after}"),
+        ),
+        (
+            "TakeSmallestBy",
+            "TakeSmallestBy",
+            format!("SavedOp[{{1,2}},{f},1];{after}"),
+        ),
+        (
+            "ReverseSortBy",
+            "ReverseSortBy",
+            format!("SavedOp[{{1,2}},{f}];{after}"),
+        ),
+        (
+            "GatherBy",
+            "GatherBy",
+            format!("SavedOp[{{1,2}},{f}];{after}"),
+        ),
+        (
+            "DeleteDuplicatesBy",
+            "DeleteDuplicatesBy",
+            format!("SavedOp[{{1,2}},{f}];{after}"),
+        ),
+        (
+            "Normal",
+            "Normal",
+            format!(
+                "ReleaseHold[First[SavedOp[LazyTable[If[i==1,{ALIAS_HOLD},{ALIAS_SWEEP}],{{i,2}}]]]]"
+            ),
+        ),
+        (
+            "Take",
+            "Take",
+            format!(
+                "ReleaseHold[First[SavedOp[LazyTable[If[i==1,{ALIAS_HOLD},{ALIAS_SWEEP}],{{i,2}}],2]]]"
+            ),
+        ),
+        (
+            "StringCases",
+            "StringCases",
+            format!(
+                "ReleaseHold[First[SavedOp[\"ab\",{{\"a\":>({ALIAS_HOLD}),\"b\":>({ALIAS_SWEEP})}}]]]"
+            ),
+        ),
+        (
+            "ConformSchema",
+            "ConformSchema",
+            format!(
+                "ReleaseHold[First[Values[SavedOp[<||>,<|\"a\"->Optional[_,{ALIAS_HOLD}],\"b\"->Optional[_,{ALIAS_SWEEP}]|>]]]]"
+            ),
+        ),
+        (
+            "SchemaErrors",
+            "SchemaErrors",
+            format!(
+                "SavedOp[<||>,<|\"a\"->Optional[_,{ALIAS_HOLD}],\"b\"->Optional[_,{ALIAS_SWEEP}]|>];{after}"
+            ),
+        ),
+        (
+            "GroupBy-assoc-reduce",
+            "GroupBy",
+            format!("ReleaseHold[First[Values[SavedOp[<|a->1,b->2|>,Identity,{values}]]]]"),
+        ),
+        (
+            "SortBy-compare",
+            "SortBy",
+            format!(
+                "ReleaseHold[Catch[SavedOp[{{2,3,1}},Function[{{i}},If[i==1,{ALIAS_HOLD},i]],Function[{{p,q}},If[IntegerQ[p],{ALIAS_SWEEP};False,Throw[p]]]]]]"
+            ),
+        ),
+        (
+            "KeySortBy-compare",
+            "KeySortBy",
+            format!(
+                "ReleaseHold[Catch[SavedOp[<|2->b,3->c,1->a|>,Function[{{i}},If[i==1,{ALIAS_HOLD},i]],Function[{{p,q}},If[IntegerQ[p],{ALIAS_SWEEP};False,Throw[p]]]]]]"
+            ),
+        ),
+        (
+            "GroupBy-list-nested",
+            "GroupBy",
+            format!("ReleaseHold[First[Keys[First[Values[SavedOp[{{1,2}},{{Identity,{f}}}]]]]]]"),
+        ),
+        (
+            "GroupBy-list-value",
+            "GroupBy",
+            format!("ReleaseHold[First[First[Values[SavedOp[{{1,2}},Rule[Identity,{f}]]]]]]"),
+        ),
+        (
+            "GroupBy-list-pending",
+            "GroupBy",
+            format!(
+                "ReleaseHold[First[Keys[SavedOp[{{1,2}},Rule[Function[{{i}},If[i==1,{ALIAS_HOLD},3]],Function[{{j}},{ALIAS_SWEEP}]]]]]]"
+            ),
+        ),
+        (
+            "GroupBy-list-key-reduce",
+            "GroupBy",
+            format!(
+                "ReleaseHold[First[Keys[SavedOp[{{1,2}},Function[{{i}},If[i==1,{ALIAS_HOLD},i]],Function[{{b}},{ALIAS_SWEEP}]]]]]"
+            ),
+        ),
+        (
+            "GroupBy-assoc-nested",
+            "GroupBy",
+            format!(
+                "ReleaseHold[First[Keys[First[Values[SavedOp[<|a->1,b->2|>,{{Identity,{f}}}]]]]]]"
+            ),
+        ),
+        (
+            "GroupBy-assoc-value",
+            "GroupBy",
+            format!(
+                "ReleaseHold[First[Values[First[Values[SavedOp[<|a->1,b->2|>,Rule[Identity,{f}]]]]]]]"
+            ),
+        ),
+        (
+            "GroupBy-assoc-pending",
+            "GroupBy",
+            format!(
+                "ReleaseHold[First[Keys[SavedOp[<|a->1,b->2|>,Rule[Function[{{i}},If[i==1,{ALIAS_HOLD},3]],Function[{{j}},{ALIAS_SWEEP}]]]]]]"
+            ),
+        ),
+        (
+            "GroupBy-assoc-key-reduce",
+            "GroupBy",
+            format!(
+                "ReleaseHold[First[Keys[SavedOp[<|a->1,b->2|>,Function[{{i}},If[i==1,{ALIAS_HOLD},i]],Function[{{b}},{ALIAS_SWEEP}]]]]]"
+            ),
+        ),
+        (
+            "KeyGroupBy-key-reduce",
+            "KeyGroupBy",
+            format!(
+                "ReleaseHold[First[Keys[SavedOp[<|1->a,2->b|>,Function[{{i}},If[i==1,{ALIAS_HOLD},i]],Function[{{b}},{ALIAS_SWEEP}]]]]]"
+            ),
+        ),
+        (
+            "AssociationMap-assoc",
+            "AssociationMap",
+            format!(
+                "ReleaseHold[First[Values[SavedOp[Function[{{r}},Rule[First[r],If[First[r]==1,{ALIAS_HOLD},{ALIAS_SWEEP}]]],<|1->a,2->b|>]]]]"
+            ),
+        ),
+        (
+            "Catenate-steps",
+            "Catenate",
+            format!("ReleaseHold[First[SavedOp[{{<|a:>{ALIAS_HOLD},b:>{ALIAS_SWEEP}|>}}]]]"),
+        ),
+        (
+            "MergeNested-depth",
+            "MergeNested",
+            format!(
+                "ReleaseHold[First[Values[First[Values[SavedOp[{{<|a-><|c->1|>,b-><|d->2|>|>}},{b}]]]]]]"
+            ),
+        ),
+        (
+            "Inner-outputs",
+            "Inner",
+            format!("ReleaseHold[First[SavedOp[{pair},{{{{1}},{{2}}}},{{1}},Identity]]]"),
+        ),
+        (
+            "Inner-reduce",
+            "Inner",
+            format!("ReleaseHold[First[SavedOp[Function[{{i,j}},i],{{{{1}},{{2}}}},{{1}},{f}]]]"),
+        ),
+        (
+            "Lookup-default",
+            "Lookup",
+            format!("ReleaseHold[First[SavedOp[<|a->{ALIAS_HOLD}|>,{{a,b}},{ALIAS_SWEEP}]]]"),
+        ),
+        (
+            "Lookup-wrapper",
+            "Lookup",
+            format!(
+                "ReleaseHold[First[SavedOp[<|a->5|>,{{b,a}},{ALIAS_HOLD},({ALIAS_SWEEP};Identity)]]]"
+            ),
+        ),
+        (
+            "GatherBy-list",
+            "GatherBy",
+            format!("SavedOp[{{1,2}},{{{f},Identity}}];{after}"),
+        ),
+        (
+            "Normal-map",
+            "Normal",
+            format!("ReleaseHold[First[SavedOp[LazyMap[{f},LazyTake[LazyRange[1,1],2]]]]]"),
+        ),
+        (
+            "Normal-select",
+            "Normal",
+            format!(
+                "ReleaseHold[First[SavedOp[LazySelect[Function[{{i}},True],LazyMap[{f},LazyTake[LazyRange[1,1],2]]]]]]"
+            ),
+        ),
+        (
+            "StringCases-list",
+            "StringCases",
+            format!(
+                "ReleaseHold[Part[SavedOp[{{\"a\",\"b\"}},{{\"a\":>({ALIAS_HOLD}),\"b\":>({ALIAS_SWEEP})}}],1,1]]"
+            ),
+        ),
+        (
+            "GroupBy-list-key-nested",
+            "GroupBy",
+            format!(
+                "ReleaseHold[First[Keys[SavedOp[{{1,2}},{{Function[{{i}},If[i==1,{ALIAS_HOLD},i]],Function[{{b}},{ALIAS_SWEEP}]}}]]]]"
+            ),
+        ),
+        (
+            "GroupBy-assoc-key-nested",
+            "GroupBy",
+            format!(
+                "ReleaseHold[First[Keys[SavedOp[<|a->1,b->2|>,{{Function[{{i}},If[i==1,{ALIAS_HOLD},i]],Function[{{b}},{ALIAS_SWEEP}]}}]]]]"
+            ),
+        ),
+    ]
+}
+
+fn eval_saved(original: &'static str, source: &str) -> String {
+    let mut session = installed();
+    register_saved(&mut session, original, "SavedOp");
+    eval(&mut session, source)
+}
+
+#[test]
+fn host_alias_native_loops_keep_callback_gensym_across_sweep() {
+    const SUBCASE: &str = "host-alias-loops";
+    if !in_gensym_sweep_subprocess(SUBCASE) {
+        run_gensym_sweep_subprocess(
+            "host_alias_native_loops_keep_callback_gensym_across_sweep",
+            SUBCASE,
+        );
+        return;
+    }
+    // Calibration: these routes already keep the Hold on the base tree.
+    let mut session = installed();
+    let guest = format!(
+        "ReleaseHold[First[BlockMap[{},{{1,2,3,4}},2]]]",
+        alias_fn_b()
+    );
+    assert_eq!(eval(&mut session, &guest), "711", "guest BlockMap cursor");
+    assert_eq!(
+        eval_saved(
+            "Map",
+            &format!("ReleaseHold[First[SavedOp[{},{{1,2}}]]]", alias_fn_i())
+        ),
+        "711",
+        "Map alias control"
+    );
+    let mut losses = Vec::new();
+    for (name, original, source) in host_alias_loss_cases() {
+        let actual = eval_saved(original, &source);
+        if actual != "711" {
+            losses.push(format!("{name} value={actual}"));
+        }
+    }
+    assert!(
+        losses.is_empty(),
+        "host-alias native loops lost held gensyms:\n{}",
+        losses.join("\n")
+    );
+}
+
+#[test]
+fn host_alias_block_map_releases_held_gensym_after_the_loop() {
+    const SUBCASE: &str = "host-alias-blockmap-release";
+    if !in_gensym_sweep_subprocess(SUBCASE) {
+        run_gensym_sweep_subprocess(
+            "host_alias_block_map_releases_held_gensym_after_the_loop",
+            SUBCASE,
+        );
+        return;
+    }
+    let source = format!("SavedOp[{},{{1,2,3,4}},2]", alias_fn_b());
+    let mut session = installed();
+    register_saved(&mut session, "BlockMap", "SavedOp");
+    let value = session
+        .eval_request(&source)
+        .unwrap_or_else(|failure| panic!("{source} failed: {:?}", failure.error))
+        .value;
+    let symbol = alias_held_symbol(&value);
+    assert!(symbol.name().starts_with("x$"), "{symbol}");
+    assert_eq!(
+        eval(&mut session, &format!("ReleaseHold[Hold[{symbol}]]")),
+        "711",
+        "the loop result must still own the callback gensym"
+    );
+    drop(value);
+    eval(
+        &mut session,
+        "Module[{gcAliasTrigger}, gcAliasTrigger = 1; Hold[gcAliasTrigger]]",
+    );
+    assert_eq!(
+        eval(&mut session, &symbol.to_string()),
+        symbol.to_string(),
+        "dropping the loop result must release its lent root"
+    );
+}

@@ -105,9 +105,13 @@ fn resume_key_group_by_from_index(
             return finish_key_group_by_grouped(session, reducer, grouped.into_entries());
         };
 
-        let group_key = match session
-            .evaluate(Expr::call(function.clone(), vec![entry.key.clone()]))
-        {
+        let group_key = match crate::loop_hold::slot_eval(
+            session,
+            &mut grouped,
+            IndexedGroups::is_empty,
+            || IndexedGroups::from_entries(Vec::new()),
+            Expr::call(function.clone(), vec![entry.key.clone()]),
+        ) {
             Ok(group_key) => group_key,
             Err(EvalError::InputRequired { request }) => {
                 return rum_runtime::resume_or_suspend!(
@@ -142,9 +146,13 @@ fn resume_suspended_key_group_by_from_index(
             return finish_key_group_by_grouped(session, reducer, grouped.to_entries());
         };
 
-        let group_key = match session
-            .evaluate(Expr::call(function.clone(), vec![entry.key.clone()]))
-        {
+        let group_key = match crate::loop_hold::slot_eval(
+            session,
+            &mut grouped,
+            PersistentAssociationGroups::is_empty,
+            || PersistentAssociationGroups::freeze(IndexedGroups::from_entries(Vec::new())),
+            Expr::call(function.clone(), vec![entry.key.clone()]),
+        ) {
             Ok(group_key) => group_key,
             Err(EvalError::InputRequired { request }) => {
                 return rum_runtime::resume_or_suspend!(
@@ -199,7 +207,7 @@ fn finish_key_group_by_grouped(
 fn resume_key_group_by_reduce_from_index(
     session: &mut Session,
     reducer: Expr,
-    grouped: Vec<(Expr, Vec<AssociationEntryForm>)>,
+    mut grouped: Vec<(Expr, Vec<AssociationEntryForm>)>,
     mut index: usize,
     mut reduced: Vec<(Expr, Expr)>,
 ) -> Result<Expr, EvalError> {
@@ -209,7 +217,15 @@ fn resume_key_group_by_reduce_from_index(
         };
 
         let group = render_association_entry_forms_preserving_heads(entries);
-        let value = match session.evaluate(Expr::call(reducer.clone(), vec![group])) {
+        let value = match crate::loop_hold::pair_eval(
+            session,
+            &mut grouped,
+            &mut reduced,
+            |grouped, reduced| grouped.is_empty() && reduced.is_empty(),
+            Vec::new,
+            Vec::new,
+            Expr::call(reducer.clone(), vec![group]),
+        ) {
             Ok(value) => value,
             Err(EvalError::InputRequired { request }) => {
                 return rum_runtime::resume_or_suspend!(
@@ -234,7 +250,7 @@ fn resume_key_group_by_reduce_from_index(
 fn resume_suspended_key_group_by_reduce_from_index(
     session: &mut Session,
     reducer: Expr,
-    grouped: FrozenAssociationSequence<(Expr, Vec<AssociationEntryForm>)>,
+    mut grouped: FrozenAssociationSequence<(Expr, Vec<AssociationEntryForm>)>,
     mut index: usize,
     mut reduced: PersistentAssociationSequence<(Expr, Expr)>,
 ) -> Result<Expr, EvalError> {
@@ -244,7 +260,15 @@ fn resume_suspended_key_group_by_reduce_from_index(
         };
 
         let group = render_association_entry_forms_preserving_heads(entries);
-        let value = match session.evaluate(Expr::call(reducer.clone(), vec![group])) {
+        let value = match crate::loop_hold::pair_eval(
+            session,
+            &mut grouped,
+            &mut reduced,
+            |_, _| false,
+            || FrozenAssociationSequence::freeze(Vec::new()),
+            || PersistentAssociationSequence::freeze(Vec::new()),
+            Expr::call(reducer.clone(), vec![group]),
+        ) {
             Ok(value) => value,
             Err(EvalError::InputRequired { request }) => {
                 return rum_runtime::resume_or_suspend!(

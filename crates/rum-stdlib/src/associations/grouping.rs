@@ -24,6 +24,10 @@ impl<T> IndexedGroups<T> {
         Self { entries, positions }
     }
 
+    pub(super) fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
     pub(super) fn push(&mut self, key: Expr, value: T) {
         if let Some(positions) = &mut self.positions {
             if let Some(index) = positions.get(&key).copied() {

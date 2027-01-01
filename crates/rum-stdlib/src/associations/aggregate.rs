@@ -172,7 +172,7 @@ fn resume_counts_association_entries_from_index(
         };
 
         let value = if entry.delayed {
-            match session.evaluate(entry.value) {
+            match crate::loop_hold::vec_eval(session, &mut values, entry.value) {
                 Ok(value) => value,
                 Err(EvalError::InputRequired { request }) => {
                     return rum_runtime::resume_or_suspend!(
@@ -214,7 +214,13 @@ fn resume_suspended_counts_association_entries_from_index(
         };
 
         let value = if entry.delayed {
-            match session.evaluate(entry.value) {
+            match crate::loop_hold::slot_eval(
+                session,
+                &mut values,
+                PersistentAssociationSequence::is_empty,
+                || PersistentAssociationSequence::freeze(Vec::new()),
+                entry.value,
+            ) {
                 Ok(value) => value,
                 Err(EvalError::InputRequired { request }) => {
                     return rum_runtime::resume_or_suspend!(
@@ -266,7 +272,7 @@ fn resume_catenate_direct_association_entries_from_index(
         };
 
         let value = if entry.delayed {
-            match session.evaluate(entry.value) {
+            match crate::loop_hold::vec_eval(session, &mut values, entry.value) {
                 Ok(value) => value,
                 Err(EvalError::InputRequired { request }) => {
                     return rum_runtime::resume_or_suspend!(
@@ -304,7 +310,13 @@ fn resume_suspended_catenate_direct_association_entries_from_index(
         };
 
         let value = if entry.delayed {
-            match session.evaluate(entry.value) {
+            match crate::loop_hold::slot_eval(
+                session,
+                &mut values,
+                PersistentAssociationSequence::is_empty,
+                || PersistentAssociationSequence::freeze(Vec::new()),
+                entry.value,
+            ) {
                 Ok(value) => value,
                 Err(EvalError::InputRequired { request }) => {
                     return rum_runtime::resume_or_suspend!(
@@ -395,7 +407,7 @@ fn resume_catenate_steps_from_index(
             }
             CatenateStep::AssociationValue { value, delayed } => {
                 let value = if delayed {
-                    match session.evaluate(value) {
+                    match crate::loop_hold::vec_eval(session, &mut flattened, value) {
                         Ok(value) => value,
                         Err(EvalError::InputRequired { request }) => {
                             return rum_runtime::resume_or_suspend!(
@@ -451,7 +463,13 @@ fn resume_suspended_catenate_steps_from_index(
             }
             CatenateStep::AssociationValue { value, delayed } => {
                 let value = if *delayed {
-                    match session.evaluate(value.clone()) {
+                    match crate::loop_hold::slot_eval(
+                        session,
+                        &mut flattened,
+                        PersistentAssociationSequence::is_empty,
+                        || PersistentAssociationSequence::freeze(Vec::new()),
+                        value.clone(),
+                    ) {
                         Ok(value) => value,
                         Err(EvalError::InputRequired { request }) => {
                             return rum_runtime::resume_or_suspend!(

@@ -334,9 +334,11 @@ fn resume_key_union_missing_values_from_index(
             return Ok(render_key_union_result(&plan, &fill_values));
         };
 
-        let fill_value = match session
-            .evaluate(Expr::call(fill_function.clone(), vec![key.clone()]))
-        {
+        let fill_value = match crate::loop_hold::vec_eval(
+            session,
+            &mut fill_values,
+            Expr::call(fill_function.clone(), vec![key.clone()]),
+        ) {
             Ok(fill_value) => fill_value,
             Err(EvalError::InputRequired { request }) => {
                 return rum_runtime::resume_or_suspend!(
@@ -375,9 +377,13 @@ fn resume_suspended_key_union_missing_values_from_index(
             ));
         };
 
-        let fill_value = match session
-            .evaluate(Expr::call(fill_function.clone(), vec![key.clone()]))
-        {
+        let fill_value = match crate::loop_hold::slot_eval(
+            session,
+            &mut fill_values,
+            PersistentAssociationSequence::is_empty,
+            || PersistentAssociationSequence::freeze(Vec::new()),
+            Expr::call(fill_function.clone(), vec![key.clone()]),
+        ) {
             Ok(fill_value) => fill_value,
             Err(EvalError::InputRequired { request }) => {
                 return rum_runtime::resume_or_suspend!(

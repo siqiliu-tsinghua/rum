@@ -126,7 +126,7 @@ const STDLIB: &[(&str, &str)] = &[
         "fnv1a64:58682e5155edc17c",
     ),
     ("structure_ops/mod", "fnv1a64:b2ea6f0e7be6ee45"),
-    ("structure_ops/ordering_sets", "fnv1a64:0fc8d17d05f462d8"),
+    ("structure_ops/ordering_sets", "fnv1a64:721dbe8fc0fc177c"),
     (
         "structure_ops/ordering_sets/suspended",
         "fnv1a64:eadd01f9dece32d4",
@@ -177,7 +177,7 @@ const STDLIB: &[(&str, &str)] = &[
         "predicates/collections/admission_tests/routes",
         "fnv1a64:819524e6d7d385d9",
     ),
-    ("tests/scoping_gensym_gc", "fnv1a64:6610885b386abe75"),
+    ("tests/scoping_gensym_gc", "fnv1a64:bc54a651fcff101a"),
 ];
 
 const RUNTIME: &[(&str, &str)] = &[

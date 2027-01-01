@@ -169,7 +169,15 @@ fn resume_delete_duplicates_by_from_index(
             return Ok(Expr::call(expr_head, kept));
         };
 
-        let key = match session.evaluate(Expr::call(function.clone(), vec![item.clone()])) {
+        let key = match crate::loop_hold::pair_eval(
+            session,
+            &mut keys,
+            &mut kept,
+            |keys, kept| keys.linear.is_empty() && keys.indexed.is_none() && kept.is_empty(),
+            AdaptiveExprSet::new,
+            Vec::new,
+            Expr::call(function.clone(), vec![item.clone()]),
+        ) {
             Ok(key) => key,
             Err(EvalError::InputRequired { request }) => {
                 return rum_runtime::resume_or_suspend!(
@@ -208,7 +216,15 @@ fn resume_suspended_delete_duplicates_by_from_index(
         let Some(item) = items.get(index).cloned() else {
             return Ok(Expr::call(expr_head, kept.to_vec()));
         };
-        let key = match session.evaluate(Expr::call(function.clone(), vec![item.clone()])) {
+        let key = match crate::loop_hold::pair_eval(
+            session,
+            &mut keys,
+            &mut kept,
+            |_, _| false,
+            || PersistentStructureSet::freeze(HashSet::new()),
+            || PersistentStructureSequence::freeze(Vec::new()),
+            Expr::call(function.clone(), vec![item.clone()]),
+        ) {
             Ok(key) => key,
             Err(EvalError::InputRequired { request }) => {
                 return rum_runtime::resume_or_suspend!(

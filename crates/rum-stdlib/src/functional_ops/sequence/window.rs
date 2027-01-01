@@ -394,7 +394,11 @@ fn resume_block_map_from_index(
             state.block_head.clone(),
             state.items[index..index + state.size].to_vec(),
         );
-        let value = match session.evaluate(Expr::call(state.operator.clone(), vec![block])) {
+        let value = match crate::loop_hold::vec_eval(
+            session,
+            &mut results,
+            Expr::call(state.operator.clone(), vec![block]),
+        ) {
             Ok(value) => value,
             Err(EvalError::InputRequired { request }) => {
                 return rum_runtime::resume_or_suspend!(
@@ -431,7 +435,13 @@ fn resume_suspended_block_map_from_index(
             state.block_head.clone(),
             state.items.as_slice()[index..index + state.size].to_vec(),
         );
-        let value = match session.evaluate(Expr::call(state.operator.clone(), vec![block])) {
+        let value = match crate::loop_hold::slot_eval(
+            session,
+            &mut results,
+            |results| results.len() == 0,
+            || PersistentFunctionalSequence::freeze(Vec::new()),
+            Expr::call(state.operator.clone(), vec![block]),
+        ) {
             Ok(value) => value,
             Err(EvalError::InputRequired { request }) => {
                 return rum_runtime::resume_or_suspend!(

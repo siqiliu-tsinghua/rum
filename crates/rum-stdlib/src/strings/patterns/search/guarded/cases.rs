@@ -75,7 +75,7 @@ fn resume_collect_string_cases_from_candidate(
     state: GuardedStringCasesRuleEvalState,
     mut index: usize,
     mut rule_index: usize,
-    matches: Vec<Expr>,
+    mut matches: Vec<Expr>,
 ) -> Result<Vec<Expr>, EvalError> {
     if matches.len() >= state.max_matches {
         return Ok(matches);
@@ -104,14 +104,22 @@ fn resume_collect_string_cases_from_candidate(
         let bindings = match_state.bindings;
 
         if let Some(guard) = &rule.guard {
-            let guard_result = evaluate_string_rule_guard_result(
+            let guard_result = crate::loop_hold::slot_during(
                 session,
-                guard,
-                &state.chars,
-                index,
-                end,
-                &bindings,
-            );
+                &mut matches,
+                Vec::is_empty,
+                Vec::new,
+                |session| {
+                    evaluate_string_rule_guard_result(
+                        session,
+                        guard,
+                        &state.chars,
+                        index,
+                        end,
+                        &bindings,
+                    )
+                },
+            )?;
             return match guard_result {
                 Ok(accepted) => resume_collect_string_cases_after_guard(
                     session, state, index, end, rule_index, matches, bindings, accepted,
@@ -170,7 +178,7 @@ fn evaluate_string_cases_output(
     state: GuardedStringCasesRuleEvalState,
     index: usize,
     end: usize,
-    matches: Vec<Expr>,
+    mut matches: Vec<Expr>,
     bindings: SymbolExprMap,
     rule_index: usize,
 ) -> Result<Vec<Expr>, EvalError> {
@@ -180,7 +188,10 @@ fn evaluate_string_cases_output(
             expr.clone()
         }
     };
-    let output_result = evaluate_string_rule_output_expr_result(session, &output_expr, &bindings);
+    let output_result =
+        crate::loop_hold::slot_during(session, &mut matches, Vec::is_empty, Vec::new, |session| {
+            evaluate_string_rule_output_expr_result(session, &output_expr, &bindings)
+        })?;
 
     match output_result {
         Ok(output) => {
@@ -209,7 +220,7 @@ fn resume_suspended_collect_string_cases_from_candidate(
     state: FrozenStringValue<GuardedStringCasesRuleEvalState>,
     mut index: usize,
     mut rule_index: usize,
-    matches: PersistentStringSequence<Expr>,
+    mut matches: PersistentStringSequence<Expr>,
 ) -> Result<Vec<Expr>, EvalError> {
     if matches.len() >= state.as_ref().max_matches {
         return Ok(matches.to_vec());
@@ -239,14 +250,22 @@ fn resume_suspended_collect_string_cases_from_candidate(
         let bindings = match_state.bindings;
 
         if let Some(guard) = &rule.guard {
-            let guard_result = evaluate_string_rule_guard_result(
+            let guard_result = crate::loop_hold::slot_during(
                 session,
-                guard,
-                &fixed.chars,
-                index,
-                end,
-                &bindings,
-            );
+                &mut matches,
+                PersistentStringSequence::is_empty,
+                || PersistentStringSequence::freeze(Vec::new()),
+                |session| {
+                    evaluate_string_rule_guard_result(
+                        session,
+                        guard,
+                        &fixed.chars,
+                        index,
+                        end,
+                        &bindings,
+                    )
+                },
+            )?;
             return match guard_result {
                 Ok(accepted) => resume_suspended_collect_string_cases_after_guard_owned(
                     session, state, index, end, rule_index, matches, bindings, accepted,
@@ -335,7 +354,7 @@ fn evaluate_suspended_string_cases_output(
     state: FrozenStringValue<GuardedStringCasesRuleEvalState>,
     index: usize,
     end: usize,
-    matches: PersistentStringSequence<Expr>,
+    mut matches: PersistentStringSequence<Expr>,
     bindings: &SymbolExprMap,
     rule_index: usize,
 ) -> Result<Vec<Expr>, EvalError> {
@@ -345,7 +364,13 @@ fn evaluate_suspended_string_cases_output(
             expr.clone()
         }
     };
-    let output_result = evaluate_string_rule_output_expr_result(session, &output_expr, bindings);
+    let output_result = crate::loop_hold::slot_during(
+        session,
+        &mut matches,
+        PersistentStringSequence::is_empty,
+        || PersistentStringSequence::freeze(Vec::new()),
+        |session| evaluate_string_rule_output_expr_result(session, &output_expr, bindings),
+    )?;
     match output_result {
         Ok(output) => resume_suspended_collect_string_cases_with_output(
             session, state, index, end, matches, output,
@@ -413,13 +438,21 @@ fn resume_collect_string_cases_values_from_index(
             return Ok(list_expr(outputs));
         };
 
-        let result = collect_string_cases_with_guarded_rules(
+        let result = crate::loop_hold::slot_during(
             session,
-            value,
-            &state.rules,
-            state.max_matches,
-            state.config,
-        );
+            &mut outputs,
+            Vec::is_empty,
+            Vec::new,
+            |session| {
+                collect_string_cases_with_guarded_rules(
+                    session,
+                    value,
+                    &state.rules,
+                    state.max_matches,
+                    state.config,
+                )
+            },
+        )?;
         match result {
             Ok(items) => {
                 outputs.push(list_expr(items));
@@ -455,13 +488,21 @@ fn resume_suspended_collect_string_cases_values_from_index(
         let Some(value) = fixed.values.get(index) else {
             return Ok(list_expr(outputs.to_vec()));
         };
-        let result = collect_string_cases_with_guarded_rules(
+        let result = crate::loop_hold::slot_during(
             session,
-            value,
-            &fixed.rules,
-            fixed.max_matches,
-            fixed.config,
-        );
+            &mut outputs,
+            PersistentStringSequence::is_empty,
+            || PersistentStringSequence::freeze(Vec::new()),
+            |session| {
+                collect_string_cases_with_guarded_rules(
+                    session,
+                    value,
+                    &fixed.rules,
+                    fixed.max_matches,
+                    fixed.config,
+                )
+            },
+        )?;
         match result {
             Ok(items) => {
                 outputs = outputs.appended(list_expr(items));

@@ -74,6 +74,10 @@ impl<T: FrameRootTrace> PersistentStringSequence<T> {
     pub(super) fn len(&self) -> usize {
         self.len
     }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.len == 0
+    }
 }
 
 impl<T: Clone + FrameRootTrace> PersistentStringSequence<T> {

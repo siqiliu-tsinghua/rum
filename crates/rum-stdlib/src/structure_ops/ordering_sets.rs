@@ -724,7 +724,11 @@ fn resume_sort_by_from_index(
             ));
         };
 
-        let key = match session.evaluate(sort_by_key_expression(&function, &item)) {
+        let key = match crate::loop_hold::vec_eval(
+            session,
+            &mut decorated,
+            sort_by_key_expression(&function, &item),
+        ) {
             Ok(key) => key,
             Err(EvalError::InputRequired { request }) => {
                 return rum_runtime::resume_or_suspend!(
@@ -769,7 +773,13 @@ fn resume_suspended_sort_by_from_index(
             ));
         };
 
-        let key = match session.evaluate(sort_by_key_expression(&function, &item)) {
+        let key = match crate::loop_hold::slot_eval(
+            session,
+            &mut decorated,
+            |decorated| decorated.len() == 0,
+            || PersistentStructureSequence::freeze(Vec::new()),
+            sort_by_key_expression(&function, &item),
+        ) {
             Ok(key) => key,
             Err(EvalError::InputRequired { request }) => {
                 return rum_runtime::resume_or_suspend!(
@@ -829,7 +839,11 @@ fn resume_sort_by_ordering_from_index(
             );
         };
 
-        let key = match session.evaluate(sort_by_key_expression(&function, &item)) {
+        let key = match crate::loop_hold::vec_eval(
+            session,
+            &mut decorated,
+            sort_by_key_expression(&function, &item),
+        ) {
             Ok(key) => key,
             Err(EvalError::InputRequired { request }) => {
                 return rum_runtime::resume_or_suspend!(
@@ -876,7 +890,13 @@ fn resume_suspended_sort_by_ordering_from_index(
             );
         };
 
-        let key = match session.evaluate(sort_by_key_expression(&function, &item)) {
+        let key = match crate::loop_hold::slot_eval(
+            session,
+            &mut decorated,
+            |decorated| decorated.len() == 0,
+            || PersistentStructureSequence::freeze(Vec::new()),
+            sort_by_key_expression(&function, &item),
+        ) {
             Ok(key) => key,
             Err(EvalError::InputRequired { request }) => {
                 return rum_runtime::resume_or_suspend!(

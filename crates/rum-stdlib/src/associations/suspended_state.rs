@@ -72,6 +72,10 @@ impl<T: FrameRootTrace> PersistentAssociationSequence<T> {
         }
     }
 
+    pub(super) fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
     pub(super) fn appended(&self, value: T) -> Self {
         Self {
             prefix: self.prefix.clone(),
@@ -119,6 +123,10 @@ struct PersistentAssociationGroupNode<T: FrameRootTrace> {
 }
 
 impl<T: FrameRootTrace> PersistentAssociationGroups<T> {
+    pub(super) fn is_empty(&self) -> bool {
+        self.base.is_empty() && self.tail.as_deref().is_none()
+    }
+
     pub(super) fn freeze(groups: IndexedGroups<T>) -> Self {
         Self {
             base: Arc::from(groups.into_entries()),

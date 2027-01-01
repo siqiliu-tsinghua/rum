@@ -157,8 +157,11 @@ fn resume_key_sort_by_from_index(
             ));
         };
 
-        let sort_key = match session.evaluate(Expr::call(function.clone(), vec![entry.key.clone()]))
-        {
+        let sort_key = match crate::loop_hold::vec_eval(
+            session,
+            &mut decorated,
+            Expr::call(function.clone(), vec![entry.key.clone()]),
+        ) {
             Ok(sort_key) => sort_key,
             Err(EvalError::InputRequired { request }) => {
                 return rum_runtime::resume_or_suspend!(
@@ -207,19 +210,25 @@ fn resume_suspended_key_sort_by_from_index(
                 decorated.into_iter().map(|(entry, _)| entry).collect(),
             ));
         };
-        let sort_key =
-            match session.evaluate(Expr::call(state.function.clone(), vec![entry.key.clone()])) {
-                Ok(sort_key) => sort_key,
-                Err(EvalError::InputRequired { request }) => {
-                    return rum_runtime::resume_or_suspend!(
-                        session,
-                        Err(EvalError::InputRequired { request }),
-                        ok(value) => Ok(value),
-                        suspend => ResumeKeySortByFromIndexSuspensionFrame { state, entry },
-                    );
-                }
-                Err(error) => return Err(error),
-            };
+        let call = Expr::call(state.function.clone(), vec![entry.key.clone()]);
+        let sort_key = match crate::loop_hold::slot_eval(
+            session,
+            &mut state.decorated,
+            |decorated| decorated.is_empty(),
+            || PersistentAssociationSequence::freeze(Vec::new()),
+            call,
+        ) {
+            Ok(sort_key) => sort_key,
+            Err(EvalError::InputRequired { request }) => {
+                return rum_runtime::resume_or_suspend!(
+                    session,
+                    Err(EvalError::InputRequired { request }),
+                    ok(value) => Ok(value),
+                    suspend => ResumeKeySortByFromIndexSuspensionFrame { state, entry },
+                );
+            }
+            Err(error) => return Err(error),
+        };
         state.decorated = state.decorated.appended((entry, sort_key));
         state.index += 1;
     }
@@ -240,34 +249,34 @@ fn resume_key_sort_by_ordering(
             );
         };
 
-        let sort_key =
-            match session.evaluate(Expr::call(state.function.clone(), vec![entry.key.clone()])) {
-                Ok(sort_key) => sort_key,
-                Err(EvalError::InputRequired { request }) => {
-                    return rum_runtime::resume_or_suspend!(
-                        session,
-                        Err(EvalError::InputRequired { request }),
-                        ok(value) => Ok(value),
-                        suspend => ResumeKeySortByOrderingSuspensionFrame {
-                            state: SuspendedKeySortByOrderingState {
-                                function: state.function,
-                                ordering: state.ordering,
-                                remaining: FrozenAssociationSequence::freeze(
-                                    std::iter::once(entry.clone())
-                                        .chain(state.remaining)
-                                        .collect(),
-                                ),
-                                index: 0,
-                                decorated: PersistentAssociationSequence::freeze(
-                                    state.decorated,
-                                ),
-                            },
-                            entry,
+        let call = Expr::call(state.function.clone(), vec![entry.key.clone()]);
+        let sort_key = match crate::loop_hold::vec_eval(session, &mut state.decorated, call) {
+            Ok(sort_key) => sort_key,
+            Err(EvalError::InputRequired { request }) => {
+                return rum_runtime::resume_or_suspend!(
+                    session,
+                    Err(EvalError::InputRequired { request }),
+                    ok(value) => Ok(value),
+                    suspend => ResumeKeySortByOrderingSuspensionFrame {
+                        state: SuspendedKeySortByOrderingState {
+                            function: state.function,
+                            ordering: state.ordering,
+                            remaining: FrozenAssociationSequence::freeze(
+                                std::iter::once(entry.clone())
+                                    .chain(state.remaining)
+                                    .collect(),
+                            ),
+                            index: 0,
+                            decorated: PersistentAssociationSequence::freeze(
+                                state.decorated,
+                            ),
                         },
-                    );
-                }
-                Err(error) => return Err(error),
-            };
+                        entry,
+                    },
+                );
+            }
+            Err(error) => return Err(error),
+        };
 
         state.decorated.push(KeySortByEntry { entry, sort_key });
     }
@@ -287,19 +296,25 @@ fn resume_suspended_key_sort_by_ordering(
                 KeySortByCompletion,
             );
         };
-        let sort_key =
-            match session.evaluate(Expr::call(state.function.clone(), vec![entry.key.clone()])) {
-                Ok(sort_key) => sort_key,
-                Err(EvalError::InputRequired { request }) => {
-                    return rum_runtime::resume_or_suspend!(
-                        session,
-                        Err(EvalError::InputRequired { request }),
-                        ok(value) => Ok(value),
-                        suspend => ResumeKeySortByOrderingSuspensionFrame { state, entry },
-                    );
-                }
-                Err(error) => return Err(error),
-            };
+        let call = Expr::call(state.function.clone(), vec![entry.key.clone()]);
+        let sort_key = match crate::loop_hold::slot_eval(
+            session,
+            &mut state.decorated,
+            |decorated| decorated.is_empty(),
+            || PersistentAssociationSequence::freeze(Vec::new()),
+            call,
+        ) {
+            Ok(sort_key) => sort_key,
+            Err(EvalError::InputRequired { request }) => {
+                return rum_runtime::resume_or_suspend!(
+                    session,
+                    Err(EvalError::InputRequired { request }),
+                    ok(value) => Ok(value),
+                    suspend => ResumeKeySortByOrderingSuspensionFrame { state, entry },
+                );
+            }
+            Err(error) => return Err(error),
+        };
         state.decorated = state.decorated.appended(KeySortByEntry { entry, sort_key });
         state.index += 1;
     }

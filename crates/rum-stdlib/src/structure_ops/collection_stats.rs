@@ -485,7 +485,11 @@ fn resume_gather_by_function_list_from_position(
 
         let item = state.items[state.item_index].clone();
         let function = state.functions[state.function_index].clone();
-        let key = match session.evaluate(Expr::call(function, vec![item])) {
+        let key = match crate::loop_hold::vec_eval(
+            session,
+            &mut state.keys,
+            Expr::call(function, vec![item]),
+        ) {
             Ok(key) => key,
             Err(EvalError::InputRequired { request }) => {
                 return rum_runtime::resume_or_suspend!(
@@ -557,7 +561,13 @@ fn resume_suspended_gather_by_function_list_from_position(
             .get(function_index)
             .expect("function should exist")
             .clone();
-        let key = match session.evaluate(Expr::call(function, vec![item])) {
+        let key = match crate::loop_hold::slot_eval(
+            session,
+            &mut keys,
+            |keys| keys.len() == 0,
+            || PersistentStructureSequence::freeze(Vec::new()),
+            Expr::call(function, vec![item]),
+        ) {
             Ok(key) => key,
             Err(EvalError::InputRequired { request }) => {
                 return rum_runtime::resume_or_suspend!(
@@ -749,7 +759,11 @@ fn resume_decorate_by_from_index(
             return finish_decorated(state, decorated);
         };
 
-        let key = match session.evaluate(Expr::call(state.function.clone(), vec![item.clone()])) {
+        let key = match crate::loop_hold::vec_eval(
+            session,
+            &mut decorated,
+            Expr::call(state.function.clone(), vec![item.clone()]),
+        ) {
             Ok(key) => key,
             Err(EvalError::InputRequired { request }) => {
                 return rum_runtime::resume_or_suspend!(
@@ -781,7 +795,14 @@ fn resume_suspended_decorate_by_from_index(
         let Some(item) = state.items.get(index).cloned() else {
             return finish_decorated_parts(state.expr_head, state.operation, decorated.to_vec());
         };
-        let key = match session.evaluate(Expr::call(state.function.clone(), vec![item.clone()])) {
+        let call = Expr::call(state.function.clone(), vec![item.clone()]);
+        let key = match crate::loop_hold::slot_eval(
+            session,
+            &mut decorated,
+            |decorated| decorated.len() == 0,
+            || PersistentStructureSequence::freeze(Vec::new()),
+            call,
+        ) {
             Ok(key) => key,
             Err(EvalError::InputRequired { request }) => {
                 return rum_runtime::resume_or_suspend!(

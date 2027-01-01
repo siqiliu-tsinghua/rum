@@ -24,6 +24,7 @@ mod integer_digits;
 mod json;
 mod lazy;
 mod logic;
+mod loop_hold;
 mod number_theory;
 mod option_consumers;
 mod option_domain;

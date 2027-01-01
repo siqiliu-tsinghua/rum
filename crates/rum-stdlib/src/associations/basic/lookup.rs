@@ -366,11 +366,19 @@ pub(crate) fn eval_lookup(
 pub(super) fn eval_lookup_with_evaluated_data(
     session: &mut Session,
     head: Expr,
-    expr: Expr,
+    mut expr: Expr,
     key: Expr,
     call_args: SharedArgs,
 ) -> Result<Expr, EvalError> {
-    let key_result = session.evaluate(key);
+    // The evaluated association can already hold a callback Hold. The key
+    // expression is the next guest call, so the data has to be lent for it.
+    let key_result = crate::loop_hold::slot_eval(
+        session,
+        &mut expr,
+        |_| false,
+        || Expr::small_integer(0),
+        key,
+    );
     let key = rum_runtime::resume_or_suspend!(
         session,
         key_result,
@@ -395,7 +403,7 @@ pub(super) fn finish_eval_lookup(
 ) -> Result<Expr, EvalError> {
     let default = call_args.get(2).cloned();
     let wrapper = call_args.get(3).cloned();
-    let Some(lookup) = prepare_lookup(&expr, &key) else {
+    let Some(mut lookup) = prepare_lookup(&expr, &key) else {
         session.push_message(
             "Lookup",
             "invrl",
@@ -408,7 +416,13 @@ pub(super) fn finish_eval_lookup(
 
     let default = if lookup.plan.has_missing {
         if let Some(default) = default {
-            match session.evaluate(default) {
+            match crate::loop_hold::slot_eval(
+                session,
+                &mut lookup,
+                |_| false,
+                empty_prepared_lookup,
+                default,
+            ) {
                 Ok(default) => Some(default),
                 Err(EvalError::InputRequired { request }) => {
                     return rum_runtime::resume_or_suspend!(
@@ -435,13 +449,21 @@ pub(super) fn finish_eval_lookup(
 
 fn finish_prepared_lookup(
     session: &mut Session,
-    lookup: PreparedLookup,
-    default: Option<Expr>,
+    mut lookup: PreparedLookup,
+    mut default: Option<Expr>,
     wrapper: Option<Expr>,
 ) -> Result<Expr, EvalError> {
     let wrapper = if lookup.plan.has_hit {
         if let Some(wrapper) = wrapper {
-            match session.evaluate(wrapper) {
+            match crate::loop_hold::pair_eval(
+                session,
+                &mut lookup,
+                &mut default,
+                |_, _| false,
+                empty_prepared_lookup,
+                || None,
+                wrapper,
+            ) {
                 Ok(wrapper) => Some(wrapper),
                 Err(EvalError::InputRequired { request }) => {
                     return rum_runtime::resume_or_suspend!(
@@ -468,13 +490,21 @@ fn finish_prepared_lookup(
 
 pub(super) fn finish_suspended_prepared_lookup(
     session: &mut Session,
-    lookup: FrozenAssociationValue<PreparedLookup>,
-    default: Option<Expr>,
+    mut lookup: FrozenAssociationValue<PreparedLookup>,
+    mut default: Option<Expr>,
     wrapper: Option<Expr>,
 ) -> Result<Expr, EvalError> {
     let wrapper = if lookup.as_ref().plan.has_hit {
         if let Some(wrapper) = wrapper {
-            match session.evaluate(wrapper) {
+            match crate::loop_hold::pair_eval(
+                session,
+                &mut lookup,
+                &mut default,
+                |_, _| false,
+                || FrozenAssociationValue::freeze(empty_prepared_lookup()),
+                || None,
+                wrapper,
+            ) {
                 Ok(wrapper) => Some(wrapper),
                 Err(EvalError::InputRequired { request }) => {
                     return rum_runtime::resume_or_suspend!(
@@ -501,6 +531,13 @@ pub(super) fn finish_suspended_prepared_lookup(
 
 fn lookup_arg_count_message(count: usize) -> String {
     format!("Lookup called with {count} arguments; between 2 and 4 arguments are expected.")
+}
+
+fn empty_prepared_lookup() -> PreparedLookup {
+    PreparedLookup {
+        outcome: LookupOutcome::List(Vec::new()),
+        plan: LookupPlan::default(),
+    }
 }
 
 fn prepare_lookup(data: &Expr, key_spec: &Expr) -> Option<PreparedLookup> {

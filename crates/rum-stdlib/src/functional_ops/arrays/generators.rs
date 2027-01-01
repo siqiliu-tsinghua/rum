@@ -236,7 +236,7 @@ fn resume_array_from_index(
             state.operator.clone(),
             array_index_args(&state.shape, &state.origins, index),
         );
-        let value = match session.evaluate(call) {
+        let value = match crate::loop_hold::vec_eval(session, &mut outputs, call) {
             Ok(value) => value,
             Err(EvalError::InputRequired { request }) => {
                 return rum_runtime::resume_or_suspend!(
@@ -277,7 +277,13 @@ fn resume_suspended_array_from_index(
             state.operator.clone(),
             array_index_args(state.shape.as_slice(), state.origins.as_slice(), index),
         );
-        let value = match session.evaluate(call) {
+        let value = match crate::loop_hold::slot_eval(
+            session,
+            &mut outputs,
+            |outputs| outputs.len() == 0,
+            || PersistentFunctionalSequence::freeze(Vec::new()),
+            call,
+        ) {
             Ok(value) => value,
             Err(EvalError::InputRequired { request }) => {
                 return rum_runtime::resume_or_suspend!(
@@ -322,7 +328,7 @@ fn resume_outer_from_index(
         }
 
         let call = Expr::call(state.operator.clone(), outer_call_args(&state, index));
-        let value = match session.evaluate(call) {
+        let value = match crate::loop_hold::vec_eval(session, &mut outputs, call) {
             Ok(value) => value,
             Err(EvalError::InputRequired { request }) => {
                 return rum_runtime::resume_or_suspend!(
@@ -363,7 +369,13 @@ fn resume_suspended_outer_from_index(
             state.operator.clone(),
             suspended_outer_call_args(&state, index),
         );
-        let value = match session.evaluate(call) {
+        let value = match crate::loop_hold::slot_eval(
+            session,
+            &mut outputs,
+            |outputs| outputs.len() == 0,
+            || PersistentFunctionalSequence::freeze(Vec::new()),
+            call,
+        ) {
             Ok(value) => value,
             Err(EvalError::InputRequired { request }) => {
                 return rum_runtime::resume_or_suspend!(

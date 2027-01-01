@@ -28,6 +28,10 @@ impl<T: FrameRootTrace> PersistentLogicSequence<T> {
         }
     }
 
+    pub(super) fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
     pub(super) fn appended(&self, value: T) -> Self {
         Self {
             prefix: self.prefix.clone(),

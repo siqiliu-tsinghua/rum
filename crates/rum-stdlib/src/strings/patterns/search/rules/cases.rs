@@ -134,8 +134,19 @@ fn resume_collect_string_cases_from_index(
                         (output_expr, match_state.end, match_state.bindings)
                     })
                 }) {
-                    let output_result =
-                        evaluate_string_rule_output_expr_result(session, &output_expr, &bindings);
+                    let output_result = crate::loop_hold::slot_during(
+                        session,
+                        &mut matches,
+                        Vec::is_empty,
+                        Vec::new,
+                        |session| {
+                            evaluate_string_rule_output_expr_result(
+                                session,
+                                &output_expr,
+                                &bindings,
+                            )
+                        },
+                    )?;
                     return drive_string_cases_output_result(
                         session,
                         state,
@@ -160,7 +171,7 @@ fn resume_collect_string_cases_from_index(
 fn resume_collect_literal_string_cases(
     session: &mut Session,
     mut state: StringCasesRuleEvalState,
-    matches: Vec<Expr>,
+    mut matches: Vec<Expr>,
 ) -> Result<Vec<Expr>, EvalError> {
     if matches.len() >= state.max_matches {
         return Ok(matches);
@@ -188,7 +199,13 @@ fn resume_collect_literal_string_cases(
         }
     };
     let output_result =
-        evaluate_string_rule_output_expr_result(session, &output_expr, &SymbolExprMap::default());
+        crate::loop_hold::slot_during(session, &mut matches, Vec::is_empty, Vec::new, |session| {
+            evaluate_string_rule_output_expr_result(
+                session,
+                &output_expr,
+                &SymbolExprMap::default(),
+            )
+        })?;
     drive_string_cases_output_result(session, state, start, end, matches, output_result)
 }
 
@@ -262,11 +279,19 @@ fn resume_suspended_collect_string_cases_from_index(
                 expr.clone()
             }
         };
-        let output_result = evaluate_string_rule_output_expr_result(
+        let output_result = crate::loop_hold::slot_during(
             session,
-            &output_expr,
-            &SymbolExprMap::default(),
-        );
+            &mut matches,
+            PersistentStringSequence::is_empty,
+            || PersistentStringSequence::freeze(Vec::new()),
+            |session| {
+                evaluate_string_rule_output_expr_result(
+                    session,
+                    &output_expr,
+                    &SymbolExprMap::default(),
+                )
+            },
+        )?;
         return drive_suspended_string_cases_output_result(
             session,
             state,
@@ -322,8 +347,19 @@ fn resume_suspended_collect_string_cases_from_index(
                         (output_expr, match_state.end, match_state.bindings)
                     })
                 }) {
-                    let output_result =
-                        evaluate_string_rule_output_expr_result(session, &output_expr, &bindings);
+                    let output_result = crate::loop_hold::slot_during(
+                        session,
+                        &mut matches,
+                        PersistentStringSequence::is_empty,
+                        || PersistentStringSequence::freeze(Vec::new()),
+                        |session| {
+                            evaluate_string_rule_output_expr_result(
+                                session,
+                                &output_expr,
+                                &bindings,
+                            )
+                        },
+                    )?;
                     return drive_suspended_string_cases_output_result(
                         session,
                         state,
@@ -447,13 +483,21 @@ fn resume_collect_string_cases_values_from_index(
             return Ok(list_expr(outputs));
         };
 
-        let result = collect_string_cases_with_rule_evaluation(
+        let result = crate::loop_hold::slot_during(
             session,
-            value,
-            &state.spec,
-            state.max_matches,
-            state.config,
-        );
+            &mut outputs,
+            Vec::is_empty,
+            Vec::new,
+            |session| {
+                collect_string_cases_with_rule_evaluation(
+                    session,
+                    value,
+                    &state.spec,
+                    state.max_matches,
+                    state.config,
+                )
+            },
+        )?;
         match result {
             Ok(items) => {
                 outputs.push(list_expr(items));
@@ -490,13 +534,21 @@ fn resume_suspended_collect_string_cases_values_from_index(
             return Ok(list_expr(outputs.to_vec()));
         };
 
-        let result = collect_string_cases_with_rule_evaluation(
+        let result = crate::loop_hold::slot_during(
             session,
-            value,
-            &fixed.spec,
-            fixed.max_matches,
-            fixed.config,
-        );
+            &mut outputs,
+            PersistentStringSequence::is_empty,
+            || PersistentStringSequence::freeze(Vec::new()),
+            |session| {
+                collect_string_cases_with_rule_evaluation(
+                    session,
+                    value,
+                    &fixed.spec,
+                    fixed.max_matches,
+                    fixed.config,
+                )
+            },
+        )?;
         match result {
             Ok(items) => {
                 outputs = outputs.appended(list_expr(items));

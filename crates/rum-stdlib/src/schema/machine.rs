@@ -7,7 +7,7 @@ use super::format::{
 use super::parse::parse_list_schema;
 use super::state::{
     ListWork, LiveSchemaContainer as SchemaContainer, LiveSchemaState as SchemaState, SchemaAbort,
-    SchemaAwait, SchemaDestination, SchemaDriveError, SchemaTask,
+    SchemaAwait, SchemaDestination, SchemaDriveError, SchemaPath, SchemaTask,
 };
 use rum_core::Expr;
 use rum_runtime::kernel_api::{EvalError, Session, is_system_symbol_name, system_expr};
@@ -54,10 +54,12 @@ pub(super) fn schema_drive(
                     }
                 } else {
                     // No reference into a work record crosses an evaluation.
-                    let result = session.evaluate(Expr::call(
-                        system_expr("MatchQ"),
-                        vec![value.clone(), schema.clone()],
-                    ));
+                    let result = hold_schema(session, state, |session| {
+                        session.evaluate(Expr::call(
+                            system_expr("MatchQ"),
+                            vec![value.clone(), schema.clone()],
+                        ))
+                    })?;
                     match result {
                         Ok(answer) => {
                             finish_leaf(state, &value, &schema, &answer);
@@ -67,10 +69,13 @@ pub(super) fn schema_drive(
                     }
                 }
             }
-            SchemaTask::Default { value, schema } => match session.evaluate(value) {
-                Ok(value) => SchemaTask::Visit { value, schema },
-                Err(error) => return Err(default_failure(error, schema)),
-            },
+            SchemaTask::Default { value, schema } => {
+                let evaluated = hold_schema(session, state, |session| session.evaluate(value))?;
+                match evaluated {
+                    Ok(value) => SchemaTask::Visit { value, schema },
+                    Err(error) => return Err(default_failure(error, schema)),
+                }
+            }
             SchemaTask::Next => {
                 let next = match state.stack.last_mut().expect("an open schema container") {
                     SchemaContainer::List(work) => {
@@ -175,6 +180,29 @@ fn default_failure(error: EvalError, spec: Expr) -> SchemaDriveError {
         abort: SchemaAbort::Eval(error),
         pending,
     }
+}
+
+fn hold_schema<R>(
+    session: &mut Session,
+    state: &mut SchemaState,
+    run: impl FnOnce(&mut Session) -> R,
+) -> Result<R, SchemaDriveError> {
+    let mode = state.mode;
+    let options = state.options;
+    crate::loop_hold::slot_during(
+        session,
+        state,
+        |state| state.stack.is_empty(),
+        move || SchemaState {
+            mode,
+            options,
+            stack: Vec::new(),
+            path: SchemaPath::root(),
+            errors: Vec::new(),
+        },
+        run,
+    )
+    .map_err(|error| SchemaAbort::Eval(error).into())
 }
 
 fn is_association_call(expr: &Expr) -> bool {
