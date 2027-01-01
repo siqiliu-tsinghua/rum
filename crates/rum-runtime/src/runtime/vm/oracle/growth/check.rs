@@ -3,6 +3,8 @@
 //! their previous steps, contribute no credit.
 use super::*;
 
+mod extract;
+
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Gap {
     MissingAttempt,
@@ -11,6 +13,8 @@ pub(super) enum Gap {
     Foreign,
     Stale,
     NoSuccess,
+    Duplicate,
+    Excess { offered: usize, needed: usize },
     Short { offered: usize, needed: usize },
 }
 
@@ -147,6 +151,10 @@ pub(super) fn coverage(events: &[Event], place: Place) -> Result<(), Gap> {
         .iter()
         .filter(|e| e.action == Action::Open && e.key.owner == Some((place, e.at)))
     {
+        if let Action::Plan(plan::Step::Start(n)) = events[open.at + 1].action {
+            attempts += extract::check(events, *open, n)?;
+            continue;
+        }
         let mut state = State::default();
         let mut released = false;
         let mut terminal = false;

@@ -2,12 +2,13 @@
 //! Observation walks every owner; armed checkpoints read the maintained total.
 //!
 //! A legacy BuiltinFn cannot receive a typed mode. Only registrations through
-//! register_accounting_builtin receive AccountingContext. Every other builtin
-//! uses the legacy adapter, even if it declares Incremental. Recursive
+//! register_accounting_builtin receive AccountingContext. An ordinary Build
+//! can also select the kernel's restricted Extract after companion lookup. Recursive
 //! legacy Session entries reselect a mode from this Session's active limit;
 //! the cost of those selectors is part of the unarmed acceptance gate.
 
 use super::*;
+use crate::runtime::vm::guest::BuildProof;
 use std::mem::size_of;
 use std::sync::atomic::Ordering;
 
@@ -45,8 +46,7 @@ pub use retained::{RetainedResult, RetainedValues, RetentionContext};
 pub use counter::Unarmed;
 pub(in crate::runtime) use counter::{AccountingMode, Counter};
 pub use counter::{AccountingShadow, AccountingSnapshot};
-// The restricted Extract pilot's armed entry. No production installation
-// registers it; a production selector needs the origin-marker decision.
+// Independent test companion. Registering it withdraws stock origin.
 #[cfg(test)]
 pub(in crate::runtime) use extract::eval_accounted_extract;
 
@@ -195,6 +195,10 @@ impl AccountingContext<'_> {
     }
 }
 
+/// Only the armed selector can pass this token to the kernel. Its test
+/// companion can exercise the body independently but has no Build proof.
+pub(in crate::runtime) struct ExtractSelection(());
+
 impl Session {
     /// Register an explicit armed companion alongside an ordinary public spec.
     /// Unarmed evaluation calls spec.handler unchanged. Armed evaluation calls
@@ -257,6 +261,36 @@ impl Session {
         self.charge_retained_cursor_entries_on_arm();
     }
 
+    #[inline]
+    fn accounting_adapter(&self, symbol: &Symbol) -> Option<AccountingBuiltinFn> {
+        self.accounting_route
+            .as_ref()?
+            .adapters
+            .iter()
+            .find(|(registered, _)| registered == symbol)
+            .map(|(_, handler)| *handler)
+    }
+
+    // The callback borrows its context on this armed dispatch frame.
+    #[inline(always)]
+    fn invoke_accounting_adapter(
+        &mut self,
+        handler: AccountingBuiltinFn,
+        shadow: AccountingShadow,
+        head: &Expr,
+        args: &SharedArgs,
+    ) -> Result<Expr, EvalError> {
+        shadow.0.callbacks.fetch_add(1, Ordering::Relaxed);
+        handler(
+            &mut AccountingContext {
+                session: self,
+                shadow,
+            },
+            head,
+            args,
+        )
+    }
+
     #[cold]
     pub(in crate::runtime) fn run_accounting_builtin(
         &mut self,
@@ -265,26 +299,56 @@ impl Session {
         args: &SharedArgs,
     ) -> Result<Expr, EvalError> {
         let shadow = self.ensure_accounting_shadow();
-        let handler = expr_as_symbol(head).and_then(|symbol| {
-            self.accounting_route
-                .as_ref()?
-                .adapters
-                .iter()
-                .find(|(registered, _)| registered == symbol)
-                .map(|(_, handler)| *handler)
-        });
-        if let Some(handler) = handler {
-            shadow.0.callbacks.fetch_add(1, Ordering::Relaxed);
-            handler(
-                &mut AccountingContext {
-                    session: self,
-                    shadow,
-                },
-                head,
-                args,
-            )
+        if let Some(handler) = expr_as_symbol(head).and_then(|s| self.accounting_adapter(s)) {
+            self.invoke_accounting_adapter(handler, shadow, head, args)
         } else {
             shadow.0.walker_fallbacks.fetch_add(1, Ordering::Relaxed);
+            legacy(self, head, args)
+        }
+    }
+
+    #[cold]
+    pub(in crate::runtime) fn run_accounting_build(
+        &mut self,
+        legacy: BuiltinFn,
+        head: &Expr,
+        args: &SharedArgs,
+        _proof: BuildProof,
+    ) -> Result<Expr, EvalError> {
+        let symbol = expr_as_symbol(head);
+        if let Some(handler) = symbol.and_then(|s| self.accounting_adapter(s)) {
+            let shadow = self.ensure_accounting_shadow();
+            self.invoke_accounting_adapter(handler, shadow, head, args)
+        } else {
+            // Only a companion needs an owned shadow across reentry. Count an
+            // ordinary call once, including a refusal from the kernel path.
+            {
+                let initialized;
+                let shadow = match self
+                    .accounting_route
+                    .as_ref()
+                    .and_then(|r| r.shadow.as_ref())
+                {
+                    Some(shadow) => shadow,
+                    None => {
+                        initialized = self.ensure_accounting_shadow();
+                        &initialized
+                    }
+                };
+                shadow.0.walker_fallbacks.fetch_add(1, Ordering::Relaxed);
+            }
+            // Replayed or reinstalled catalogs cannot select any kernel
+            // specialization. Do no name or route lookup on their behalf.
+            if self.has_stock_extract()
+                && symbol.is_some_and(|name| {
+                    name.name() == "Extract"
+                        && name.is_system()
+                        && name.identity().is_none()
+                        && self.vm_catalog_builtin_is_canonical(*name)
+                })
+            {
+                return self.run_selected_extract(ExtractSelection(()), legacy, head, args);
+            }
             legacy(self, head, args)
         }
     }

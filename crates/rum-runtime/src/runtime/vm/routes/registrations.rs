@@ -124,6 +124,8 @@ impl BuiltinRegistrations {
     #[cold]
     #[inline]
     pub fn apply(&self, stage: &mut Session) -> Result<(), &'static str> {
+        // Even an empty replay can omit every catalog row.
+        stage.clear_stock_extract();
         self.apply_version::<1>(stage)
     }
 

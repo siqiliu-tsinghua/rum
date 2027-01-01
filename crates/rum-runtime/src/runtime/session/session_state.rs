@@ -685,6 +685,9 @@ impl Session {
     }
 }
 
+// Only this module can witness completion of the private first installation.
+pub(in crate::runtime) struct StockCore(());
+
 impl Default for Session {
     fn default() -> Self {
         let mut session = Self::empty();
@@ -695,6 +698,7 @@ impl Default for Session {
                 session.register_builtin(*spec);
             }
         });
+        session.mark_stock_extract(StockCore(()));
         #[cfg(test)]
         test_builtins::register_test_arithmetic_builtins(&mut session);
         #[cfg(test)]

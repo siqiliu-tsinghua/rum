@@ -8,6 +8,10 @@ use crate::runtime::vm::bytecode::{Block, Instruction};
 use crate::runtime::vm::machine::settled::release;
 use crate::runtime::vm::{reconstruct::library::LibraryCall, routes::Owner};
 
+/// Witness a fresh ordinary Build after resolution, admission and policy.
+/// Consumed synchronously. No continuation or other native entry holds one.
+pub(in crate::runtime) struct BuildProof(());
+
 pub(in crate::runtime::vm) enum Built {
     Return(Expr),
     Failed(Expr),
@@ -321,7 +325,14 @@ impl Session {
                 if name.is_system_name("Part") {
                     return self.finish_part(&name, &args, spec.handler, spec.memory_growth);
                 }
-                return self.invoke_build(name, &args, spec.handler, spec.name, spec.memory_growth);
+                return self.invoke_build(
+                    name,
+                    &args,
+                    spec.handler,
+                    spec.name,
+                    spec.memory_growth,
+                    Some(BuildProof(())),
+                );
             }
         }
         Ok(Built::Return(Expr::call_with_shared_args(
@@ -355,7 +366,7 @@ impl Session {
             return Ok(Built::Evaluate(tail));
         }
         let (result, failed) =
-            self.selection_result(|s| s.invoke_build(*name, args, handler, "Part", growth));
+            self.selection_result(|s| s.invoke_build(*name, args, handler, "Part", growth, None));
         match (result, failed) {
             (Ok(Built::Return(value)), super::super::machine::settled::Selection::Failed) => {
                 Ok(Built::Failed(value))
@@ -372,10 +383,17 @@ impl Session {
         handler: Option<BuiltinFn>,
         label: &'static str,
         growth: crate::runtime::MemoryGrowthContract,
+        proof: Option<BuildProof>,
     ) -> Result<Built, EvalError> {
         let handler = handler.ok_or_else(|| error("missing VM build handler"))?;
         let projection = self.builtin_memory_projection_count.get();
-        let result = self.invoke_vm_handler(handler, name, args);
+        let result = match proof {
+            Some(proof) if crate::runtime::profiling::lexical_profile_enabled() => {
+                self.profile_build_leaf(handler, name, args, proof)
+            }
+            Some(proof) => self.invoke_build_body(handler, name, args, proof),
+            None => self.invoke_vm_handler(handler, name, args),
+        };
         if crate::runtime::eval_dispatch::builtin_memory_growth_test_enabled() {
             self.validate_builtin_memory_growth_slow(label, growth, args, projection, &result);
         }

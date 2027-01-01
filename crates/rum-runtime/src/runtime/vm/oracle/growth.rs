@@ -6,8 +6,13 @@ use crate::runtime::{
 };
 use rum_core::{Expr, Symbol};
 
+mod plan;
 mod record;
-pub(in crate::runtime) use record::{begin, enter_handler, enter_table, owner};
+pub(in crate::runtime) use plan::{
+    acquired, discard, linked, plan_attempt, plan_live, release_plan, reserve_failed,
+    reserve_request, selected_child,
+};
+pub(in crate::runtime) use record::{begin, enter_handler, enter_table, owner, plan_lifetime};
 use record::{emit, observe};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -20,6 +25,8 @@ pub(in crate::runtime) enum Place {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::runtime) enum Phase {
+    Outer,
+    Inner,
     Select,
     Repeat,
     Reserve,
@@ -88,6 +95,7 @@ struct Event {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Action {
+    Plan(plan::Step),
     Enter,
     Suspend,
     Resume,
@@ -132,11 +140,18 @@ pub(in crate::runtime) fn admit(
     projected: usize,
     limit: usize,
 ) {
-    emit(s, || Action::Admit {
-        session,
-        retained: projected - session - bytes,
-        bytes,
-        limit,
+    emit(s, || {
+        assert_eq!(
+            occurrence::session_breakdown(s).total(),
+            Bytes::Exact(session),
+            "independent S"
+        );
+        Action::Admit {
+            session,
+            retained: projected - session - bytes,
+            bytes,
+            limit,
+        }
     });
 }
 
@@ -157,6 +172,7 @@ pub(in crate::runtime) fn changed(s: &Session, values: &Vec<Expr>) {
     emit(s, || {
         Action::Changed(State::read(values, values.capacity()))
     });
+    record::after_push(s, values);
 }
 
 pub(in crate::runtime) fn abandon(s: &Session, values: &Vec<Expr>) {
@@ -192,9 +208,27 @@ mod check;
 mod tests {
     use super::*;
 
+    // A trusted identical write restores the ordinary VM grant. Neither
+    // production selection nor the test companion is active on this route.
+    fn reattest(s: &mut Session) {
+        s.bind_core_vm_builtins(|s| {
+            let spec = s
+                .builtin_dispatch_spec_for_symbol(&Symbol::system("Extract"))
+                .unwrap();
+            s.register_builtin(spec);
+        });
+    }
+
+    fn legacy_extract() -> Session {
+        let mut s = Session::new();
+        reattest(&mut s);
+        s
+    }
+
     mod calibration;
     mod identity;
     mod pilot;
+    mod production;
     mod routes;
     mod tripwires;
 }

@@ -3,6 +3,11 @@
 //! positive integer positions. Every other shape stays a pending case and
 //! keeps the original algorithm. The unarmed instantiation of the shared
 //! body never reaches this module. See docs/dev/incremental-declarations.md.
+// The original generic handler keeps these pilot definitions, but only
+// its ordinary instantiation is used. The fresh Build and test companion
+// enter the separate, pre-admitted implementation below.
+mod selected;
+
 use super::*;
 use crate::runtime::debug_tools::resources::retained_expr_bytes;
 use std::mem::size_of;

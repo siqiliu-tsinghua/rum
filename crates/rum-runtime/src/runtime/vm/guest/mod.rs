@@ -462,6 +462,7 @@ pub(in crate::runtime) enum Op {
 }
 
 mod build;
+pub(in crate::runtime) use build::BuildProof;
 pub(super) use build::{Built, append_argument, observes_memory, plan_argument};
 
 impl Op {

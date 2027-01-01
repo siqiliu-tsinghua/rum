@@ -27,10 +27,12 @@ pub(super) struct Recording {
     session: Arc<RequestInterruptState>,
     request: u64,
     segment: usize,
-    stack: Vec<Key>,
+    pub(super) stack: Vec<Key>,
     suspended: Vec<usize>,
     pub(super) waiting: Option<Wake>,
     pub(super) events: Vec<Event>,
+    fault: Option<(usize, plan::Fault)>,
+    pub(super) observed_prefix: Vec<rum_core::WeakSharedArgs>,
 }
 
 type Outcome = Result<SessionEvalResponse, SessionRequestFailure>;
@@ -55,6 +57,8 @@ impl Recording {
             suspended: vec![],
             waiting: None,
             events: vec![],
+            fault: None,
+            observed_prefix: vec![],
         }
     }
 
@@ -81,10 +85,19 @@ impl Recording {
         self.run(s, |s| s.resume_eval_request_with_input(input))
     }
 
-    fn run(self, s: &mut Session, run: impl FnOnce(&mut Session) -> Outcome) -> (Outcome, Self) {
+    fn capture(
+        self,
+        s: &mut Session,
+        run: impl FnOnce(&mut Session) -> Outcome,
+    ) -> (std::thread::Result<Outcome>, Self) {
         let outer = ACTIVE.replace(Some(self));
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(s)));
-        let mut log = ACTIVE.replace(outer).unwrap();
+        let log = ACTIVE.replace(outer).unwrap();
+        (result, log)
+    }
+
+    fn run(self, s: &mut Session, run: impl FnOnce(&mut Session) -> Outcome) -> (Outcome, Self) {
+        let (result, mut log) = self.capture(s, run);
         let result = result.unwrap_or_else(|p| std::panic::resume_unwind(p));
         assert!(log.stack.is_empty());
         // A rejected overlapping request can still see the first request's
@@ -107,7 +120,7 @@ impl Recording {
         (result, log)
     }
 
-    fn emit(&mut self, action: Action) {
+    pub(super) fn emit(&mut self, action: Action) {
         let key = *self.stack.last().unwrap();
         self.events.push(Event {
             at: self.events.len(),
@@ -115,6 +128,68 @@ impl Recording {
             action,
         });
     }
+}
+
+pub(super) fn inject(
+    s: &mut Session,
+    input: &str,
+    at: usize,
+    fault: plan::Fault,
+) -> (std::thread::Result<Outcome>, Recording) {
+    let mut recording = Recording::new(s);
+    recording.fault = Some((at, fault));
+    recording.capture(s, |s| s.eval_request(input))
+}
+
+pub(super) fn fault(s: &Session) -> Option<plan::Fault> {
+    ACTIVE.with_borrow(|active| {
+        let log = active.as_ref()?;
+        let (index, fault) = log.fault?;
+        let acquired = log
+            .events
+            .iter()
+            .filter(|e| matches!(e.action, Action::Plan(plan::Step::Acquired(_))))
+            .count();
+        (log.belongs_to(s) && index == acquired).then_some(fault)
+    })
+}
+
+// The reserve indices are followed by one index per actual pushed item.
+// Keep only weak references, so the probe cannot keep the prefix alive.
+pub(super) fn after_push(s: &Session, items: &[Expr]) {
+    let Some(Expr::Call { args, .. }) = items.last() else {
+        return;
+    };
+    let trigger = ACTIVE.with_borrow_mut(|active| {
+        let log = active.as_mut().filter(|l| l.belongs_to(s))?;
+        let (index, fault) = log.fault?;
+        let key = log.stack.last()?;
+        if !matches!(key.owner, Some((Place::Extract, _)))
+            || !matches!(key.phase, Some((Phase::Select, _)))
+        {
+            return None;
+        }
+        log.observed_prefix.push(args.downgrade());
+        let operations = log
+            .events
+            .iter()
+            .filter(|e| matches!(e.action, Action::Plan(plan::Step::Acquired(_))))
+            .count();
+        (operations + items.len() == index + 1).then_some(fault)
+    });
+    match trigger {
+        Some(plan::Fault::Unwind) => panic!("partial Extract result"),
+        Some(plan::Fault::Cancel) => s.request_cancel_handle().cancel(),
+        _ => (),
+    }
+}
+
+pub(super) fn current(f: impl FnOnce(&mut Recording)) {
+    ACTIVE.with_borrow_mut(|active| {
+        if let Some(log) = active {
+            f(log);
+        }
+    });
 }
 
 pub(super) fn emit(s: &Session, f: impl FnOnce() -> Action) {
@@ -133,6 +208,7 @@ enum Exit {
     Handler,
     Owner,
     Operation,
+    Plan,
 }
 
 impl Drop for Scope {
@@ -140,7 +216,11 @@ impl Drop for Scope {
         let Some(exit) = self.0.take() else { return };
         ACTIVE.with_borrow_mut(|active| {
             let log = active.as_mut().unwrap();
+            if matches!(exit, Exit::Operation) {
+                plan::close_operation(log);
+            }
             log.emit(match exit {
+                Exit::Plan => Action::Plan(plan::Step::End),
                 Exit::Handler => Action::Return,
                 Exit::Owner => Action::Release,
                 Exit::Operation => Action::End,
@@ -237,6 +317,14 @@ pub(in crate::runtime) fn owner(s: &Session, place: Place) -> Scope {
         key.owner = Some((place, log.events.len()));
         key.phase = None;
         Some((key, Action::Open))
+    })
+}
+
+pub(in crate::runtime) fn plan_lifetime(s: &Session, n: usize) -> Scope {
+    push(s, Exit::Plan, |log| {
+        let key = *log.stack.last()?;
+        key.owner?;
+        Some((key, Action::Plan(plan::Step::Start(n))))
     })
 }
 

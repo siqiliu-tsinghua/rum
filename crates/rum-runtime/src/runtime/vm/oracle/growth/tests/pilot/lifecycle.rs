@@ -7,7 +7,7 @@ fn an_invalid_last_index_never_materializes_the_eliminated_prefix() {
     let text = "x".repeat(4096);
     let body = format!(r#"Extract[{{"{text}"}},{{{{1}},{{1}},{{2}}}}]"#);
     let input = format!("MemoryConstrained[{body},{HIGH},blocked]");
-    let mut plain = Session::new();
+    let mut plain = legacy_extract();
     let expected = plain.eval_request(&input).unwrap();
     let mut pilot = accounted();
     let (out, log) = observe(&mut pilot, &input);
@@ -140,7 +140,7 @@ fn an_unarmed_prefix_meets_a_constrained_child_without_borrowed_credit() {
     };
     assert_eq!(args.len(), 2);
     let admissions = admitted(&log);
-    assert_eq!(admissions.len(), 3, "the armed child is the only owner");
+    assert_eq!(admissions.len(), 5, "the armed child is the only owner");
     let (baseline, reserve) = (admissions[0].0, admissions[0].2);
     // One byte below the child's reserve the pilot itself refuses; the
     // unarmed outer prefix lends no credit and keeps today's shape.
@@ -172,7 +172,7 @@ fn a_plain_host_request_runs_the_companion_without_observation() {
     let text = "x".repeat(4096);
     let body = format!(r#"Extract[{{"{text}"}},{{{}}}]"#, positions(4));
     let input = |limit: usize| format!("MemoryConstrained[{body},{limit},blocked]");
-    let mut plain = Session::new();
+    let mut plain = legacy_extract();
     let mut pilot = accounted();
     for limit in [HIGH, 1] {
         let expected = plain.eval_request(&input(limit)).unwrap();

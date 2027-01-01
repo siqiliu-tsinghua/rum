@@ -67,6 +67,73 @@ The independent retention join gives 147 `Unsplit`, 3 `Unsettled` and 16
 `ProjectablePending`, with no N entries. C01 and C02 cover only declared
 instances of two option bodies. Step 0 leaves all retention classes intact.
 
+## First production slice for Extract
+
+With a memory limit active, the kernel now checks construction for
+`Extract[list, {{i}, …}]` on an ordinary System `List`. The outer list may
+be empty. Each path must itself be a System `List` containing one positive
+integer recognized by the Part parser. Keys, spans, multiple components,
+custom heads and a third argument still go through the original handler.
+**Extract remains G, Pending**, including its unresolved retention work.
+The earlier pilot measurements below describe the test installation.
+
+Only the initial kernel installation in `Session::default`, `Session::new`
+and `Session::new_suspension_vm` marks the Extract slot. A write to that
+slot clears its origin before merging. Granting VM permission again cannot
+restore it. Applying captured registrations and importing binary snapshots
+clear it even without an Extract write. Text restore follows ordinary write
+rules. `with_config` starts empty and `rum_stdlib::install_core` registers
+the core specs again. Standard-library sessions and `HostSession` therefore
+keep the legacy route, including after reset or restore.
+
+After fresh resolution, VM admission and capability checks, `finish_build`
+passes a one-use proof through the direct or profiled call. This also
+applies to resumed definition misses and native reentry through Build.
+An accounting companion wins first. Otherwise an ordinary armed call records
+one fallback and zero callbacks. Only a still-marked, canonical, identity-free
+System `Extract` can enter the
+[restricted handler](../../crates/rum-runtime/src/runtime/kernel_data/structure_data/selectors/accounted/selected.rs).
+The test companion exercises that handler independently. Generic dispatch
+and direct function-pointer calls retain the ordinary implementation.
+
+Validation borrows the entire shape before checking bounds in order. A
+malformed path after a bad index still invokes the ordinary parser. For a
+valid shape with a bad index, a stack singleton diagnoses the first failure
+without reserving a plan or building a prefix. The residual and its unarmed
+retry keep both `Extract::partw` messages. Diagnostic and retry allocations
+remain outside the checked interval.
+
+Each phase checks `S + R + X` against the active minimum. S is the current
+session charge and R covers enclosing retained locals. X is the full local
+peak for this phase. On the measured x86-64 builds the outer slots take
+24 bytes each and each singleton owns another 40. For n paths the live plan
+costs B = 64n. Each reserve starts empty and must return exactly the requested
+capacity. Overflow, reserve failure and excess capacity use the existing
+memory refusal. These are structural bytes, with no allocator or RSS bound.
+
+| Phase | Local offer X in bytes | Three selections of the same 4,096-byte string |
+| --- | --- | --- |
+| Outer reserve, then singleton i from 1 to n | 24n, then 24n + 40i | 72, 112, 152, 192 |
+| Result reserve | B + 32n | 288 |
+| Selection after k pushes | B + O(k) + 32(n − k) + 2w(k + 1) | 8,544, 12,640, 16,736 |
+| Publication with plan live | B + O(n) + 32 + weight(List) | 12,651 |
+
+Here w counts one selected source occurrence including spare capacity.
+O(k) sums the first k weights, even for repeated or shared children. The
+two live copies come from Part selection and its recursive base case.
+Publication moves the result buffer once and releases the plan before guest
+execution resumes. The empty case offers 0 and 75. One small integer offers
+24, 64, 96, 160 and 171.
+
+In a fresh kernel with a seven-digit limit and three selections of one
+4,096-byte string, the first successful limit moved from 92,220 to 101,064
+bytes in both feature configurations. A limit one byte below the new
+boundary took the fallback. These values depend on session contents and
+build layout. On the four unarmed Extract workloads the identified dispatch
+and handler instructions per iteration fell by one in release and four with
+one codegen unit. The ordinary handler's own count and frame were unchanged.
+Overwriting a binding adds one instruction to clear the private flag.
+
 ## Step 1 test observations
 
 Step 1 (2026-12-25) added test-only observation for the approved routes. The
@@ -97,21 +164,20 @@ are certified; step 2 pilots construction accounting on `Extract`.
 
 Step 2 (2026-12-25/26) built a private checked occurrence experiment for the
 plain multiple positive position case of `Extract` (system-`List` source, two
-arguments, one-component positive integer paths). The production handler is
-restructured into one const-generic `eval_extract_positions::<ARMED>` body in
-`kernel_data/structure_data/selectors.rs`: the `false` instantiation is the
-registered handler and keeps the base statement sequence, while every armed
-operation sits inside `if ARMED` blocks dropped at monomorphization. A
-`#[cfg(test)]` companion registered through the existing
-`register_accounting_builtin` mechanism attests the canonical route (handler
-pointer equality and catalog grant) before calling the `true` instantiation;
-no production installation exists. The pilot plans the restricted selector
-list before materialization, admits the reserved result slots, each
+arguments, one-component positive integer paths). That pilot used one
+const-generic `eval_extract_positions::<ARMED>` body in
+`kernel_data/structure_data/selectors.rs`. The `false` instantiation kept
+the registered handler's base statement sequence. Monomorphization dropped
+the `if ARMED` blocks. A `#[cfg(test)]` companion registered through
+`register_accounting_builtin` checked handler pointer equality and catalog
+grant before calling the `true` instantiation. At that point there was no
+production installation. The pilot planned the restricted selector
+list before materialization and admitted the reserved result slots, each
 selection's two live child copies plus the occupied prefix and spare slots,
-and the publication before transfer. After `reserve_exact` it reconciles the
-real capacity and refuses an allocator excess; an invalid final index
-abandons an empty prefix without materializing. Every other shape stays
-pending and runs the original algorithm. High-limit values and messages match
+and publication before transfer. After `reserve_exact` it reconciled the
+real capacity and refused an allocator excess. An invalid final index
+abandoned an empty prefix without materializing. Every other shape ran
+the original algorithm. High-limit values and messages matched
 the uninstrumented handler. Under the test-only installation the tight-limit
 window `[118083, 140829]` changes blocked to full for
 `Extract[{"x"*4096}, {{1},{1},{1}}]`.
@@ -128,13 +194,10 @@ fingerprints, C01/C02 certificates, ownership inventory (+13 new
 `observe_growth!` sites), the Extract witness pin, and the suspension-oracle
 policy/frame/resolved/compiled digests. A director Callgrind A/B on fresh
 release binaries showed no unarmed instruction cost (two Extract workloads:
-−0.05% and −0.03% Ir/iteration). The pilot charges starting at the reserve
-phase: the parsed position plan is allocated earlier and is not yet in the
-armed accounting, and an invalid residual's request-level re-evaluation runs
-the legacy algorithm after the limit is restored. The production selector
-remains open: proving origin needs new storage or an enum variant, both
-outside this tranche. All 166 declarations remain pending and zero are
-certified.
+−0.05% and −0.03% Ir/iteration). Charging in that pilot started at the result
+reserve. The earlier position plan was uncharged. An invalid residual's
+request-level re-evaluation ran the legacy algorithm after the limit was
+restored. The first tranche left the production origin check open.
 
 ## Step 3 pilot measurement status and reprice
 
@@ -170,11 +233,9 @@ child copy from `restricted_peak`) failed the hand-derived admission amounts
 (`capacity-excess-refused`, `capacity-excess-unreconciled`) and six other
 classes likewise red and restored in both configurations.
 
-The first tranche closes at the private test-only pilot: no production
-selector or whole-declaration certification is claimed and all 166
-declarations remain pending. Follow-on expansion or a production selector
-needs a user ruling on the origin-marker mechanism and retention alignment;
-the pilot is repriced as complete for the approved scope.
+The first tranche closed at the private test-only pilot. The 2027-01-01
+decision approved a separate production selector and charging the position
+plan for the restricted case above. All 166 declarations remain pending.
 
 ## Approved first tranche
 

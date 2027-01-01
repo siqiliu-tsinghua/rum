@@ -8,7 +8,7 @@ fn restricted_high_limit_matches_production_with_exact_admissions() {
     for count in [3usize, 1] {
         let body = format!(r#"Extract[{{"{text}"}},{{{}}}]"#, positions(count));
         let input = |limit: usize| format!("MemoryConstrained[{body},{limit},blocked]");
-        let mut plain = Session::new();
+        let mut plain = legacy_extract();
         let expected = plain.eval_request(&input(HIGH)).unwrap();
         assert!(expected.messages.is_empty());
         let mut pilot = accounted();
@@ -24,16 +24,16 @@ fn restricted_high_limit_matches_production_with_exact_admissions() {
         // Hand-derived amounts: exact reserved capacity, the whole vector
         // with both live copies per selection, and publication. The child
         // weight already includes its inline slot.
-        let mut offered = vec![count * SLOT];
+        let plan = count * (size_of::<Vec<()>>() + 40);
+        let mut offered: Vec<_> = (0..=count)
+            .map(|i| count * size_of::<Vec<()>>() + i * 40)
+            .collect();
+        offered.push(plan + count * SLOT);
         for k in 0..count {
-            offered.push(k * child + (count - k) * SLOT + 2 * child);
+            offered.push(plan + k * child + (count - k) * SLOT + 2 * child);
         }
-        offered.push(count * child + SLOT + head);
-        // On this host a successful reserve owns exactly the requested
-        // capacity, so allocator excess cannot be induced through the real
-        // path; the offers below therefore track the reconciled capacity,
-        // and the dispose-on-excess branch is covered by the mutant controls
-        // recorded with the step-2 report.
+        offered.push(plan + count * child + SLOT + head);
+        // Excess is exercised separately by forcing a larger real reserve.
         assert_eq!(
             states(&log).first().expect("a reserved state").capacity,
             count,
@@ -129,7 +129,13 @@ fn one_byte_deltas_stop_at_each_exact_admission_boundary() {
         }
         assert_eq!(coverage(&log.events, Place::Extract), Ok(()));
         // The refused interval leaves the previous prefix dead.
-        let prefix = refusing - 1;
+        if refusing <= count + 1 {
+            assert_eq!(abandons(&log), [State::default()]);
+            assert!(states(&log).is_empty());
+            assert_eq!(log.waiting, None);
+            continue;
+        }
+        let prefix = refusing - count - 2;
         assert_eq!(
             abandons(&log),
             [State {
@@ -156,7 +162,7 @@ fn one_byte_deltas_stop_at_each_exact_admission_boundary() {
 fn an_empty_plan_admits_nothing_and_publishes_an_empty_list() {
     let body = r#"Extract[{"abc"},{}]"#;
     let input = |limit: usize| format!("MemoryConstrained[{body},{limit},blocked]");
-    let mut plain = Session::new();
+    let mut plain = legacy_extract();
     let expected = plain.eval_request(&input(HIGH)).unwrap();
     let mut pilot = accounted();
     let (out, log) = observe(&mut pilot, &input(HIGH));
@@ -188,16 +194,16 @@ fn a_metered_refusal_after_three_accepted_updates_abandons_the_prefix() {
     out.unwrap();
     let admissions = admitted(&log);
     let baseline = admissions[0].0;
-    // Admissions: reserve, six selections, publication. One byte below the
+    // After the plan comes reserve, six selections and publication. Below the
     // fourth selection's amount refuses exactly after three updates.
-    let fourth = admissions[4].2;
+    let fourth = admissions[count + 1 + 4].2;
     let limit = baseline + fourth - 1;
     let mut pilot = accounted();
     let (out, log) = observe(&mut pilot, &input(limit));
     let out = out.unwrap();
     assert_eq!(out.value, pilot.lower_text("blocked").unwrap());
     assert!(out.messages.is_empty());
-    assert_eq!(admitted(&log).len(), 4);
+    assert_eq!(admitted(&log).len(), count + 1 + 4);
     let prefix = |len: usize| State {
         len,
         capacity: count,

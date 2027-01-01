@@ -1,5 +1,5 @@
 //! Private pilot installation: the armed Extract companion on the restricted
-//! multiple positive position shape. Production installs nothing; every
+//! multiple positive position shape. Production installs no companion; every
 //! other shape stays a pending case. No suspension point is invented here.
 use super::{
     check::{Gap, coverage},

@@ -11,6 +11,7 @@ mod balances;
 mod catalog;
 mod descriptors;
 mod evidence;
+mod extract;
 mod falsifiers;
 mod grants;
 mod index;

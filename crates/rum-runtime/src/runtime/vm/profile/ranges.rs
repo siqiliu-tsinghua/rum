@@ -1,4 +1,5 @@
 use super::*;
+use crate::runtime::vm::guest::BuildProof;
 
 impl Active {
     pub(in crate::runtime::vm) fn phase(
@@ -299,9 +300,34 @@ impl Session {
         name: Symbol,
         args: &rum_core::SharedArgs,
     ) -> Result<rum_core::Expr, EvalError> {
+        self.profile_admitted_leaf(handler, name, args, None)
+    }
+
+    #[cold]
+    pub(in crate::runtime::vm) fn profile_build_leaf(
+        &mut self,
+        handler: crate::runtime::BuiltinFn,
+        name: Symbol,
+        args: &rum_core::SharedArgs,
+        proof: BuildProof,
+    ) -> Result<rum_core::Expr, EvalError> {
+        self.profile_admitted_leaf(handler, name, args, Some(proof))
+    }
+
+    #[inline(always)]
+    fn profile_admitted_leaf(
+        &mut self,
+        handler: crate::runtime::BuiltinFn,
+        name: Symbol,
+        args: &rum_core::SharedArgs,
+        proof: Option<BuildProof>,
+    ) -> Result<rum_core::Expr, EvalError> {
         let mut leaf = Active::default();
         leaf.admitted(self, 0, name, args.len(), false);
-        let result = self.invoke_vm_body(handler, name, args);
+        let result = match proof {
+            Some(proof) => self.invoke_build_body(handler, name, args, proof),
+            None => self.invoke_vm_body(handler, name, args),
+        };
         leaf.returned(0, result.as_ref().err());
         result
     }

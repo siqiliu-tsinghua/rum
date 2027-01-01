@@ -13,7 +13,7 @@ pub(super) const GROUPS: &[Group] = &[
          BuiltinSpec::ordinary_with_hold BuiltinSpec::ordinary_with_attributes
          BuiltinSpec::with_fallback_dispatch Attribute::parse_name"),
     ("Install", "R/session/session_state.rs",
-        "Session::empty Session::default SuspendedBuiltinSpec SuspendedBuiltinSpec::from"),
+        "Session::empty Session::default StockCore SuspendedBuiltinSpec SuspendedBuiltinSpec::from"),
     ("Install", "R/session/session_api.rs",
         "Session::new Session::with_config Session::register_builtin Session::registered_builtin_specs
          Session::install_system_own_value Session::install_system_down_value
@@ -34,12 +34,13 @@ pub(super) const GROUPS: &[Group] = &[
         "Session::vm_build_target Session::vm_build_spec admitted admitted_symbol
          canonical_eager_handler admit_route attributes_match Session::extension_spec
          Session::vm_metadata_head Session::vm_unregistered_head
-         Machine::extension Session::invoke_vm_handler Session::invoke_vm_body dispatch"),
+         Machine::extension Session::invoke_vm_handler Session::invoke_vm_body
+         Session::invoke_build_body Session::run_build_handler dispatch"),
     // Explicit and inherited grants cannot use any of these direct native
     // sites as an alternative to Machine::extension.
     ("Dispatch", "R/vm/guest/build.rs",
         "Code::resolve_build Code::redirect_build Machine::build Machine::complete_build
-         Built Session::finish_build Session::finish_release Session::finish_part Session::invoke_build"),
+         Built BuildProof Session::finish_build Session::finish_release Session::finish_part Session::invoke_build"),
     ("Dispatch", "R/vm/guest/arithmetic.rs", "Machine::eager_primitive Machine::literal_numeric_call"),
     ("Dispatch", "R/vm/scope/control.rs", "start resume"),
     // The ordinary ReleaseHold handler and the VM tail share a guest-free
@@ -51,7 +52,8 @@ pub(super) const GROUPS: &[Group] = &[
     ("Dispatch", "R/hold_thread/release.rs", "*"),
     ("Dispatch", "R/kernel_data/rebuild_budget.rs", "*"),
     ("Dispatch", "R/vm/reconstruct/library/options.rs", "validated start Session::vm_option_step"),
-    ("Dispatch", "R/vm/profile/ranges.rs", "Session::profile_leaf"),
+    ("Dispatch", "R/vm/profile/ranges.rs",
+        "Session::profile_leaf Session::profile_build_leaf Session::profile_admitted_leaf"),
     ("Dispatch", "R/eval_dispatch/mod.rs",
         "Session::run_builtin_handler Session::run_call_dispatch_stage Session::try_dispatch_builtin_call
          Session::finish_builtin_dispatch CallBuiltinSpec BuiltinSpec::handler SuspendedBuiltinSpec::handler

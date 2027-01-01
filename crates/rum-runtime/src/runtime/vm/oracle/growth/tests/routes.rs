@@ -10,7 +10,7 @@ use crate::runtime::test_builtins::session_with_test_control_builtins;
 fn extract_retries_a_discarded_prefix() {
     let text = "x".repeat(4096);
     for (last, limit, calls) in [(1, 8388608, 1), (2, 8388608, 2), (2, 1, 0)] {
-        let mut s = Session::new();
+        let mut s = legacy_extract();
         let body = format!(r#"Extract[{{"{text}"}},{{{{1}},{{1}},{{{last}}}}}]"#);
         let input = format!("MemoryConstrained[{body},{limit},blocked]");
         let (out, log) = observe(&mut s, &input);

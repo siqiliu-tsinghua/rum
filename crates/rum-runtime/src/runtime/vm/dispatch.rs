@@ -3,6 +3,7 @@ use super::bytecode::{Parameter, UnaryPattern, unary_pattern};
 use super::error;
 use super::frames::{Code, Frame};
 use super::machine::Machine;
+use crate::runtime::vm::guest::BuildProof;
 use crate::runtime::{
     BuiltinDispatch, BuiltinFn, BuiltinSpec, EvalError, RuleApplicationSource, Session,
     SymbolExprMap, substitute_rule_bindings_for_rhs,
@@ -792,6 +793,43 @@ impl Session {
             self.engine.output_cancelled();
         }
         result
+    }
+
+    // A fresh Build has the same event and Print cancellation boundary as
+    // invoke_vm_body. Keep the witness out of the general native ABI.
+    pub(in crate::runtime::vm) fn invoke_build_body(
+        &mut self,
+        handler: BuiltinFn,
+        name: Symbol,
+        args: &SharedArgs,
+        proof: BuildProof,
+    ) -> Result<Expr, EvalError> {
+        #[cfg(test)]
+        self.vm_issue_event(name, super::oracle::Event::NativeHandler)?;
+        let sink = self.interrupt_armed
+            && self.print_sink.is_some()
+            && name.is_system_name("Print")
+            && !self.abandonment_active
+            && !self.active_accepted_request_is_cancelled();
+        let result = self.run_build_handler(handler, &Expr::Atom(Atom::Symbol(name)), args, proof);
+        if sink && self.active_accepted_request_is_cancelled() {
+            self.engine.output_cancelled();
+        }
+        result
+    }
+
+    fn run_build_handler(
+        &mut self,
+        handler: BuiltinFn,
+        head: &Expr,
+        args: &SharedArgs,
+        proof: BuildProof,
+    ) -> Result<Expr, EvalError> {
+        observe_growth!(let _call = enter_handler(self, head));
+        if self.current_memory_limit.is_some() {
+            return self.run_accounting_build(handler, head, args, proof);
+        }
+        handler(self, head, args)
     }
 }
 

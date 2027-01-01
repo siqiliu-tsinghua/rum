@@ -1,0 +1,15 @@
+# selected.rs line	function	anchor	pin
+12	ordinary_list	(is_plain_list_expr(expr) && expr_as_symbol(head)?.identity().is_none())	9e80ad31f10fa15b
+20	positive_singleton	expr_as_signed_isize(index).filter(|i| *i > 0)	75dba7b2eb4b5b01
+36	restricted_positions	if !is_empty_plain_list_expr(positions) && !paths.iter().all(is_plain_list_expr) {	c3636da39a57d5d2
+59	singleton_selector	positive_singleton(path)?,	588c362f0be1f8d5
+89	live	self.plan.checked_add(self.occupied)?.checked_add(spare)	08426be43725be3f
+154	run_selected_extract	items.push(value);	19b3c79d03f00ca6
+186	failed_extract_position	self.push_part_selection_failure("Extract", failure, &residual);	65fb494610473992
+192	refuse_extract	EvalError::MemoryConstraintExceeded {	15c4d82a7c757734
+203	admit_extract_bytes	self.enforce_active_memory_limit_for_projected_bytes(bytes)	73f350f0f9d2a9dd
+215	reserve_extract_buffer	if target.try_reserve_exact(additional).is_err() {	8b68216cd1a42b72
+251	populate_extract_plan	inner.push(singleton_selector(path).ok_or_else(|| self.refuse_extract())?);	2c85bf7f8a589340
+268	reserve_extract_result	self.admit_extract_bytes(prefix.live(0))?;	cecdbecdf23d2bad
+296	admit_extract_selection	.and_then(|b| b.checked_add(weight.checked_mul(2)?));	ad15ff27340f0423
+314	admit_extract_publication	.and_then(|b| b.checked_add(retained_expr_bytes(list)));	155b9dd05a62720c

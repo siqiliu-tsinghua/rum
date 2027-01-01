@@ -14,7 +14,7 @@ fn pending_shapes_keep_the_original_algorithm_under_the_companion() {
     ];
     for body in bodies {
         let input = format!("MemoryConstrained[{body},{HIGH},blocked]");
-        let mut plain = Session::new();
+        let mut plain = legacy_extract();
         let expected = plain.eval_request(&input).unwrap();
         let mut pilot = accounted();
         let (out, log) = observe(&mut pilot, &input);
@@ -34,7 +34,7 @@ fn a_plain_reregistration_removes_the_companion() {
     let text = "x".repeat(4096);
     let body = format!(r#"Extract[{{"{text}"}},{{{}}}]"#, positions(3));
     let input = |limit: usize| format!("MemoryConstrained[{body},{limit},blocked]");
-    let mut plain = Session::new();
+    let mut plain = legacy_extract();
     let expected = plain.eval_request(&input(HIGH)).unwrap();
     let mut pilot = accounted();
     let name = Symbol::system("Extract");

@@ -600,9 +600,20 @@ Values held elsewhere, such as in a definition, keep their existing charges.
 
 A builtin can build a result in a Rust-local buffer before the result reaches
 a checkpoint. **Construction admission** asks whether the ceiling checks that
-growth as it happens. For example, `Extract` can build a prefix for several
-positions, then discard it when a later position fails. Checking the final
-expression misses that prefix.
+growth as it happens. For example, in a standard-library session or
+`HostSession`, `Extract` can build a prefix for several positions, then
+discard it when a later position fails. Checking the final expression
+misses that prefix.
+
+There is a narrow exception in a kernel session that still has its initial
+`Extract` registration. With a memory limit active, a guest call such as
+`Extract[{a, b}, {{2}, {1}, {2}}]` checks the position plan, result slots,
+live copies and publication. The source must be an ordinary list and the
+second argument must be a list of single positive integer paths, or `{}`.
+An out-of-range index in this form is detected before building a prefix.
+A tight limit can now trigger the memory fallback earlier. Reinstalling
+the builtin, even with the same handler, removes this coverage. Other forms,
+diagnostics and retries remain outside these checks.
 
 **Retention across guest calls** asks what stays live while guest code runs
 again. The two option bodies above have local retention certificates. Those

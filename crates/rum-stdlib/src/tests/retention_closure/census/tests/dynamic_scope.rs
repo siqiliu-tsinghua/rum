@@ -260,13 +260,18 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
     // all 41 additional RET002 sites without awarding a mark.
     // Loader keys add with_native_loader_keys, with_native_storage,
     // visit_unmetered_loaders and retirement_guard. Count all 31 new RET002 sites.
-    assert_eq!(bodies, 764);
+    // The stock Extract slot adds three bodies, three RET002 index sites
+    // and a RET003 debug assertion. Fresh Build adds two dispatch and two
+    // profile bodies. Count 20 more RET002 sites in dispatch, three in Build
+    // and three net in profiling (seven move to profile_admitted_leaf).
+    // The dispatch observer adds one RET003. No mark is earned.
+    assert_eq!(bodies, 771);
     assert_eq!(
         rejected,
         BTreeMap::from([
             (Kind::RET001, 49),
-            (Kind::RET002, 8157),
-            (Kind::RET003, 251)
+            (Kind::RET002, 8186),
+            (Kind::RET003, 253)
         ])
     );
 }

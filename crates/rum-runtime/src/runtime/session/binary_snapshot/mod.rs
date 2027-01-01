@@ -43,7 +43,8 @@ impl Session {
     #[doc(hidden)]
     #[cold]
     #[inline]
-    pub fn import_binary_snapshot(self, bytes: &[u8]) -> Result<Self> {
+    pub fn import_binary_snapshot(mut self, bytes: &[u8]) -> Result<Self> {
+        self.clear_stock_extract();
         import::<1>(bytes, self)
     }
 }

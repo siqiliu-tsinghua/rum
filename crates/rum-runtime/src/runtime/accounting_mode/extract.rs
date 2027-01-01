@@ -1,8 +1,7 @@
 //! Test-only armed companion for the restricted Extract pilot. The private
 //! test installation registers it together with the catalog spec; every later
 //! registration of the same name removes it. Pointer equality can only veto
-//! the takeover: an arbitrary supplied handler always runs unchanged, and no
-//! production installation exists (step 2 report).
+//! the takeover. This path has no Build proof and cannot establish origin.
 use super::*;
 
 // Same rationale as BuiltinSpec's derived equality: only catalog-origin
@@ -37,5 +36,5 @@ pub(in crate::runtime) fn eval_accounted_extract(
             )),
         };
     }
-    session.eval_extract_positions::<true>(head, args)
+    session.run_selected_extract(ExtractSelection(()), Session::eval_extract, head, args)
 }

@@ -4,6 +4,8 @@ use super::super::{items, source::read};
 use super::{Unit, groups, signature};
 use std::collections::BTreeMap;
 
+mod extract;
+
 fn reject(policy: &str, file: &str, changes: &[(&str, &str, &str)]) {
     // The two request controls now target separate publication policy files.
     if file == "R/session/session_requests.rs" {

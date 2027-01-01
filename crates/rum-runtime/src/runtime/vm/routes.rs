@@ -311,6 +311,32 @@ const COUNT: usize = {
     n
 };
 
+// Mirror Index::new at compile time. Construction and restore need only
+// this dense slot, even before the process has initialized the route index.
+const EXTRACT_SLOT: usize = {
+    let mut slot = 0;
+    let mut found = None;
+    let mut group = 0;
+    while group < GROUPS.len() {
+        let names = GROUPS[group].1;
+        let mut i = 0;
+        while i < names.len() {
+            if matches!(names[i].as_bytes(), b"Extract") {
+                assert!(found.is_none(), "duplicate Extract route");
+                found = Some(slot);
+            }
+            slot += 1;
+            i += 1;
+        }
+        group += 1;
+    }
+    assert!(slot == COUNT);
+    match found {
+        Some(index) => index,
+        None => panic!("missing Extract route"),
+    }
+};
+
 impl Index {
     #[inline(never)]
     fn new(groups: &[(Owner, &[&'static str])]) -> Self {
@@ -374,6 +400,8 @@ struct Binding {
     generation: u64,
     id: u32,
     grant: Grant,
+    // A property of the untouched installation, independent of permission.
+    stock_extract: bool,
 }
 
 /// Only a VM has a grants table. Generation zero denotes the trusted initial
@@ -449,6 +477,7 @@ impl Bindings {
             generation: self.generation,
             id,
             grant,
+            stock_extract: false,
         };
     }
 
@@ -458,6 +487,7 @@ impl Bindings {
             if slot.generation > since && slot.grant != Grant::Inherited {
                 slot.generation = self.generation;
                 slot.grant = Grant::Catalog;
+                slot.stock_extract = false;
             }
         }
         // A catalog handler without a VM owner is *not* a host extension.
@@ -547,6 +577,23 @@ impl Engine {
 }
 
 impl Session {
+    pub(in crate::runtime) fn mark_stock_extract(
+        &mut self,
+        _: crate::runtime::session::session_state::StockCore,
+    ) {
+        let slot = &mut self.engine.debug.bindings.slots[EXTRACT_SLOT];
+        debug_assert!(!slot.stock_extract && slot.grant == Grant::Catalog);
+        slot.stock_extract = true;
+    }
+
+    pub(in crate::runtime) fn clear_stock_extract(&mut self) {
+        self.engine.debug.bindings.slots[EXTRACT_SLOT].stock_extract = false;
+    }
+
+    pub(in crate::runtime) fn has_stock_extract(&self) -> bool {
+        self.engine.debug.bindings.slots[EXTRACT_SLOT].stock_extract
+    }
+
     /// A catalog-attested ordinary builtin with no live capability refusal.
     /// Stability shortcuts that bypass the builtin-effect check consult this
     /// before assuming the kernel's canonical handler runs.
@@ -588,3 +635,6 @@ mod tests {
         ]);
     }
 }
+
+#[cfg(test)]
+mod origin;
