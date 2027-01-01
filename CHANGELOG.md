@@ -36,6 +36,14 @@ minor versions may include breaking changes; the project aims to follow
 
 ### Fixed
 
+- Native fallback loops for a host-registered builtin alias now keep
+  `Module`-generated locals held only in their accumulators across a gensym
+  sweep. Each nested evaluation in the loop lends its state through the
+  session's lent-root slot and restores it before reuse, covering the
+  sequencing, array/tensor, grouping/mapping/aggregation, sorting, collection,
+  logic, lookup, schema, lazy and string-case native loops. Guest cursor
+  routes are unchanged; after the loop result is released, a later sweep
+  reclaims the generated locals.
 - A failed `First` or `Part` call no longer runs again just because a wrapper
   returns it or its messages are suppressed or captured. Separate calls and
   later reads of stored values still evaluate afresh. Defining a previously

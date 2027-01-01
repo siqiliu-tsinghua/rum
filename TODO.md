@@ -11,14 +11,14 @@ fifty commits have landed on `main` without a new tag.
 
 ## Current state (2027-01-01)
 
-Active line: retention triage under the user-approved named-route scope
-(per-route ownership rule, local contracts on each changed boundary; no
-seven-protocol program and no 195-closure commitment). Triage landed
+Active line: retention line closed 2027-01-01 under the user-approved
+named-route scope (per-route ownership rule, local contracts on each changed
+boundary; no seven-protocol program and no 195-closure commitment). Triage
 `e14843e8`; Q3 correction `9c59a8d6`; FoldList history `4d6b38b8`; Get
 message lists `156468b8`; SameTest `a332c12c` (timing waived); loader
-snapshot tags `4f2eabb9`; host contract `3b39c69f`; Frequency probes
-queued one host-alias class. All pushed; tree clean; tail done; closing
-awaits that ruling; expansion needs a ruling.
+snapshot tags `4f2eabb9`; host contract `3b39c69f`; host-alias native-loop
+fix `8297d79b`. All pushed; tree clean. Expansion, seven-protocol/catalog
+certification and the optional pin API need a new ruling.
 
 Q1, Q2, Q4, Q5 settled (`fe928183`, `3435efb0`, `d53ca9e9`); Q3 fixed narrowly (`9c59a8d6`).
 
@@ -38,22 +38,21 @@ Q1, Q2, Q4, Q5 settled (`fe928183`, `3435efb0`, `d53ca9e9`); Q3 fixed narrowly (
      +4.87–5.86%, saved 8×8 +17.39–18.90%, five core labels 0.5–3.4%
      slower, Session +16 B; ordinary SameTest −3.35% to −2.23%, core
      median ≈0 (`.temp/cleanup/director-sametest-timing-decision.md`).
-  3. (2027-01-01, investigation + probes) `Frequency` default watermark
-     200,000 reachable (~0.3 s, ~227 MiB, one escaped 200,000-local
-     `Module`); fixed classes hold; probes found no guest retention defect:
-     cursors, eleven prepared handlers, SortBy/Map/GroupBy and patterns keep
-     the Hold; non-empty import unreachable. Host-registered spec aliases
-     lose a Hold in seven native loops (BlockMap, Array, Outer, MapAt,
-     SortBy, KeySortBy, GroupBy; queued, hours to lend; ruling pending: fix
-     or close with residual). Unwalked list in
-     `.temp/cleanup/retention-frequency-probes-report.md`.
+  3. (2027-01-01, `8297d79b`) `Frequency` default watermark 200,000
+     reachable (~0.3 s, ~227 MiB); probes found no guest retention defect.
+     Host-registered builtin spec aliases lost a Hold in native fallback
+     loops; fixed by lending loop state across each nested evaluation
+     (`loop_hold.rs`, 67 red-first cases) with ownership inventories and
+     result-boundary proof tables refreshed. Unwalked list in
+     `.temp/cleanup/retention-frequency-probes-report.md`; ruling
+     `.temp/cleanup/director-host-alias-lend-ruling.md`.
   4. (2027-01-01, `3b39c69f`) Host-boundary contract docs: a returned `Expr`
      or host-derived copy is not a gensym-GC root; default sweep 200,000;
      `ReleaseHold` yields bare `x$199999`. Pin API not ruled.
   5. (2027-01-01, `4f2eabb9`) Loader snapshot tags charged once from capture
      through commit/rollback; native-held symbols/tags priced; rearm on limit end.
-  - Post-tail re-estimate written; user chose B follow-ups; closing ruling
-    pending the host-alias item; seven-protocol/catalog untouched.
+  - Post-tail re-estimate written; option B follow-ups done; retention line
+    closed under the named-route scope; seven-protocol/catalog untouched.
 - Saved native `FoldList` retained cursor (`4d6b38b8`): scope is saved-native
   FoldList only; rev7 waivers stand (initial P0 construction, freeze
   insertion transaction, resuming-queue append, per-step request operand
@@ -115,12 +114,12 @@ chooses waiver, redesign, defer or abandon:
 Rough active-day ranges for director plus worker time, excluding quota
 interruptions. Historical measurements are in git history at `d676c334`.
 
-- Retention tail: SameTest (`a332c12c`), `Frequency`, LoaderSnapshot
-  (`4f2eabb9`), host contract (`3b39c69f`) and probes done; SameTest timing
-  waived; host-alias loop fix hours + gate if ruled; closing pending ruling.
+- Retention line: closed 2027-01-01 under the named-route scope (SameTest,
+  Frequency, LoaderSnapshot, host contract, host-alias native loops
+  `8297d79b`); SameTest timing waived.
 - Retention expansion (second shape, seven protocols, 195 closure) unpriced
-  and deferred pending the post-tail re-estimate; earlier 40–80 planned days
-  are historical only.
+  and deferred pending a new ruling; earlier 40–80 planned days are
+  historical only.
 - Small perf follow-ups (Q5 wide / ReplaceAt cache / MapAt): already
   attempted and archived; any new design attempt unpriced pending ruling.
 - Incremental compilation: unscoped; 2–4 days for scope and design first.
@@ -143,7 +142,7 @@ interruptions. Historical measurements are in git history at `d676c334`.
 Baseline measured 2026-12-04 (this host, `RUST_TEST_THREADS=8`, `-j8`):
 **4,297 passed / 0 failed / 67 ignored**. The six `retention_closure` entries
 excluded from that baseline now pass. Latest full suite 2027-01-01:
-**5,637 passed / 0 failed / 65 ignored** (split workspace + serial compiler
-oracles; see `.temp/cleanup/director-retention-loader-snapshot-ruling.md`). No
+**5,639 passed / 0 failed / 65 ignored** (split workspace + serial compiler
+oracles; see `.temp/cleanup/director-host-alias-lend-ruling.md`). No
 environment-dependent failure is currently known. Compare by test name, not
 by count.
