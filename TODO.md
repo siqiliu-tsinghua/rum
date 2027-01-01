@@ -9,7 +9,7 @@ See the [route-B VM record](./docs/dev/suspension-vm-route-b-line.md) and the
 completed port, performance line and v0.4.1 gates. Since v0.4.1, more than
 fifty commits have landed on `main` without a new tag.
 
-## Current state (2027-01-01)
+## Current state (2027-01-02)
 
 Retention line closed 2027-01-01 under the user-approved named-route scope
 (per-route ownership rule, local contracts on each changed boundary).
@@ -22,14 +22,16 @@ production splits closed (`vm/machine/run.rs` stays the temporary exception);
 binary v1 snapshots landed, C generator abandoned and trusted-leaf
 version-bump refresh closed as no action. MapAt positional/`All` Association
 values fixed `b8f0e4d1` under the user's 2027-01-01 waiver (ruling
-`.temp/cleanup/director-mapat-round3-ruling.md`). Next: task D — Incremental
-construction expansion, introduced and awaiting the user's scope/origin-marker
-ruling before dispatch. Incremental compilation (E) queued for a later ruling.
-All pushed; tree clean.
+`.temp/cleanup/director-mapat-round3-ruling.md`). Task D's first production
+slice landed `4d262528` under the 2027-01-01 design/rulings (registration bool
+clear and release 16-CGU partition drift waived; independent gate
+5,691 passed / 0 failed / 65 ignored; all 166 Pending/zero certified;
+kernel-only scope, HostSession/stdlib legacy). Incremental compilation (E) is
+queued for a later ruling.
 
 ## Open work
 
-### Task D — Incremental construction expansion (next; awaiting ruling)
+### Task D — Incremental construction expansion
 
 - Route B approved 2026-12-25: split growth during construction from
   cross-guest retention; a proven P live-source bound is a weaker disposition,
@@ -38,19 +40,20 @@ All pushed; tree clean.
 - First tranche steps 0-3 settled test-only (`0420cbe4`, `0e5b5545`,
   `cce2bc7e`, `054afc9f`): 166-row construction index (G 64, V? 57, T? 14,
   B? 26, D? 2, Q? 3), test-only growth recorder and negative controls, and a
-  private `Extract` const-generic pilot. All 166 `Incremental` declarations
-  remain Pending, zero certified; no production charging, contract, ABI or
-  public API change.
-- Expansion needs a ruling on the origin-marker mechanism: a production
-  selector must attest original initial-kernel registration and reject
-  replacement or copied handlers; this needs new private storage or an enum
-  variant (outside the approved tranche), must not confer VM permission or
-  change generations, and must have zero default cost. Also pending: whether
-  the pilot's position-plan allocation (allocated before reserve, not charged)
-  is in scope, and retention alignment. See
-  `docs/dev/incremental-declarations.md`,
-  `.temp/cleanup/incremental-declarations-report.md` and
-  `.temp/cleanup/incremental-declarations-review.md`.
+  private `Extract` const-generic pilot.
+- First production slice landed `4d262528` (2027-01-01 design/rulings):
+  checks the position plan, live result and transfer for armed two-argument
+  `Extract` on a plain list with singleton positive paths or an empty list.
+  Only fresh VM Build calls with the untouched kernel registration qualify.
+  Standard-library and `HostSession` installs keep legacy behavior. See
+  [measured scope](docs/dev/incremental-declarations.md#first-production-slice-for-extract).
+  Independent gate 2027-01-02: workspace 83 result lines 5,677/0/65 + serial
+  12+1+1, no-default oracle 595/0, no-default stdlib 1,395/0/53; deterministic
+  one- and 16-CGU cost/stack controls green.
+- All 166 `Incremental` declarations remain Pending, zero certified.
+  Other shapes, diagnostics and retries remain open; broader kernel/host
+  coverage needs a fresh-kernel-construction ruling. The retention inventory
+  and ownership boundaries are unchanged.
 - Local-contract/inventory discipline: any `.rs` or oracle edit stales the 68
   local-contract fingerprints (context covers all `crates/**`). Refresh order:
   all `.rs`/oracle edits -> regenerate local contracts LAST -> promoted
@@ -74,9 +77,10 @@ All pushed; tree clean.
 Rough active-day ranges for director plus worker time, excluding quota
 interruptions. Historical measurements are in git history at `d676c334`.
 
-- Task D expansion: first tranche done; origin-marker design and a first
-  production slice need scoping after the ruling; the design report's route
-  groups total 48-88 review units, overlapping retention and not repriced.
+- Task D expansion: first tranche and first production slice done; remaining
+  shapes/declarations and broader installation coverage remain unscoped; the
+  design report's route groups total 48-88 review units, overlapping retention
+  and not repriced.
 - Incremental compilation: unscoped; 2-4 days for scope and design first.
 
 ## Standing engineering debt
@@ -90,9 +94,10 @@ interruptions. Historical measurements are in git history at `d676c334`.
 
 Baseline measured 2026-12-04 (this host, `RUST_TEST_THREADS=8`, `-j8`):
 **4,297 passed / 0 failed / 67 ignored**. The six `retention_closure` entries
-excluded from that baseline now pass. Latest full suite 2027-01-01 (MapAt
-`b8f0e4d1`): **5,639 passed / 0 failed / 65 ignored** (workspace 83 result
-lines 5,626/0/65 + serial 12+1+1, no-default oracle 593/0, no-default stdlib
-1,375/0/53; ruling `.temp/cleanup/director-mapat-round3-ruling.md`). No
+excluded from that baseline now pass. Latest full suite 2027-01-02 (task D
+production slice `4d262528`): **5,691 passed / 0 failed / 65 ignored**
+(workspace 83 result lines 5,677/0/65 + serial 12+1+1, no-default oracle
+595/0, no-default stdlib 1,395/0/53; ruling
+`.temp/cleanup/director-incremental-extract-production-ruling.md`). No
 environment-dependent failure is currently known. Compare by test name, not
 by count.

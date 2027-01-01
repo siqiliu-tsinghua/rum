@@ -36,6 +36,14 @@ minor versions may include breaking changes; the project aims to follow
 
 ### Fixed
 
+- With a memory limit active, the kernel's initial `Extract` registration now
+  checks the position plan, reserved result slots, live child copies and
+  publication for the restricted two-argument form on a plain list of
+  singleton positive integer paths or `{}`. An out-of-range index is diagnosed
+  before building a prefix, and tight limits can fall back earlier in fresh
+  kernel sessions. Reinstalling the builtin (including the standard-library
+  and `HostSession` installers), other forms, diagnostics and retries keep the
+  legacy route. See [what the ceiling does not see](docs/guide/resource-limits-and-sandbox.md#what-the-ceiling-does-not-see).
 - Native fallback loops for a host-registered builtin alias now keep
   `Module`-generated locals held only in their accumulators across a gensym
   sweep. Each nested evaluation in the loop lends its state through the
