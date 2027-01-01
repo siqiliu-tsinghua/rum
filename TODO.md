@@ -11,124 +11,73 @@ fifty commits have landed on `main` without a new tag.
 
 ## Current state (2027-01-01)
 
-Active line: retention line closed 2027-01-01 under the user-approved
-named-route scope (per-route ownership rule, local contracts on each changed
-boundary; no seven-protocol program and no 195-closure commitment). Triage
-`e14843e8`; Q3 correction `9c59a8d6`; FoldList history `4d6b38b8`; Get
-message lists `156468b8`; SameTest `a332c12c` (timing waived); loader
-snapshot tags `4f2eabb9`; host contract `3b39c69f`; host-alias native-loop
-fix `8297d79b`. All pushed; tree clean. Expansion, seven-protocol/catalog
-certification and the optional pin API need a new ruling.
-
-Q1, Q2, Q4, Q5 settled (`fe928183`, `3435efb0`, `d53ca9e9`); Q3 fixed narrowly (`9c59a8d6`).
+Retention line closed 2027-01-01 under the user-approved named-route scope
+(per-route ownership rule, local contracts on each changed boundary).
+Triage ruling 2027-01-01: retention expansion and seven-protocol/catalog
+certification closed; optional host pin API deferred pending a concrete host
+need; Q5 wide shared-value `Part` copy archived and closed, `ReplaceAt`
+canonical-view cache archived and deferred; Q1 CLI default switch closed (CLI
+default stays unchanged, `--ordered-output` opt-in); remaining code-hygiene
+production splits closed (`vm/machine/run.rs` stays the temporary exception);
+binary v1 snapshots landed, C generator abandoned and trusted-leaf
+version-bump refresh closed as no action. Active task: MapAt positional/`All`
+Association values. Incremental construction expansion and incremental
+compilation are queued for a later ruling. All pushed; tree clean.
 
 ## Open work
 
-### Retention and memory-accounting follow-ups (active)
+### MapAt positional/All Association (active)
 
-- Retention tail (done; history in git):
-  1. (2026-12-31, `156468b8`) Parked-Block detached tags refuted on base;
-     the `Get` wake displaced owner fixed: saved guest-form message and
-     handled-error lists counted in S and the occurrence oracle, displaced
-     enclosing lists charged through wake and repair; five two-wait tests.
-  2. (2026-12-31, `a332c12c`) Native and VM `SameTest` drivers admit
-     matrix/copy/call storage before allocation, keep native rows in S
-     across waits, and drop the per-reply trace chain (2 MiB stack fixed);
-     32 new tests. Timing decided 2027-01-01 (waived): armed median
-     +4.87–5.86%, saved 8×8 +17.39–18.90%, five core labels 0.5–3.4%
-     slower, Session +16 B; ordinary SameTest −3.35% to −2.23%, core
-     median ≈0 (`.temp/cleanup/director-sametest-timing-decision.md`).
-  3. (2027-01-01, `8297d79b`) `Frequency` default watermark 200,000
-     reachable (~0.3 s, ~227 MiB); probes found no guest retention defect.
-     Host-registered builtin spec aliases lost a Hold in native fallback
-     loops; fixed by lending loop state across each nested evaluation
-     (`loop_hold.rs`, 67 red-first cases) with ownership inventories and
-     result-boundary proof tables refreshed. Unwalked list in
-     `.temp/cleanup/retention-frequency-probes-report.md`; ruling
-     `.temp/cleanup/director-host-alias-lend-ruling.md`.
-  4. (2027-01-01, `3b39c69f`) Host-boundary contract docs: a returned `Expr`
-     or host-derived copy is not a gensym-GC root; default sweep 200,000;
-     `ReleaseHold` yields bare `x$199999`. Pin API not ruled.
-  5. (2027-01-01, `4f2eabb9`) Loader snapshot tags charged once from capture
-     through commit/rollback; native-held symbols/tags priced; rearm on limit end.
-  - Post-tail re-estimate written; option B follow-ups done; retention line
-    closed under the named-route scope; seven-protocol/catalog untouched.
-- Saved native `FoldList` retained cursor (`4d6b38b8`): scope is saved-native
-  FoldList only; rev7 waivers stand (initial P0 construction, freeze
-  insertion transaction, resuming-queue append, per-step request operand
-  transients, other eleven prepared handlers, displaced-caller gap). Hidden
-  retained-cursor APIs remain a trusted in-tree driver boundary.
-- Local-contract/inventory discipline: any `.rs` or oracle edit stales the 68
-  local-contract fingerprints (context covers all `crates/**`). Refresh order:
-  all `.rs`/oracle edits -> regenerate local contracts LAST -> promoted
-  certificates in both feature modes -> verified incremental pins.
-- Q1 residuals: CLI default stays unchanged (`--ordered-output` opt-in); a
-  default switch still needs streaming/latency/broken-pipe/bounded-retention
-  acceptance. Layout-sensitive timing deltas remain disclosed (wide sorts
-  ±5–8% by build path; set-part neighbors +1–3%; maximum 129-label screen Ir
-  residual +0.69%).
+- Defect: positional/`All` Association selections wrap the stored `Rule`
+  instead of mapping values: `MapAt[f, <|x->1, y->2|>, 1]` must give
+  `<|x->f[1], y->2|>`, and `All` maps values while keeping `RuleDelayed`
+  bodies and callbacks inert. Keyed/List/held-update controls stay unchanged.
+- Prior candidates archived: round 1
+  (`.temp/cleanup/small-followup-mapat-assoc-archive/`, 27 files, patch
+  `b3623ded…`) fixed semantics and targets but regressed unchanged
+  `map-miss-1024` +8.62%/+8.13% Ir (1,024 extra canonical hash calls) and
+  same-tier neighbors; round 2
+  (`.temp/cleanup/mapat-association-redesign-archive/`, 29 files, patch
+  `d8e5d129…`) stopped before measurement at release `.text` +64,512 B
+  (> 60,000 B / 60 KiB limit).
+- Bounded redesign: no extra canonical hash work on unchanged misses;
+  release `.text` growth <= 60,000 B (3x ~20 KiB estimate); no default-path
+  cost, new module, dependency, unsafe, forced layout or tuning; stop for a
+  waiver ruling if the instruction gate still fails.
+- Local-contract/inventory discipline: any `.rs` or oracle edit stales the
+  68 local-contract fingerprints (context covers all `crates/**`). Refresh
+  order: all `.rs`/oracle edits -> regenerate local contracts LAST ->
+  promoted certificates in both feature modes -> verified incremental pins.
 
-### Small performance follow-ups (awaiting ruling)
+### Closed-line constraints (no active work)
 
-All three candidates were implemented and archived after failing the
-deterministic unchanged-work instruction gate; they remain open until the user
-chooses waiver, redesign, defer or abandon:
+- Saved native `FoldList` retained-cursor scope (`4d6b38b8`) stands; rev7
+  waivers stand (initial P0 construction, freeze insertion transaction,
+  resuming-queue append, per-step request operand transients, other eleven
+  prepared handlers, displaced-caller gap); hidden retained-cursor APIs
+  remain a trusted in-tree driver boundary.
 
-- Q5 wide shared-value `Part` assignment bounded bulk copy (wide List
-  −33.89% Ir / −44% time, Key −55.11% / −46.6%; `alias-list-128` +3.34% Ir
-  normal / +2.92% one-CGU).
-- `ReplaceAt` canonical-view cache (quadratic rejecting overlap −98% Ir;
-  same-tier neighbor regressions and flat `{1,All}` +2.31% release / +4.75%
-  one-CGU).
-- `MapAt` positional/`All` Association selection still wraps stored rules
-  (functional bug; candidate blocked on `map-miss-1024` +8.62% Ir and
-  same-tier neighbors). `SubsetMap` positional Association was fixed
-  `ed5b9b2c` under a user waiver; disclosed changed-work held costs
-  +57.5/+79.8% Ir and 74/124 unchanged positive rows stand.
+### Queued for a later ruling
 
-### Security, construction and maintenance
-
-- Binary v1 snapshots landed (`434bfebc`, slices 1–5 through `12f19d36` and
-  host cutover/installer isolation); C generator deferred/abandoned by user
-  ruling 2026-12-27 (Module/Enclose keep text interning). Archive:
-  `.temp/cleanup/c-generator-archive/`.
-- Incremental construction track: user ruled Route B 2026-12-25; first
-  tranche steps 0–3 settled (`0420cbe4`, `0e5b5545`, `cce2bc7e`, `054afc9f`),
-  test-only; all 166 `Incremental` declarations remain Pending, zero
-  certified; no production charging, contract, ABI or public API change.
-  Expansion awaits the origin-marker ruling and retention alignment; see
+- Incremental construction expansion: first tranche steps 0-3 settled
+  (`0420cbe4`, `0e5b5545`, `cce2bc7e`, `054afc9f`), test-only; all 166
+  `Incremental` declarations remain Pending, zero certified; no production
+  charging, contract, ABI or public API change. Expansion awaits the
+  origin-marker ruling and retention alignment; see
   `docs/dev/incremental-declarations.md`.
 - Incremental compilation: carried as next-tag work; no scope or design note
-  recorded yet; 2–4 days for scope and design first.
-- Code hygiene (2026-12-20; updated 2026-12-28): tests, epoch and
-  session_requests splits landed (`018d6221`, `1589f8e9`, `efd82dde`); guest
-  production, logical/mod.rs, vm/scope and ordering_sets were blocked on
-  normal-release CGU/perf and deferred; `vm/machine/run.rs` remains the
-  temporary exception. Assess 20–35k files on touch; see
-  [split plans](./docs/dev/code-hygiene-split-plans.md).
-- Trusted-leaf fingerprint in `retention_closure/inventory/leaves.tsv`
-  includes `Cargo.lock`; a workspace version bump refreshes five rows.
+  recorded yet; 2-4 days for scope and design first.
 
 ## Work estimates (2027-01-01)
 
 Rough active-day ranges for director plus worker time, excluding quota
 interruptions. Historical measurements are in git history at `d676c334`.
 
-- Retention line: closed 2027-01-01 under the named-route scope (SameTest,
-  Frequency, LoaderSnapshot, host contract, host-alias native loops
-  `8297d79b`); SameTest timing waived.
-- Retention expansion (second shape, seven protocols, 195 closure) unpriced
-  and deferred pending a new ruling; earlier 40–80 planned days are
-  historical only.
-- Small perf follow-ups (Q5 wide / ReplaceAt cache / MapAt): already
-  attempted and archived; any new design attempt unpriced pending ruling.
-- Incremental compilation: unscoped; 2–4 days for scope and design first.
-- Code hygiene remaining production splits: deferred on performance; no
-  active estimate.
-- Binary snapshot C generator: abandoned; no active estimate.
-- Trusted-leaf five-row refresh: 0.05 day; only on a workspace version bump.
+- MapAt bounded redesign: 1-3 active days for the design round, tests and
+  gate; stop at size or instruction limits without tuning.
 - Incremental construction expansion: first tranche done; full coverage
   awaits the origin-marker ruling and retention alignment, not repriced.
+- Incremental compilation: unscoped; 2-4 days for scope and design first.
 
 ## Standing engineering debt
 
