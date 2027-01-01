@@ -2,10 +2,10 @@ use rum_core::{Atom, BigInt, Expr, Symbol};
 use rum_runtime::kernel_api::{
     CasesLevelSpec, EvalError, FrameRootTrace, FrameRootVisitor, Session, ThreadArgSpec,
     ThreadingDispatch, association_entries_from_expr, call_items_with_head, exact_expr_at_path,
-    exact_position_paths_from_expr, expr_as_exact_integer, expr_as_non_negative_usize,
-    expr_as_signed_isize, expr_as_symbol, is_system_symbol_name, parse_heads_option,
-    parse_heads_option_with_default, parse_standard_level_spec, render_association,
-    replace_exact_path, system_expr, truthiness_symbol,
+    expr_as_exact_integer, expr_as_non_negative_usize, expr_as_signed_isize, expr_as_symbol,
+    is_system_symbol_name, parse_heads_option, parse_heads_option_with_default,
+    parse_standard_level_spec, render_association, replace_exact_path, system_expr,
+    truthiness_symbol,
 };
 
 mod apply_map;

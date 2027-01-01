@@ -165,3 +165,104 @@ fn descend(
     )?;
     Ok(child)
 }
+
+impl MapAtPath {
+    pub fn capacity(&self) -> usize {
+        self.path.len()
+    }
+
+    /// Read the current value, skipping paths invalidated by earlier edits.
+    /// A delayed body on a positional path acquires syntax without a callback.
+    pub fn prepare(
+        &self,
+        session: &Session,
+        owner: Expr,
+        operator: &Expr,
+    ) -> Result<(Expr, Option<Expr>), EvalError> {
+        use MapAtSelection::*;
+        if self.selection == Physical {
+            let call = exact_expr_at_path(&owner, &self.path)
+                .map(|value| Expr::call(operator.clone(), vec![value]));
+            return Ok((owner, call));
+        }
+        let mut budget = Budget::new(session);
+        let mut part = budget.copy(&owner)?;
+        let mut delayed = false;
+        let mut positional = self.selection == Positional;
+        for (depth, &component) in self.path.iter().enumerate() {
+            if depth % 256 == 255 {
+                budget.poll()?;
+            }
+            if component == 0 {
+                part = match &part {
+                    Expr::Call { head, .. } => budget.copy(head)?,
+                    Expr::Atom(_) => structural_head_expr(&part),
+                };
+                continue;
+            }
+            let Expr::Call { head, args } = part else {
+                return Ok((owner, None));
+            };
+            let index = component.unsigned_abs() - 1;
+            let step = if self.selection == CheckedKeys {
+                component.abs()
+            } else {
+                component
+            };
+            let rules = entry_rules(&mut budget, &head, &args, step)?;
+            let Some(item) = rules.as_ref().unwrap_or(&args).get(index) else {
+                return Ok((owner, None));
+            };
+            let value = if rules.is_some() {
+                delayed |= matches!(item, Expr::Call { head, .. }
+                    if is_system_symbol_name(head, "RuleDelayed"));
+                // A new Association can appear under an earlier Key edit.
+                positional |= component > 0;
+                if component < 0 && self.selection == PhysicalKeys {
+                    // Preserve the exact [ordinal, 2] slot even if this is
+                    // a held bundle with no corresponding physical slot.
+                    let Expr::Call { args, .. } = item else {
+                        return Ok((owner, None));
+                    };
+                    let Some(value) = args.get(1) else {
+                        return Ok((owner, None));
+                    };
+                    value
+                } else {
+                    flat_association_rule_parts(item).ok_or_else(missing)?.1
+                }
+            } else {
+                item
+            };
+            part = budget.copy(value)?;
+        }
+        if !delayed || !positional {
+            return Ok((owner, Some(Expr::call(operator.clone(), vec![part]))));
+        }
+        budget.poll()?;
+        budget.head()?;
+        let mut args = budget.arguments(1)?;
+        args.push(part);
+        let call = Expr::call(budget.copy(operator)?, args);
+        Ok((self.store(session, owner, call)?, None))
+    }
+
+    pub fn store(&self, session: &Session, expr: Expr, value: Expr) -> Result<Expr, EvalError> {
+        if self.selection == MapAtSelection::Physical {
+            return Ok(replace_exact_path(expr, &self.path, value));
+        }
+        if self.selection == MapAtSelection::CheckedKeys {
+            // A logical key in a mixed batch needs a fresh owner check.
+            // Strip the Key marks only for the duration of this write.
+            let mut budget = Budget::new(session);
+            let mut checked = Vec::new();
+            budget.reserve(&mut checked, self.path.len())?;
+            for chunk in self.path.chunks(256) {
+                budget.poll()?;
+                checked.extend(chunk.iter().map(|part| part.abs()));
+            }
+            return session.store_replace_at_part(expr, &checked, value);
+        }
+        session.store_replace_at_part(expr, &self.path, value)
+    }
+}

@@ -6,7 +6,7 @@ enum Map {
     At {
         operator: Expr,
         current: Expr,
-        paths: Vec<Vec<isize>>,
+        paths: Vec<MapAtPath>,
         index: usize,
     },
     Subset(SubsetMapEvalState),
@@ -31,15 +31,10 @@ pub(crate) fn start(s: &mut Session, name: Symbol, args: SharedArgs) -> library:
             SubsetStep::Apply(call, state) => Ok(Next::Call(call, Box::new(Map::Subset(state)))),
         }
     } else {
-        let Some(paths) = exact_position_paths_from_expr(expr, spec) else {
-            return Ok(Next::Done(s.invalid_call_with_arg_form(n, &args, "expected an exact part specification or list of exact part specifications as the third argument")));
+        let paths = match prepare_map_at(s, &args, expr, spec)? {
+            MapAtStep::Done(result) => return Ok(Next::Done(result)),
+            MapAtStep::Apply(paths) => paths,
         };
-        if let Some(explicit) = map_at_explicit_integer_paths_from_expr(spec) {
-            if let Some(missing) = first_missing_exact_path(expr, &explicit) {
-                push_missing_part_message(s, n, "partw", &missing);
-                return Ok(Next::Done(expr.clone()));
-            }
-        }
         Ok(Next::Run(Box::new(Map::At {
             operator: op.clone(),
             current: expr.clone(),
@@ -122,7 +117,7 @@ pub(super) fn prepare_subset_map(
 }
 
 impl Cursor for Map {
-    fn advance(self: Box<Self>, _: &mut Session, answer: Option<Expr>) -> library::Result {
+    fn advance(self: Box<Self>, session: &mut Session, answer: Option<Expr>) -> library::Result {
         Ok(match *self {
             Self::At {
                 operator,
@@ -131,17 +126,16 @@ impl Cursor for Map {
                 mut index,
             } => {
                 if let Some(value) = answer {
-                    current = replace_exact_path(current, &paths[index], value);
+                    current = paths[index].store(session, current, value)?;
                     index += 1;
                 }
                 let Some(path) = paths.get(index) else {
                     return Ok(Next::Done(current));
                 };
-                let part = exact_expr_at_path(&current, path);
-                if part.is_none() {
+                let (current, call) = path.prepare(session, current, &operator)?;
+                if call.is_none() {
                     index += 1;
                 }
-                let call = part.map(|value| Expr::call(operator.clone(), vec![value]));
                 let cursor = Box::new(Self::At {
                     operator,
                     current,
@@ -170,7 +164,13 @@ impl Cursor for Map {
     }
     fn visit_capacity(&self, v: &mut dyn FrameRootVisitor) {
         let paths = match self {
-            Self::At { paths, .. } => paths,
+            Self::At { paths, .. } => {
+                v.visit_vm_capacity(paths.capacity(), size_of::<MapAtPath>());
+                for path in paths {
+                    v.visit_vm_capacity(path.capacity(), size_of::<isize>());
+                }
+                return;
+            }
             Self::Subset(s) => &s.paths,
         };
         v.visit_vm_capacity(paths.capacity(), size_of::<Vec<isize>>());

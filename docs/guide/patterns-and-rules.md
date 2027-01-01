@@ -154,6 +154,46 @@ A changed entry keeps its key, place and original `Rule` or `RuleDelayed`
 head. Selection never runs a delayed body. A delayed replacement is inserted
 after substitution and evaluates only where the rebuilt result allows it.
 
+### MapAt on associations
+
+[`MapAt`](../reference/builtins.md#mapat) applies its operator to the
+selected **values**. Positions count in insertion order, starting at `1`
+from the front or `-1` from the end. Use `All` or a span to visit several
+entries. A group can mix positions, `Key[expr]` and string keys.
+
+```rum
+MapAt[f, <|x -> 1, y -> 2|>, 1]           (* <|x -> f[1], y -> 2|> *)
+MapAt[f, <|x -> 1, y :> 2|>, All]         (* <|x -> f[1], y :> f[2]|> *)
+MapAt[f, <|x -> 1, y -> 2|>, {{1}, {2}}]  (* <|x -> f[1], y -> f[2]|> *)
+MapAt[f, <|x -> {a, b}|>, {1, 2}]         (* <|x -> {a, f[b]}|> *)
+```
+
+A flat list such as `{1, 2}` is one path. It selects part `2` of the first
+value. If that value is the integer `1`, the path fails. For an integer
+or paths made entirely of integers, the first missing part raises
+`MapAt::partw` and returns the input before the operator runs. Other
+specifications skip missing paths. An empty group or a group with a missing
+member selects nothing at that step. Invalid syntax raises `MapAt::argform`.
+Use `{}` for the whole expression and `0` for a call's head. Atoms have
+no editable head.
+
+`MapAt` resolves positions in the original expression, then visits them
+in selector order on the current result. A repeated position sees earlier
+edits. An unreachable position is skipped. Each entry keeps its key,
+place and `Rule` or `RuleDelayed` head. If a path uses a positional
+association step and crosses a delayed entry, `MapAt` inserts the operator
+application as syntax. The body stays unevaluated. For a separate path
+that uses only keys at association steps, the operator's attributes
+govern evaluation.
+
+In held input, a positional visit flattens valid bundles of lists and
+associations. A repeated key keeps its first position and last rule.
+Malformed associations expose their ordinary arguments. When all successful
+association steps use keys, their original physical addresses are preserved,
+even alongside an empty span. In a bundle this can reach another rule or
+no slot. Once a positional association path succeeds, keyed visits in the
+same batch use the flattened order too.
+
 ### SubsetMap on associations
 
 After selection, [`SubsetMap`](../reference/builtins.md#subsetmap) calls the

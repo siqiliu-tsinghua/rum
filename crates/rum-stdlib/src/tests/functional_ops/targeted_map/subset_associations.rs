@@ -237,7 +237,7 @@ fn ordinary_calls_and_shared_exact_path_consumers_keep_physical_rules() {
             "SubsetMap[Reverse,Hold[Association[bad,x->1]],{{1,All}}]",
             "Hold[Association[x->1,bad]]",
         ),
-        ("MapAt[f,<|x->1,y->2|>,1]", "Association[f[x->1],y->2]"),
+        ("MapAt[f,<|x->1,y->2|>,1]", "<|x->f[1],y->2|>"),
         ("MapAt[f,<|x->1,y->2|>,Key[x]]", "<|x->f[1],y->2|>"),
     ] {
         check(&mut s, source, expected);

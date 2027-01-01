@@ -63,6 +63,9 @@ fn edits_share_rule_heads_keys_and_untouched_siblings() {
 #[test]
 fn shared_spines_and_position_buffers_respect_limits() {
     let _entry = NativeStackEntry::enter();
+    map_at_proofs_and_misses();
+    map_at_bundle_budgets();
+
     let mut s = Session::new();
     let old = s.lower_text("<|x->{1,2},y:>3|>").unwrap();
     // Detach two outer slots, the two slots of the selected rule, and
@@ -150,6 +153,22 @@ fn long_mixed_path_uses_an_iterative_spine() {
     let paths = s.replace_at_positions(&tree, &spec).unwrap().unwrap();
     assert_eq!(paths.len(), 1);
     assert_eq!(paths[0].len(), DEPTH * 2);
+    // The delayed path can install its operator at the leaf without a callback.
+    let crate::kernel_api::MapAtPlan::Paths(visits) =
+        s.map_at_positions_for_builtin(&tree, &spec).unwrap()
+    else {
+        panic!("expected an association value path");
+    };
+    assert_eq!(visits.len(), 1);
+    assert_eq!(visits[0].capacity(), DEPTH * 2);
+    let (mapped, call) = visits[0]
+        .prepare(&s, tree.clone(), &Expr::symbol("f"))
+        .unwrap();
+    assert!(call.is_none());
+    assert_eq!(
+        s.replace_at_part(&mapped, &paths[0]).unwrap(),
+        Some(Expr::call(Expr::symbol("f"), vec![Expr::small_integer(1)]))
+    );
     let new = s
         .store_replace_at_part(tree.clone(), &paths[0], Expr::small_integer(9))
         .unwrap();
@@ -178,6 +197,13 @@ fn a_shorter_edit_elsewhere_does_not_rescan_every_key_for_all() {
             .unwrap()
             .unwrap();
         assert_eq!(paths.len(), 4);
+        let crate::kernel_api::MapAtPlan::Paths(visits) = s
+            .map_at_positions_for_builtin(&tree, &s.lower_text(spec).unwrap())
+            .unwrap()
+        else {
+            panic!("missing MapAt visits for {spec}");
+        };
+        assert_eq!(visits.len(), 4);
         let new = s
             .store_replace_at_part(tree, &paths[0], Expr::symbol("h"))
             .unwrap();
@@ -192,6 +218,10 @@ fn a_shorter_edit_elsewhere_does_not_rescan_every_key_for_all() {
         s.enforce_active_memory_limit_for_projected_bytes(0)
             .unwrap();
         for (i, path) in paths[1..].iter().enumerate() {
+            let (_, call) = visits[i + 1]
+                .prepare(&s, new.clone(), &Expr::symbol("f"))
+                .unwrap();
+            assert_eq!(call.unwrap().to_string(), format!("f[{}]", i + 1));
             let value = match s.replace_at_part(&new, path) {
                 Ok(Some(part)) => Some(part),
                 Err(EvalError::MemoryConstraintExceeded { limit: n }) if n == limit => None,
@@ -229,4 +259,264 @@ fn a_head_step_does_not_build_a_canonical_rule_vector() {
         new.to_string(),
         "Hold[f[List[Rule[x, 1], RuleDelayed[y, 2]]]]"
     );
+}
+
+// A live positive proof avoids the distinct-key set. Cold lookalikes sharing
+// only half the call identity, stale entries and negative verdicts must pay.
+fn map_at_proofs_and_misses() {
+    use crate::kernel_api::MapAtPlan;
+    let mut s = Session::new();
+    let rules = (1..=512)
+        .map(|i| {
+            Expr::call(
+                system_expr("Rule"),
+                vec![Expr::small_integer(i), Expr::small_integer(i)],
+            )
+        })
+        .collect();
+    let tree = Expr::call(system_expr("Association"), rules);
+    let other_head = Expr::call_with_shared_args(system_expr("Association"), args(&tree).clone());
+    let other_args = Expr::Call {
+        head: head(&tree).clone(),
+        args: SharedArgs::new(args(&tree).to_vec()),
+    };
+    let key = CallStabilityCacheKey::new(head(&tree), args(&tree));
+    let last = Expr::small_integer(-1);
+    let hit = |s: &Session| {
+        matches!(
+            s.map_at_positions_for_builtin(&tree, &last),
+            Ok(MapAtPlan::Paths(paths)) if paths.len() == 1
+        )
+    };
+    assert!(hit(&s));
+    assert!(!s.has_valid_call_stability_proof_for_key(key));
+    assert!(s.cached_expr_is_evaluation_stable(&tree));
+    assert!(s.has_valid_call_stability_proof_for_key(key));
+
+    s.current_memory_limit = Some(usize::MAX);
+    s.note_accounting_arm();
+    let baseline =
+        s.checkpoint_memory_proxy_bytes().unwrap() + s.retained_admission_bytes().unwrap();
+    let limit = baseline + args(&tree).len() * size_of::<&Expr>() - 1;
+    s.current_memory_limit = Some(limit);
+    s.enforce_active_memory_limit_for_projected_bytes(0)
+        .unwrap();
+    let needs_index = |s: &Session, owner: &Expr| {
+        matches!(
+            s.map_at_positions_for_builtin(owner, &last),
+            Err(EvalError::MemoryConstraintExceeded { limit: n }) if n == limit
+        )
+    };
+    assert!(hit(&s), "reuse the live proof");
+    // Exercise the common selector walk under the same cap as the direct
+    // numeric step. Both steps reach the exact proven owner.
+    let held_proven = Expr::call(system_expr("Hold"), vec![tree.clone()]);
+    for (owner, selector) in [
+        (&tree, "System`Span[-1,-1]"),
+        (&tree, "System`Key[512]"),
+        (&held_proven, "{1,-1}"),
+        (&held_proven, "{1,System`Key[512]}"),
+    ] {
+        let spec = s.lower_text(selector).unwrap();
+        assert!(
+            matches!(
+                s.map_at_positions_for_builtin(owner, &spec),
+                Ok(MapAtPlan::Paths(paths)) if paths.len() == 1
+            ),
+            "reuse the live proof for {selector}"
+        );
+    }
+    assert!(s.has_valid_call_stability_proof_for_key(key));
+    assert!(needs_index(&s, &other_head));
+    assert!(needs_index(&s, &other_args));
+    // A proven sibling must not lend the shortcut to a different head
+    // or arguments while expanding a group from the very same walk.
+    let pair_spec = s.lower_text("{System`All,-1}").unwrap();
+    for other in [&other_head, &other_args] {
+        let pair = Expr::call(system_expr("Hold"), vec![tree.clone(), other.clone()]);
+        assert!(matches!(
+            s.map_at_positions_for_builtin(&pair, &pair_spec),
+            Err(EvalError::MemoryConstraintExceeded { limit: n }) if n == limit
+        ));
+    }
+
+    // A non-expanding physical width can reject a signed miss even with
+    // no proof. Keep the original owner of the failing step for partw.
+    let held = Expr::call(system_expr("Hold"), vec![other_args.clone()]);
+    for (owner, spec, signed) in [
+        (&other_args, "513", 513),
+        (&other_args, "{-513}", -513),
+        (&held, "{1,-513}", -513),
+    ] {
+        let spec = s.lower_text(spec).unwrap();
+        let MapAtPlan::Missing { part, target } =
+            s.map_at_positions_for_builtin(owner, &spec).unwrap()
+        else {
+            panic!("expected missing part {signed}");
+        };
+        assert_eq!(part, signed);
+        shared(&target, &other_args);
+    }
+    let min = Expr::small_integer(isize::MIN as i64);
+    assert!(matches!(
+        s.map_at_positions_for_builtin(&other_args, &min),
+        Ok(MapAtPlan::Missing {
+            part: isize::MIN,
+            ..
+        })
+    ));
+    // Vary only the cached verdict, preserving identity and generation.
+    let positive = s.call_stability_cache[&key].clone();
+    let mut negative = positive.clone();
+    negative.stable = false;
+    assert!(!s.call_stability_cache.insert(key, negative));
+    assert!(needs_index(&s, &tree), "recheck a negative verdict");
+    assert!(!s.call_stability_cache.insert(key, positive));
+    assert!(hit(&s));
+    s.call_stability_generation += 1;
+    assert!(s.call_stability_cache.contains_key(&key));
+    assert!(!s.has_valid_call_stability_proof_for_key(key));
+    assert!(needs_index(&s, &tree), "recheck stale proofs");
+    s.current_memory_limit = None;
+
+    let short = Expr::call(system_expr("Association"), vec![args(&tree)[0].clone()]);
+    assert!(s.cached_expr_is_evaluation_stable(&short));
+    let cold = Expr::call(system_expr("Association"), vec![args(&tree)[0].clone()]);
+    let cancel = s.request_cancel_handle();
+    s.activate_pending_accepted_request().unwrap();
+    s.begin_top_level_interrupt_budget();
+    cancel.cancel();
+    assert!(matches!(
+        s.map_at_positions_for_builtin(&cold, &Expr::small_integer(-2)),
+        Ok(MapAtPlan::Missing { part: -2, .. })
+    ));
+    assert!(matches!(
+        s.map_at_positions_for_builtin(&short, &last),
+        Err(EvalError::Cancelled)
+    ));
+    assert!(matches!(
+        s.map_at_positions_for_builtin(&other_args, &Expr::small_integer(-513)),
+        Err(EvalError::Cancelled)
+    ));
+    let zeros = Expr::call(system_expr("List"), vec![Expr::small_integer(0); 512]);
+    assert!(matches!(
+        s.map_at_positions_for_builtin(&last, &zeros),
+        Err(EvalError::Cancelled)
+    ));
+}
+
+fn map_at_bundle_budgets() {
+    use crate::kernel_api::MapAtPlan;
+    let mut s = Session::new();
+    for source in [
+        "System`Association[{a->1,b->2}]",
+        "System`Association[System`Association[a->1,b->2]]",
+    ] {
+        let owner = s.lower_text(source).unwrap();
+        s.resource_limits.generated_element_limit = 1;
+        let held = Expr::call(system_expr("Hold"), vec![owner.clone()]);
+        for (target, selector) in [
+            (&owner, "0"),
+            (&owner, "System`Key[a]"),
+            (&held, "{1,System`Key[a]}"),
+        ] {
+            let spec = s.lower_text(selector).unwrap();
+            let plan = s.map_at_positions_for_builtin(target, &spec);
+            assert!(
+                matches!(plan, Ok(MapAtPlan::Paths(paths)) if paths.len() == 1),
+                "{source} {selector}"
+            );
+        }
+        // A first explicit miss must win before a later expansion can
+        // exhaust the generation limit or invoke a callback.
+        let pair = Expr::call(
+            system_expr("Hold"),
+            vec![Expr::small_integer(1), owner.clone()],
+        );
+        let paths = s.lower_text("{{1,-1},{2,2}}").unwrap();
+        assert!(matches!(
+            s.map_at_positions_for_builtin(&pair, &paths),
+            Ok(MapAtPlan::Missing { part: -1, target }) if target == Expr::small_integer(1)
+        ));
+        // A borrowed view can resolve the second ordinal and the miss
+        // without generating slots. Reading for the callback must still
+        // account for the two canonical slots of an expandable owner.
+        let MapAtPlan::Paths(visits) = s
+            .map_at_positions_for_builtin(&owner, &Expr::small_integer(2))
+            .unwrap()
+        else {
+            panic!("missing second value in {source}");
+        };
+        assert_eq!(visits.len(), 1);
+        let read = |s: &Session| visits[0].prepare(s, owner.clone(), &Expr::symbol("f"));
+        assert!(matches!(
+            read(&s),
+            Err(EvalError::GeneratedElementLimitExceeded { limit: 1 })
+        ));
+        let miss = s
+            .map_at_positions_for_builtin(&owner, &Expr::small_integer(-3))
+            .unwrap();
+        let MapAtPlan::Missing { part: -3, target } = miss else {
+            panic!("expected signed bundle miss");
+        };
+        shared(&target, &owner);
+        s.resource_limits.generated_element_limit = 2;
+        let (input, call) = read(&s).unwrap();
+        shared(&input, &owner);
+        assert_eq!(call.unwrap().to_string(), "f[2]");
+    }
+
+    // With a unique spine only the newly retained operator head and
+    // argument consume generated slots. No guest step supplies either.
+    let delayed = || {
+        Expr::call(
+            system_expr("Association"),
+            vec![Expr::call(
+                system_expr("RuleDelayed"),
+                vec![Expr::symbol("x"), Expr::small_integer(1)],
+            )],
+        )
+    };
+    let MapAtPlan::Paths(paths) = s
+        .map_at_positions_for_builtin(&delayed(), &Expr::small_integer(1))
+        .unwrap()
+    else {
+        panic!("expected a delayed visit");
+    };
+    let install = |s: &Session| paths[0].prepare(s, delayed(), &Expr::symbol("f"));
+    s.resource_limits.generated_element_limit = 1;
+    assert!(matches!(
+        install(&s),
+        Err(EvalError::GeneratedElementLimitExceeded { limit: 1 })
+    ));
+    s.resource_limits.generated_element_limit = 2;
+    let (updated, call) = install(&s).unwrap();
+    assert!(call.is_none());
+    assert_eq!(updated.to_string(), "Association[RuleDelayed[x, f[1]]]");
+
+    // A zero step can copy a large call head out of a stored value.
+    // The read must account for that atom before constructing a callback.
+    let value = Expr::call(Expr::string("x".repeat(4096)), Vec::new());
+    let tree = Expr::call(
+        system_expr("Association"),
+        vec![Expr::call(
+            system_expr("Rule"),
+            vec![Expr::symbol("k"), value],
+        )],
+    );
+    let spec = s.lower_text("{1,0}").unwrap();
+    let MapAtPlan::Paths(visits) = s.map_at_positions_for_builtin(&tree, &spec).unwrap() else {
+        panic!("missing head visit");
+    };
+    s.current_memory_limit = Some(usize::MAX);
+    s.note_accounting_arm();
+    let base = s.checkpoint_memory_proxy_bytes().unwrap() + s.retained_admission_bytes().unwrap();
+    s.current_memory_limit = Some(base + 4095);
+    assert!(matches!(
+        visits[0].prepare(&s, tree.clone(), &Expr::symbol("f")),
+        Err(EvalError::MemoryConstraintExceeded { limit }) if limit == base + 4095
+    ));
+    s.current_memory_limit = Some(base + 4096);
+    let (_, call) = visits[0].prepare(&s, tree, &Expr::symbol("f")).unwrap();
+    assert_eq!(args(&call.unwrap())[0], Expr::string("x".repeat(4096)));
 }

@@ -628,6 +628,8 @@ UnknownConstruct	crates/rum-runtime/src/runtime/kernel_data/rewrite_data/suspend
 UnknownConstruct	crates/rum-runtime/src/runtime/kernel_data/rewrite_data/suspended_state.rs	103	1	unresolved attribute/expansion derive (Clone , FrameRootTrace)
 UnknownConstruct	crates/rum-runtime/src/runtime/kernel_data/rewrite_data/suspended_state.rs	110	1	unresolved attribute/expansion derive (Clone , FrameRootTrace , AccumulatorChainNode)
 UnknownConstruct	crates/rum-runtime/src/runtime/kernel_data/rewrite_data/suspended_state.rs	112	5	unresolved attribute/expansion accumulator_link
+UnknownConstruct	crates/rum-runtime/src/runtime/kernel_data/structure_data/mod.rs	162	1	unresolved attribute/expansion derive (Clone , FrameRootTrace)
+UnknownConstruct	crates/rum-runtime/src/runtime/kernel_data/structure_data/mod.rs	168	1	unresolved attribute/expansion derive (Clone , Copy , PartialEq , Eq , FrameRootTrace)
 UnknownConstruct	crates/rum-runtime/src/runtime/kernel_data/structure_data/replace.rs	18	1	unresolved attribute/expansion derive (Clone , Debug , PartialEq , Eq , FrameRootTrace)
 UnknownConstruct	crates/rum-runtime/src/runtime/kernel_data/structure_data/replace.rs	27	1	unresolved attribute/expansion derive (Clone , Debug , PartialEq , Eq , FrameRootTrace)
 UnknownConstruct	crates/rum-runtime/src/runtime/kernel_data/structure_data/replace.rs	33	1	unresolved attribute/expansion derive (Clone , Debug , Default , PartialEq , Eq)

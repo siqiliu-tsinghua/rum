@@ -126,7 +126,7 @@ pub use super::suspension::trace::SlotMismatch;
 
 // structure_data
 #[doc(hidden)]
-pub use super::kernel_data::structure_data::invalid_part_selector_expr;
+pub use super::kernel_data::structure_data::{MapAtPath, MapAtPlan, invalid_part_selector_expr};
 pub use super::kernel_data::structure_data::{
     exact_expr_at_path, exact_position_paths_from_expr,
     exact_position_paths_from_part_selector_exprs, replace_exact_path,

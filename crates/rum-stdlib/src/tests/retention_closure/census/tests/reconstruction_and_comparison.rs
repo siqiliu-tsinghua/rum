@@ -170,7 +170,7 @@ fn vm_reconstruction_and_comparison_retention_edges_are_inventoried() {
         rejected,
         BTreeMap::from([
             (Kind::RET001, 49),
-            (Kind::RET002, 3864),
+            (Kind::RET002, 3862),
             (Kind::RET003, 100)
         ])
     );

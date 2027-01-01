@@ -399,6 +399,8 @@ pub(super) const DERIVED_FRAME_ROOT_TRACE_TYPES: &[&str] = &[
     "crates/rum-runtime/src/runtime/kernel_data/rewrite_data/suspended_state.rs:PersistentRewriteExprs",
     "crates/rum-runtime/src/runtime/kernel_data/rewrite_data/suspended_state.rs:PersistentRewriteQueue",
     "crates/rum-runtime/src/runtime/kernel_data/rewrite_data/suspended_state.rs:PersistentRewriteQueueNode",
+    "crates/rum-runtime/src/runtime/kernel_data/structure_data/mod.rs:MapAtPath",
+    "crates/rum-runtime/src/runtime/kernel_data/structure_data/mod.rs:MapAtSelection",
     "crates/rum-runtime/src/runtime/kernel_data/structure_data/replace.rs:GuardedReplacePartTarget",
     "crates/rum-runtime/src/runtime/kernel_data/structure_data/replace.rs:GuardedReplacePartTargetState",
     "crates/rum-runtime/src/runtime/kernel_data/structure_data/replace.rs:ReplacePartHeadsMode",

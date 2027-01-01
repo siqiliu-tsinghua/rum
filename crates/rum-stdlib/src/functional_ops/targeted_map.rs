@@ -3,7 +3,7 @@ use resume_frames::*;
 use vm::{SubsetStep, prepare_subset_map};
 
 use rum_core::SharedArgs;
-use rum_runtime::kernel_api::{FrameRootTrace, FrameRootVisitor};
+use rum_runtime::kernel_api::{FrameRootTrace, FrameRootVisitor, MapAtPath, MapAtPlan};
 use std::collections::HashMap;
 
 use super::*;
@@ -19,13 +19,13 @@ enum MapThreadDispatch {
 #[derive(FrameRootTrace)]
 struct MapAtEvalState {
     operator: Expr,
-    paths: Vec<Vec<isize>>,
+    paths: Vec<MapAtPath>,
 }
 
 #[derive(Clone, FrameRootTrace)]
 struct SuspendedMapAtEvalState {
     operator: Expr,
-    paths: FrozenFunctionalSequence<Vec<isize>>,
+    paths: FrozenFunctionalSequence<MapAtPath>,
 }
 
 impl SuspendedMapAtEvalState {
@@ -181,22 +181,12 @@ pub(crate) fn eval_map_at(
             position_spec.clone(),
         )),
         [operator, expr, position_spec] => {
-            let Some(paths) = exact_position_paths_from_expr(expr, position_spec) else {
-                return Ok(session.invalid_call_with_arg_form(
-                    "MapAt",
-                    args,
-                    "expected an exact part specification or list of exact part specifications as the third argument",
-                ));
-            };
-
-            if let Some(explicit_paths) = map_at_explicit_integer_paths_from_expr(position_spec) {
-                if let Some(missing) = first_missing_exact_path(expr, &explicit_paths) {
-                    push_missing_part_message(session, "MapAt", "partw", &missing);
-                    return Ok(expr.clone());
+            match prepare_map_at(session, args, expr, position_spec)? {
+                MapAtStep::Done(result) => Ok(result),
+                MapAtStep::Apply(paths) => {
+                    apply_map_at_paths(session, operator, expr.clone(), paths)
                 }
             }
-
-            apply_map_at_paths(session, operator, expr.clone(), paths)
         }
         _ => Ok(session.invalid_call_with_arg_range("MapAt", args, 2, 3)),
     }
@@ -280,11 +270,41 @@ fn finish_map_thread(
     }
 }
 
+enum MapAtStep {
+    Done(Expr),
+    Apply(Vec<MapAtPath>),
+}
+
+fn prepare_map_at(
+    session: &mut Session,
+    args: &[Expr],
+    expr: &Expr,
+    spec: &Expr,
+) -> Result<MapAtStep, EvalError> {
+    Ok(match session.map_at_positions_for_builtin(expr, spec)? {
+        MapAtPlan::Paths(paths) if paths.is_empty() => MapAtStep::Done(expr.clone()),
+        MapAtPlan::Paths(paths) => MapAtStep::Apply(paths),
+        MapAtPlan::Invalid => MapAtStep::Done(session.invalid_call_with_arg_form(
+            "MapAt",
+            args,
+            "expected an exact part specification or list of exact part specifications as the third argument",
+        )),
+        MapAtPlan::Missing { part, target } => {
+            session.push_message(
+                "MapAt",
+                "partw",
+                format!("Part {} of {} does not exist.", part, MissingOwner(&target)),
+            );
+            MapAtStep::Done(expr.clone())
+        }
+    })
+}
+
 fn apply_map_at_paths(
     session: &mut Session,
     operator: &Expr,
     expr: Expr,
-    paths: Vec<Vec<isize>>,
+    paths: Vec<MapAtPath>,
 ) -> Result<Expr, EvalError> {
     resume_map_at_from_index(
         session,
@@ -308,7 +328,9 @@ fn resume_map_at_from_index(
             return Ok(current);
         };
 
-        let Some(part) = exact_expr_at_path(&current, path) else {
+        let (owner, call) = path.prepare(session, current, &state.operator)?;
+        current = owner;
+        let Some(call) = call else {
             index += 1;
             continue;
         };
@@ -318,7 +340,7 @@ fn resume_map_at_from_index(
             &mut current,
             |_| false,
             || Expr::small_integer(0),
-            Expr::call(state.operator.clone(), vec![part]),
+            call,
         ) {
             Ok(mapped) => mapped,
             Err(EvalError::InputRequired { request }) => {
@@ -335,7 +357,7 @@ fn resume_map_at_from_index(
             Err(error) => return Err(error),
         };
 
-        current = replace_exact_path(current, path, mapped);
+        current = path.store(session, current, mapped)?;
         index += 1;
     }
 }
@@ -351,7 +373,9 @@ fn resume_suspended_map_at_from_index(
             return Ok(current);
         };
 
-        let Some(part) = exact_expr_at_path(&current, path) else {
+        let (owner, call) = path.prepare(session, current, &state.operator)?;
+        current = owner;
+        let Some(call) = call else {
             index += 1;
             continue;
         };
@@ -361,7 +385,7 @@ fn resume_suspended_map_at_from_index(
             &mut current,
             |_| false,
             || Expr::small_integer(0),
-            Expr::call(state.operator.clone(), vec![part]),
+            call,
         ) {
             Ok(mapped) => mapped,
             Err(EvalError::InputRequired { request }) => {
@@ -375,7 +399,7 @@ fn resume_suspended_map_at_from_index(
             Err(error) => return Err(error),
         };
 
-        current = replace_exact_path(current, path, mapped);
+        current = path.store(session, current, mapped)?;
         index += 1;
     }
 }
@@ -391,7 +415,7 @@ fn resume_suspended_map_at_with_value(
         return Ok(current);
     };
 
-    let current = replace_exact_path(current, path, mapped);
+    let current = path.store(session, current, mapped)?;
     resume_suspended_map_at_from_index(session, state, index + 1, current)
 }
 
@@ -656,25 +680,6 @@ fn apply_subset_map(
     }
 }
 
-fn map_at_explicit_integer_paths_from_expr(spec_expr: &Expr) -> Option<Vec<Vec<isize>>> {
-    if let Some(index) = expr_as_signed_isize(spec_expr) {
-        return Some(vec![vec![index]]);
-    }
-
-    if let Some(path) = exact_integer_path_from_expr(spec_expr) {
-        return Some(vec![path]);
-    }
-
-    let Expr::Call { head, args } = spec_expr else {
-        return None;
-    };
-    if !is_system_symbol_name(head, "List") || !args.iter().all(is_plain_list_call) {
-        return None;
-    }
-
-    args.iter().map(exact_integer_path_from_expr).collect()
-}
-
 fn subset_map_explicit_integer_paths_from_expr(spec_expr: &Expr) -> Option<Vec<Vec<isize>>> {
     if let Some(index) = expr_as_signed_isize(spec_expr) {
         return Some(vec![vec![index]]);
@@ -719,39 +724,6 @@ fn is_plain_list_call(expr: &Expr) -> bool {
     )
 }
 
-fn first_missing_exact_path(expr: &Expr, paths: &[Vec<isize>]) -> Option<MissingExactPath> {
-    for path in paths {
-        let mut target = expr.clone();
-        for part in path {
-            let Some(next) = exact_expr_at_path(&target, &[*part]) else {
-                return Some(MissingExactPath {
-                    path: path.clone(),
-                    part: *part,
-                    target,
-                });
-            };
-            target = next;
-        }
-    }
-
-    None
-}
-
-fn push_missing_part_message(
-    session: &mut Session,
-    symbol: &str,
-    tag: &str,
-    missing: &MissingExactPath,
-) {
-    session.push_message(
-        symbol,
-        tag,
-        format!(
-            "Part {} of {} does not exist.",
-            missing.part, missing.target
-        ),
-    );
-}
 #[cfg(test)]
 const _: fn() = || {
     fn assert_traces<T: FrameRootTrace>() {}

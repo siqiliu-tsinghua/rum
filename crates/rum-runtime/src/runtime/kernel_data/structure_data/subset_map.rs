@@ -70,17 +70,7 @@ impl Session {
         spec: &Expr,
         explicit: Option<&[Vec<isize>]>,
     ) -> Result<Option<SubsetPositions<'a>>, EvalError> {
-        let mut plan = SubsetPositions {
-            root,
-            budget: Budget::new(self),
-            paths: Vec::new(),
-            missing: None,
-            positional: false,
-            proven: None,
-            index: HashMap::new(),
-            views: Vec::new(),
-            rebuild: false,
-        };
+        let mut plan = SubsetPositions::new(self, root);
         // Read only a live proof for this exact System Association. Planning
         // cannot evaluate the owner or populate the stability cache.
         if let Expr::Call { head, args } = root {
@@ -140,6 +130,20 @@ impl Session {
 }
 
 impl<'a> SubsetPositions<'a> {
+    pub(super) fn new(session: &'a Session, root: &'a Expr) -> Self {
+        Self {
+            root,
+            budget: Budget::new(session),
+            paths: Vec::new(),
+            missing: None,
+            positional: false,
+            proven: None,
+            index: HashMap::new(),
+            views: Vec::new(),
+            rebuild: false,
+        }
+    }
+
     pub fn paths(&self) -> &[Vec<isize>] {
         &self.paths
     }
@@ -324,17 +328,7 @@ impl<'a> SubsetPositions<'a> {
                         .map(|(i, step, count)| (i as isize + 1, step, count))
                 }
                 PartSelector::Key(key) if owner.association => {
-                    let mut hit = None;
-                    for i in 0..len {
-                        poll(&self.budget, i)?;
-                        if flat_association_rule_parts(owner.item(self, i))
-                            .is_some_and(|(k, _)| k == key)
-                        {
-                            hit = Some((i as isize + 1, 1, 1));
-                            break;
-                        }
-                    }
-                    hit
+                    owner.key_ordinal(self, key)?.map(|i| (i, 1, 1))
                 }
                 PartSelector::Key(_) => None,
             };
@@ -458,6 +452,20 @@ impl<'a> View<'a> {
 }
 
 impl<'a> Owner<'a> {
+    fn key_ordinal(
+        self,
+        plan: &SubsetPositions<'a>,
+        key: &Expr,
+    ) -> Result<Option<isize>, EvalError> {
+        for i in 0..self.len(plan) {
+            poll(&plan.budget, i)?;
+            if flat_association_rule_parts(self.item(plan, i)).is_some_and(|(k, _)| k == key) {
+                return Ok(Some(i as isize + 1));
+            }
+        }
+        Ok(None)
+    }
+
     fn len(self, plan: &SubsetPositions<'a>) -> usize {
         self.view
             .and_then(|i| plan.views[i].as_ref())
@@ -514,4 +522,237 @@ fn may_expand(budget: &Budget<'_>, args: &[Expr]) -> Result<bool, EvalError> {
         }
     }
     Ok(false)
+}
+
+// MapAt borrows the same ordinal views and selector ranges as SubsetMap.
+// It must re-resolve a visit after earlier writes, so it never prepares a
+// replacement tree or carries views across the callback.
+impl<'a> SubsetPositions<'a> {
+    fn map_at_owner(
+        &mut self,
+        session: &Session,
+        target: &'a Expr,
+        part: Option<isize>,
+    ) -> Result<Option<Owner<'a>>, EvalError> {
+        // Re-establish identity for this exact head AND argument storage on
+        // every descent. An alias sharing just the arguments is insufficient.
+        if let Expr::Call { head, args } = target {
+            if part != Some(0)
+                && is_system_symbol_name(head, "Association")
+                && session
+                    .has_valid_call_stability_proof_for_key(CallStabilityCacheKey::new(head, args))
+            {
+                self.budget.poll()?;
+                return Ok(Some(Owner {
+                    head,
+                    args,
+                    view: None,
+                    association: true,
+                }));
+            }
+        }
+        self.owner(target, part)
+    }
+
+    // Neither a scalar nor {i} needs a pending branch or an edit history.
+    pub(super) fn map_at_index(
+        &mut self,
+        session: &Session,
+        part: isize,
+    ) -> Result<MapAtPlan, EvalError> {
+        let Some((owner, index)) = self
+            .map_at_owner(session, self.root, Some(part))?
+            .and_then(|o| ordinal(part, o.len(self)).map(|i| (o, i)))
+        else {
+            return Ok(if part == 0 {
+                MapAtPlan::Paths(Vec::new())
+            } else {
+                MapAtPlan::Missing {
+                    part,
+                    target: self.budget.copy(self.root)?,
+                }
+            });
+        };
+        let selection = if owner.association {
+            MapAtSelection::Positional
+        } else {
+            MapAtSelection::Physical
+        };
+        let index = if owner.association && owner.view.is_none() {
+            -index
+        } else {
+            index
+        };
+        let mut paths = Vec::new();
+        self.budget.reserve(&mut paths, 1)?;
+        let mut path = Vec::new();
+        self.budget.reserve(&mut path, 1)?;
+        path.push(index);
+        paths.push(MapAtPath {
+            path: path.into_boxed_slice(),
+            selection,
+        });
+        Ok(MapAtPlan::Paths(paths))
+    }
+
+    // A single path of keys uses the original physical addresses. Skip
+    // the choice stack and never construct a replacement rule vector.
+    pub(super) fn map_at_keys(
+        &mut self,
+        session: &Session,
+        selectors: &[PartSelector],
+    ) -> Result<MapAtPlan, EvalError> {
+        let mut node = self.root;
+        let mut path = Vec::new();
+        for (depth, selector) in selectors.iter().enumerate() {
+            poll(&self.budget, depth)?;
+            let PartSelector::Key(key) = selector else {
+                return Ok(MapAtPlan::Invalid);
+            };
+            let Some(owner) = self
+                .map_at_owner(session, node, None)?
+                .filter(|o| o.association)
+            else {
+                return Ok(MapAtPlan::Paths(Vec::new()));
+            };
+            let Some(index) = owner.key_ordinal(self, key)? else {
+                return Ok(MapAtPlan::Paths(Vec::new()));
+            };
+            if depth == 0 {
+                self.budget.reserve(&mut path, selectors.len() * 2)?;
+            }
+            path.extend([index, 2]);
+            if depth + 1 < selectors.len() {
+                node = flat_association_rule_parts(owner.item(self, index as usize - 1))
+                    .ok_or_else(|| EvalError::VmError("invalid MapAt key".into()))?
+                    .1;
+            }
+        }
+        let mut paths = Vec::new();
+        self.budget.reserve(&mut paths, 1)?;
+        paths.push(MapAtPath {
+            path: path.into_boxed_slice(),
+            selection: MapAtSelection::Physical,
+        });
+        Ok(MapAtPlan::Paths(paths))
+    }
+
+    pub(super) fn map_at_collect(
+        &mut self,
+        session: &Session,
+        spec: &Expr,
+        selectors: &[PartSelector],
+        batch: &mut MapAtBatch,
+        more: bool,
+    ) -> Result<Option<MapAtPlan>, EvalError> {
+        let mut stack = Vec::new();
+        let mut steps = Vec::new();
+        let mut visit = Some(self.root);
+        let mut tick = 0;
+        loop {
+            poll(&self.budget, tick)?;
+            tick += 1;
+            if let Some(node) = visit.take() {
+                let depth = steps.len();
+                if let Some(selector) = selectors.get(depth) {
+                    let part = match selector {
+                        PartSelector::Single(AtomicPartSpec::Index(i)) => Some(*i),
+                        _ => None,
+                    };
+                    let start = stack.len();
+                    if let Some(owner) = self.map_at_owner(session, node, part)? {
+                        // Start provenance afresh at each step. Only a
+                        // completed path commits it to the batch.
+                        self.choices(owner, selector, depth, 0, false, &mut stack)?;
+                    }
+                    if part.is_some() && stack.len() == start {
+                        if let Some(missing) = map_at_missing(
+                            &mut self.budget,
+                            &mut batch.explicit,
+                            spec,
+                            node,
+                            &selectors[depth..],
+                        )? {
+                            return Ok(Some(missing));
+                        }
+                    }
+                } else {
+                    batch.save(&mut self.budget, &steps, node, more)?;
+                }
+            }
+            let Some(choice) = stack.last_mut() else {
+                return Ok(None);
+            };
+            if choice.left == 0 {
+                stack.pop();
+                continue;
+            }
+            let part = choice.next;
+            choice.left -= 1;
+            if choice.left > 0 {
+                choice.next += choice.step;
+            }
+            steps.truncate(choice.depth);
+            let owner = choice.owner;
+            let association = part != 0 && owner.association;
+            self.budget.push(
+                &mut steps,
+                MapComponent {
+                    owner: owner.args.as_ptr() as usize,
+                    ordinal: part,
+                    association,
+                    keyed: association && !choice.positional,
+                    flat: association && owner.view.is_none(),
+                    malformed: part != 0
+                        && !association
+                        && is_system_symbol_name(owner.head, "Association"),
+                },
+            )?;
+            visit = Some(if part == 0 {
+                owner.head
+            } else {
+                let item = owner.item(self, part as usize - 1);
+                if association {
+                    flat_association_rule_parts(item)
+                        .ok_or_else(|| EvalError::VmError("invalid MapAt entry".into()))?
+                        .1
+                } else {
+                    item
+                }
+            });
+        }
+    }
+
+    pub(super) fn finish_map_at(mut self, mut batch: MapAtBatch) -> Result<MapAtPlan, EvalError> {
+        use MapAtSelection::*;
+        if batch.keyed {
+            for (i, visit) in batch.paths.iter_mut().enumerate() {
+                poll(&self.budget, i)?;
+                // A positional write can flatten a bundle. Use logical
+                // ordinals across the batch only if such a path succeeded.
+                if batch.positional {
+                    if visit.selection == PhysicalKeys {
+                        visit.selection = CheckedKeys;
+                    }
+                } else if matches!(visit.selection, Keyed | CheckedKeys) {
+                    // The exact physical [ordinal, 2] slot can differ from
+                    // the value used for lookup in a held bundle. Preserve
+                    // its entire suffix unless an earlier edit reached it.
+                    let mut path = Vec::new();
+                    let keys = visit.path.iter().filter(|part| **part < 0).count();
+                    self.budget.reserve(&mut path, visit.path.len() + keys)?;
+                    for (depth, &part) in visit.path.iter().enumerate() {
+                        poll(&self.budget, depth)?;
+                        path.push(part.abs());
+                        if part < 0 {
+                            path.push(2);
+                        }
+                    }
+                    visit.path = path.into_boxed_slice();
+                    visit.selection = Physical;
+                }
+            }
+        }
+        Ok(MapAtPlan::Paths(batch.paths))
+    }
 }
