@@ -20,34 +20,41 @@ canonical-view cache archived and deferred; Q1 CLI default switch closed (CLI
 default stays unchanged, `--ordered-output` opt-in); remaining code-hygiene
 production splits closed (`vm/machine/run.rs` stays the temporary exception);
 binary v1 snapshots landed, C generator abandoned and trusted-leaf
-version-bump refresh closed as no action. Active task: MapAt positional/`All`
-Association values. Incremental construction expansion and incremental
-compilation are queued for a later ruling. All pushed; tree clean.
+version-bump refresh closed as no action. MapAt positional/`All` Association
+values fixed `b8f0e4d1` under the user's 2027-01-01 waiver (ruling
+`.temp/cleanup/director-mapat-round3-ruling.md`). Next: task D — Incremental
+construction expansion, introduced and awaiting the user's scope/origin-marker
+ruling before dispatch. Incremental compilation (E) queued for a later ruling.
+All pushed; tree clean.
 
 ## Open work
 
-### MapAt positional/All Association (active)
+### Task D — Incremental construction expansion (next; awaiting ruling)
 
-- Defect: positional/`All` Association selections wrap the stored `Rule`
-  instead of mapping values: `MapAt[f, <|x->1, y->2|>, 1]` must give
-  `<|x->f[1], y->2|>`, and `All` maps values while keeping `RuleDelayed`
-  bodies and callbacks inert. Keyed/List/held-update controls stay unchanged.
-- Prior candidates archived: round 1
-  (`.temp/cleanup/small-followup-mapat-assoc-archive/`, 27 files, patch
-  `b3623ded…`) fixed semantics and targets but regressed unchanged
-  `map-miss-1024` +8.62%/+8.13% Ir (1,024 extra canonical hash calls) and
-  same-tier neighbors; round 2
-  (`.temp/cleanup/mapat-association-redesign-archive/`, 29 files, patch
-  `d8e5d129…`) stopped before measurement at release `.text` +64,512 B
-  (> 60,000 B / 60 KiB limit).
-- Bounded redesign: no extra canonical hash work on unchanged misses;
-  release `.text` growth <= 60,000 B (3x ~20 KiB estimate); no default-path
-  cost, new module, dependency, unsafe, forced layout or tuning; stop for a
-  waiver ruling if the instruction gate still fails.
-- Local-contract/inventory discipline: any `.rs` or oracle edit stales the
-  68 local-contract fingerprints (context covers all `crates/**`). Refresh
-  order: all `.rs`/oracle edits -> regenerate local contracts LAST ->
-  promoted certificates in both feature modes -> verified incremental pins.
+- Route B approved 2026-12-25: split growth during construction from
+  cross-guest retention; a proven P live-source bound is a weaker disposition,
+  not strict admission. Trust boundary is canonical installed guest routes
+  plus supported in-tree native reentry; arbitrary direct host calls separate.
+- First tranche steps 0-3 settled test-only (`0420cbe4`, `0e5b5545`,
+  `cce2bc7e`, `054afc9f`): 166-row construction index (G 64, V? 57, T? 14,
+  B? 26, D? 2, Q? 3), test-only growth recorder and negative controls, and a
+  private `Extract` const-generic pilot. All 166 `Incremental` declarations
+  remain Pending, zero certified; no production charging, contract, ABI or
+  public API change.
+- Expansion needs a ruling on the origin-marker mechanism: a production
+  selector must attest original initial-kernel registration and reject
+  replacement or copied handlers; this needs new private storage or an enum
+  variant (outside the approved tranche), must not confer VM permission or
+  change generations, and must have zero default cost. Also pending: whether
+  the pilot's position-plan allocation (allocated before reserve, not charged)
+  is in scope, and retention alignment. See
+  `docs/dev/incremental-declarations.md`,
+  `.temp/cleanup/incremental-declarations-report.md` and
+  `.temp/cleanup/incremental-declarations-review.md`.
+- Local-contract/inventory discipline: any `.rs` or oracle edit stales the 68
+  local-contract fingerprints (context covers all `crates/**`). Refresh order:
+  all `.rs`/oracle edits -> regenerate local contracts LAST -> promoted
+  certificates in both feature modes -> verified incremental pins.
 
 ### Closed-line constraints (no active work)
 
@@ -57,14 +64,8 @@ compilation are queued for a later ruling. All pushed; tree clean.
   prepared handlers, displaced-caller gap); hidden retained-cursor APIs
   remain a trusted in-tree driver boundary.
 
-### Queued for a later ruling
+### Queued after D
 
-- Incremental construction expansion: first tranche steps 0-3 settled
-  (`0420cbe4`, `0e5b5545`, `cce2bc7e`, `054afc9f`), test-only; all 166
-  `Incremental` declarations remain Pending, zero certified; no production
-  charging, contract, ABI or public API change. Expansion awaits the
-  origin-marker ruling and retention alignment; see
-  `docs/dev/incremental-declarations.md`.
 - Incremental compilation: carried as next-tag work; no scope or design note
   recorded yet; 2-4 days for scope and design first.
 
@@ -73,10 +74,9 @@ compilation are queued for a later ruling. All pushed; tree clean.
 Rough active-day ranges for director plus worker time, excluding quota
 interruptions. Historical measurements are in git history at `d676c334`.
 
-- MapAt bounded redesign: 1-3 active days for the design round, tests and
-  gate; stop at size or instruction limits without tuning.
-- Incremental construction expansion: first tranche done; full coverage
-  awaits the origin-marker ruling and retention alignment, not repriced.
+- Task D expansion: first tranche done; origin-marker design and a first
+  production slice need scoping after the ruling; the design report's route
+  groups total 48-88 review units, overlapping retention and not repriced.
 - Incremental compilation: unscoped; 2-4 days for scope and design first.
 
 ## Standing engineering debt
@@ -90,8 +90,9 @@ interruptions. Historical measurements are in git history at `d676c334`.
 
 Baseline measured 2026-12-04 (this host, `RUST_TEST_THREADS=8`, `-j8`):
 **4,297 passed / 0 failed / 67 ignored**. The six `retention_closure` entries
-excluded from that baseline now pass. Latest full suite 2027-01-01:
-**5,639 passed / 0 failed / 65 ignored** (split workspace + serial compiler
-oracles; see `.temp/cleanup/director-host-alias-lend-ruling.md`). No
+excluded from that baseline now pass. Latest full suite 2027-01-01 (MapAt
+`b8f0e4d1`): **5,639 passed / 0 failed / 65 ignored** (workspace 83 result
+lines 5,626/0/65 + serial 12+1+1, no-default oracle 593/0, no-default stdlib
+1,375/0/53; ruling `.temp/cleanup/director-mapat-round3-ruling.md`). No
 environment-dependent failure is currently known. Compare by test name, not
 by count.

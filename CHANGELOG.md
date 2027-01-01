@@ -73,6 +73,12 @@ minor versions may include breaking changes; the project aims to follow
   now maps selected values for positional and `All` paths while preserving
   keys, insertion order and each entry's rule head. Keyed and held physical
   paths keep their existing behavior.
+- [`MapAt` on associations](docs/guide/patterns-and-rules.md#mapat-on-associations)
+  now applies its operator to selected values for positional, negative, span,
+  group and `All` paths while preserving keys, insertion order and each
+  entry's rule head. Delayed bodies stay inert on positional association
+  visits; keyed paths keep their attribute behavior, and mixed batches with a
+  successful positional step use flattened order.
 - `CompoundExpression` now releases each successful non-final result before
   evaluating the next item, including after input resume, in both the armed
   accounting companion and the plain native handler.
