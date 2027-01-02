@@ -36,14 +36,17 @@ minor versions may include breaking changes; the project aims to follow
 
 ### Fixed
 
-- With a memory limit active, the kernel's initial `Extract` registration now
-  checks the position plan, reserved result slots, live child copies and
-  publication for the restricted two-argument form on a plain list of
-  singleton positive integer paths or `{}`. An out-of-range index is diagnosed
-  before building a prefix, and tight limits can fall back earlier in fresh
-  kernel sessions. Reinstalling the builtin (including the standard-library
-  and `HostSession` installers), other forms, diagnostics and retries keep the
-  legacy route. See [what the ceiling does not see](docs/guide/resource-limits-and-sandbox.md#what-the-ceiling-does-not-see).
+- With a memory limit active, the restricted two-argument `Extract` form on a
+  plain list of singleton positive integer paths or `{}` now checks the
+  position plan, reserved result slots, live child copies and publication in
+  fresh standard installations: CLI and `HostSession` builds and resets with
+  core builtins enabled, stock kernel sessions, and the first `install_core`
+  on a fresh `Session::with_config` or untouched `Session::new`/
+  `Session::default`. Prior admitted or ticketed requests, unrelated
+  registrations before install, repeated installs, `Extract` rewrites and
+  binary restore keep the legacy route; failed host restore preserves live
+  behavior. Other forms, diagnostics and retries also keep the legacy route.
+  See [what the ceiling does not see](docs/guide/resource-limits-and-sandbox.md#what-the-ceiling-does-not-see).
 - Native fallback loops for a host-registered builtin alias now keep
   `Module`-generated locals held only in their accumulators across a gensym
   sweep. Each nested evaluation in the loop lends its state through the

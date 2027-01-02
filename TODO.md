@@ -24,9 +24,13 @@ version-bump refresh closed as no action. MapAt positional/`All` Association
 values fixed `b8f0e4d1` under the user's 2027-01-01 waiver (ruling
 `.temp/cleanup/director-mapat-round3-ruling.md`). Task D's first production
 slice landed `4d262528` under the 2027-01-01 design/rulings (registration bool
-clear and release 16-CGU partition drift waived; independent gate
-5,691 passed / 0 failed / 65 ignored; all 166 Pending/zero certified;
-kernel-only scope, HostSession/stdlib legacy). Incremental compilation (E) is
+clear and release 16-CGU partition drift waived; kernel-only scope,
+HostSession/stdlib legacy). Standard-installation coverage landed `b19a73c5`
+under the 2027-01-02 design/rulings and unified waivers (one-time construction
+costs, admission store, matching-id and allocator-only residuals; fresh
+standard installs armed, dirty/replay/restore legacy; independent gate
+workspace 5,724/0/65 each mode, no-default oracle 596/0, no-default stdlib
+1,407/0/53; all 166 Pending/zero certified). Incremental compilation (E) is
 queued for a later ruling.
 
 ## Open work
@@ -45,14 +49,20 @@ queued for a later ruling.
   checks the position plan, live result and transfer for armed two-argument
   `Extract` on a plain list with singleton positive paths or an empty list.
   Only fresh VM Build calls with the untouched kernel registration qualify.
-  Standard-library and `HostSession` installs keep legacy behavior. See
-  [measured scope](docs/dev/incremental-declarations.md#first-production-slice-for-extract).
-  Independent gate 2027-01-02: workspace 83 result lines 5,677/0/65 + serial
-  12+1+1, no-default oracle 595/0, no-default stdlib 1,395/0/53; deterministic
-  one- and 16-CGU cost/stack controls green.
+- Standard-installation coverage landed `b19a73c5` (2027-01-02 design/rulings):
+  first fresh standard install on `Session::with_config`, HostSession/CLI
+  build and reset with core enabled, and untouched stock qualifies; prior
+  admitted or ticketed requests, dirty or repeated installs, Extract writes,
+  registration replay and binary import/restore keep legacy. The sole new
+  hidden method is `prepare_standard_core`; private `request_admitted` fits
+  existing Session padding (2,336 B); an interned-id veto handles unrelated
+  armed heads. See [measured scope](docs/dev/incremental-declarations.md#first-production-slice-for-extract).
+  Independent gate 2027-01-02: workspace both modes 5,724/0/65 each +
+  no-default oracle 596/0 + no-default stdlib 1,407/0/53; focused tests
+  82/mode; deterministic cost/stack tables verified.
 - All 166 `Incremental` declarations remain Pending, zero certified.
-  Other shapes, diagnostics and retries remain open; broader kernel/host
-  coverage needs a fresh-kernel-construction ruling. The retention inventory
+  Other shapes, diagnostics and retries remain open; broader coverage beyond
+  the first standard installation remains unscoped. The retention inventory
   and ownership boundaries are unchanged.
 - Local-contract/inventory discipline: any `.rs` or oracle edit stales the 68
   local-contract fingerprints (context covers all `crates/**`). Refresh order:
@@ -77,10 +87,10 @@ queued for a later ruling.
 Rough active-day ranges for director plus worker time, excluding quota
 interruptions. Historical measurements are in git history at `d676c334`.
 
-- Task D expansion: first tranche and first production slice done; remaining
-  shapes/declarations and broader installation coverage remain unscoped; the
-  design report's route groups total 48-88 review units, overlapping retention
-  and not repriced.
+- Task D expansion: first tranche, first production slice and
+  standard-installation coverage done; remaining shapes/declarations remain
+  unscoped; the design report's route groups total 48-88 review units,
+  overlapping retention and not repriced.
 - Incremental compilation: unscoped; 2-4 days for scope and design first.
 
 ## Standing engineering debt
@@ -94,10 +104,11 @@ interruptions. Historical measurements are in git history at `d676c334`.
 
 Baseline measured 2026-12-04 (this host, `RUST_TEST_THREADS=8`, `-j8`):
 **4,297 passed / 0 failed / 67 ignored**. The six `retention_closure` entries
-excluded from that baseline now pass. Latest full suite 2027-01-02 (task D
-production slice `4d262528`): **5,691 passed / 0 failed / 65 ignored**
-(workspace 83 result lines 5,677/0/65 + serial 12+1+1, no-default oracle
-595/0, no-default stdlib 1,395/0/53; ruling
-`.temp/cleanup/director-incremental-extract-production-ruling.md`). No
+excluded from that baseline now pass. Latest full suite 2027-01-02
+(standard-installation coverage `b19a73c5`): **5,724 passed / 0 failed /
+65 ignored** in each `--workspace` mode (82 targets; one nested child
+excluded), standalone no-default oracle **596/0**, standalone no-default
+stdlib **1,407/0/53** (ruling
+`.temp/cleanup/director-incremental-standard-install-ruling.md`). No
 environment-dependent failure is currently known. Compare by test name, not
 by count.
