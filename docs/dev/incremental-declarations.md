@@ -77,21 +77,53 @@ custom heads and a third argument still go through the original handler.
 **Extract remains G, Pending**, including its unresolved retention work.
 The earlier pilot measurements below describe the test installation.
 
-Only the initial kernel installation in `Session::default`, `Session::new`
-and `Session::new_suspension_vm` marks the Extract slot. A write to that
-slot clears its origin before merging. Granting VM permission again cannot
-restore it. Applying captured registrations and importing binary snapshots
-clear it even without an Extract write. Text restore follows ordinary write
-rules. `with_config` starts empty and `rum_stdlib::install_core` registers
-the core specs again. Standard-library sessions and `HostSession` therefore
-keep the legacy route, including after reset or restore.
+The runtime marks the Extract slot only after its private loop registers
+and attests all 185 kernel specs. `Session::default`, `Session::new` and
+`Session::new_suspension_vm` do this at construction. `with_config` and
+its VM alias start empty. On a first standard install, `rum_stdlib::install_core`
+installs the option domain, then calls the hidden `Session::prepare_standard_core`.
+It can install the kernel on a fresh empty session or reuse untouched stock.
+The stdlib then attests only its own writes, including the 18 overlapping
+names and the paired `CompoundExpression` handler.
+
+Preparation requires an idle session with no prior request admission or
+user state, the first domain with no extra reentries or adapters, and an
+evaluation epoch matching the number of distinct registrations. Empty
+sessions must have no VM writes. Stock reuse requires the live mark, exact
+kernel count and current slot stamp. Configuration and providers alone
+do not prevent preparation. A false return leaves the session untouched.
+The installer then writes the kernel and stdlib together, clearing origin.
+Private generation numbers can differ between these paths. A suspended
+head still expires when its binding or a driver it depends on changes.
+
+The text, expression, script and file request drivers record admission
+after retiring cancellations, rejecting overlaps and checking any pending
+ticket, before parsing or guest entry. Ordered requests and text restore
+use those same drivers. The private bit follows the session through moves,
+waits, rollback, cancellation and unwinding. Even a syntax error counts
+once admitted. Raw evaluation, lowering and rejected requests do not set
+the bit. Reserving a ticket independently rules out preparation even if
+the ticket is dropped. Admission leaves the existing Extract mark intact.
+It affects the next installation decision.
+
+| Construction or event | Coverage of the restricted call |
+| --- | --- |
+| Fresh standard install, including default or scripting `HostSession`, CLI and reset with core enabled | Checked |
+| Core disabled | Absent until installed. A manual first install on the fresh session qualifies |
+| Prior request admission, ticket reservation, unrelated registration before install, or a second install | Ordinary handler after installation |
+| Unrelated registration, driver, domain or config change after installation | Existing origin preserved |
+| Any Extract write, even a copy or metadata overlay | Origin cleared before merge. VM attestation cannot restore it |
+| Captured registration replay or binary import | Origin cleared even without an Extract write. Successful host restore keeps it clear |
+| Failed host restore | Live session and origin unchanged |
+| Text restore | Ordinary write rules for the live mark. Request admission prevents a later fresh install |
 
 After fresh resolution, VM admission and capability checks, `finish_build`
 passes a one-use proof through the direct or profiled call. This also
 applies to resumed definition misses and native reentry through Build.
 An accounting companion wins first. Otherwise an ordinary armed call records
-one fallback and zero callbacks. Only a still-marked, canonical, identity-free
-System `Extract` can enter the
+one fallback and zero callbacks. An interned-id mismatch rejects unrelated
+heads cheaply. A matching id can include a generated symbol. Only a
+still-marked, canonical, identity-free System `Extract` can enter the
 [restricted handler](../../crates/rum-runtime/src/runtime/kernel_data/structure_data/selectors/accounted/selected.rs).
 The test companion exercises that handler independently. Generic dispatch
 and direct function-pointer calls retain the ordinary implementation.
@@ -125,14 +157,49 @@ Publication moves the result buffer once and releases the plan before guest
 execution resumes. The empty case offers 0 and 75. One small integer offers
 24, 64, 96, 160 and 171.
 
-In a fresh kernel with a seven-digit limit and three selections of one
-4,096-byte string, the first successful limit moved from 92,220 to 101,064
-bytes in both feature configurations. A limit one byte below the new
-boundary took the fallback. These values depend on session contents and
-build layout. On the four unarmed Extract workloads the identified dispatch
-and handler instructions per iteration fell by one in release and four with
-one codegen unit. The ordinary handler's own count and frame were unchanged.
-Overwriting a binding adds one instruction to clear the private flag.
+In the first kernel-only release, selecting one 4,096-byte string three
+times under a seven-digit limit moved the first successful limit from
+92,220 to 101,064 bytes in both feature configurations. A limit one byte
+below the new boundary took the fallback. The four unarmed Extract workloads
+showed no increase in identified dispatch and handler instructions. Each
+binding overwrite added one instruction to clear the private flag.
+
+The thresholds depend on session contents and build layout. The standard
+installation tests select one 65,536-byte string three times. At 850,000
+bytes the fresh session takes the fallback and an identically reattested
+handler returns all three strings. At 8,388,608 bytes and without a limit
+both return all three.
+
+### Measured cost of standard installation
+
+Against the kernel-only release on x86-64, with and without `hash` and with
+one and 16 codegen units, Callgrind showed no added identified dispatch
+instructions on unarmed calls or unrelated armed heads. The two unarmed
+CLI cases with allocator differences measured +2.93 and −6.2167 inclusive
+instructions per iteration. A paired callback differed by +161 instructions
+over 200 iterations. Allocator entries per iteration stayed unchanged.
+Armed Extract on the stock kernel or after reattestation, reinstallation
+or restore added two dispatch instructions for the matching id. Newly
+covered calls pay for eligibility, validation and admitted construction.
+The selected frame stayed at 824 or 840 bytes. Empty positions gave the
+largest observed increases in transient stack depth, 1,120 bytes in the
+CLI and 968 in the embedding probe.
+
+Recording admission adds one instruction at session initialization and
+one store per admitted request. The flag fits in the existing session
+layout (2,336 bytes, or 2,384 in the instrumented tests). Relative to the
+installer without that flag, preparation took three more instructions
+on fresh, stock and dirty sessions. The early return for an admitted
+session took 23 instructions in the preparation function itself.
+
+The extra attestation on a fresh configured install added two reallocations
+and 9,073–9,572 instructions on the first measured install. Subsequent
+fresh installs averaged 8,910–8,966.5 extra instructions. The CLI's
+`configured_session` added 36,304–37,445 instructions. Depth at the first
+registration increased by 160 bytes, and at the deepest registration by
+96 bytes (112 for a dirty or repeated install). Reusing untouched stock
+skipped 185 writes. These one-time costs and the measured exceptions above
+were accepted for this slice. All 166 declarations remain Pending.
 
 ## Step 1 test observations
 

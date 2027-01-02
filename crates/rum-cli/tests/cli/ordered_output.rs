@@ -6,6 +6,36 @@ use std::io::{BufRead, BufReader};
 const PROGRAM: &str = r#"Print["A"];Message[General::stop];Print["B"];7"#;
 const ORDERED: &str = "A\n! General::stop: message emitted\nB\n7\n";
 
+#[test]
+fn scripting_install_checks_extract_before_publishing_to_either_output_mode() {
+    let text = "x".repeat(65536);
+    let complete = format!("List[\"{text}\", \"{text}\", \"{text}\"]\n");
+    for (limit, expected) in [(850000, "blocked\n"), (8388608, complete.as_str())] {
+        let source = format!(
+            r#"MemoryConstrained[Extract[{{"{text}"}},{{{{1}},{{1}},{{1}}}}],{limit},blocked]"#
+        );
+        let file = TempFile::new(&source);
+        for mut args in [vec![], vec!["--ordered-output"]] {
+            let mut batch = args.clone();
+            batch.extend(["--file", file.path().to_str().unwrap()]);
+            let out = run_cli(&batch);
+            assert!(out.status.success());
+            assert_eq!(stderr(&out), "");
+            assert_eq!(stdout(&out), expected);
+            // A 64 KiB literal exceeds the Windows command-line limit.
+            let out = if cfg!(windows) {
+                run_cli_with_stdin(&args, &source)
+            } else {
+                args.extend(["--eval", &source]);
+                run_cli(&args)
+            };
+            assert!(out.status.success());
+            assert_eq!(stderr(&out), "");
+            assert_eq!(stdout(&out), expected);
+        }
+    }
+}
+
 fn transcript(args: &[&str], input: &str, status: i32) -> String {
     let capture = TempFile::new("");
     let output = fs::File::create(capture.path()).unwrap();

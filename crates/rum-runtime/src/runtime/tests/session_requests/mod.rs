@@ -1,5 +1,6 @@
 use super::*;
 
+mod admission;
 mod api;
 mod batch_boundary;
 mod control_scoping;

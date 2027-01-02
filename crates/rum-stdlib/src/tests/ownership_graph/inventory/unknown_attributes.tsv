@@ -2097,7 +2097,7 @@ UnknownConstruct	crates/rum-stdlib/src/lazy/table_continuation.rs	17	1	unresolve
 UnknownConstruct	crates/rum-stdlib/src/lazy/vm.rs	68	1	unresolved attribute/expansion derive (FrameRootTrace)
 UnknownConstruct	crates/rum-stdlib/src/lazy/vm.rs	75	1	unresolved attribute/expansion derive (FrameRootTrace)
 UnknownConstruct	crates/rum-stdlib/src/lazy/vm/bounds.rs	4	1	unresolved attribute/expansion derive (FrameRootTrace)
-UnknownConstruct	crates/rum-stdlib/src/lib.rs	66	5	unresolved attribute/expansion cfg (feature = "hash")
+UnknownConstruct	crates/rum-stdlib/src/lib.rs	62	5	unresolved attribute/expansion cfg (feature = "hash")
 UnknownConstruct	crates/rum-stdlib/src/logic/comparison.rs	10	1	unresolved attribute/expansion derive (Clone , Copy , Debug , PartialEq , Eq)
 UnknownConstruct	crates/rum-stdlib/src/logic/comparison.rs	20	1	unresolved attribute/expansion derive (Clone , Copy , Debug , PartialEq , Eq)
 UnknownConstruct	crates/rum-stdlib/src/logic/comparison.rs	27	1	unresolved attribute/expansion derive (Clone , Debug , PartialEq , Eq , PartialOrd , Ord , Hash)

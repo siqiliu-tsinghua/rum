@@ -600,20 +600,35 @@ Values held elsewhere, such as in a definition, keep their existing charges.
 
 A builtin can build a result in a Rust-local buffer before the result reaches
 a checkpoint. **Construction admission** asks whether the ceiling checks that
-growth as it happens. For example, in a standard-library session or
-`HostSession`, `Extract` can build a prefix for several positions, then
-discard it when a later position fails. Checking the final expression
-misses that prefix.
+growth as it happens. For example, `Extract[{a, b}, {{1}, {-1}, {3}}]`
+uses a negative index. It can build a prefix and discard it when the last
+position fails. Checking the final expression misses that prefix.
 
-There is a narrow exception in a kernel session that still has its initial
-`Extract` registration. With a memory limit active, a guest call such as
+With a memory limit active, a guest call such as
 `Extract[{a, b}, {{2}, {1}, {2}}]` checks the position plan, result slots,
 live copies and publication. The source must be an ordinary list and the
 second argument must be a list of single positive integer paths, or `{}`.
 An out-of-range index in this form is detected before building a prefix.
-A tight limit can now trigger the memory fallback earlier. Reinstalling
-the builtin, even with the same handler, removes this coverage. Other forms,
+A tight limit can trigger the memory fallback earlier. Other forms,
 diagnostics and retries remain outside these checks.
+
+This coverage applies in a fresh CLI or `HostSession` with core builtins
+enabled, including after reset. It also applies to the stock kernel and to
+the first `rum_stdlib::install_core` on a fresh `Session::with_config` or
+untouched `Session::new` or `Session::default`. A host that disables core
+builtins can install them manually on a fresh session. Registering other
+builtins afterward preserves coverage.
+
+For a first standard installation to qualify, install before registering
+other builtins, reserving a request ticket or submitting a request that
+the runtime accepts. Even a request that later fails to parse counts.
+Running requests keeps existing coverage. Installing over a used session,
+repeating the installation or rewriting `Extract` removes coverage, even
+with the same handler. Successful binary restore also leaves these checks
+off. A failed host restore leaves the live session unchanged.
+
+The runtime records each admitted request with one store. Fresh standard
+installation also has a [one-time setup cost](../dev/incremental-declarations.md#measured-cost-of-standard-installation).
 
 **Retention across guest calls** asks what stays live while guest code runs
 again. The two option bodies above have local retention certificates. Those

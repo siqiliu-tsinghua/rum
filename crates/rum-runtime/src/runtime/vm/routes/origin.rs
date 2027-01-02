@@ -7,6 +7,7 @@ use crate::runtime::{
 use rum_core::SharedArgs;
 
 mod replay;
+mod standard;
 #[cfg(all(target_arch = "x86_64", target_pointer_width = "64"))]
 mod storage;
 
@@ -94,6 +95,46 @@ fn stock_slot_agrees_with_the_catalog_handler_and_native_build_descriptor() {
         size_of::<crate::runtime::accounting_mode::ExtractSelection>(),
         0
     );
+}
+
+#[test]
+fn preparation_requires_a_fresh_domain_and_reuses_only_untouched_stock() {
+    let mut s = Session::with_config(Default::default());
+    assert!(!s.prepare_standard_core());
+    assert!(s.builtins.is_empty() && s.vm_bindings_vacant());
+    s.install_option_reentry_domain(&[]);
+    assert!(s.prepare_standard_core());
+    origin(&s, true);
+    let stamp = slot(&s).generation;
+    assert_eq!(s.builtins.len(), core_builtin_specs().len());
+    assert!(s.prepare_standard_core());
+    assert_eq!(s.engine.generation(), stamp);
+    s.bind_core_vm_builtins(|_| {});
+    assert!(!s.prepare_standard_core());
+    origin(&s, true);
+    s.bind_core_vm_builtins(|s| s.register_builtin(replacement()));
+    let before = s.engine.generation();
+    assert!(!s.prepare_standard_core());
+    assert_eq!(s.engine.generation(), before);
+    origin(&s, false);
+    assert_eq!(
+        s.builtin_dispatch_spec_for_symbol(&name()),
+        Some(replacement())
+    );
+
+    for dirty in [
+        |s: &mut Session| s.install_option_reentry_domain(&[]),
+        |s: &mut Session| s.queue_input_response("waiting"),
+        |s: &mut Session| drop(s.accept_cancellable_request().unwrap()),
+        |s: &mut Session| s.bind_core_vm_builtins(|_| {}),
+    ] {
+        let mut s = Session::suspension_vm_with_config(Default::default());
+        dirty(&mut s);
+        s.install_option_reentry_domain(&[]);
+        assert!(!s.prepare_standard_core());
+        assert!(s.builtins.is_empty());
+        origin(&s, false);
+    }
 }
 
 #[test]

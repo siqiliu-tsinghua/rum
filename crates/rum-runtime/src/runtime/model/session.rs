@@ -129,9 +129,9 @@ pub struct Session {
     pub(in crate::runtime) capability_policy: CapabilityPolicy,
     pub(in crate::runtime) value_q_effect_suppression_active: bool,
     pub(in crate::runtime) engine: crate::runtime::vm::Engine,
-    // External sink lines survive transactional restores. The writer is
-    // deliberately absent from both loader and evaluation snapshots.
+    // External output and admission history survive both loader and evaluation rollbacks.
     pub(in crate::runtime) ordered_writer: Option<Box<OrderedWriter>>,
+    pub(in crate::runtime) request_admitted: bool,
 }
 
 impl Session {

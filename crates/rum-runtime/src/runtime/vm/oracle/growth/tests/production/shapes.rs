@@ -3,34 +3,9 @@ use super::*;
 
 #[test]
 fn a_shape_miss_runs_the_supplied_parser_even_after_a_bad_index() {
-    for body in [
-        "Extract[]",
-        "Extract[{{1}}]",
-        "Extract[{42},{{1}},Hold]",
-        "Extract[{42},{{1}},Hold,extra]",
-        "Extract[f[42],{{1}}]",
-        "Extract[42,{}]",
-        "Extract[{},{{}}]",
-        "Extract[{42},1]",
-        "Extract[{42},{1}]",
-        "Extract[{42},{{0}}]",
-        "Extract[{42},{{-1}}]",
-        "Extract[{42},{{1.25}}]",
-        "Extract[{42},{{9223372036854775808}}]",
-        "Extract[{42},{{1,1}}]",
-        "Extract[{42},{{1},1}]",
-        "Extract[{42},{{All}}]",
-        "Extract[{42},{{Span[1,2]}}]",
-        "Extract[{42},{{Span[1,2,0]}}]",
-        "Extract[{42},{{Key[x]}}]",
-        "Extract[{42},{{Key[x,y]}}]",
-        "Extract[{42},{{2},{}}]",
-        "Extract[{42},{{2},{1,1}}]",
-        "Extract[{42},{{2},{0}}]",
-        "Extract[{42},{{2},{Key[x]}}]",
-        "Extract[{42},{{2},{1},z}]",
-        "Extract[{42},g[{1}]]",
-    ] {
+    let misses = include_str!("extract-misses.rum");
+    assert_eq!(misses.lines().count(), 26);
+    for body in misses.lines() {
         let input = format!("MemoryConstrained[{body},{HIGH},blocked]");
         let mut plain = legacy_extract();
         let (expected, old) = observe(&mut plain, &input);

@@ -19,7 +19,7 @@ fn session_memory_field_decision_inventory_is_sorted_and_exhaustive() {
     let session = Session::empty();
     assert_session_memory_decisions_are_exhaustive(&session);
 
-    assert_eq!(SESSION_MEMORY_FIELD_DECISIONS.len(), 96);
+    assert_eq!(SESSION_MEMORY_FIELD_DECISIONS.len(), 97);
     assert_eq!(
         SESSION_MEMORY_FIELD_DECISIONS
             .iter()
@@ -50,6 +50,20 @@ fn session_memory_field_decision_inventory_is_sorted_and_exhaustive() {
         };
         assert!(!detail.is_empty(), "{field} must record a term or reason");
     }
+}
+
+#[test]
+fn admission_history_is_inline_even_after_a_syntax_error() {
+    let mut session = Session::empty();
+    let initial = assert_model(&session);
+    assert!(!session.request_admitted);
+    assert_eq!(initial.field("request_admitted"), Bytes::Exact(0));
+    assert!(matches!(
+        session.eval_request("f[").unwrap_err().error,
+        SessionRequestError::Syntax(_)
+    ));
+    assert!(session.request_admitted);
+    assert_eq!(assert_model(&session), initial);
 }
 
 fn assert_model(session: &Session) -> MemoryBreakdown {

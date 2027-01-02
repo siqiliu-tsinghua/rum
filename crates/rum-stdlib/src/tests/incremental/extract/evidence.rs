@@ -56,12 +56,21 @@ fn allocating_parse_before_the_selected_push() {
 // Account for every mention, including imports, aliases and tokens in macros.
 // In particular neither another mint in a private child module nor a new
 // write in an unlisted method is covered by an existing dispatch anchor.
-const NAMES: [&str; 8] = [
+const NAMES: &[&str] = &[
     "StockCore",
     "BuildProof",
     "ExtractSelection",
     "stock_extract",
     "mark_stock_extract",
+    "clear_stock_extract",
+    "has_stock_extract",
+    "matches_stock_extract",
+    "vm_bindings_vacant",
+    "vm_stock_core_untouched",
+    "install_stock_core",
+    "fresh_standard_state",
+    "request_admitted",
+    "prepare_standard_core",
     "run_selected_extract",
     "eval_extract_positions",
     "extract_selection_failed",
@@ -112,11 +121,15 @@ fn only_reviewed_modules_handle_the_private_authority() {
     let base = root().join("crates/rum-runtime/src/runtime");
     let mut actual = BTreeMap::new();
     collect(&base, &base, &mut actual);
+    let crates = root().join("crates");
+    collect(&crates, &crates.join("rum-stdlib/src"), &mut actual);
     // Keep the original handler's generic body dormant for the armed mode.
     // Both the fresh path and the pilot must enter the charged implementation.
     let ordinary = "kernel_data/structure_data/selectors.rs";
     let source = fs::read_to_string(base.join(ordinary)).unwrap();
     assert!(source.contains("self.eval_extract_positions::<false>(head, args)"));
+    let model = fs::read_to_string(base.join("model/session.rs")).unwrap();
+    assert!(model.contains("pub(in crate::runtime) request_admitted: bool,"));
     let expected = [
         (
             "accounting_mode/extract.rs",
@@ -124,7 +137,11 @@ fn only_reviewed_modules_handle_the_private_authority() {
         ),
         (
             "accounting_mode/mod.rs",
-            "BuildProof ExtractSelection BuildProof run_selected_extract ExtractSelection",
+            "BuildProof ExtractSelection BuildProof matches_stock_extract run_selected_extract ExtractSelection",
+        ),
+        (
+            "debug_tools/resources/occurrence/schema.rs",
+            "request_admitted",
         ),
         (
             "kernel_data/structure_data/selectors/accounted/selected.rs",
@@ -135,24 +152,66 @@ fn only_reviewed_modules_handle_the_private_authority() {
             "eval_extract_positions eval_extract_positions extract_selection_failed \
              extract_selection_failed extract_selection_failed",
         ),
+        ("model/session.rs", "request_admitted"),
+        ("rum-stdlib/src/lib.rs", "prepare_standard_core"),
+        ("session/binary_snapshot/mod.rs", "clear_stock_extract"),
+        (
+            "session/session_requests/batch.rs",
+            "request_admitted request_admitted",
+        ),
+        (
+            "session/session_requests/eval.rs",
+            "request_admitted request_admitted",
+        ),
         (
             "session/session_state.rs",
-            "StockCore mark_stock_extract StockCore",
+            "request_admitted StockCore install_stock_core mark_stock_extract StockCore prepare_standard_core \
+             fresh_standard_state vm_bindings_vacant install_stock_core vm_stock_core_untouched \
+             fresh_standard_state request_admitted install_stock_core",
+        ),
+        (
+            "tests/session_memory.rs",
+            "request_admitted request_admitted",
+        ),
+        (
+            "tests/session_requests/admission.rs",
+            "request_admitted request_admitted prepare_standard_core request_admitted \
+             request_admitted request_admitted prepare_standard_core prepare_standard_core \
+             request_admitted request_admitted prepare_standard_core request_admitted \
+             prepare_standard_core request_admitted prepare_standard_core prepare_standard_core \
+             prepare_standard_core request_admitted",
         ),
         ("vm/dispatch.rs", "BuildProof BuildProof BuildProof"),
         ("vm/guest/build.rs", "BuildProof BuildProof BuildProof"),
         ("vm/guest/mod.rs", "BuildProof"),
+        (
+            "vm/oracle/growth/tests/production/dispatch.rs",
+            "has_stock_extract",
+        ),
         ("vm/profile/ranges.rs", "BuildProof BuildProof BuildProof"),
         (
             "vm/routes.rs",
-            "stock_extract stock_extract stock_extract mark_stock_extract StockCore \
-             stock_extract stock_extract stock_extract stock_extract",
+            "stock_extract stock_extract stock_extract vm_bindings_vacant vm_stock_core_untouched \
+             has_stock_extract mark_stock_extract StockCore stock_extract stock_extract \
+             clear_stock_extract stock_extract has_stock_extract stock_extract matches_stock_extract stock_extract",
         ),
         (
             "vm/routes/origin.rs",
-            "stock_extract stock_extract BuildProof StockCore ExtractSelection",
+            "stock_extract has_stock_extract stock_extract BuildProof StockCore ExtractSelection \
+             prepare_standard_core vm_bindings_vacant prepare_standard_core prepare_standard_core \
+             prepare_standard_core prepare_standard_core prepare_standard_core",
+        ),
+        ("vm/routes/origin/replay.rs", "has_stock_extract"),
+        (
+            "vm/routes/origin/standard.rs",
+            "request_admitted prepare_standard_core request_admitted request_admitted \
+             prepare_standard_core prepare_standard_core stock_extract prepare_standard_core \
+             request_admitted request_admitted prepare_standard_core prepare_standard_core \
+             prepare_standard_core prepare_standard_core prepare_standard_core matches_stock_extract \
+             matches_stock_extract matches_stock_extract matches_stock_extract",
         ),
         ("vm/routes/origin/storage.rs", "stock_extract"),
+        ("vm/routes/registrations.rs", "clear_stock_extract"),
     ];
     assert_eq!(
         actual,

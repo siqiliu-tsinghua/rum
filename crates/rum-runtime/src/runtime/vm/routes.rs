@@ -577,6 +577,15 @@ impl Engine {
 }
 
 impl Session {
+    pub(in crate::runtime) fn vm_bindings_vacant(&self) -> bool {
+        self.engine.generation() == 0
+    }
+
+    pub(in crate::runtime) fn vm_stock_core_untouched(&self) -> bool {
+        self.has_stock_extract()
+            && self.engine.debug.bindings.slots[EXTRACT_SLOT].generation == self.engine.generation()
+    }
+
     pub(in crate::runtime) fn mark_stock_extract(
         &mut self,
         _: crate::runtime::session::session_state::StockCore,
@@ -592,6 +601,11 @@ impl Session {
 
     pub(in crate::runtime) fn has_stock_extract(&self) -> bool {
         self.engine.debug.bindings.slots[EXTRACT_SLOT].stock_extract
+    }
+
+    pub(in crate::runtime) fn matches_stock_extract(&self, symbol: &Symbol) -> bool {
+        let slot = &self.engine.debug.bindings.slots[EXTRACT_SLOT];
+        symbol.interned_id() == slot.id && slot.stock_extract
     }
 
     /// A catalog-attested ordinary builtin with no live capability refusal.

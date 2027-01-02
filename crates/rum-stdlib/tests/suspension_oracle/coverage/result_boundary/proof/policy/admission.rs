@@ -13,7 +13,9 @@ pub(super) const GROUPS: &[Group] = &[
          BuiltinSpec::ordinary_with_hold BuiltinSpec::ordinary_with_attributes
          BuiltinSpec::with_fallback_dispatch Attribute::parse_name"),
     ("Install", "R/session/session_state.rs",
-        "Session::empty Session::default StockCore SuspendedBuiltinSpec SuspendedBuiltinSpec::from"),
+        "Session::empty Session::default StockCore Session::install_stock_core
+         Session::prepare_standard_core Session::fresh_standard_state
+         SuspendedBuiltinSpec SuspendedBuiltinSpec::from"),
     ("Install", "R/session/session_api.rs",
         "Session::new Session::with_config Session::register_builtin Session::registered_builtin_specs
          Session::install_system_own_value Session::install_system_down_value

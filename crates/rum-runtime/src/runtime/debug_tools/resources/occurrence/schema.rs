@@ -196,6 +196,7 @@ session_memory_field_decisions! {
         sequence(reap_scopes, reap),
     removed_symbols => Accounted("live Symbol values and text") =
         sum(removed_symbols.iter().map(symbol)),
+    request_admitted => Exempt("fixed-size value already covered by size_of::<Session>()"),
     request_interrupt_control => Accounted("Arc allocation header and fixed RequestInterruptState object") =
         arc_object(request_interrupt_control.borrow().as_ref()),
     resource_limits => Accounted("existing ResourceLimits conservative term") =

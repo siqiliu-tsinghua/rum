@@ -49,6 +49,24 @@ fn installation_and_preparation_are_not_interchangeable() {
         "S/lib.rs",
         &[
             (
+                "omitted first domain",
+                "session.install_option_reentry_domain(option_domain::DECLARATION);",
+                "",
+            ),
+            (
+                "skip runtime preparation",
+                "if session.prepare_standard_core()",
+                "if true",
+            ),
+            (
+                "rewrite the fresh kernel",
+                "session.bind_core_vm_builtins(install_specs);",
+                "session.bind_core_vm_builtins(|session| {
+                    for spec in core_builtin_specs() { session.register_builtin(*spec); }
+                    install_specs(session);
+                });",
+            ),
+            (
                 "missing companion",
                 r#"spec.name == "CompoundExpression""#,
                 "false",

@@ -265,12 +265,16 @@ fn vm_dynamic_scope_retention_edges_are_inventoried() {
     // profile bodies. Count 20 more RET002 sites in dispatch, three in Build
     // and three net in profiling (seven move to profile_admitted_leaf).
     // The dispatch observer adds one RET003. No mark is earned.
-    assert_eq!(bodies, 771);
+    // Standard installation adds three route checks. Count two RET002 sites
+    // in vm_bindings_vacant, four in vm_stock_core_untouched and three in
+    // matches_stock_extract. These are two generation calls, two slot
+    // indexes and five operators. No earlier rejection or mark changes.
+    assert_eq!(bodies, 774);
     assert_eq!(
         rejected,
         BTreeMap::from([
             (Kind::RET001, 49),
-            (Kind::RET002, 8186),
+            (Kind::RET002, 8195),
             (Kind::RET003, 253)
         ])
     );

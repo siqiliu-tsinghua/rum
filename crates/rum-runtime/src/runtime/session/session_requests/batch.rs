@@ -19,10 +19,10 @@ impl Session {
         }
         self.reject_overlapping_evaluation_request()?;
         let promoted = self.activate_pending_accepted_request()?;
+        self.request_admitted = true;
         let owner = admission_owner(installed, promoted);
         let checkpoint = RequestCheckpoint::new(self);
         let reported = ReportedOutput::at(checkpoint.mark);
-
         let result = match self.eval_script_retaining_output(source) {
             Ok((value, termination)) => Ok(self.finish_reported_success(
                 delivery.as_deref_mut(),
@@ -80,10 +80,10 @@ impl Session {
         }
         self.reject_overlapping_evaluation_request()?;
         let promoted = self.activate_pending_accepted_request()?;
+        self.request_admitted = true;
         let owner = admission_owner(installed, promoted);
         let checkpoint = RequestCheckpoint::new(self);
         let reported = ReportedOutput::at(checkpoint.mark);
-
         let result = match self.eval_file_retaining_output(path) {
             Ok((value, termination)) => Ok(self.finish_reported_success(
                 delivery.as_deref_mut(),

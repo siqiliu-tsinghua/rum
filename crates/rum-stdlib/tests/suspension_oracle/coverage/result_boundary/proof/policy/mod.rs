@@ -112,7 +112,7 @@ pub(super) fn neighbors(project: &mut Project, evidence: &[&str], hashed: bool) 
         .collect::<Vec<_>>();
     check_neighbors(&edges, hashed).unwrap();
     let red = check_neighbors(&edges, !hashed).unwrap_err();
-    assert_eq!(red, "syntax, scope or target changed Install\tS/lib.rs\t2");
+    assert_eq!(red, "syntax, scope or target changed Install\tS/lib.rs\t3");
     println!("E2 rejected opposite feature -> {red}");
     format!(
         "neighbors\t{}\t{count}\t{}",

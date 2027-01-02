@@ -31,8 +31,8 @@ crates/rum-runtime/src/runtime/vm/scope/control.rs:5	start	1412472a2ae4c24f
 crates/rum-runtime/src/runtime/vm/prepared/mod.rs:424	start	a1e0e9669d294b62
 crates/rum-runtime/src/runtime/vm/reconstruct/mod.rs:552	start	e6b84e8d2907c4f5
 crates/rum-runtime/src/runtime/vm/feedback.rs:121	advance	054f60cf2ddbf053
-crates/rum-stdlib/src/lib.rs:45	install_specs	41f372015a94e234
-crates/rum-stdlib/src/lib.rs:155	install_core	32a7eb31a2da03fd
+crates/rum-stdlib/src/lib.rs:45	install_specs	90e08b0944150099
+crates/rum-stdlib/src/lib.rs:151	install_core	e9f6c31756d02ce9
 crates/rum-stdlib/src/functional_ops/feedback/mod.rs:64	advance	9ee681cd9bccadfd
 crates/rum-stdlib/src/vm_cursors.rs:9	start	3c34972f3469fe75
 crates/rum-stdlib/src/vm_local.rs:6	start	5d50364b867d6afb
@@ -44,8 +44,8 @@ crates/rum-runtime/src/runtime/vm/mod.rs:137	install_vm_association_driver	34167
 crates/rum-runtime/src/runtime/vm/mod.rs:149	bind_core_vm_builtins	6f37a9a9138c100b
 crates/rum-runtime/src/runtime/vm/mod.rs:162	install_vm_cursor_driver	bf11a1ba19e3f508
 crates/rum-runtime/src/runtime/vm/routes.rs:442	installed_driver	7882e1289c3a0e0f
-crates/rum-runtime/src/runtime/vm/routes.rs:600	vm_catalog_builtin_is_canonical	b291238f63a51a14
-crates/rum-runtime/src/runtime/vm/routes.rs:611	bind_vm_catalog	1ca45f0286d0cff1
+crates/rum-runtime/src/runtime/vm/routes.rs:614	vm_catalog_builtin_is_canonical	2c890cad8388e57c
+crates/rum-runtime/src/runtime/vm/routes.rs:625	bind_vm_catalog	7e897df6ff29a81e
 crates/rum-runtime/src/runtime/vm/bytecode.rs:555	emit_inner	e0679fb19dc179d4
 crates/rum-runtime/src/runtime/vm/bytecode/guards.rs:48	check_binding	1b5ee08923cdf847
 crates/rum-runtime/src/runtime/vm/bytecode/guards.rs:121	check_source	d498c9d70b1b3525

@@ -270,6 +270,11 @@ fn local_option_domain_reconciliation_and_independent_drift_controls() {
     let mut session = rum_runtime::Session::new();
     crate::install_core(&mut session);
     reconcile(&source, &session, &keys).unwrap();
+    let mut configured = rum_runtime::Session::with_config(Default::default());
+    for _ in 0..2 {
+        crate::install_core(&mut configured);
+        reconcile(&source, &configured, &keys).unwrap();
+    }
     assert!(!members.contains(&protocol::nominal("outside::HostType")));
     let mut declaration = source.clone();
     *declaration.files.get_mut(DECLARATION).unwrap() = "const DECLARATION: &[D] = &[];".into();

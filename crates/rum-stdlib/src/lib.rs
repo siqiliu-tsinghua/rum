@@ -44,10 +44,6 @@ pub mod docgen;
 
 #[inline(always)]
 fn install_specs(session: &mut Session) {
-    session.install_option_reentry_domain(option_domain::DECLARATION);
-    for spec in core_builtin_specs() {
-        session.register_builtin(*spec);
-    }
     for spec in catalog::ARITHMETIC_BUILTINS {
         session.register_builtin(*spec);
     }
@@ -153,7 +149,18 @@ fn install_specs(session: &mut Session) {
 }
 
 pub fn install_core(session: &mut Session) {
-    session.bind_core_vm_builtins(install_specs);
+    session.install_option_reentry_domain(option_domain::DECLARATION);
+    if session.prepare_standard_core() {
+        // Start a new attestation after the runtime's private kernel loop.
+        session.bind_core_vm_builtins(install_specs);
+    } else {
+        session.bind_core_vm_builtins(|session| {
+            for spec in core_builtin_specs() {
+                session.register_builtin(*spec);
+            }
+            install_specs(session);
+        });
+    }
     session.install_vm_feedback_driver(functional_ops::feedback::advance);
 
     session.install_system_down_value(

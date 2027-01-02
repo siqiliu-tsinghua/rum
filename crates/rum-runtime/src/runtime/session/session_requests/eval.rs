@@ -19,6 +19,7 @@ impl Session {
         }
         self.reject_overlapping_evaluation_request()?;
         let promoted = self.activate_pending_accepted_request()?;
+        self.request_admitted = true;
         self.begin_top_level_interrupt_budget();
         let owner = admission_owner(installed, promoted);
         let checkpoint = RequestCheckpoint::new(self);
@@ -70,6 +71,7 @@ impl Session {
         }
         self.reject_overlapping_evaluation_request()?;
         let promoted = self.activate_pending_accepted_request()?;
+        self.request_admitted = true;
         self.begin_top_level_interrupt_budget();
         let owner = admission_owner(installed, promoted);
         let checkpoint = RequestCheckpoint::new(self);

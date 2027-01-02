@@ -672,6 +672,7 @@ impl Session {
             request_interrupt_control: std::cell::RefCell::new(std::sync::Arc::new(
                 RequestInterruptState::new(),
             )),
+            request_admitted: false,
             next_request_generation: std::cell::Cell::new(1),
             pending_accepted_request: std::cell::RefCell::new(None),
             active_accepted_request: None,
@@ -688,17 +689,87 @@ impl Session {
 // Only this module can witness completion of the private first installation.
 pub(in crate::runtime) struct StockCore(());
 
-impl Default for Session {
-    fn default() -> Self {
-        let mut session = Self::empty();
-        // Attest only the trusted kernel registrations. Later installers and
-        // downstream replacements each retain their own binding generation.
-        session.bind_core_vm_builtins(|session| {
+impl Session {
+    fn install_stock_core(&mut self) {
+        self.bind_core_vm_builtins(|session| {
             for spec in core_builtin_specs() {
                 session.register_builtin(*spec);
             }
         });
-        session.mark_stock_extract(StockCore(()));
+        self.mark_stock_extract(StockCore(()));
+    }
+
+    /// Called immediately after installing the standard option domain. A true
+    /// result means the caller can omit the kernel loop. Only the closed loop
+    /// above can establish origin, even if a host calls this method directly.
+    #[doc(hidden)]
+    pub fn prepare_standard_core(&mut self) -> bool {
+        let Some(route) = &self.accounting_route else {
+            return false;
+        };
+        // Domain installation registers every distinct member. Any additional
+        // type, adapter or earlier installation rules out the fresh path.
+        if route.option_domain_generation != 1
+            || route.option_reentries.len() != route.option_domain.len()
+            || !route.adapters.is_empty()
+            || self.evaluation_epoch != self.builtins.len() as u64
+            || !self.fresh_standard_state()
+        {
+            return false;
+        }
+        if self.builtins.is_empty() {
+            if !self.vm_bindings_vacant() {
+                return false;
+            }
+            self.install_stock_core();
+            true
+        } else {
+            self.builtins.len() == core_builtin_specs().len() && self.vm_stock_core_untouched()
+        }
+    }
+
+    fn fresh_standard_state(&mut self) -> bool {
+        !self.request_admitted
+            && self.next_request_generation.get() == 1
+            && self.request_interrupt_control.get_mut().is_idle()
+            && self.pending_accepted_request.get_mut().is_none()
+            && self.active_accepted_request.is_none()
+            && self.queued_input_responses.is_empty()
+            && self.pending_input_request.is_none()
+            && self.pending_request.is_none()
+            && self.pending_suspension.is_none()
+            && self.resuming_suspension.is_none()
+            && !self.abandonment_active
+            && self.abandonment_worklist.is_empty()
+            && !self.restoring_snapshot
+            && self.guest_form.is_none()
+            && self.evaluation_stack.is_empty()
+            && self.evaluation_depth.get() == 0
+            && self.match_depth == 0
+            && self.current_memory_limit.is_none()
+            && self.current_time_deadline.is_none()
+            && self.definitions.is_empty()
+            && self.sealed_units.is_empty()
+            && self.declared_stubs.is_empty()
+            && self.removed_symbols.is_empty()
+            && self.symbol_generations.is_empty()
+            && self.gc_candidate_gensyms.is_empty()
+            && self.next_generated_symbol_id == 0
+            && self.options.is_empty()
+            && self.syntax_information.is_empty()
+            && self.once_values.is_empty()
+            && self.message_definitions.is_empty()
+            && self.exception_types.is_empty()
+            && self.context_stack.is_empty()
+            && self.loaded_packages.is_empty()
+            && self.load_stack.is_empty()
+    }
+}
+
+impl Default for Session {
+    fn default() -> Self {
+        let mut session = Self::empty();
+        session.install_stock_core();
         #[cfg(test)]
         test_builtins::register_test_arithmetic_builtins(&mut session);
         #[cfg(test)]

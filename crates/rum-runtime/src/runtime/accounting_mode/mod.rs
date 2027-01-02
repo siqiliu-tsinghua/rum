@@ -337,16 +337,15 @@ impl Session {
                 };
                 shadow.0.walker_fallbacks.fetch_add(1, Ordering::Relaxed);
             }
-            // Replayed or reinstalled catalogs cannot select any kernel
-            // specialization. Do no name or route lookup on their behalf.
-            if self.has_stock_extract()
-                && symbol.is_some_and(|name| {
-                    name.name() == "Extract"
-                        && name.is_system()
-                        && name.identity().is_none()
-                        && self.vm_catalog_builtin_is_canonical(*name)
-                })
-            {
+            // An interned id mismatch rules out unrelated heads. A match
+            // says nothing about generated identity or permission.
+            if symbol.is_some_and(|name| {
+                self.matches_stock_extract(name)
+                    && name.name() == "Extract"
+                    && name.is_system()
+                    && name.identity().is_none()
+                    && self.vm_catalog_builtin_is_canonical(*name)
+            }) {
                 return self.run_selected_extract(ExtractSelection(()), legacy, head, args);
             }
             legacy(self, head, args)

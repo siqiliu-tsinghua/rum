@@ -1,11 +1,24 @@
-//! Check the three concrete installer declarations. The VM binder must call
-//! the supplied function once on the same session before binding the catalog.
+//! Replace the domain once before either attested installation. The fresh
+//! branch starts its attestation after the runtime installed the kernel.
 use super::*;
 
 const CORE: &str = "rum_stdlib::install_core";
 const SPECS: &str = "rum_stdlib::install_specs";
 const BINDER: &str = "rum_runtime::runtime::model::session::Session::bind_core_vm_builtins";
 pub(in super::super) const BINDER_FILE: &str = "crates/rum-runtime/src/runtime/vm/mod.rs";
+
+const DOMAIN: &str = "session.install_option_reentry_domain(option_domain::DECLARATION);";
+const SPLIT: &str = "
+    if session.prepare_standard_core() {
+        session.bind_core_vm_builtins(install_specs);
+    } else {
+        session.bind_core_vm_builtins(|session| {
+            for spec in core_builtin_specs() {
+                session.register_builtin(*spec);
+            }
+            install_specs(session);
+        });
+    }";
 
 #[derive(Default)]
 struct Installs(usize);
@@ -16,6 +29,10 @@ impl Installs {
             "bind_core_vm_builtins",
             "install_option_reentry_domain",
             "register_option_reentry",
+            "prepare_standard_core",
+            "core_builtin_specs",
+            "install_specs",
+            "install_core",
         ]
         .iter()
         .any(|name| ident == *name)
@@ -40,26 +57,33 @@ impl<'a> Visit<'a> for Installs {
 }
 
 pub(super) fn verify(source: &Source) -> Result<(), String> {
-    for (id, sig, first) in [
+    for (id, sig, prefix) in [
         (
             CORE,
             "fn install_core(session: &mut Session)",
-            "session.bind_core_vm_builtins(install_specs);",
+            &[DOMAIN, SPLIT][..],
         ),
         (
             SPECS,
             "fn install_specs(session: &mut Session)",
-            "session.install_option_reentry_domain(option_domain::DECLARATION);",
+            &["for spec in catalog::ARITHMETIC_BUILTINS { session.register_builtin(*spec); }"][..],
         ),
     ] {
         let f = resolve::function(source, id)?;
         let body = f.body();
         let mut calls = Installs::default();
-        calls.visit_block(&body);
+        for stmt in body.stmts.iter().skip(prefix.len()) {
+            calls.visit_stmt(stmt);
+        }
         if f.site.file != "crates/rum-stdlib/src/lib.rs"
             || tokens(&f.sig()) != signature(sig)
-            || body.stmts.first().map(tokens) != Some(tokens(&ast::<syn::Stmt>(first)))
-            || calls.0 != 1
+            || !body
+                .stmts
+                .iter()
+                .take(prefix.len())
+                .map(tokens)
+                .eq(prefix.iter().map(|s| tokens(&ast::<syn::Stmt>(s))))
+            || calls.0 != 0
         {
             return Err(format!(
                 "installer must consume the one domain declaration via {id}"
@@ -84,6 +108,26 @@ pub(super) fn verify(source: &Source) -> Result<(), String> {
 fn installer_rejects_redirected_or_extra_domain_writes() {
     let source = source::production();
     verify(source).unwrap();
+    for prefix in [
+        SPLIT.to_owned(),
+        format!("{DOMAIN} {DOMAIN} {SPLIT}"),
+        format!("{SPLIT} {DOMAIN}"),
+        format!("{} {SPLIT}", DOMAIN.replace("session.", "other.")),
+        format!(
+            "{DOMAIN} {}",
+            SPLIT.replace("session.prepare", "other.prepare")
+        ),
+        format!("{DOMAIN} {}", SPLIT.replace("session.bind", "other.bind")),
+        format!("{DOMAIN} {}", SPLIT.replace("install_specs(session);", "")),
+        format!("{DOMAIN} {SPLIT} install_specs(session);"),
+    ] {
+        let mut changed = source.clone();
+        changed.functions.get_mut(CORE).unwrap()[0].body = block(&format!("{{ {prefix} }}"));
+        assert!(
+            verify(&changed).unwrap_err().contains("installer"),
+            "{prefix}"
+        );
+    }
     for (id, body) in [
         (CORE, "{ session.bind_core_vm_builtins(other); }"),
         (
@@ -91,6 +135,11 @@ fn installer_rejects_redirected_or_extra_domain_writes() {
             "{ let since = self.engine.generation(); self.bind_vm_catalog(since); }",
         ),
         (SPECS, "{ session.install_option_reentry_domain(&[]); }"),
+        (
+            SPECS,
+            "{ for spec in catalog::ARITHMETIC_BUILTINS { session.register_builtin(*spec); }
+            for spec in core_builtin_specs() { session.register_builtin(*spec); } }",
+        ),
         (
             SPECS,
             "{ session.install_option_reentry_domain(option_domain::DECLARATION); session.register_option_reentry::<Other>(); }",
